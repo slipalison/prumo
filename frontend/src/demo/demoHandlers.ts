@@ -16,6 +16,7 @@ import { autoAnswer, roeChange, roeEvidence } from "../test/autoAnswersFixtures"
 import { samplePlan, type StoredAsset } from "../test/fixtures";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
+import { cashRoute } from "../test/cashHandlers";
 import { sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
 import { demoAttribution } from "./demoAttribution";
@@ -642,7 +643,7 @@ export const demoHandlers: HttpHandler[] = [
   http.get("/api/v1/income", () => HttpResponse.json(demoIncomeEvents())),
   ...demoIncomeHistoryHandlers(),
   ...demoTypicalMonthsHandlers(),
-  http.get("/api/v1/cash", () => HttpResponse.json(sampleCash())),
+  cashRoute(sampleCash),
   http.get("/api/v1/results", () => HttpResponse.json({ assets: demoResults() })),
   http.get("/api/v1/fundamentals", () => HttpResponse.json({ assets: demoFundamentals(), rates: sampleRates() })),
   ...demoUsHandlers,

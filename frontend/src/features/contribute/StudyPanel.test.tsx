@@ -49,7 +49,7 @@ describe("Aportar › Para estudar", () => {
   it("vem no fim do resultado, depois da comparação dos caminhos: ninguém compra a partir dele", async () => {
     await calculateBasket();
     const study = await screen.findByRole("region", { name: /membros da cesta estão fora da sua carteira/ });
-    const paths = await screen.findByRole("table", { name: "Caminhos para o mesmo valor" });
+    const paths = await screen.findByRole("table", { name: /^Caminhos para o mesmo valor/ });
     const notices = screen.getByRole("region", { name: /^Avisos/ });
     expect(notices.compareDocumentPosition(paths) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(paths.compareDocumentPosition(study) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

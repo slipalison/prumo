@@ -8,6 +8,7 @@ import { IconAlert, IconArrowRight, IconCheck, IconClose, IconInfo, IconPlus } f
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
+import { SortBar } from "../../components/SortBar";
 import { TermCard } from "../../components/Term";
 import { Toggletip } from "../../components/Toggletip";
 import { CLASS_META, classColor } from "../../lib/assetClasses";
@@ -20,10 +21,14 @@ import { assetName, findAssetByLabel, isAboveCeiling, isCeilingUnavailable } fro
 import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import { ItemIncome, PlanIncomeLine } from "../income/PlanIncomeLine";
 import { DURATION, EASE_OUT, SPRING, STAGGER } from "../../lib/motion";
+import { orderKey, sortRows } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { TermText } from "../../components/TermText";
 import { BalancePanel } from "./BalancePanel";
 import { BoughtSheet } from "./BoughtSheet";
 import { differsFromPlan, markValue, type Mark, type Marks } from "./marks";
+import { PLAN_SORT } from "./planSort";
 import { StudyPanel } from "./StudyPanel";
 import { basketEmptyPlan } from "../strategy/basketStory";
 import type { StudyMember } from "../../api/basketTypes";
@@ -247,6 +252,11 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
   // Fechada a folha, o foco vai para o botão do cartão que a pessoa acabou de
   // mexer: o "Comprei" some ao marcar e o "Editar" nasce no lugar (e vice-versa).
   const refocus = useRef<string | null>(null);
+  // A ordem dos cartões: a do plano por padrão. A folha "Registrar aporte" lê a mesma (o mesmo `id`).
+  const sort = useSort(PLAN_SORT, { count });
+  const items = sortRows(plan.items, PLAN_SORT, sort.state);
+  const grid = useRef<HTMLElement>(null);
+  useReorderGlide(grid, sort.enabled ? PLAN_SORT.id : "", `${orderKey(sort.state)}#${items.map((item) => item.asset_id).join(",")}`);
 
   useEffect(() => {
     const id = refocus.current;
@@ -320,15 +330,17 @@ export function PlanResult({ plan, assets, marks, onMark, onUnmark, onMarkAll, o
                 {strategyLine && <p className="plan__path">{strategyLine}</p>}
                 {plan.income && <PlanIncomeLine income={plan.income} />}
               </div>
+              <SortBar sort={sort} className="plan__sort" />
               <motion.div variants={list} initial="hidden" animate="show">
-                <Grid as="ol" cols="auto" minWidth="200px" className="plan__items">
-                  {plan.items.map((item) => {
+                <Grid ref={grid} as="ol" cols="auto" minWidth="200px" className="plan__items">
+                  {items.map((item) => {
                     const mark = marks[item.asset_id];
                     const different = mark !== undefined && differsFromPlan(item, mark);
                     const name = assetName(item);
                     return (
                       <motion.li
                         key={item.asset_id}
+                        data-key={item.asset_id}
                         variants={reduce ? calmCard : card}
                         className={cx("plan-card", mark && "is-marked", different && "is-different")}
                         style={{ ["--class-color" as string]: classColor(item.asset_class) }}
