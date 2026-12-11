@@ -16,6 +16,7 @@ import { useMoney } from "../../lib/privacy";
 import type { SortSpec } from "../../lib/sort";
 import { useSort, useStableOrder } from "../../lib/useSort";
 import { QuestionnaireCell } from "../answers/QuestionnaireCell";
+import { answeredShare } from "../answers/answersStory";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
@@ -79,12 +80,6 @@ function followClass(f: Follow): AssetClass | undefined {
   return f.asset.kind === "fund" ? "br_reits" : "br_stocks";
 }
 
-/** O andamento do questionário como número que ordena: a fração respondida. */
-function answeredShare(f: Follow): number | null {
-  const progress = f.questionnaire;
-  return progress && progress.total > 0 ? progress.answered / progress.total : null;
-}
-
 /**
  * A ordem dos seguidos (`mercado.seguidos`): padrão pelo ticker, como o
  * servidor manda. "P/L ou P/VP" ordena pelo número escrito na célula (os dois
@@ -105,7 +100,7 @@ const FOLLOW_SORT: SortSpec<Follow> = {
       value: (f) => (f.asset ? f.asset.values[f.asset.kind === "fund" ? "price_to_book" : "price_to_earnings"] : null),
     },
     { key: "liquidity", label: INDICATOR.liquidity.long, kind: "number", value: (f) => f.asset?.values.liquidity },
-    { key: "questionnaire", label: "Questionário", kind: "number", value: answeredShare },
+    { key: "questionnaire", label: "Questionário", kind: "number", value: (f) => answeredShare(f.questionnaire) },
   ],
 };
 

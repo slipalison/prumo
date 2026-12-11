@@ -274,6 +274,11 @@ export function progressMain(progress: QuestionnaireProgress): string {
   return `${progress.answered} de ${progress.total}`;
 }
 
+/** O andamento como número que ordena (a coluna "Questionário"): a fração respondida; sem questionário, nenhum. */
+export function answeredShare(progress: QuestionnaireProgress | null | undefined): number | null {
+  return progress && progress.total > 0 ? progress.answered / progress.total : null;
+}
+
 /** Embaixo, a última resposta: "via MCP 09/12", "na tela 08/12" ou "nenhuma resposta". */
 export function progressDetail(progress: QuestionnaireProgress): string {
   const last = progress.last_answer;
