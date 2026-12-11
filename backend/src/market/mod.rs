@@ -7,7 +7,11 @@
 //! 1. **Pregões.** Os arquivos diários da COTAHIST que faltam nos últimos 45
 //!    dias de pregão (o primeiro preenchimento lê ~30 arquivos de ~600 KB;
 //!    depois, um por dia). Lido em memória e descartado: só ficam os papéis do
-//!    universo, ~800 linhas por pregão.
+//!    universo, ~800 linhas por pregão. Depois, o preenchimento dos pregões
+//!    mais velhos, de 46 a [`HISTORY_DAYS`] dias atrás (o retorno de 12 meses
+//!    precisa deles): até [`BACKFILL_PER_ROUND`] arquivos por rodada, do mais
+//!    velho para o mais novo, um por vez. A série guardada é a de
+//!    [`KEEP_DAYS`]; o volume dos ETFs, só [`ETF_KEEP_DAYS`].
 //! 2. **Emissores.** A página pública de cada emissor do universo na B3, a cada
 //!    3 dias: número de ações, código CVM (os fundamentos passam a ler os
 //!    balanços dessa companhia) e os proventos de ~12 meses. Uma pausa entre
@@ -54,8 +58,16 @@ use crate::store::{Asset, Store, StoreError};
 pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Quantos dias de calendário para trás a tarefa procura pregão faltando.
 pub const SESSION_WINDOW_DAYS: i64 = 45;
-/// O que fica guardado da série (o resto é apagado).
-pub const KEEP_DAYS: i64 = 120;
+/// O que fica guardado da série (o resto é apagado): o que o retorno de 12
+/// meses precisa ([`HISTORY_DAYS`]).
+pub const KEEP_DAYS: i64 = HISTORY_DAYS;
+/// O que fica guardado do volume dos ETFs (o questionário de ETF lê 30
+/// pregões).
+pub const ETF_KEEP_DAYS: i64 = 120;
+/// Pregões antigos (de 46 a [`KEEP_DAYS`] dias atrás) lidos por rodada no
+/// preenchimento: ~40 arquivos de ~600 KB, um por vez. O primeiro
+/// preenchimento (~250 pregões) leva umas 7 rodadas.
+pub const BACKFILL_PER_ROUND: usize = 40;
 /// Pregão que não veio (feriado fora do calendário, arquivo atrasado): tenta de
 /// novo depois disto, só nos últimos dias.
 pub const ABSENT_RETRY: time::Duration = time::Duration::hours(3);
@@ -173,12 +185,31 @@ pub fn sessions_due(states: &HashMap<Date, SessionState>, now: OffsetDateTime) -
         .collect()
 }
 
-/// Os pregões lidos sem os ETFs (por uma versão anterior), do mais novo ao
-/// mais velho.
-pub fn etf_sessions_due(states: &HashMap<Date, SessionState>) -> Vec<Date> {
+/// Os pregões antigos a preencher agora (de `SESSION_WINDOW_DAYS + 1` a
+/// [`KEEP_DAYS`] dias atrás), do mais velho para o mais novo (as datas-base
+/// dos retornos vêm primeiro), até `limit`. A regra de cada dia é a de
+/// [`session_due`]: lido nunca de novo; ausente (404) não tenta de novo
+/// (é feriado); falha, depois de uma hora.
+pub fn backfill_due(
+    states: &HashMap<Date, SessionState>,
+    now: OffsetDateTime,
+    limit: usize,
+) -> Vec<Date> {
+    let today = brazil(now).date();
+    (SESSION_WINDOW_DAYS + 1..=KEEP_DAYS)
+        .rev()
+        .map(|back| today - time::Duration::days(back))
+        .filter(|date| session_due(*date, states.get(date), now))
+        .take(limit)
+        .collect()
+}
+
+/// Os pregões desde `since` lidos sem os ETFs (por uma versão anterior), do
+/// mais novo ao mais velho.
+pub fn etf_sessions_due(states: &HashMap<Date, SessionState>, since: Date) -> Vec<Date> {
     let mut due: Vec<Date> = states
         .iter()
-        .filter(|(_, s)| s.status == "read" && !s.etf_read)
+        .filter(|(d, s)| **d >= since && s.status == "read" && !s.etf_read)
         .map(|(d, _)| *d)
         .collect();
     due.sort_unstable_by(|a, b| b.cmp(a));
@@ -256,6 +287,8 @@ pub fn probe_asset(symbol: &str, kind: Kind) -> Asset {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoundReport {
     pub sessions_read: usize,
+    /// Pregões antigos lidos no preenchimento ([`backfill_due`]).
+    pub sessions_backfilled: usize,
     /// Pregões lidos de novo só para os ETFs.
     pub etf_sessions_read: usize,
     pub sessions_absent: usize,
@@ -273,6 +306,7 @@ pub struct MarketService {
     fundamentals: Option<Arc<FundamentalsService>>,
     history: Option<Arc<dyn HistoryProvider>>,
     pause: Duration,
+    backfill: usize,
 }
 
 impl MarketService {
@@ -288,6 +322,7 @@ impl MarketService {
             fundamentals: None,
             history: None,
             pause: PAUSE,
+            backfill: BACKFILL_PER_ROUND,
         }
     }
 
@@ -311,11 +346,20 @@ impl MarketService {
         self
     }
 
+    /// Pregões antigos lidos por rodada no preenchimento (padrão
+    /// [`BACKFILL_PER_ROUND`]; os testes que olham só a janela recente usam
+    /// zero).
+    pub fn with_backfill(mut self, per_round: usize) -> Self {
+        self.backfill = per_round;
+        self
+    }
+
     async fn sync_sessions(&self, now: OffsetDateTime, report: &mut RoundReport) {
         let Some(source) = &self.sessions else {
             return;
         };
-        let from = brazil(now).date() - time::Duration::days(SESSION_WINDOW_DAYS);
+        let today = brazil(now).date();
+        let from = today - time::Duration::days(KEEP_DAYS);
         let states = match self.store.market_sessions(from).await {
             Ok(states) => states,
             Err(error) => {
@@ -332,17 +376,49 @@ impl MarketService {
                 tokio::time::sleep(self.pause).await;
             }
             first = false;
-            let outcome = self.read_session(source.as_ref(), date, now).await;
+            let outcome = self.read_session(source.as_ref(), date, now, true).await;
             count_session(report, date, outcome);
         }
         self.reread_etf_sessions(source.as_ref(), &states, now, &mut first, report)
             .await;
-        let keep_from = brazil(now).date() - time::Duration::days(KEEP_DAYS);
-        if let Err(error) = self.store.prune_market(keep_from).await {
+        self.backfill_sessions(source.as_ref(), &states, now, &mut first, report)
+            .await;
+        if let Err(error) = self.store.prune_market(from).await {
             tracing::error!(error = %error, "serie antiga nao apagada");
         }
-        if let Err(error) = self.store.prune_etf_sessions(keep_from).await {
+        let etf_from = today - time::Duration::days(ETF_KEEP_DAYS);
+        if let Err(error) = self.store.prune_etf_sessions(etf_from).await {
             tracing::error!(error = %error, "volume antigo dos etfs nao apagado");
+        }
+    }
+
+    /// O preenchimento dos pregões antigos ([`backfill_due`]): um arquivo por
+    /// vez, com a mesma reserva e o mesmo registro dos recentes. O volume dos
+    /// ETFs só entra dentro de [`ETF_KEEP_DAYS`] (o mais velho seria apagado
+    /// na mesma rodada).
+    async fn backfill_sessions(
+        &self,
+        source: &dyn SessionSource,
+        states: &HashMap<Date, SessionState>,
+        now: OffsetDateTime,
+        first: &mut bool,
+        report: &mut RoundReport,
+    ) {
+        let etf_from = brazil(now).date() - time::Duration::days(ETF_KEEP_DAYS);
+        for date in backfill_due(states, now, self.backfill) {
+            if !self.claim_session(date, now).await {
+                continue;
+            }
+            if !*first {
+                tokio::time::sleep(self.pause).await;
+            }
+            *first = false;
+            let outcome = self.read_session(source, date, now, date >= etf_from).await;
+            if matches!(outcome, Ok("read")) {
+                report.sessions_backfilled += 1;
+            } else {
+                count_session(report, date, outcome);
+            }
         }
     }
 
@@ -369,11 +445,13 @@ impl MarketService {
     }
 
     /// Baixa o pregão e grava o que deu: `"read"`, `"absent"` ou `"failed"`.
+    /// `etfs`: grava também o volume dos ETFs do arquivo.
     async fn read_session(
         &self,
         source: &dyn SessionSource,
         date: Date,
         now: OffsetDateTime,
+        etfs: bool,
     ) -> Result<&'static str, StoreError> {
         match source.session(date).await {
             Ok(None) => self
@@ -381,7 +459,7 @@ impl MarketService {
                 .record_market_session(date, "absent", None, now)
                 .await
                 .map(|()| "absent"),
-            Ok(Some(text)) => self.save_session_file(date, &text, now).await,
+            Ok(Some(text)) => self.save_session_file(date, &text, now, etfs).await,
             Err(reason) => {
                 tracing::warn!(date = %date, reason = %reason, "pregao nao lido");
                 self.store
@@ -399,6 +477,7 @@ impl MarketService {
         date: Date,
         text: &[u8],
         now: OffsetDateTime,
+        etfs: bool,
     ) -> Result<&'static str, StoreError> {
         let reason = match parse_cotahist(text, Some(date)) {
             Ok((_, quotes)) if !quotes.is_empty() => {
@@ -407,7 +486,7 @@ impl MarketService {
                     .save_market_session(date, &quotes, now)
                     .await
                     .map(|()| "read");
-                if saved.is_ok() {
+                if saved.is_ok() && etfs {
                     self.save_etfs(date, text).await;
                 }
                 return saved;
@@ -431,7 +510,8 @@ impl MarketService {
         first: &mut bool,
         report: &mut RoundReport,
     ) {
-        for date in etf_sessions_due(states) {
+        let since = brazil(now).date() - time::Duration::days(SESSION_WINDOW_DAYS);
+        for date in etf_sessions_due(states, since) {
             match self.store.claim_etf_session(date, now, ETF_CLAIM_FOR).await {
                 Ok(true) => {}
                 Ok(false) => continue,
@@ -622,7 +702,9 @@ impl MarketService {
         let mut report = RoundReport::default();
         self.sync_sessions(now, &mut report).await;
         self.sync_issuers(now, &mut report).await;
-        let changed = report.sessions_read > 0 || report.issuers_fetched > 0;
+        let changed = report.sessions_read > 0
+            || report.sessions_backfilled > 0
+            || report.issuers_fetched > 0;
         match self.refresh_screen(now, changed).await {
             Ok(rows) => report.screen_rows = rows,
             Err(error) => tracing::error!(error = %error, "tabela do rastreador nao refeita"),
@@ -642,6 +724,7 @@ impl MarketService {
                 let report = self.round(OffsetDateTime::now_utc()).await;
                 tracing::info!(
                     sessions_read = report.sessions_read,
+                    sessions_backfilled = report.sessions_backfilled,
                     sessions_failed = report.sessions_failed,
                     issuers_fetched = report.issuers_fetched,
                     issuers_failed = report.issuers_failed,
@@ -810,6 +893,44 @@ mod tests {
         // Ano fora do calendário: dia útil.
         assert!(trading_day(date!(2040 - 01 - 03)));
         assert!(!trading_day(date!(2040 - 01 - 07)));
+    }
+
+    #[test]
+    fn old_sessions_are_filled_oldest_first_a_few_per_round() {
+        let now = datetime!(2026-11-30 23:30 UTC);
+        let mut states = HashMap::new();
+        // Nada guardado: os mais velhos primeiro, 40 por rodada, só entre 46 e
+        // 420 dias atrás e só em dia de pregão.
+        let due = backfill_due(&states, now, BACKFILL_PER_ROUND);
+        assert_eq!(due.len(), BACKFILL_PER_ROUND);
+        assert_eq!(due.first(), Some(&date!(2025 - 10 - 06)));
+        assert!(due.windows(2).all(|w| w[0] < w[1]));
+        assert!(due.iter().all(|d| trading_day(*d)));
+        let all = backfill_due(&states, now, usize::MAX);
+        assert_eq!(all.last(), Some(&date!(2026 - 10 - 15)));
+        assert!(all.len() > 240 && all.len() < 270, "{}", all.len());
+        // Lido não volta; ausente velho (feriado) também não; a falha de há
+        // duas horas sim.
+        states.insert(date!(2025 - 10 - 06), state("read", None, now));
+        states.insert(
+            date!(2025 - 10 - 07),
+            state("absent", Some(time::Duration::hours(4)), now),
+        );
+        states.insert(
+            date!(2025 - 10 - 08),
+            state("failed", Some(time::Duration::hours(2)), now),
+        );
+        let due = backfill_due(&states, now, 2);
+        assert_eq!(due, vec![date!(2025 - 10 - 08), date!(2025 - 10 - 09)]);
+        // A releitura só dos ETFs fica na janela recente.
+        let mut old = state("read", None, now);
+        old.etf_read = false;
+        states.insert(date!(2025 - 10 - 10), old.clone());
+        states.insert(date!(2026 - 11 - 27), old);
+        assert_eq!(
+            etf_sessions_due(&states, date!(2026 - 10 - 16)),
+            vec![date!(2026 - 11 - 27)]
+        );
     }
 
     #[test]

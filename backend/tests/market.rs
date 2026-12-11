@@ -284,6 +284,8 @@ fn sources() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
     (sessions, issuers)
 }
 
+/// A rodada só com a janela recente: o preenchimento dos pregões antigos tem
+/// teste próprio (`tests/market_returns.rs`).
 fn service(
     store: &Store,
     sessions: &Arc<FakeSessions>,
@@ -295,6 +297,7 @@ fn service(
         Arc::clone(issuers) as Arc<dyn IssuerSource>,
     )
     .with_pause(Duration::ZERO)
+    .with_backfill(0)
 }
 
 fn number(value: &serde_json::Value) -> f64 {
@@ -853,6 +856,7 @@ async fn a_session_or_issuer_another_replica_just_read_is_not_read_again() {
         Arc::clone(&racing_issuers) as Arc<dyn IssuerSource>,
     )
     .with_pause(Duration::ZERO)
+    .with_backfill(0)
     .round(NOW)
     .await;
 
