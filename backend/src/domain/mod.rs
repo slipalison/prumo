@@ -48,6 +48,7 @@ pub mod profit;
 pub mod projection;
 pub mod questionnaire;
 pub mod retro;
+pub mod returns;
 pub mod risk;
 pub mod scoring;
 pub mod sector;

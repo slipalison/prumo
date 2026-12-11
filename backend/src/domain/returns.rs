@@ -1,0 +1,575 @@
+//! Retorno no período do Rastreador: a regra pura (docs/mercado.md § Retorno
+//! no período). Sem banco, sem rede: a tarefa do mercado lê o que está
+//! guardado (a COTAHIST, os anúncios da B3, o histórico do Yahoo e os índices)
+//! e grava o resultado junto com a tabela do Rastreador.
+//!
+//! - **A janela** é nominal e a mesma para todos os papéis: termina no pregão
+//!   da tabela (`as_of`) e começa na data-base do período, a mesma do
+//!   comparador (`compare::Period::start`): 31/12 do ano anterior no "no ano",
+//!   o mesmo dia de 12 meses antes no "12 meses".
+//! - **O fechamento-base** é o último em ou antes da data-base, até
+//!   [`BASE_SESSIONS`] pregões antes dela; a data efetiva fica guardada. O do
+//!   fim é o último até `as_of`.
+//! - **Eventos em ações** (bonificação, desdobramento, grupamento) com data ex
+//!   dentro da janela ajustam os fechamentos para a base do fim, como a
+//!   estimativa de renda (`shares_after`). Evento que o Prumo não sabe ajustar
+//!   (cisão, resgate) deixa o papel sem número.
+//! - **Os proventos** entram na data ex, brutos (o JCP com o IR, como no DY),
+//!   na cota do fim, e são reinvestidos no fechamento da data ex
+//!   (`compare::total_return_levels`, a mesma conta do comparador e dos
+//!   índices de retorno total).
+//! - **Os índices** de nível (Ibovespa, IFIX, SMLL, IDIV, IBrX 100) pelo
+//!   fechamento do fim sobre o da base; o CDI pela taxa diária acumulada de
+//!   `[base, fim)`.
+//!
+//! Sem número, sempre com o motivo ([`Gap`]), nunca zero no lugar.
+
+use std::collections::{BTreeMap, HashMap};
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration};
+
+use super::compare::{self, adjust_for_splits, total_return_levels};
+use super::income::estimate::{shares_after, stock_multiplier};
+use super::income_auto::{ex_date_after, trading_session, StockAnnouncement};
+use super::market::DIVIDEND_WINDOW_DAYS;
+use super::market_rates::CDI_START_SLACK_DAYS;
+use super::performance::daily_rate_accrued;
+
+/// Até quantos pregões antes da data-base o fechamento-base pode estar.
+pub const BASE_SESSIONS: usize = 10;
+/// Casas do retorno guardado (fração).
+const RETURN_DP: u32 = 8;
+/// Casas do fator de eventos e da soma dos proventos.
+const FACTOR_DP: u32 = 12;
+/// O máximo de dias de calendário que a busca de um pregão anda para trás.
+const WALK_DAYS: i64 = 45;
+
+// ---------------------------------------------------------------- períodos --
+
+/// Os períodos guardados. Um ano fechado (`"2025"`) cabe no mesmo lugar (a
+/// coluna aceita o ano e a janela seria de 31/12 a 31/12), mas não é
+/// calculado: precisaria da COTAHIST do ano inteiro anterior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ReturnPeriod {
+    /// Desde o último pregão do ano anterior.
+    #[serde(rename = "ytd")]
+    YearToDate,
+    /// Desde o mesmo dia de 12 meses antes.
+    #[serde(rename = "12m")]
+    TwelveMonths,
+}
+
+impl ReturnPeriod {
+    pub const ALL: [ReturnPeriod; 2] = [ReturnPeriod::YearToDate, ReturnPeriod::TwelveMonths];
+    /// Sem período escolhido, 12 meses (decisão de 11/12/2026).
+    pub const DEFAULT: ReturnPeriod = ReturnPeriod::TwelveMonths;
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReturnPeriod::YearToDate => "ytd",
+            ReturnPeriod::TwelveMonths => "12m",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        ReturnPeriod::ALL.into_iter().find(|p| p.as_str() == value)
+    }
+
+    /// O período do comparador com a mesma data-base.
+    fn comparator(self) -> compare::Period {
+        match self {
+            ReturnPeriod::YearToDate => compare::Period::YearToDate,
+            ReturnPeriod::TwelveMonths => compare::Period::TwelveMonths,
+        }
+    }
+
+    /// A janela nominal que termina no pregão `end`.
+    pub fn window(self, end: Date) -> Window {
+        Window {
+            period: self,
+            base_date: self.comparator().start(end),
+            end_date: end,
+        }
+    }
+}
+
+/// A janela nominal de um período: a mesma para todos os papéis e índices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub period: ReturnPeriod,
+    /// A data-base (31/12 do ano anterior; o dia de 12 meses antes).
+    pub base_date: Date,
+    /// O pregão da tabela.
+    pub end_date: Date,
+}
+
+// ----------------------------------------------------------------- motivos --
+
+/// Por que um retorno não tem número.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gap {
+    /// O papel não negociou em nenhum pregão guardado até a data-base (estreou
+    /// depois dela, ou trocou de ISIN).
+    ListedAfterBaseDate,
+    /// O papel já negociava, mas sem fechamento nos [`BASE_SESSIONS`] pregões
+    /// até a data-base.
+    NoTradeNearBaseDate,
+    /// A série guardada ainda não chega à data-base (o preenchimento dos
+    /// pregões antigos, ou o índice, ainda não terminou).
+    HistoryPending,
+    /// Só no retorno total: os proventos da janela não são conhecidos (o
+    /// emissor ainda não foi lido na B3, ou o começo da janela é anterior ao
+    /// que a B3 lista e o Yahoo não tem o papel).
+    NoDividendData,
+    /// Evento em ações que o Prumo não ajusta (cisão, resgate) com data ex na
+    /// janela.
+    UnadjustedCorporateEvent,
+}
+
+impl Gap {
+    pub const ALL: [Gap; 5] = [
+        Gap::ListedAfterBaseDate,
+        Gap::NoTradeNearBaseDate,
+        Gap::HistoryPending,
+        Gap::NoDividendData,
+        Gap::UnadjustedCorporateEvent,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Gap::ListedAfterBaseDate => "listed_after_base_date",
+            Gap::NoTradeNearBaseDate => "no_trade_near_base_date",
+            Gap::HistoryPending => "history_pending",
+            Gap::NoDividendData => "no_dividend_data",
+            Gap::UnadjustedCorporateEvent => "unadjusted_corporate_event",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Gap::ALL.into_iter().find(|g| g.as_str() == value)
+    }
+}
+
+/// As duas medidas de um papel. O nome é a chave em `gaps` e a coluna de
+/// `market_returns`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Measure {
+    /// Só o preço, ajustado pelos eventos em ações.
+    PriceReturn,
+    /// Preço e proventos reinvestidos na data ex.
+    TotalReturn,
+}
+
+impl Measure {
+    pub const ALL: [Measure; 2] = [Measure::PriceReturn, Measure::TotalReturn];
+
+    pub fn column(self) -> &'static str {
+        match self {
+            Measure::PriceReturn => "price_return",
+            Measure::TotalReturn => "total_return",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Measure::ALL.into_iter().find(|m| m.column() == value)
+    }
+}
+
+// ---------------------------------------------------------------- pregões --
+
+/// O que se sabe de um dia de pregão do calendário.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionStatus {
+    /// O arquivo da COTAHIST foi lido.
+    Read,
+    /// A B3 respondeu que não há arquivo (um feriado que o calendário não
+    /// conhece): não é pregão.
+    Absent,
+    /// Ainda não lido (ou falhou, ou já saiu da janela guardada).
+    Pending,
+}
+
+/// Os pregões guardados, por data. Dia que não está aqui é
+/// [`SessionStatus::Pending`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sessions {
+    states: HashMap<Date, SessionStatus>,
+}
+
+impl Sessions {
+    pub fn new(states: impl IntoIterator<Item = (Date, SessionStatus)>) -> Self {
+        Self {
+            states: states.into_iter().collect(),
+        }
+    }
+
+    pub fn status(&self, date: Date) -> SessionStatus {
+        self.states
+            .get(&date)
+            .copied()
+            .unwrap_or(SessionStatus::Pending)
+    }
+}
+
+/// O último pregão do calendário em ou antes de `date`.
+pub fn session_on_or_before(date: Date) -> Date {
+    nth_session_back(date, 1)
+}
+
+/// O `n`-ésimo pregão do calendário em ou antes de `date` (o primeiro é o
+/// próprio dia, se for pregão).
+fn nth_session_back(date: Date, n: usize) -> Date {
+    let mut day = date;
+    let mut seen = 0;
+    for _ in 0..WALK_DAYS {
+        if trading_session(day) {
+            seen += 1;
+            if seen == n {
+                return day;
+            }
+        }
+        match day.previous_day() {
+            Some(previous) => day = previous,
+            None => break,
+        }
+    }
+    day
+}
+
+// ------------------------------------------------------------------- papel --
+
+/// Um pregão guardado do papel: a data e o fechamento do lote padrão
+/// (`None`: só o fracionário negociou).
+pub type Trade = (Date, Option<Decimal>);
+
+/// O histórico de proventos do Yahoo de um papel: valor por cota na base do
+/// dia em que foi baixado (o Yahoo ajusta pelos desdobramentos até ali).
+#[derive(Debug, Clone, Copy)]
+pub struct YahooDividends<'a> {
+    pub fetched_on: Date,
+    /// (data ex, valor por cota).
+    pub events: &'a [(Date, Decimal)],
+}
+
+/// Desde quando os proventos do emissor guardados da B3 cobrem tudo: a página
+/// lista os ~12 meses antes de cada leitura (a mesma premissa do DY,
+/// [`DIVIDEND_WINDOW_DAYS`]) e as leituras acumulam
+/// (`Store::save_market_issuer`); a data com mais antiga guardada, se for mais
+/// velha, também (a página que a listou cobria dali em diante). `last_read`:
+/// o dia da última leitura do emissor.
+pub fn b3_coverage(oldest_record: Option<Date>, last_read: Date) -> Date {
+    let listed = last_read - Duration::days(DIVIDEND_WINDOW_DAYS);
+    oldest_record.map_or(listed, |oldest| oldest.min(listed))
+}
+
+/// O que a conta de um papel lê.
+#[derive(Debug, Clone, Copy)]
+pub struct AssetInput<'a> {
+    /// Os pregões guardados do ISIN, em ordem de data.
+    pub trades: &'a [Trade],
+    /// Os eventos em ações do ISIN (bonificação, desdobramento, grupamento,
+    /// cisão...), pela data com.
+    pub stock: &'a [StockAnnouncement],
+    /// Os proventos em dinheiro que a B3 listou para o ISIN (data com, valor
+    /// bruto por cota da época). `None`: o emissor ainda não foi lido.
+    pub dividends: Option<&'a [(Date, Decimal)]>,
+    /// Desde que data com os proventos da B3 cobrem tudo ([`b3_coverage`]):
+    /// dela em diante (pela data ex) valem os da B3. `None` com `dividends`:
+    /// a cobertura é desconhecida (tudo pelo Yahoo).
+    pub b3_since: Option<Date>,
+    /// O histórico do Yahoo, usado só antes do que a B3 cobre. `None`: nunca
+    /// baixado, ou o Yahoo não tem o papel.
+    pub yahoo: Option<YahooDividends<'a>>,
+}
+
+/// O retorno de um papel num período.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetReturn {
+    pub window: Window,
+    /// O pregão efetivo do fechamento-base.
+    pub base_price_date: Option<Date>,
+    /// O fechamento-base como negociado (sem ajuste).
+    pub base_close: Option<Decimal>,
+    /// O pregão do fechamento do fim.
+    pub price_date: Option<Date>,
+    pub close: Option<Decimal>,
+    /// Quantas cotas do fim uma cota da base virou (produto dos eventos em
+    /// ações com data ex na janela; 1 sem evento).
+    pub split_factor: Option<Decimal>,
+    /// A soma dos proventos da janela, por cota do fim.
+    pub dividends: Option<Decimal>,
+    /// Fração (0,12 = 12%).
+    pub price_return: Option<Decimal>,
+    pub total_return: Option<Decimal>,
+    /// O motivo de cada medida sem número.
+    pub gaps: BTreeMap<Measure, Gap>,
+}
+
+impl AssetReturn {
+    fn empty(window: Window) -> Self {
+        Self {
+            window,
+            base_price_date: None,
+            base_close: None,
+            price_date: None,
+            close: None,
+            split_factor: None,
+            dividends: None,
+            price_return: None,
+            total_return: None,
+            gaps: BTreeMap::new(),
+        }
+    }
+
+    /// As duas medidas sem número, pelo mesmo motivo.
+    fn missing(mut self, gap: Gap) -> Self {
+        for measure in Measure::ALL {
+            self.gaps.insert(measure, gap);
+        }
+        self
+    }
+
+    pub fn value(&self, measure: Measure) -> Option<Decimal> {
+        match measure {
+            Measure::PriceReturn => self.price_return,
+            Measure::TotalReturn => self.total_return,
+        }
+    }
+}
+
+fn close_on(trades: &[Trade], day: Date) -> Option<Decimal> {
+    trades
+        .binary_search_by_key(&day, |(d, _)| *d)
+        .ok()
+        .and_then(|i| trades[i].1)
+        .filter(|c| *c > Decimal::ZERO)
+}
+
+/// O fechamento-base: o último em ou antes de `base_date`, andando para trás
+/// pelos pregões do calendário até [`BASE_SESSIONS`] pregões lidos. Dia que a
+/// B3 disse que não teve pregão não conta; dia ainda não lido para a busca
+/// (não dá para saber se o papel negociou nele).
+fn base_close(
+    trades: &[Trade],
+    base_date: Date,
+    sessions: &Sessions,
+) -> Result<(Date, Decimal), Gap> {
+    let mut counted = 0;
+    let mut day = base_date;
+    for _ in 0..WALK_DAYS {
+        if trading_session(day) {
+            match sessions.status(day) {
+                SessionStatus::Pending => return Err(Gap::HistoryPending),
+                SessionStatus::Absent => {}
+                SessionStatus::Read => {
+                    if let Some(close) = close_on(trades, day) {
+                        return Ok((day, close));
+                    }
+                    counted += 1;
+                    if counted == BASE_SESSIONS {
+                        break;
+                    }
+                }
+            }
+        }
+        match day.previous_day() {
+            Some(previous) => day = previous,
+            None => break,
+        }
+    }
+    if counted < BASE_SESSIONS {
+        return Err(Gap::HistoryPending);
+    }
+    if trades.iter().any(|(d, _)| *d <= base_date) {
+        Err(Gap::NoTradeNearBaseDate)
+    } else {
+        Err(Gap::ListedAfterBaseDate)
+    }
+}
+
+/// Os proventos com data ex em `(base, end]`, por cota do fim, em ordem. Os
+/// da B3, divididos pelos eventos em ações com data com no mesmo dia ou depois
+/// ([`shares_after`]); antes do que a B3 cobre, os do Yahoo, divididos pelos
+/// eventos com data ex depois do dia em que foram baixados.
+fn dividends_in(
+    input: &AssetInput<'_>,
+    base: Date,
+    end: Date,
+) -> Result<Vec<(Date, Decimal)>, Gap> {
+    let b3 = input.dividends.ok_or(Gap::NoDividendData)?;
+    let mut paid: Vec<(Date, Decimal)> = b3
+        .iter()
+        .filter_map(|(record, rate)| {
+            let ex = ex_date_after(*record);
+            if ex <= base || ex > end {
+                return None;
+            }
+            let amount = rate.checked_div(shares_after(*record, input.stock, end))?;
+            Some((ex, amount))
+        })
+        .collect();
+    // A B3 cobre as datas ex desde a da cobertura ([`b3_coverage`]); a
+    // janela que começa antes precisa do Yahoo para o começo.
+    let covered_from = input.b3_since.map(ex_date_after);
+    if covered_from.is_none_or(|from| ex_date_after(base) < from) {
+        let yahoo = input.yahoo.ok_or(Gap::NoDividendData)?;
+        let later: Decimal = input
+            .stock
+            .iter()
+            .filter(|e| {
+                let ex = ex_date_after(e.record_date);
+                ex > yahoo.fetched_on && ex <= end
+            })
+            .filter_map(stock_multiplier)
+            .product();
+        paid.extend(yahoo.events.iter().filter_map(|(ex, amount)| {
+            let inside = *ex > base && *ex <= end && covered_from.is_none_or(|from| *ex < from);
+            inside.then(|| (*ex, amount / later))
+        }));
+    }
+    paid.sort_by_key(|(ex, _)| *ex);
+    Ok(paid)
+}
+
+/// O retorno de um papel na janela.
+pub fn asset_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions) -> AssetReturn {
+    let out = AssetReturn::empty(window);
+    let (base_day, base) = match base_close(input.trades, window.base_date, sessions) {
+        Ok(found) => found,
+        Err(gap) => return out.missing(gap),
+    };
+    let Some((end_day, end)) = input
+        .trades
+        .iter()
+        .rev()
+        .filter(|(d, _)| *d <= window.end_date && *d >= base_day)
+        .find_map(|(d, c)| c.filter(|c| *c > Decimal::ZERO).map(|c| (*d, c)))
+    else {
+        return out.missing(Gap::HistoryPending);
+    };
+    let mut out = AssetReturn {
+        base_price_date: Some(base_day),
+        base_close: Some(base),
+        price_date: Some(end_day),
+        close: Some(end),
+        ..out
+    };
+    let mut splits: Vec<(Date, Decimal)> = Vec::new();
+    for event in input.stock {
+        let ex = ex_date_after(event.record_date);
+        if ex <= base_day || ex > end_day {
+            continue;
+        }
+        match stock_multiplier(event) {
+            Some(m) => splits.push((ex, m)),
+            None => return out.missing(Gap::UnadjustedCorporateEvent),
+        }
+    }
+    let factor: Decimal = splits.iter().map(|(_, m)| *m).product();
+    out.split_factor = Some(factor.round_dp(FACTOR_DP));
+    out.price_return = Some((end * factor / base - Decimal::ONE).round_dp(RETURN_DP));
+    match dividends_in(input, base_day, end_day) {
+        Ok(paid) => {
+            let closes: Vec<(Date, Decimal)> = input
+                .trades
+                .iter()
+                .filter(|(d, _)| *d >= base_day && *d <= end_day)
+                .filter_map(|(d, c)| c.filter(|c| *c > Decimal::ZERO).map(|c| (*d, c)))
+                .collect();
+            let levels = total_return_levels(&adjust_for_splits(&closes, &splits), &paid);
+            let total = match (levels.first(), levels.last()) {
+                (Some((_, first)), Some((_, last))) if *first > Decimal::ZERO => {
+                    Some((last / first - Decimal::ONE).round_dp(RETURN_DP))
+                }
+                _ => None,
+            };
+            match total {
+                Some(total) => {
+                    let sum: Decimal = paid.iter().map(|(_, amount)| *amount).sum();
+                    out.dividends = Some(sum.round_dp(FACTOR_DP));
+                    out.total_return = Some(total);
+                }
+                None => {
+                    out.gaps.insert(Measure::TotalReturn, Gap::HistoryPending);
+                }
+            }
+        }
+        Err(gap) => {
+            out.gaps.insert(Measure::TotalReturn, gap);
+        }
+    }
+    out
+}
+
+// ----------------------------------------------------------------- índices --
+
+/// O retorno de um índice de referência na janela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BenchmarkReturn {
+    pub window: Window,
+    /// Até quando o dado do índice vai dentro da janela (o fechamento do fim;
+    /// no CDI, o pregão até onde as taxas rendem). Pode ser antes do fim da
+    /// janela quando a fonte ainda não publicou.
+    pub value_as_of: Option<Date>,
+    /// Fração: o retorno total do índice (os da B3 reinvestem os proventos);
+    /// o CDI acumulado.
+    pub total_return: Option<Decimal>,
+    pub gap: Option<Gap>,
+}
+
+impl BenchmarkReturn {
+    fn of(window: Window, value_as_of: Option<Date>, total: Option<Decimal>) -> Self {
+        Self {
+            window,
+            value_as_of,
+            total_return: total.map(|t| t.round_dp(RETURN_DP)),
+            gap: total.is_none().then_some(Gap::HistoryPending),
+        }
+    }
+}
+
+/// Índice de nível (pontos): o fechamento do fim sobre o da data-base (o
+/// último em ou antes dela, até [`BASE_SESSIONS`] pregões antes).
+pub fn level_return(levels: &[(Date, Decimal)], window: Window) -> BenchmarkReturn {
+    let end = levels
+        .iter()
+        .rev()
+        .find(|(d, _)| *d <= window.end_date)
+        .copied();
+    let oldest_base = nth_session_back(window.base_date, BASE_SESSIONS);
+    let base = levels
+        .iter()
+        .rev()
+        .find(|(d, _)| *d <= window.base_date)
+        .filter(|(d, v)| *d >= oldest_base && *v > Decimal::ZERO)
+        .copied();
+    let total = match (base, end) {
+        (Some((base_day, base)), Some((end_day, end))) if end_day >= base_day => {
+            Some(end / base - Decimal::ONE)
+        }
+        _ => None,
+    };
+    BenchmarkReturn::of(window, end.map(|(d, _)| d), total)
+}
+
+/// Taxa diária (CDI, % ao dia): o acumulado das taxas de `[base, fim)`, com a
+/// base no último pregão em ou antes da data-base (a taxa de um dia rende até
+/// o pregão seguinte). Sem taxa até [`CDI_START_SLACK_DAYS`] depois da base, a
+/// série não cobre a janela.
+pub fn rate_return(rates: &[(Date, Decimal)], window: Window) -> BenchmarkReturn {
+    let from = session_on_or_before(window.base_date);
+    let to = window.end_date;
+    let inside = |(d, _): &&(Date, Decimal)| *d >= from && *d < to;
+    let first = rates.iter().find(inside).map(|(d, _)| *d);
+    let last = rates.iter().rev().find(inside).map(|(d, _)| *d);
+    let value_as_of = last.map(|d| ex_date_after(d).min(to));
+    let covered = first.is_some_and(|d| d <= from + Duration::days(CDI_START_SLACK_DAYS));
+    let total = covered.then(|| daily_rate_accrued(rates, from, to).ret);
+    BenchmarkReturn::of(window, value_as_of, total)
+}
+
+#[cfg(test)]
+mod tests;
