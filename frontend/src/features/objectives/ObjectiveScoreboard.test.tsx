@@ -136,7 +136,7 @@ describe("Objetivos › ordenar o placar", () => {
     expect(names(table)).toEqual(["Patrimônio total", "Valor em Ações Nacionais", "Renda mensal (média)", "Ganhar de 110% do CDI"]);
     expect(names(table)).toEqual(bands());
     expect(board(table).getByRole("combobox", { name: "Ordenar por" })).toHaveDisplayValue("Padrão: na ordem das faixas");
-    expect(table).toHaveAccessibleName(/^Como está cada objetivo Na ordem padrão: na ordem das faixas\. Os cabeçalhos com botão ordenam\.$/);
+    expect(table).toHaveAccessibleName(/^Como está cada objetivo\. Na ordem padrão: na ordem das faixas\. Os cabeçalhos com botão ordenam\.$/);
     expect(window.localStorage.getItem(SORT_KEY)).toBeNull();
   });
 

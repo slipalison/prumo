@@ -66,13 +66,8 @@ function clientColumns(onBlock: (client: AssistantClient, blocked: boolean) => v
     {
       key: "name",
       label: "Assistente",
-      // O nome ordena; o ⓘ vem depois, fora do botão (o espaço separa os dois quando a tabela não ordena).
-      headerInfo: (
-        <>
-          {" "}
-          <InfoTip label="Sobre o nome do assistente">{CLIENT_NAME_INFO}</InfoTip>
-        </>
-      ),
+      // O nome ordena; o ⓘ vem depois, fora do botão.
+      headerInfo: <InfoTip label="Sobre o nome do assistente">{CLIENT_NAME_INFO}</InfoTip>,
       rowHeader: true,
       sortBy: "name",
       cell: (client) => (

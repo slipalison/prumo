@@ -29,16 +29,17 @@ import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
 import { RowsSkeleton } from "../../components/Skeleton";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { signedQuantity } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort, useStableOrder } from "../../lib/useSort";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import {
   ACTION_LABEL,
   CLASS_BASIS_HINT,
@@ -764,36 +765,28 @@ function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<Tabl
   const rows = useStableOrder(assets, (asset) => asset.key, spec, sort.state);
   const body = useRef<HTMLTableSectionElement>(null);
   useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((asset) => asset.key).join(",")}`);
-  const head = (by: string, label: string, end = false) => (
-    <th scope="col" className={end ? "is-end" : undefined} aria-sort={ariaSortFor(sort, by)}>
-      <SortHeader sort={sort} by={by} label={label} markTerms={false} align={end ? "end" : "start"} />
-    </th>
-  );
+  const head = (by: string, label: string, end = false) => <SortTh sort={sort} by={by} label={label} align={end ? "end" : "start"} />;
   return (
     <div className="import-table-block">
       <SortBar sort={sort} />
       <div className="data-table data-table--stack import-table-wrap">
         <table className="data-table__table import-table">
-          <caption className="sr-only">
+          <SortCaption sort={sort}>
             Agrupado por ativo. Em ativo novo, a classe é uma sugestão: quem confirma é você.
-            {sort.enabled && ` ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}
-          </caption>
+          </SortCaption>
           <thead>
             <tr>
               {head("key", "Ativo")}
-              <th scope="col" aria-sort={ariaSortFor(sort, "class")}>
-                <SortHeader
-                  sort={sort}
-                  by="class"
-                  label="Classe"
-                  markTerms={false}
-                  info={
-                    <InfoTip label="Sobre a classe dos ativos novos" align="start">
-                      Em ativo novo, a classe é uma sugestão: quem confirma é você.
-                    </InfoTip>
-                  }
-                />
-              </th>
+              <SortTh
+                sort={sort}
+                by="class"
+                label="Classe"
+                info={
+                  <InfoTip label="Sobre a classe dos ativos novos" align="start">
+                    Em ativo novo, a classe é uma sugestão: quem confirma é você.
+                  </InfoTip>
+                }
+              />
               {head("action", "Situação")}
               {head("bought", "Compras", true)}
               {head("sold", "Vendas", true)}

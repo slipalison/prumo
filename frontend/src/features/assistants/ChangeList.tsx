@@ -91,7 +91,7 @@ export function ChangeList({ changes, sort, busy: refreshing, seen, onResult }: 
   return (
     <ol
       ref={list}
-      className={cx("answer-history__batches mcp-activity__batches", refreshing && "is-refreshing")}
+      className="answer-history__batches mcp-activity__batches sort-list"
       aria-label="Mudanças dos assistentes"
       aria-busy={refreshing || undefined}
     >

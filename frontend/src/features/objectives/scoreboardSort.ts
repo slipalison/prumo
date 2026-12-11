@@ -80,7 +80,10 @@ export function useScoreboard(goals: Listed<Objective>, indexes: Listed<Benchmar
     ...goals.map((goal, index): ScoreRow => ({ kind: "goal", ...goal, need: { data: queries[index]?.data, failed: queries[index]?.isError ?? false } })),
     ...indexes.map((index): ScoreRow => ({ kind: "index", ...index })),
   ];
-  return { sort, rows: useStableOrder(rows, (row) => row.objective.id, spec, sort.state) };
+  // Só "Para o prazo" espera: a conta do aporte de cada objetivo com prazo, enquanto não chega nem falha.
+  const loading = (row: ScoreRow, by: string) =>
+    by === "deadline" && row.kind === "goal" && row.objective.target_date !== null && row.need.data === undefined && !row.need.failed;
+  return { sort, rows: useStableOrder(rows, (row) => row.objective.id, spec, sort.state, { isLoading: loading }) };
 }
 
 /**

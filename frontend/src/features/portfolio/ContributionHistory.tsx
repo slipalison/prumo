@@ -6,7 +6,6 @@ import { usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioS
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { SortBar } from "../../components/SortBar";
-import { cx } from "../../lib/cx";
 import { formatDateTime } from "../../lib/format";
 import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
@@ -69,7 +68,7 @@ export function ContributionHistory() {
       {data && data.length > 0 && (
         <>
           <SortBar sort={sort} className="history__sort" />
-          <ol ref={list} className={cx("history__list", refreshing && "is-refreshing")} aria-busy={refreshing || undefined}>
+          <ol ref={list} className="history__list sort-list" aria-busy={refreshing || undefined}>
             {data.map((contribution, index) => (
               <motion.li key={contribution.id} data-key={contribution.id} className="history__item" {...listItem(index)}>
                 <div className="history__head">

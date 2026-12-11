@@ -23,6 +23,7 @@ import { benchmarkStep, orderedBenchmarks, todayIso } from "./benchmarkStory";
 import { ObjectiveActions, ObjectiveBand, ObjectiveProgress } from "./ObjectiveBand";
 import { ObjectiveScoreboard } from "./ObjectiveScoreboard";
 import { useScoreboard } from "./scoreboardSort";
+import { sharedWindowsSpec } from "./windowSort";
 import { ObjectiveSheet } from "./ObjectiveSheet";
 import { CONQUEST_SORT, conquestList } from "./conquestSort";
 import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
@@ -137,6 +138,9 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
     active.map((objective) => ({ objective, step: stepLabel(objective, data.objectives) })),
     indexActive.map((objective) => ({ objective, step: benchmarkStep(objective, indexes) })),
   );
+  // As seis janelas de todas as faixas de índice dividem uma ordem e um "Ordenar por", na primeira delas (§ 2.10).
+  const windowsSort = useSort(sharedWindowsSpec(indexActive), { count: indexActive[0]?.windows.length ?? 0 });
+  const firstIndex = board.rows.find((row) => row.kind === "index")?.objective.id;
 
   if (data.objectives.length === 0 && indexes.length === 0) {
     return (
@@ -176,6 +180,8 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
                   step={row.step}
                   today={today}
                   cdi12m={cdi12m}
+                  windowsSort={windowsSort}
+                  windowsBar={row.objective.id === firstIndex}
                 />
               ),
             )}

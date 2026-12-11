@@ -7,12 +7,6 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-/* A lista nova (outra ordem, outro ativo) a caminho: a de agora fica, um tom abaixo. */
-.news-list.is-refreshing {
-  opacity: 0.6;
 }
 
 .news-item {

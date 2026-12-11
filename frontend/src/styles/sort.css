@@ -21,6 +21,9 @@
    Sempre no fim da linha: sozinho (bloco que alinha à direita) ou depois dos
    filtros (empurrado pela margem). Quebra linha em vez de cortar. */
 .sort-bar {
+  /* A altura das cápsulas: 32 px no ponteiro fino, 44 px no toque. */
+  --sort-control: 32px;
+
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -31,11 +34,14 @@
   margin-inline-start: auto;
 }
 
-/* O rótulo e o seletor encolhem juntos: o seletor corta o nome longo
-   ("Padrão: na ordem em que…") em vez de passar da largura. */
-.sort-bar__pick {
+/* O seletor e o sentido, juntos depois do rótulo: quando não cabem lado a
+   lado, o sentido desce para baixo do seletor, alinhado com ele. O seletor
+   encolhe e corta o nome longo ("Padrão: na ordem em que…") em vez de passar
+   da largura. */
+.sort-bar__controls {
   display: inline-flex;
   flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -53,7 +59,7 @@
    ponteiro fino, 44 px no toque. */
 .sort-bar__select,
 .sort-bar__direction {
-  min-height: 32px;
+  min-height: var(--sort-control);
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
@@ -100,9 +106,8 @@
 }
 
 @media (pointer: coarse) {
-  .sort-bar__select,
-  .sort-bar__direction {
-    min-height: var(--touch);
+  .sort-bar {
+    --sort-control: var(--touch);
   }
 }
 
@@ -122,19 +127,39 @@
   min-height: 32px;
 }
 
-/* Estreito (celular, coluna lateral): o seletor ocupa a linha com o rótulo, e
-   o sentido desce para a linha de baixo, no começo. */
+/* Estreito (celular, coluna lateral, painel de ~400 px no layout largo): uma
+   linha só, do começo ao fim: "Ordenar por", o seletor esticado e o sentido
+   com a frase curta ("↓ Maior"; o nome acessível tem a frase inteira). O
+   seletor guarda ao menos 9 rem; abaixo disso o sentido desce para baixo dele,
+   alinhado com o seletor, nunca sozinho embaixo do rótulo. */
 @container (max-width: 560px) {
   .sort-bar {
+    inline-size: 100%;
+    align-items: flex-start;
     justify-content: flex-start;
   }
 
-  .sort-bar__pick {
-    flex: 1 1 100%;
+  /* O rótulo fica na altura da primeira linha, mesmo quando o sentido desce. */
+  .sort-bar__label {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--sort-control);
+  }
+
+  .sort-bar__controls {
+    flex: 1 1 0;
   }
 
   .sort-bar__select {
-    flex: 1 1 auto;
+    flex: 1 1 9rem;
+  }
+
+  .sort-bar__rest {
+    display: none;
+  }
+
+  .sort-bar__error {
+    flex-basis: 100%;
   }
 }
 
@@ -264,22 +289,29 @@
   font-weight: 500;
 }
 
-/* No toque, 44 × 44 pela margem invisível, só para fora do vão: mais para
-   cima (o espaço do cabeçalho) que para baixo (a primeira linha), e para o
-   lado contrário ao termo. Nunca cobre o termo nem o ⓘ. */
+/* No toque, 44 px de altura pela margem invisível, dentro do próprio
+   cabeçalho: ele ganha em cima o vão que falta para 44 px numa linha, e a
+   área cresce só até ali. Crescer para fora do cabeçalho cobria a borda de
+   baixo do "Ordenar por" e o alto da primeira linha. Para o lado, cresce no
+   sentido contrário ao termo; nunca cobre o termo nem o ⓘ. */
 @media (pointer: coarse) {
+  .sort-head:not(.is-static) {
+    padding-block-start: calc(var(--touch) - 1lh);
+  }
+
   .sort-head__button::after,
   .sort-head__arrow-button::after {
     content: "";
     position: absolute;
-    top: -16px;
+    top: calc(1lh - var(--touch));
     right: 0;
-    bottom: -4px;
+    bottom: 0;
     left: 0;
   }
 
+  /* Para o lado, só o que cabe no recheio da célula (6 px nas tabelas densas): 20 px cobriam o termo da coluna vizinha. */
   .sort-head__arrow-button:not(:has(+ .sort-head__info))::after {
-    right: -20px;
+    right: calc(var(--space-1) * -1);
   }
 }
 
@@ -292,11 +324,18 @@
   }
 }
 
-/* A lista nova a caminho (servidor): a de agora fica, um tom abaixo; a seta já mudou. */
-.data-table {
+/* ---- A lista nova a caminho (ordem no servidor) ----
+   A de agora fica, um tom abaixo, até a nova chegar; a seta e o "Ordenar por"
+   já mudaram. Na `DataTable`, pela classe que ela mesma põe; em qualquer outra
+   lista (cartões, linhas, lotes), pela classe `sort-list` com o `aria-busy` que
+   a lista já diz ao leitor de tela: o estado é um só para o olho e para o
+   ouvido, e não há como um ficar sem o outro. */
+.data-table,
+.sort-list {
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.data-table.is-refreshing {
+.data-table.is-refreshing,
+.sort-list[aria-busy="true"] {
   opacity: 0.6;
 }

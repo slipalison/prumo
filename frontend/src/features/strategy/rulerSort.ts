@@ -1,6 +1,5 @@
 import type { Candidate } from "../../api/basketTypes";
 import type { SortSpec } from "../../lib/sort";
-import type { SortControl } from "../../lib/useSort";
 
 /*
  * A ordem da régua da Cesta (`cesta.regua`, § 6.1 da spec de ordenar): no
@@ -24,17 +23,3 @@ export const RULER_SORT: SortSpec<Candidate> = {
     { key: "rule", label: "Regra da cesta", kind: "ordinal", phrases: ["Pela regra da cesta", "Pela regra, ao contrário"], value: () => null },
   ],
 };
-
-/**
- * Os gestos da ordem voltam a régua à primeira página: a página 3 de outra
- * ordem é outra lista (§ 6.1). O pedido vai já com a página 1.
- */
-export function backToFirstPage<T>(sort: SortControl<T>, toFirst: () => void): SortControl<T> {
-  const first =
-    <A extends unknown[]>(gesture: (...args: A) => void) =>
-    (...args: A) => {
-      toFirst();
-      gesture(...args);
-    };
-  return { ...sort, toggle: first(sort.toggle), choose: first(sort.choose), flip: first(sort.flip), reset: first(sort.reset), set: first(sort.set), retry: first(sort.retry) };
-}

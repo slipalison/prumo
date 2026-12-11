@@ -229,6 +229,35 @@ describe("As seis janelas: ordenar (inventário 38)", () => {
     expect(within(main).getByRole("rowheader")).toHaveTextContent("12 meses (principal)");
   });
 
+  it("um Ordenar por só, na primeira faixa de índice, com os campos de todas; o cabeçalho de qualquer faixa muda a mesma ordem", async () => {
+    const { user } = await openObjectives([sampleBenchmark(), ipca()]);
+    const cdi = await screen.findByRole("article", { name: "Ganhar de 110% do CDI" });
+    const other = screen.getByRole("article", { name: "Ganhar do IPCA + 6% ao ano" });
+    expect(within(other).queryByRole("combobox", { name: "Ordenar por" })).not.toBeInTheDocument();
+    const select = within(cdi).getByRole("combobox", { name: "Ordenar por" });
+    // O alvo e o índice mudam de nome de uma faixa para a outra: no seletor, o nome comum.
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Janela (padrão)",
+      "Período",
+      "Carteira",
+      "Alvo",
+      "Índice",
+      "Excesso",
+      "Ao ano",
+      "% do CDI",
+      "Resultado",
+      "Em reais",
+    ]);
+    await user.click(within(other).getByRole("button", { name: "Ordenar por Excesso" }));
+    expect(select).toHaveDisplayValue("Excesso");
+    expect(within(cdi).getByText("Ordenado por Excesso, maior primeiro.")).toBeInTheDocument();
+    expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["36m", "since_start", "since_created", "24m", "12m", "60m"]);
+    // Cada tabela diz a ordem com o nome da sua coluna.
+    await user.selectOptions(select, "Alvo");
+    expect(tableOf("Ganhar do IPCA + 6% ao ano")).toHaveAccessibleName(/Ordenada por IPCA \+ 6% ao ano, maior primeiro\./);
+    expect(tableOf("Ganhar de 110% do CDI")).toHaveAccessibleName(/Ordenada por 110% do CDI, maior primeiro\./);
+  });
+
   it("% do CDI só existe no CDI: a faixa do IPCA fica no padrão e a ordem continua lembrada", async () => {
     const { user } = await openObjectives([sampleBenchmark(), ipca()]);
     const cdi = await screen.findByRole("article", { name: "Ganhar de 110% do CDI" });
@@ -254,7 +283,7 @@ describe("As seis janelas: ordenar (inventário 38)", () => {
     const { user } = setup([sampleBenchmark()], "planejar/estrategias?objetivo=b-1");
     await screen.findByRole("heading", { name: "Como chegar lá?", level: 1 });
     await user.click(await screen.findByRole("button", { name: "Tabela" }));
-    const table = screen.getByRole("table", { name: /^As seis janelas Ordenada por Em reais, menor primeiro\./ });
+    const table = screen.getByRole("table", { name: /^As seis janelas\. Ordenada por Em reais, menor primeiro\./ });
     expect(windowsOf(table)).toEqual(["12m", "24m", "since_created", "since_start", "36m", "60m"]);
   });
 });
@@ -284,7 +313,7 @@ describe("Ganhar de um índice em Estratégias (visão 8)", () => {
     const { user } = await openStrategies([sampleBenchmark()]);
     const keys = (table: HTMLElement) => [...table.querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-key"));
 
-    const shadow = await screen.findByRole("table", { name: /^Patrimônio na base, carteira-sombra e patrimônio hoje, por janela Ordenada por Janela, da mais curta à mais longa\./ });
+    const shadow = await screen.findByRole("table", { name: /^Patrimônio na base, carteira-sombra e patrimônio hoje, por janela\. Ordenada por Janela, da mais curta à mais longa\./ });
     expect(keys(shadow)).toEqual(["12m", "24m", "36m", "since_start", "since_created"]);
     await user.click(within(shadow).getByRole("button", { name: "Patrimônio na base" }));
     expect(keys(shadow)).toEqual(["since_created", "12m", "24m", "36m", "since_start"]);

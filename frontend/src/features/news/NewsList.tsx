@@ -1,6 +1,5 @@
 import { useRef } from "react";
 import type { NewsItem } from "../../api/newsTypes";
-import { cx } from "../../lib/cx";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { staggerIndex } from "../../lib/motion";
 import { orderKey } from "../../lib/sort";
@@ -29,7 +28,7 @@ export function NewsList({ items, showSymbols = true, sort, busy = false }: Read
   const list = useRef<HTMLUListElement>(null);
   useReorderGlide(list, sort?.enabled ? sort.spec.id : "", `${orderKey(sort?.displayed ?? null)}#${items.map(keyOf).join("\u0001")}`);
   return (
-    <ul ref={list} className={cx("news-list", busy && "is-refreshing")} aria-busy={busy || undefined}>
+    <ul ref={list} className="news-list sort-list" aria-busy={busy || undefined}>
       {items.map((item, index) => (
         // As manchetes entram em cascata (`.m-enter`; da nona em diante, juntas).
         <li key={keyOf(item)} data-key={keyOf(item)} className="news-item m-enter" style={staggerIndex(index)}>
