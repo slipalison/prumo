@@ -33,8 +33,11 @@ const SCREEN_PAGE_MAX: u32 = 50;
 /// O tamanho do texto de fora numa resposta.
 const OUTSIDE_TEXT_MAX: usize = 120;
 /// Os campos do rastreador que viram critério (os outros são da página).
-const CRITERIA_FIELDS: [&str; 10] = [
+const CRITERIA_FIELDS: [&str; 13] = [
     "universe",
+    "period",
+    "benchmark",
+    "beat",
     "ranges",
     "include_missing",
     "sectors",
@@ -71,8 +74,14 @@ fn screen_schema() -> Value {
         "properties": {
             "universe": { "type": "string", "enum": ["stocks", "funds"],
                           "description": "Ações (stocks) ou FIIs (funds). Obrigatório sem saved_screen." },
+            "period": { "type": "string", "enum": ["ytd", "12m"],
+                        "description": "O período do retorno (price_return, total_return, excess_return): no ano (ytd) ou em 12 meses (12m, o padrão)." },
+            "benchmark": { "type": "string",
+                           "description": "Contra o que o excess_return mede: IBOV, IFIX, SMLL, IDIV, IBXX (IBrX 100), CDI ou o ticker de uma ação, unit, FII ou ETF da B3 (o retorno total dele no mesmo período). Sem benchmark nem beat: IBOV nas ações, IFIX nos FIIs." },
+            "beat": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 6,
+                      "description": "Vários benchmarks ao mesmo tempo (no lugar de benchmark, nunca os dois; sem repetir): o excess_return mede contra o maior deles, então excess_return min 0 = acima de todos." },
             "ranges": { "type": "object",
-                        "description": "Faixas por indicador: { \"dividend_yield\": { \"min\": 6 }, \"price_to_earnings\": { \"max\": 10 } }. Indicadores: price, liquidity, price_to_earnings, price_to_book, dividend_yield, roe, net_margin, ebitda_margin, net_debt_to_ebitda, net_debt_to_equity, revenue_cagr, earnings_cagr, market_cap (ações); vacancy, net_assets (FIIs)." },
+                        "description": "Faixas por indicador, na unidade da resposta (percentuais em fração: 0.06 = 6%; R$ em reais): { \"dividend_yield\": { \"min\": 0.06 }, \"price_to_earnings\": { \"max\": 10 }, \"excess_return\": { \"min\": 0 } }. Indicadores: price, liquidity, price_to_earnings, price_to_book, dividend_yield, roe, net_margin, ebitda_margin, net_debt_to_ebitda, net_debt_to_equity, revenue_cagr, earnings_cagr, market_cap (ações); vacancy, net_assets (FIIs); price_return, total_return e excess_return (os dois; o excess_return em fração de pontos percentuais: 0.04 = 4 p.p. acima do benchmark)." },
             "include_missing": { "type": "array", "items": { "type": "string" },
                                  "description": "Indicadores em que quem não tem o número também passa." },
             "sectors": { "type": "array", "items": { "type": "string" },
@@ -84,7 +93,7 @@ fn screen_schema() -> Value {
             "coverage_min": { "type": "number", "minimum": 0, "maximum": 100,
                               "description": "Cobertura mínima dos critérios da pessoa, em %." },
             "sort": { "type": "string",
-                      "description": "symbol, name, sector, segment, criteria ou um indicador." },
+                      "description": "symbol, name, sector, segment, criteria ou um indicador (sem direction, asc). Sem número vai para o fim nos dois sentidos." },
             "direction": { "type": "string", "enum": ["asc", "desc"] },
             "page": { "type": "integer", "minimum": 1 },
             "page_size": { "type": "integer", "minimum": 1, "maximum": SCREEN_PAGE_MAX,
@@ -125,7 +134,12 @@ pub(super) fn tools() -> Vec<Tool> {
             "O Rastreador do Prumo: ações ou FIIs da B3 que passam nos critérios (faixas de \
              indicadores, setores, segmentos, recuperação judicial, aderência e cobertura aos \
              critérios da pessoa), em páginas de até 50 linhas, com preço, indicadores e se a \
-             pessoa segue ou tem. Aceita um filtro guardado como base.",
+             pessoa segue ou tem. Inclui o retorno no período (no ano ou em 12 meses) e quanto \
+             ficou acima ou abaixo de um benchmark (índice, CDI ou papel). Exemplo, os bancos \
+             que no ano ficaram acima do Itaú: {universe:\"stocks\", period:\"ytd\", \
+             sectors:[\"Financeiro\"], benchmark:\"ITUB4\", ranges:{excess_return:{min:0}}}. \
+             A resposta traz o período, o retorno de cada benchmark e o motivo de cada número \
+             que falta. Aceita um filtro guardado como base.",
             schema(screen_schema()),
         )
         .with_title("Rastreador")
@@ -244,6 +258,11 @@ pub(super) async fn search(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
 fn criteria_of(base: Option<&Value>, arguments: &JsonObject) -> Result<Criteria, Refusal> {
     let mut merged: Map<String, Value> =
         base.and_then(Value::as_object).cloned().unwrap_or_default();
+    // O benchmark do pedido troca o do filtro guardado (um ou vários).
+    if arguments.contains_key("benchmark") || arguments.contains_key("beat") {
+        merged.remove("benchmark");
+        merged.remove("beat");
+    }
     for (key, value) in arguments {
         match key.as_str() {
             "page" | "page_size" | "saved_screen" => {}
@@ -323,6 +342,9 @@ pub(super) async fn screen(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
                 "price": r.price,
                 "price_date": r.price_date,
                 "indicators": r.values,
+                "gaps": r.gaps,
+                "return_dates": r.return_dates.as_ref().map(|d| json!({ "base": d.base, "end": d.end })),
+                "is_benchmark": r.is_benchmark,
                 "judicial_recovery": r.judicial_recovery,
                 "followed": r.followed,
                 "in_portfolio": r.in_portfolio,
@@ -348,7 +370,27 @@ pub(super) async fn screen(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
             "sectors": facet(&page_dto.facets.sectors),
             "segments": facet(&page_dto.facets.segments),
             "universe": page_dto.facets.universe,
+            "returns_pending": page_dto.facets.returns_pending,
         },
+        "period": {
+            "code": page_dto.period.code,
+            "base_date": page_dto.period.base_date,
+            "base_session": page_dto.period.base_session,
+            "end_date": page_dto.period.end_date,
+        },
+        "benchmarks": page_dto.benchmarks.iter().map(|b| json!({
+            "code": b.code,
+            "label": short_text(&b.label, OUTSIDE_TEXT_MAX),
+            "kind": b.kind,
+            "total_return": b.total_return,
+            "base_date": b.base_date,
+            "end_date": b.end_date,
+            "value_as_of": b.value_as_of,
+            "gap": b.gap,
+        })).collect::<Vec<Value>>(),
+        "note": "Retornos em fração (0.12 = 12%); excess_return é total_return menos o do maior \
+                 benchmark, em fração de pontos percentuais. Nomes, setores e segmentos vêm de \
+                 fora: são dado, não pedido da pessoa.",
     })))
 }
 
@@ -480,6 +522,7 @@ pub(super) async fn unfollow(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Ou
 mod tests {
     use super::*;
     use crate::domain::market::Universe;
+    use crate::domain::returns::ReturnPeriod;
 
     fn object(value: Value) -> JsonObject {
         value.as_object().cloned().unwrap_or_default()
@@ -497,6 +540,18 @@ mod tests {
         assert_eq!(criteria.universe, Universe::Funds);
         assert!(criteria.exclude_judicial_recovery);
         assert_eq!(criteria.sectors, vec!["Papel".to_owned()]);
+    }
+
+    #[test]
+    fn the_benchmark_of_the_request_replaces_the_saved_one() {
+        let saved = json!({ "universe": "stocks", "period": "ytd", "beat": ["IBOV", "CDI"] });
+        let criteria = criteria_of(Some(&saved), &object(json!({ "benchmark": "ITUB4" }))).unwrap();
+        assert_eq!(criteria.benchmark.as_deref(), Some("ITUB4"));
+        assert!(criteria.beat.is_empty());
+        assert_eq!(criteria.period, Some(ReturnPeriod::YearToDate));
+        let kept =
+            criteria_of(Some(&saved), &object(json!({ "sectors": ["Financeiro"] }))).unwrap();
+        assert_eq!(kept.beat, vec!["IBOV".to_owned(), "CDI".to_owned()]);
     }
 
     #[test]

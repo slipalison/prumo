@@ -1909,3 +1909,192 @@ async fn my_answer(f: &Fixture, question: &str) -> Value {
     let page = site(f, "GET", "/api/v1/market/assets/FORT3/answers", None).await;
     find(&page.body["questions"], "question_id", question)["mine"]["answer"].clone()
 }
+
+/// Uma tabela do Rastreador com o retorno no período, por SQL, no pregão de
+/// 30/11/2026 (frações; papéis e números inventados): no ano, BANC4 0,15,
+/// CRED3 0,20 (0,18 pelo preço), POUP3 0,05, FORT3 0,12 (Bens Industriais);
+/// em 12 meses, 0,25, 0,10, 0,40 e 0,30; o NOVO3 estreou depois das duas
+/// datas-base. Índices no ano / 12 meses: IBOV 0,10 / 0,20, CDI 0,13 / 0,14;
+/// os outros, 0,05 / 0,08.
+async fn returns_market(url: &str) {
+    let pool = sqlx::PgPool::connect(url).await.unwrap();
+    sqlx::query(
+        "insert into market_screen (symbol, kind, issuer, isin, name, price, price_date, sessions,
+                                    sector, computed_at)
+         select s, 'stock', left(s, 4), 'BR' || s, n, 10, '2026-11-30', 30, sec, now()
+           from (values ('BANC4', 'BANCO FICTICIO', 'Financeiro'),
+                        ('CRED3', 'CREDITO FICTICIO', 'Financeiro'),
+                        ('POUP3', 'POUPANCA FICTICIA', 'Financeiro'),
+                        ('NOVO3', 'NOVO FICTICIO', 'Financeiro'),
+                        ('FORT3', 'FORTE FICTICIA', 'Bens Industriais')) as v (s, n, sec)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_screen_runs (id, computed_at, session) values (true, now(), '2026-11-30')
+         on conflict (id) do update set computed_at = now(), session = '2026-11-30'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_returns (symbol, isin, period, base_date, end_date, base_price_date,
+                                     base_close, price_date, close, split_factor, dividends,
+                                     price_return, total_return, gaps, computed_at)
+         select s, 'BR' || s, p, b, '2026-11-30', case when t is null then null else bp end,
+                10, case when t is null then null else '2026-11-30'::date end, 11, 1, 0.2, pr, t,
+                case when t is null
+                     then '{\"price_return\": \"listed_after_base_date\",
+                            \"total_return\": \"listed_after_base_date\"}'
+                     else '{}' end::jsonb,
+                now()
+           from (values ('BANC4', 'ytd', 0.12, 0.15), ('CRED3', 'ytd', 0.18, 0.20),
+                        ('POUP3', 'ytd', 0.03, 0.05), ('FORT3', 'ytd', 0.10, 0.12),
+                        ('NOVO3', 'ytd', null, null),
+                        ('BANC4', '12m', 0.20, 0.25), ('CRED3', '12m', 0.08, 0.10),
+                        ('POUP3', '12m', 0.35, 0.40), ('FORT3', '12m', 0.26, 0.30),
+                        ('NOVO3', '12m', null, null)) as v (s, p, pr, t)
+           join (values ('ytd', '2025-12-31'::date, '2025-12-30'::date),
+                        ('12m', '2025-11-30'::date, '2025-11-28'::date)) as w (wp, b, bp)
+             on w.wp = v.p",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into market_benchmark_returns (benchmark, period, base_date, end_date, value_as_of,
+                                               total_return, computed_at)
+         select c, p, b, '2026-11-30', '2026-11-30',
+                case c when 'ibov' then iy when 'cdi' then cy else 0.05 end
+                  * case p when 'ytd' then 1 else 0 end
+                + case c when 'ibov' then it when 'cdi' then ct else 0.08 end
+                  * case p when '12m' then 1 else 0 end,
+                now()
+           from unnest(array['ibov', 'ifix', 'smll', 'idiv', 'ibxx', 'cdi']) as c,
+                (values ('ytd', '2025-12-31'::date), ('12m', '2025-11-30'::date)) as w (p, b),
+                (values (0.10, 0.20, 0.13, 0.14)) as r (iy, it, cy, ct)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+/// O assistente pergunta pelo retorno no período: os bancos acima de um banco
+/// no ano (o exemplo da ferramenta), acima de vários ao mesmo tempo, o
+/// benchmark do pedido no lugar do guardado, a recusa com o motivo e o bloco
+/// de retornos do perfil.
+#[tokio::test]
+async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    returns_market(&db.url).await;
+
+    let banks = ok(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
+                "benchmark": "BANC4", "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    let symbols = |page: &Value| -> Vec<String> {
+        page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["symbol"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(symbols(&banks), vec!["BANC4", "CRED3"], "{banks}");
+    assert_eq!(
+        banks["period"],
+        json!({ "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
+                "end_date": "2026-11-30" })
+    );
+    assert_eq!(banks["benchmarks"][0]["code"], "BANC4");
+    assert_eq!(banks["benchmarks"][0]["label"], "BANCO FICTICIO");
+    assert_eq!(banks["benchmarks"][0]["kind"], "asset");
+    assert_eq!(banks["benchmarks"][0]["total_return"], 0.15);
+    let bank = find(&banks["rows"], "symbol", "BANC4");
+    assert_eq!(bank["is_benchmark"], true);
+    assert_eq!(bank["indicators"]["excess_return"], 0.0);
+    let cred = find(&banks["rows"], "symbol", "CRED3");
+    assert_eq!(cred["indicators"]["total_return"], 0.2);
+    assert_eq!(
+        cred["return_dates"],
+        json!({ "base": "2025-12-30", "end": "2026-11-30" })
+    );
+
+    // Acima do Ibovespa e do CDI em 12 meses (a folga é sobre o maior, 0,20).
+    let both = ok(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "beat": ["IBOV", "CDI"],
+                "ranges": { "excess_return": { "min": 0 } }, "sort": "excess_return",
+                "direction": "desc" }),
+    )
+    .await;
+    assert_eq!(symbols(&both), vec!["POUP3", "FORT3", "BANC4"], "{both}");
+    assert_eq!(both["period"]["code"], "12m");
+    let novo = ok(&f, "screen_assets", json!({ "universe": "stocks" })).await;
+    let novo = find(&novo["rows"], "symbol", "NOVO3");
+    assert_eq!(novo["gaps"]["excess_return"], "listed_after_base_date");
+    assert_eq!(novo["return_dates"], Value::Null);
+
+    // O filtro guardado com beat; o benchmark do pedido fica no lugar dele.
+    let saved = site(
+        &f,
+        "POST",
+        "/api/v1/market/screens",
+        Some(json!({ "name": "Acima de tudo", "criteria": {
+            "universe": "stocks", "beat": ["IBOV", "CDI"],
+            "ranges": { "excess_return": { "min": 0 } } } })),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.text);
+    let over = ok(
+        &f,
+        "screen_assets",
+        json!({ "saved_screen": "Acima de tudo", "benchmark": "CRED3" }),
+    )
+    .await;
+    assert_eq!(over["benchmarks"].as_array().unwrap().len(), 1, "{over}");
+    assert_eq!(over["benchmarks"][0]["code"], "CRED3");
+
+    for (arguments, says) in [
+        (
+            json!({ "universe": "stocks", "benchmark": "XPTO3" }),
+            "XPTO3",
+        ),
+        (
+            json!({ "universe": "stocks", "period": "ytd", "benchmark": "NOVO3" }),
+            "estreou na bolsa depois da data-base",
+        ),
+        (
+            json!({ "universe": "stocks", "benchmark": "IBOV", "beat": ["CDI"] }),
+            "nao os dois",
+        ),
+    ] {
+        let text = refused(&f, "screen_assets", arguments.clone()).await;
+        assert!(text.contains(says), "{arguments}: {text}");
+    }
+
+    // O perfil: os dois períodos, contra o Ibovespa (a classe).
+    let profile = ok(&f, "get_asset_profile", json!({ "symbol": "CRED3" })).await;
+    let ytd = &profile["returns"]["ytd"];
+    assert_eq!(ytd["price_return"], 0.18, "{profile}");
+    assert_eq!(ytd["total_return"], 0.2);
+    assert_eq!(ytd["excess_return"], 0.1);
+    assert_eq!(ytd["base_price_date"], "2025-12-30");
+    assert_eq!(ytd["benchmark"]["code"], "IBOV");
+    assert_eq!(ytd["benchmark"]["total_return"], 0.1);
+    assert_eq!(ytd["gaps"], json!({}));
+    assert_eq!(profile["returns"]["12m"]["excess_return"], -0.1);
+    let novo = ok(&f, "get_asset_profile", json!({ "symbol": "NOVO3" })).await;
+    assert_eq!(
+        novo["returns"]["12m"]["gaps"]["total_return"],
+        "listed_after_base_date"
+    );
+    assert_eq!(novo["returns"]["12m"]["total_return"], Value::Null);
+}
