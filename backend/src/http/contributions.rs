@@ -12,7 +12,7 @@ use serde::Deserialize;
 use super::dto::ContributionDto;
 use super::{ApiQuery, AppState, CurrentUser};
 use crate::domain::portfolio::{PortfolioId, Scope};
-use crate::domain::sorting::{lookup, sorted, Direction, KeyEntry, Order, TextKey};
+use crate::domain::sorting::{lookup, sorted, Direction, KeyEntry, Order, Reading, TextKey};
 use crate::error::ApiResult;
 use crate::store::{Contribution, CONTRIBUTIONS_SHOWN};
 
@@ -41,6 +41,21 @@ const CONTRIBUTION_KEYS: [KeyEntry<ContributionSort>; 3] = [
     ("invested", ContributionSort::Invested, Direction::Desc),
     ("portfolio", ContributionSort::Portfolio, Direction::Asc),
 ];
+
+/// A ordem em que o banco devolve o histórico (`created_at desc, id`): a de
+/// sem `sort`, e a padrão da tela.
+const NEWEST: Order<ContributionSort> = Order {
+    key: ContributionSort::CreatedAt,
+    direction: Direction::Desc,
+};
+
+/// Como ler o histórico: na ordem do banco (sem `sort`, ou pedida por nome),
+/// os 200 saem do SQL; outra ordem lê todos os aportes do escopo e corta
+/// depois de ordenar.
+fn reading(sort: Option<&str>, direction: Option<&str>) -> ApiResult<Reading<ContributionSort>> {
+    let order = super::sorting::requested(sort, direction, |key| lookup(&CONTRIBUTION_KEYS, key))?;
+    Ok(Reading::of(order, NEWEST, CONTRIBUTIONS_SHOWN))
+}
 
 /// Os aportes na ordem pedida; o empate fica na ordem em que vieram (do
 /// mais novo, `created_at desc, id`).
@@ -75,17 +90,9 @@ pub async fn list(
     scope: Scope,
     ApiQuery(query): ApiQuery<ContributionsQuery>,
 ) -> ApiResult<Json<Vec<ContributionDto>>> {
-    let order =
-        super::sorting::requested(query.sort.as_deref(), query.direction.as_deref(), |key| {
-            lookup(&CONTRIBUTION_KEYS, key)
-        })?;
-    let list = match order {
-        None => {
-            state
-                .store
-                .contributions(&scope, Some(CONTRIBUTIONS_SHOWN))
-                .await?
-        }
+    let reading = reading(query.sort.as_deref(), query.direction.as_deref())?;
+    let list = match reading.order {
+        None => state.store.contributions(&scope, reading.limit).await?,
         Some(order) => {
             let names: HashMap<PortfolioId, String> = if order.key == ContributionSort::Portfolio {
                 state
@@ -105,4 +112,31 @@ pub async fn list(
         }
     };
     Ok(Json(list.iter().map(ContributionDto::from).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_first_keeps_the_cap_in_sql() {
+        let cut_in_sql = Reading {
+            limit: Some(CONTRIBUTIONS_SHOWN),
+            order: None,
+        };
+        assert_eq!(reading(None, None), Ok(cut_in_sql));
+        // A ordem padrão da tela, pedida por nome: a mesma lista.
+        assert_eq!(reading(Some("created_at"), None), Ok(cut_in_sql));
+        assert_eq!(reading(Some("created_at"), Some("desc")), Ok(cut_in_sql));
+        // Outra ordem lê todos e corta depois.
+        for (sort, direction) in [
+            ("created_at", Some("asc")),
+            ("invested", None),
+            ("portfolio", Some("desc")),
+        ] {
+            let other = reading(Some(sort), direction).unwrap();
+            assert_eq!(other.limit, None, "{sort}");
+            assert!(other.order.is_some(), "{sort}");
+        }
+    }
 }

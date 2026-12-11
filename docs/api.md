@@ -680,6 +680,12 @@ e [`GET /cash`](#get-apiv1cash). Cada rota lista as próprias chaves.
 
 - **`sort`**: a chave do campo. **`direction`**: `asc` ou `desc`.
 - **Sem `sort`**: a resposta é a de sempre (mesma ordem, mesmo corte).
+- **Custo, nas listas com teto**: pedir por nome a ordem em que a rota já lê
+  não lê mais do que sem `sort` (o teto fica no banco). É a ordem de sem
+  `sort`, da data mais nova; no "A receber" de `GET /income`, `pay_date`
+  `asc`; em `GET /news`, `published_at` `desc`, com o corte contando
+  manchetes. Outra ordem lê o conjunto inteiro do filtro (da pessoa, no
+  período ou alcance pedido) para ordenar antes de cortar.
 - **Sem `direction`**: a primeira direção do tipo da chave: número e data do
   maior (`desc`), texto e lista fixa do começo (`asc`). Exceções escritas na
   rota (a data do "A receber" abre da mais próxima).
@@ -6971,9 +6977,9 @@ ser recusado. Cliente que nunca entrou: `404`.
 {
   "period": "7d", "view": "answers",
   "counts": {
-    "7d":  { "answers": 14, "assets": 3, "accesses": 40, "changes": 2 },
-    "30d": { "answers": 40, "assets": 8, "accesses": 120, "changes": 5 },
-    "all": { "answers": 52, "assets": 9, "accesses": 160, "changes": 7 }
+    "7d":  { "answers": 14, "assets": 3, "batches": 4, "accesses": 40, "changes": 2 },
+    "30d": { "answers": 40, "assets": 8, "batches": 11, "accesses": 120, "changes": 5 },
+    "all": { "answers": 52, "assets": 9, "batches": 14, "accesses": 160, "changes": 7 }
   },
   "batches": [{
     "batch_id": "…", "at": "…", "client_name": "Claude",
@@ -6988,7 +6994,8 @@ ser recusado. Cliente que nunca entrou: `404`.
 
 - Padrão: `period=7d`, `view=answers`. `counts` traz os três períodos de uma vez
   (os chips com contagem). `answers` conta respostas gravadas via MCP; `assets`,
-  os ativos delas; `accesses`, as chamadas de ferramenta (guardadas por
+  os ativos delas; `batches`, os lotes delas (os mesmos de `view=answers` no
+  período, sem o teto de 100: o tamanho inteiro daquela lista); `accesses`, as chamadas de ferramenta (guardadas por
   `access_log_days` dias; as respostas e as ações, para sempre); `changes`, as
   ações de assistente (seguir, deixar de seguir, adicionar, teto).
 - `view=answers`: `batches`, os lotes do assistente do período, do mais novo

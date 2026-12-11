@@ -24,7 +24,7 @@ use crate::domain::income::{
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
 use crate::domain::projection::progress::{Estimated, Received};
-use crate::domain::sorting::{lookup, rank, sorted, Direction, Order, TextKey};
+use crate::domain::sorting::{lookup, rank, sorted, Direction, Order, Reading, TextKey};
 use crate::domain::yoc::asset_yield;
 use crate::error::{ApiError, ApiResult};
 use crate::income::{IncomeService, PortfolioIncome};
@@ -112,6 +112,32 @@ fn income_key(key: &str, upcoming: bool) -> Option<(IncomeSort, Direction)> {
         ("value", IncomeSort::Value, Direction::Desc),
     ];
     lookup(&keys, key)
+}
+
+/// Como `GET /income` lê o banco: em que ordem ([`IncomeFilter::oldest_first`])
+/// e o resto ([`Reading`]): o corte no SQL e a ordem que falta em memória.
+///
+/// Com `sort` no "A receber", o banco devolve do mais próximo (`pay_date,
+/// created_at, id`, o empate da lista); senão, do mais novo (`pay_date desc,
+/// created_at desc, id`, a ordem de sem `sort`). Pedir a data no sentido em
+/// que o banco já devolve (a ordem padrão de cada lista: "Proventos lançados"
+/// e "Próximos pagamentos") é a mesma lista com o `limit` no SQL, sem ler o
+/// livro inteiro.
+fn reading(
+    order: Option<Order<IncomeSort>>,
+    upcoming: bool,
+    limit: i64,
+) -> (bool, Reading<IncomeSort>) {
+    let oldest_first = upcoming && order.is_some();
+    let natural = Order {
+        key: IncomeSort::PayDate,
+        direction: if oldest_first {
+            Direction::Asc
+        } else {
+            Direction::Desc
+        },
+    };
+    (oldest_first, Reading::of(order, natural, limit))
 }
 
 /// Os proventos na ordem pedida; o empate fica na ordem em que vieram.
@@ -683,8 +709,9 @@ pub async fn list(
             income_key(key, upcoming)
         })?;
     let (today, _) = today_and_now();
-    // Com `sort`, o conjunto inteiro do filtro vem na ordem do empate (a de
-    // hoje; no "A receber", do mais próximo) e o corte é depois da ordem.
+    // Com outra ordem, o conjunto inteiro do filtro vem na ordem do empate (a
+    // de hoje; no "A receber", do mais próximo) e o corte é depois da ordem.
+    let (oldest_first, reading) = reading(order, upcoming, limit);
     let filter = IncomeFilter {
         from: query.from,
         to: query.to,
@@ -692,11 +719,11 @@ pub async fn list(
         symbol: None,
         status: query.status,
         today,
-        limit: order.is_none().then_some(limit),
-        oldest_first: order.is_some() && upcoming,
+        limit: reading.limit,
+        oldest_first,
     };
     let mut events = state.store.income_events(&scope, &filter).await?;
-    if let Some(order) = order {
+    if let Some(order) = reading.order {
         events = sorted_events(events, order, today);
         events.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     }
@@ -1096,6 +1123,71 @@ mod tests {
         );
         assert_eq!(income_key("name", false).map(|k| k.1), Some(Direction::Asc));
         assert_eq!(income_key("net", false), None);
+    }
+
+    #[test]
+    fn the_default_order_of_each_list_keeps_the_limit_in_sql() {
+        let at = |direction| {
+            Some(Order {
+                key: IncomeSort::PayDate,
+                direction,
+            })
+        };
+        let cut_in_sql = |limit| Reading {
+            limit: Some(limit),
+            order: None,
+        };
+        // Sem `sort`: do mais novo, com o `limit` no SQL (em qualquer lista).
+        assert_eq!(reading(None, false, 30), (false, cut_in_sql(30)));
+        assert_eq!(reading(None, true, 20), (false, cut_in_sql(20)));
+        // "Proventos lançados" na ordem padrão (data, do mais novo): a mesma
+        // lista, com o `limit` no SQL.
+        assert_eq!(
+            reading(at(Direction::Desc), false, 30),
+            (false, cut_in_sql(30))
+        );
+        // "Próximos pagamentos" na ordem padrão (data, do mais próximo): o
+        // banco já devolve assim.
+        assert_eq!(
+            reading(at(Direction::Asc), true, 20),
+            (true, cut_in_sql(20))
+        );
+        // Outra ordem lê o filtro inteiro, na ordem do empate da lista.
+        assert_eq!(
+            reading(at(Direction::Asc), false, 30),
+            (
+                false,
+                Reading {
+                    limit: None,
+                    order: at(Direction::Asc)
+                }
+            )
+        );
+        assert_eq!(
+            reading(at(Direction::Desc), true, 20),
+            (
+                true,
+                Reading {
+                    limit: None,
+                    order: at(Direction::Desc)
+                }
+            )
+        );
+        let value = Some(Order {
+            key: IncomeSort::Value,
+            direction: Direction::Desc,
+        });
+        assert_eq!(reading(value, false, 30).1.limit, None);
+        assert_eq!(
+            reading(value, true, 20),
+            (
+                true,
+                Reading {
+                    limit: None,
+                    order: value
+                }
+            )
+        );
     }
 
     #[test]
