@@ -28,6 +28,8 @@ import type { Money } from "../../lib/money";
 import { chartGrow } from "../../lib/motion";
 import { formatPoints } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortField, type SortSpec } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { useEntrance } from "../../lib/useEntrance";
 import { peakMonth, projectionReading, projectionSubtitle, projectionTitle } from "./incomeStory";
 import { TermText } from "../../components/TermText";
@@ -320,15 +322,50 @@ function ProjectedBars({ months, conclusion }: Readonly<{ months: ProjectedMonth
   );
 }
 
-function scenarioColumns<T extends { totals: { low: number; base: number; high: number } }>(money: Money): DataColumn<T>[] {
+type Scenarios = { totals: { low: number; base: number; high: number } };
+
+function scenarioColumns<T extends Scenarios>(money: Money): DataColumn<T>[] {
   return [
-    { key: "low", label: "Pessimista", align: "end", cell: (row) => money.brl(row.totals.low) },
-    { key: "base", label: "Base", align: "end", cell: (row) => <strong>{money.brl(row.totals.base)}</strong> },
-    { key: "high", label: "Otimista", align: "end", cell: (row) => money.brl(row.totals.high) },
+    { key: "low", label: "Pessimista", align: "end", sortBy: "low", cell: (row) => money.brl(row.totals.low) },
+    { key: "base", label: "Base", align: "end", sortBy: "base", cell: (row) => <strong>{money.brl(row.totals.base)}</strong> },
+    { key: "high", label: "Otimista", align: "end", sortBy: "high", cell: (row) => money.brl(row.totals.high) },
   ];
 }
 
 const START_LABEL = "Ponto de partida, por mês";
+
+/** Os três cenários, como campos de ordem (os mesmos nas duas tabelas). */
+function scenarioFields<T extends Scenarios>(): SortField<T>[] {
+  return [
+    { key: "low", label: "Pessimista", kind: "number", value: (row) => row.totals.low },
+    { key: "base", label: "Base", kind: "number", value: (row) => row.totals.base },
+    { key: "high", label: "Otimista", kind: "number", value: (row) => row.totals.high },
+  ];
+}
+
+/** Por tipo: o padrão é o que mais rende no cenário base primeiro. */
+const GROUPS_SORT: SortSpec<ProjectedGroup> = {
+  id: "renda.projecao.tipos",
+  defaultIs: { by: "base", dir: "desc" },
+  fields: [
+    { key: "group", label: "Tipo", kind: "text", value: (g) => GROUP_LABEL[g.group] },
+    { key: "driver", label: "Como anda", kind: "text", value: (g) => DRIVER_LABEL[g.driver] },
+    { key: "start", label: START_LABEL, kind: "number", value: (g) => g.monthly_start },
+    ...scenarioFields<ProjectedGroup>(),
+  ],
+};
+
+/** Por ativo: o padrão é o que mais rende no cenário base primeiro. */
+const ASSETS_SORT: SortSpec<ProjectedAsset> = {
+  id: "renda.projecao.ativos",
+  defaultIs: { by: "base", dir: "desc" },
+  fields: [
+    { key: "name", label: "Ativo", kind: "text", value: (a) => a.symbol ?? a.display_name },
+    { key: "group", label: "Tipo", kind: "text", value: (a) => GROUP_LABEL[a.group] },
+    { key: "start", label: START_LABEL, kind: "number", value: (a) => a.monthly_start },
+    ...scenarioFields<ProjectedAsset>(),
+  ],
+};
 
 /** De onde sai a partida de um ativo: os 12 meses da estimativa ou a média do habitual. */
 function basisText(asset: Pick<ProjectedAsset, "basis" | "usual_years">): string {
@@ -373,12 +410,13 @@ function StartCell({ value, hint, money }: Readonly<{ value: number; hint: strin
 /** As colunas da tabela por tipo: a partida diz de onde sai e o que a move. */
 function groupColumns(data: IncomeProjection, money: Money): DataColumn<ProjectedGroup>[] {
   return [
-    { key: "group", label: "Tipo", rowHeader: true, cell: (g) => GROUP_LABEL[g.group] },
-    { key: "driver", label: "Como anda", cell: (g) => DRIVER_LABEL[g.driver] },
+    { key: "group", label: "Tipo", rowHeader: true, sortBy: "group", cell: (g) => GROUP_LABEL[g.group] },
+    { key: "driver", label: "Como anda", sortBy: "driver", cell: (g) => DRIVER_LABEL[g.driver] },
     {
       key: "start",
       label: START_LABEL,
       align: "end",
+      sortBy: "start",
       cell: (g) => (
         <StartCell
           value={g.monthly_start}
@@ -392,18 +430,28 @@ function groupColumns(data: IncomeProjection, money: Money): DataColumn<Projecte
 }
 
 function GroupTable({ data, money }: Readonly<{ data: IncomeProjection; money: Money }>) {
-  return <DataTable caption="Renda projetada por tipo" columns={groupColumns(data, money)} rows={data.groups} rowKey={(g) => g.group} />;
+  const sort = useSort(GROUPS_SORT, { count: data.groups.length });
+  return (
+    <DataTable
+      caption="Renda projetada por tipo"
+      columns={groupColumns(data, money)}
+      rows={sortRows(data.groups, GROUPS_SORT, sort.state)}
+      rowKey={(g) => g.group}
+      sorting={sort}
+    />
+  );
 }
 
 /** As colunas da tabela por ativo: a partida diz a base (com os 12 meses, se ela é a média) e o que a move. */
 function assetColumns(data: IncomeProjection, money: Money): DataColumn<ProjectedAsset>[] {
   return [
-    { key: "asset", label: "Ativo", rowHeader: true, cell: (a) => a.symbol ?? a.display_name },
-    { key: "group", label: "Tipo", cell: (a) => GROUP_LABEL[a.group] },
+    { key: "asset", label: "Ativo", rowHeader: true, sortBy: "name", cell: (a) => a.symbol ?? a.display_name },
+    { key: "group", label: "Tipo", sortBy: "group", cell: (a) => GROUP_LABEL[a.group] },
     {
       key: "start",
       label: START_LABEL,
       align: "end",
+      sortBy: "start",
       cell: (a) => (
         <StartCell
           value={a.monthly_start}
@@ -422,7 +470,16 @@ function assetColumns(data: IncomeProjection, money: Money): DataColumn<Projecte
 }
 
 function AssetTable({ data, money }: Readonly<{ data: IncomeProjection; money: Money }>) {
-  return <DataTable caption="Renda projetada por ativo" columns={assetColumns(data, money)} rows={data.assets} rowKey={(a) => a.asset_id} />;
+  const sort = useSort(ASSETS_SORT, { count: data.assets.length });
+  return (
+    <DataTable
+      caption="Renda projetada por ativo"
+      columns={assetColumns(data, money)}
+      rows={sortRows(data.assets, ASSETS_SORT, sort.state)}
+      rowKey={(a) => a.asset_id}
+      sorting={sort}
+    />
+  );
 }
 
 /** Onde a média do habitual entra: nas ações, no exterior ou nos dois. */

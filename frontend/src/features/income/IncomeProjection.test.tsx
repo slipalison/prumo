@@ -39,7 +39,7 @@ const loaded = (panel: HTMLElement, months = 12) =>
 /** A conta por tipo está à vista: nada a abrir (nada da projeção fica recolhido). */
 function accountInView(panel: HTMLElement) {
   expect(within(panel).queryByText("A conta, por tipo e por ativo")).not.toBeInTheDocument();
-  const types = within(panel).getByRole("table", { name: "Renda projetada por tipo" });
+  const types = within(panel).getByRole("table", { name: /^Renda projetada por tipo/ });
   expect(types.closest("details")).toBeNull();
   return types;
 }
@@ -102,7 +102,7 @@ describe("Renda: renda projetada", () => {
     expect(premises).toHaveTextContent("Focus do Banco Central, pesquisa de 19/11/2026.");
 
     // Por ativo, com a base de cada um.
-    const assets = within(page).getByRole("table", { name: "Renda projetada por ativo" });
+    const assets = within(page).getByRole("table", { name: /^Renda projetada por ativo/ });
     expect(within(assets).getByRole("rowheader", { name: "ACAO3" })).toBeInTheDocument();
     expect(within(assets).getByText(/média de 5 anos \(12 meses: R\$\s60,00\)/)).toBeInTheDocument();
     expect(within(assets).getByText("12 meses; anda com o CDI do Focus")).toBeInTheDocument();
@@ -207,7 +207,7 @@ describe("Renda: renda projetada", () => {
       return { ...p, premises: { ...p.premises, cdi: { ...p.premises.cdi, source: "informed" }, ipca: { ...p.premises.ipca, source: "measured" } } };
     });
     const { panel } = await openProjection();
-    const types = await within(panel).findByRole("table", { name: "Renda projetada por tipo" });
+    const types = await within(panel).findByRole("table", { name: /^Renda projetada por tipo/ });
     expect(within(types).getByText("12 meses; anda com o CDI informado")).toBeInTheDocument();
     expect(within(types).getByText("12 meses; anda com o IPCA medido")).toBeInTheDocument();
   });

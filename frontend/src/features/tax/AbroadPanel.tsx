@@ -1,19 +1,24 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
-import type { AbroadIncome, AbroadRealization, PtaxQuote, TaxAbroad } from "../../api/taxAbroadTypes";
+import type { AbroadIncome, AbroadRealization, AbroadSkipped, PtaxQuote, TaxAbroad } from "../../api/taxAbroadTypes";
 import type { Doubt } from "../../api/taxTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { signedMoney, type Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { abroadFormatters, abroadTitle, hasAbroad, summaryRows, type AbroadFormatters } from "./abroadFields";
 import { ABROAD_NOTICE_TEXT, ABROAD_SKIP_TEXT, INCOME_LABEL } from "./abroadText";
 import { DoubtTip } from "./DoubtTip";
+import { skippedSort } from "./taxSort";
 import { rateText } from "./taxText";
 import { ABROAD_FIRST_YEAR, useTaxAbroad } from "./useTax";
 
@@ -22,6 +27,46 @@ const REALIZATION_LABEL: Record<AbroadRealization["kind"], string> = {
   redemption: "Resgate",
   amortization: "Amortização",
 };
+
+/** A data de uma venda ou de um provento, do mais antigo ao mais recente: a ordem da apuração. */
+const OLDEST_FIRST = ["Mais antigo primeiro", "Mais recente primeiro"] as const;
+
+/** Quanto do imposto pago nos EUA deduz: o retido, até o limite de 15% do bruto. A célula e a ordem usam a mesma conta. */
+const deductible = (l: AbroadIncome) => Math.min(l.foreign_tax, l.credit_limit);
+
+/** As vendas no exterior (`impostos.exterior.vendas`): o padrão é a ordem da apuração, pela data. */
+const REALIZATIONS_SORT: SortSpec<AbroadRealization> = {
+  id: "impostos.exterior.vendas",
+  defaultIs: { by: "date", dir: "asc" },
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (r) => r.symbol },
+    { key: "date", label: "Data", kind: "date", first: "asc", phrases: OLDEST_FIRST, value: (r) => r.date },
+    { key: "quantity", label: "Quantidade", kind: "number", value: (r) => r.quantity },
+    // O negócio em reais não tem valor em dólar: vai para o fim.
+    { key: "foreign", label: "Valor em dólar", kind: "number", value: (r) => (r.currency === "BRL" ? null : r.foreign_proceeds) },
+    { key: "ptax", label: "PTAX", kind: "number", value: (r) => r.ptax?.sell ?? null },
+    { key: "proceeds", label: "Valor em reais", kind: "number", value: (r) => r.proceeds },
+    { key: "cost", label: "Custo em reais", kind: "number", value: (r) => r.cost },
+    { key: "result", label: "Ganho ou perda", kind: "number", value: (r) => r.result },
+  ],
+};
+
+/** Os proventos do exterior (`impostos.exterior.proventos`): o padrão é a data do pagamento, do mais antigo. */
+const INCOMES_SORT: SortSpec<AbroadIncome> = {
+  id: "impostos.exterior.proventos",
+  defaultIs: { by: "pay_date", dir: "asc" },
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (l) => l.symbol },
+    { key: "pay_date", label: "Pagamento", kind: "date", first: "asc", phrases: OLDEST_FIRST, value: (l) => l.pay_date },
+    { key: "gross", label: "Bruto", kind: "number", value: (l) => l.gross },
+    { key: "foreign_tax", label: "Retido nos EUA", kind: "number", value: (l) => l.foreign_tax },
+    { key: "limit", label: "Deduz até (15%)", kind: "number", value: deductible },
+    { key: "ptax", label: "PTAX do dia", kind: "number", value: (l) => l.ptax?.sell ?? null },
+  ],
+};
+
+/** O que ficou fora no exterior (`impostos.exterior.fora`): os mesmos campos do "fora da conta" do Brasil. */
+const ABROAD_SKIPPED_SORT = skippedSort("impostos.exterior.fora", ABROAD_SKIP_TEXT);
 
 /** `5,4372`: a PTAX com quatro casas, como o Banco Central publica. */
 function ptaxText(value: number): string {
@@ -46,6 +91,7 @@ function realizationColumns(fmt: AbroadFormatters, money: Money): DataColumn<Abr
       key: "asset",
       label: "Ativo",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (r) => (
         <span className="tax-asset">
           <AssetIcon symbol={r.symbol} assetClass="intl_stocks" size="sm" />
@@ -53,13 +99,19 @@ function realizationColumns(fmt: AbroadFormatters, money: Money): DataColumn<Abr
         </span>
       ),
     },
-    { key: "date", label: "Data", cell: (r) => `${REALIZATION_LABEL[r.kind]} em ${isoDay(r.date, true)}` },
-    { key: "quantity", label: "Quantidade", align: "end", wideOnly: true, cell: (r) => fmt.quantity(r.quantity, false) },
-    { key: "foreign", label: "Valor em dólar", align: "end", cell: (r) => (r.currency === "BRL" ? "em reais" : fmt.usd(r.foreign_proceeds)) },
-    { key: "ptax", label: "PTAX", cell: (r) => <PtaxCell quote={r.ptax} date={r.date} side="sell" /> },
-    { key: "proceeds", label: "Valor em reais", align: "end", cell: (r) => fmt.brl(r.proceeds) },
-    { key: "cost", label: "Custo em reais", align: "end", cell: (r) => fmt.brl(r.cost) },
-    { key: "result", label: "Ganho ou perda", align: "end", cell: (r) => signedMoney(money, r.result) },
+    { key: "date", label: "Data", sortBy: "date", cell: (r) => `${REALIZATION_LABEL[r.kind]} em ${isoDay(r.date, true)}` },
+    { key: "quantity", label: "Quantidade", align: "end", wideOnly: true, sortBy: "quantity", cell: (r) => fmt.quantity(r.quantity, false) },
+    {
+      key: "foreign",
+      label: "Valor em dólar",
+      align: "end",
+      sortBy: "foreign",
+      cell: (r) => (r.currency === "BRL" ? "em reais" : fmt.usd(r.foreign_proceeds)),
+    },
+    { key: "ptax", label: "PTAX", sortBy: "ptax", cell: (r) => <PtaxCell quote={r.ptax} date={r.date} side="sell" /> },
+    { key: "proceeds", label: "Valor em reais", align: "end", sortBy: "proceeds", cell: (r) => fmt.brl(r.proceeds) },
+    { key: "cost", label: "Custo em reais", align: "end", sortBy: "cost", cell: (r) => fmt.brl(r.cost) },
+    { key: "result", label: "Ganho ou perda", align: "end", sortBy: "result", cell: (r) => signedMoney(money, r.result) },
   ];
 }
 
@@ -69,6 +121,7 @@ function incomeColumns(fmt: AbroadFormatters): DataColumn<AbroadIncome>[] {
       key: "asset",
       label: "Ativo",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (l) => (
         <span className="tax-asset">
           <AssetIcon symbol={l.symbol} assetClass={l.income === "reit_distribution" ? "us_reits" : "intl_stocks"} size="sm" />
@@ -76,11 +129,11 @@ function incomeColumns(fmt: AbroadFormatters): DataColumn<AbroadIncome>[] {
         </span>
       ),
     },
-    { key: "date", label: "Pagamento", cell: (l) => `${INCOME_LABEL[l.income]} em ${isoDay(l.pay_date, true)}` },
-    { key: "gross", label: "Bruto", align: "end", cell: (l) => fmt.brl(l.gross) },
-    { key: "foreign", label: "Retido nos EUA", align: "end", cell: (l) => fmt.brl(l.foreign_tax) },
-    { key: "limit", label: "Deduz até (15%)", align: "end", cell: (l) => fmt.brl(Math.min(l.foreign_tax, l.credit_limit)) },
-    { key: "ptax", label: "PTAX do dia", cell: (l) => <PtaxCell quote={l.ptax} date={l.pay_date} side="both" /> },
+    { key: "date", label: "Pagamento", sortBy: "pay_date", cell: (l) => `${INCOME_LABEL[l.income]} em ${isoDay(l.pay_date, true)}` },
+    { key: "gross", label: "Bruto", align: "end", sortBy: "gross", cell: (l) => fmt.brl(l.gross) },
+    { key: "foreign", label: "Retido nos EUA", align: "end", sortBy: "foreign_tax", cell: (l) => fmt.brl(l.foreign_tax) },
+    { key: "limit", label: "Deduz até (15%)", align: "end", sortBy: "limit", cell: (l) => fmt.brl(deductible(l)) },
+    { key: "ptax", label: "PTAX do dia", sortBy: "ptax", cell: (l) => <PtaxCell quote={l.ptax} date={l.pay_date} side="both" /> },
   ];
 }
 
@@ -166,8 +219,35 @@ export function AbroadPanel({ year }: Readonly<{ year: number }>) {
   );
 }
 
+/** O que ficou fora no exterior, com o motivo de cada item e o "Ordenar por". */
+function AbroadSkippedList({ skipped, money }: Readonly<{ skipped: AbroadSkipped[]; money: Money }>) {
+  const sort = useSort(ABROAD_SKIPPED_SORT, { count: skipped.length });
+  const rows = sortRows(skipped, ABROAD_SKIPPED_SORT, sort.state);
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? ABROAD_SKIPPED_SORT.id : "", orderKey(sort.state));
+  return (
+    <>
+      <SortBar sort={sort} />
+      <ul ref={list} className="tax-facts" aria-label="Não calculado no exterior">
+        {rows.map((s) => {
+          const key = `${s.subject}-${s.reason}-${s.date ?? ""}`;
+          return (
+            <li key={key} data-key={key}>
+              <strong>{s.subject}</strong>
+              {s.date && <> ({isoDay(s.date, true)})</>}: {ABROAD_SKIP_TEXT[s.reason]}
+              {s.amount !== null && <> Valor: {money.brl(s.amount)}.</>}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: AbroadFormatters; money: Money }>) {
   const { year } = report;
+  const realizationSort = useSort(REALIZATIONS_SORT, { count: report.realizations.length });
+  const incomeSort = useSort(INCOMES_SORT, { count: report.incomes.length });
   return (
     <>
       <HowToRead
@@ -200,8 +280,9 @@ function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: A
             <DataTable
               caption={`Vendas no exterior em ${year}`}
               columns={realizationColumns(fmt, money)}
-              rows={report.realizations}
+              rows={sortRows(report.realizations, REALIZATIONS_SORT, realizationSort.state)}
               rowKey={(r) => `${r.symbol}-${r.date}-${r.quantity}`}
+              sorting={realizationSort}
               empty={`Nenhuma venda nos EUA em ${year}.`}
             />
           </Section>
@@ -210,8 +291,9 @@ function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: A
             <DataTable
               caption={`Proventos do exterior em ${year}`}
               columns={incomeColumns(fmt)}
-              rows={report.incomes}
+              rows={sortRows(report.incomes, INCOMES_SORT, incomeSort.state)}
               rowKey={(l) => `${l.symbol}-${l.pay_date}-${l.gross}`}
+              sorting={incomeSort}
               empty={`Nenhum provento dos EUA em ${year}.`}
             />
           </Section>
@@ -226,15 +308,7 @@ function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: A
 
           {report.skipped.length > 0 && (
             <Section title="O que ficou fora no exterior">
-              <ul className="tax-facts" aria-label="Não calculado no exterior">
-                {report.skipped.map((s) => (
-                  <li key={`${s.subject}-${s.reason}-${s.date ?? ""}`}>
-                    <strong>{s.subject}</strong>
-                    {s.date && <> ({isoDay(s.date, true)})</>}: {ABROAD_SKIP_TEXT[s.reason]}
-                    {s.amount !== null && <> Valor: {money.brl(s.amount)}.</>}
-                  </li>
-                ))}
-              </ul>
+              <AbroadSkippedList skipped={report.skipped} money={money} />
             </Section>
           )}
         </>

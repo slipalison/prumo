@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useIncomeEvents, useIncomeSummary } from "../../api/incomeQueries";
-import type { IncomeEvent, IncomeSummary } from "../../api/incomeTypes";
+import type { IncomeEvent, IncomeFilters, IncomeSummary } from "../../api/incomeTypes";
 import type { Portfolio } from "../../api/types";
 import { Delta } from "../../components/Delta";
 import { GlassCard } from "../../components/GlassCard";
@@ -9,12 +9,15 @@ import { IconPlus } from "../../components/icons";
 import { Grid, Page, PageHeader, Panel, StatStrip, type Stat } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { isoMonthLabel } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
 import { shiftMonth } from "../../lib/incomeHistory";
 import { payerKey } from "../../lib/income";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { effectiveOrder, type SortSpec } from "../../lib/sort";
+import { useServerSort, useSort, withCount } from "../../lib/useSort";
 import { yieldText } from "../../lib/yieldOnCost";
 import { AddIncomeSheet } from "./AddIncomeSheet";
 import { PendingEventsCard } from "../incomeAuto/PendingEvents";
@@ -31,9 +34,7 @@ import { TermText } from "../../components/TermText";
 import { INCOME_TERMS } from "./incomeTerms";
 import { FilterChip } from "./FilterChip";
 import { PayerExplorer } from "./PayerExplorer";
-
-/** Quantos proventos lançados a lista mostra. */
-const RECENT = 30;
+import { incomeOrder, LEDGER_LIMIT, LEDGER_SORT, ledgerSubtitle, UPCOMING_LIMIT, UPCOMING_SORT, upcomingSubtitle } from "./incomeListSort";
 
 type IncomeScreenProps = { portfolio: Portfolio };
 
@@ -83,6 +84,27 @@ export function IncomeScreen({ portfolio }: Readonly<IncomeScreenProps>) {
 /** O pagador de um evento, na mesma chave de "Quem pagou". */
 const eventPayerKey = (event: IncomeEvent) => event.asset_id ?? event.symbol ?? event.display_name;
 
+/**
+ * Uma lista de proventos que o servidor ordena e corta (§ 6.5 da spec): a
+ * ordem vai no pedido, a lista anterior fica (um tom abaixo) até a nova
+ * chegar, e a ordem só é lembrada quando ela chega. `filtered`: o filtro por
+ * pagador está ligado; o "Ordenar por" conta as linhas de sem filtro, para não
+ * piscar enquanto a pessoa filtra.
+ */
+function useIncomeList(spec: SortSpec<IncomeEvent>, filters: IncomeFilters, filtered: boolean) {
+  const requested = useSort(spec, { count: 0, server: true });
+  const query = useIncomeEvents({ ...filters, ...incomeOrder(spec, requested.state) });
+  useServerSort(requested, query);
+  // A ordem que falha não tira a lista da tela: no quadro da falha, antes de a ordem voltar, fica a última que chegou.
+  const [last, setLast] = useState(query.data);
+  if (query.data && query.data !== last) setLast(query.data);
+  const data = query.data ?? (requested.pending ? last : undefined);
+  const [count, setCount] = useState(0);
+  if (!filtered && query.data && !query.isPlaceholderData && query.data.length !== count) setCount(query.data.length);
+  const order = effectiveOrder(spec, requested.displayed) ?? spec.defaultIs;
+  return { sort: withCount(requested, count), query, data, order, busy: query.isPlaceholderData };
+}
+
 function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
   const money = useMoney();
   const hasPayers = summary.by_payer.length > 0;
@@ -95,9 +117,12 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
   const chip = payer && <FilterChip label={payer.label} onClear={clear} />;
   const only = (events: IncomeEvent[]) => (selected === null ? events : events.filter((e) => eventPayerKey(e) === selected));
 
-  const recent = useIncomeEvents({ limit: RECENT, ...(payer?.asset_id ? { asset: payer.asset_id } : {}) });
+  // O filtro vai ao servidor (os 20 ou 30 daquele pagador, e não os dele entre os de todos).
+  const asset = payer?.asset_id ? { asset: payer.asset_id } : {};
+  const upcoming = useIncomeList(UPCOMING_SORT, { status: "upcoming", limit: UPCOMING_LIMIT, ...asset }, payer !== null);
+  const upcomingShown = upcoming.data ? only(upcoming.data) : undefined;
+  const recent = useIncomeList(LEDGER_SORT, { limit: LEDGER_LIMIT, ...asset }, payer !== null);
   const recentShown = recent.data ? only(recent.data) : undefined;
-  const upcoming = only(summary.upcoming);
   const estimate = <EstimateCard estimate={summary.estimate} />;
   const goal = summary.goal?.target ?? null;
   const monthly = monthlyTitle(summary.months, summary.today, goal, money);
@@ -118,10 +143,35 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
           <MonthlyBars months={summary.months} today={summary.today} goal={goal} conclusion={monthly} />
         </Panel>
         <div className="income-side">
-          <Panel title="Próximos pagamentos" className="income-upcoming" actions={chip}>
-            <ScrollRegion className="income-scroll" label="Próximos pagamentos, lista com rolagem">
-              <UpcomingList events={upcoming} tag={unusualIncomeTag} {...(payer ? { filteredBy: payer.label } : {})} />
-            </ScrollRegion>
+          <Panel
+            title="Próximos pagamentos"
+            subtitle={upcoming.order && upcomingShown ? upcomingSubtitle(upcoming.order, upcomingShown.length, payer?.label) : undefined}
+            className="income-upcoming"
+            actions={chip}
+          >
+            <SortBar sort={upcoming.sort} />
+            {upcoming.query.isPending && <Skeleton height={56} radius={16} />}
+            {upcoming.query.isError && !upcomingShown && (
+              <p className="field__hint" role="alert">
+                Não consegui carregar os próximos pagamentos agora.{" "}
+                <button type="button" className="link-btn" onClick={() => void upcoming.query.refetch()}>
+                  Tentar de novo
+                </button>
+              </p>
+            )}
+            {upcomingShown && (
+              <div className="income-upcoming__list">
+                <ScrollRegion className="income-scroll" label="Próximos pagamentos, lista com rolagem">
+                  <UpcomingList
+                    events={upcomingShown}
+                    tag={unusualIncomeTag}
+                    sort={upcoming.sort}
+                    busy={upcoming.busy}
+                    {...(payer ? { filteredBy: payer.label } : {})}
+                  />
+                </ScrollRegion>
+              </div>
+            )}
           </Panel>
           <PendingEventsCard />
           {!hasPayers && estimate}
@@ -139,36 +189,29 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
       {/* O livro, aberto: é onde se confere e se apaga o que foi lançado (o botão do topo lança). */}
       <Panel
         title="Proventos lançados"
-        subtitle={ledgerSubtitle(recentShown?.length)}
+        subtitle={recent.order && recentShown ? ledgerSubtitle(recent.order, recentShown.length, payer?.label) : undefined}
         className="income-ledger-panel"
         actions={chip}
       >
         <div className="income-ledger">
-          {recent.isPending && <Skeleton height={56} radius={16} />}
-          {recent.isError && (
+          <SortBar sort={recent.sort} />
+          {recent.query.isPending && <Skeleton height={56} radius={16} />}
+          {recent.query.isError && !recentShown && (
             <p className="field__hint" role="alert">
               Não consegui carregar os proventos agora.{" "}
-              <button type="button" className="link-btn" onClick={() => void recent.refetch()}>
+              <button type="button" className="link-btn" onClick={() => void recent.query.refetch()}>
                 Tentar de novo
               </button>
             </p>
           )}
-          {recentShown && <EventList events={recentShown} {...(payer ? { filteredBy: payer.label } : {})} />}
+          {recentShown && (
+            <EventList events={recentShown} sort={recent.sort} busy={recent.busy} {...(payer ? { filteredBy: payer.label } : {})} />
+          )}
         </div>
       </Panel>
     </>
   );
 }
-
-/** O que a lista de lançados mostra: os mais recentes, até `RECENT`. */
-function ledgerSubtitle(count: number | undefined): string | undefined {
-  if (count === undefined || count === 0) return undefined;
-  if (count >= RECENT) return `Os ${RECENT} mais recentes, do mais novo para o mais velho`;
-  return `${count} ${plural(count, ["provento", "proventos"])}, do mais novo para o mais velho`;
-}
-
-/** Quantos pagamentos a receber a lista traz: o servidor manda até 20. */
-const UPCOMING_LIMIT = 20;
 
 /**
  * O recebido de 12 meses: o fato (em dourado), com o `Delta` contra os 12

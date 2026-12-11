@@ -4,6 +4,8 @@ import { useToast } from "../../components/toastContext";
 import { formatBRL } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortSpec } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { CopyButton } from "../../components/CopyButton";
 import { DoubtTip } from "./DoubtTip";
 import { irpfLabel, monthName } from "./taxText";
@@ -39,6 +41,22 @@ function rowsOf(lines: IrpfIncome[], exclusive: boolean): IncomeRow[] {
   });
 }
 
+/**
+ * Os rendimentos por fonte pagadora (`impostos.rendimentos`). Os isentos vêm
+ * antes dos exclusivos, sempre: a ordem vale dentro de cada grupo. O padrão é
+ * a ordem dos códigos, a da Receita.
+ */
+const INCOME_SORT: SortSpec<IncomeRow> = {
+  id: "impostos.rendimentos",
+  defaultLabel: "pela ordem dos códigos da Receita",
+  fields: [
+    { key: "code", label: "Ficha", kind: "text", value: ({ line }) => line.code },
+    // O lucro das próprias vendas não tem fonte pagadora: vai para o fim.
+    { key: "payer", label: "Fonte pagadora", kind: "text", value: ({ payer }) => payer?.name ?? null },
+    { key: "value", label: "Valor", kind: "number", value: ({ line, payer }) => (payer ?? line).net },
+  ],
+};
+
 const rowName = (row: IncomeRow) => (row.payer ? (row.payer.name ?? row.payer.symbols.join(", ")) : `código ${row.line.code}`);
 
 type IncomeReportProps = { exempt: IrpfIncome[]; exclusive: IrpfIncome[]; doubts: Doubt[] };
@@ -50,6 +68,7 @@ function incomeColumns(money: Money, onCopy: (text: string, done: string) => Pro
       key: "sheet",
       label: "Ficha",
       rowHeader: true,
+      sortBy: "code",
       cell: ({ line, payer }) => (
         <>
           <span className="tax-code">
@@ -63,6 +82,7 @@ function incomeColumns(money: Money, onCopy: (text: string, done: string) => Pro
     {
       key: "payer",
       label: "Fonte pagadora",
+      sortBy: "payer",
       cell: ({ payer }) =>
         payer ? (
           <>
@@ -86,6 +106,7 @@ function incomeColumns(money: Money, onCopy: (text: string, done: string) => Pro
       key: "value",
       label: "Valor",
       align: "end",
+      sortBy: "value",
       cell: ({ line, payer, exclusive: isExclusive }) => {
         const amount = payer ?? line;
         return isExclusive ? (
@@ -122,7 +143,12 @@ function incomeColumns(money: Money, onCopy: (text: string, done: string) => Pro
 export function IncomeReport({ exempt, exclusive, doubts }: Readonly<IncomeReportProps>) {
   const money = useMoney();
   const toast = useToast();
-  const rows = [...rowsOf(exempt, false), ...rowsOf(exclusive, true)];
+  // O relatório que se copia segue a ordem da Receita; a tabela, a ordem escolhida, dentro de cada grupo.
+  const exemptRows = rowsOf(exempt, false);
+  const exclusiveRows = rowsOf(exclusive, true);
+  const rows = [...exemptRows, ...exclusiveRows];
+  const sort = useSort(INCOME_SORT, { count: rows.length });
+  const shown = [...sortRows(exemptRows, INCOME_SORT, sort.state), ...sortRows(exclusiveRows, INCOME_SORT, sort.state)];
 
   const copy = async (text: string, done: string): Promise<boolean> => {
     try {
@@ -154,7 +180,8 @@ export function IncomeReport({ exempt, exclusive, doubts }: Readonly<IncomeRepor
       <DataTable
         caption="Rendimentos por fonte pagadora"
         columns={incomeColumns(money, copy)}
-        rows={rows}
+        rows={shown}
+        sorting={sort}
         rowKey={({ line, payer }) => `${line.group}-${line.code}-${payer ? (payer.cnpj ?? payer.symbols.join(",")) : "own"}`}
         empty="Nenhum rendimento neste ano."
       />

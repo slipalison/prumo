@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cashKeys } from "./cashQueries";
 import { incomeApi } from "./income";
 import { objectivesKeys } from "./objectives";
@@ -16,8 +16,13 @@ export function useIncomeSummary() {
   return useQuery({ queryKey: incomeKeys.summary, queryFn: incomeApi.summary });
 }
 
+/**
+ * Os proventos, filtrados, ordenados e cortados no servidor. Trocar a ordem ou
+ * o filtro pede de novo sem piscar para vazio: a lista anterior fica (um tom
+ * abaixo) até a nova chegar.
+ */
 export function useIncomeEvents(filters: IncomeFilters = {}) {
-  return useQuery({ queryKey: incomeKeys.events(filters), queryFn: () => incomeApi.events(filters) });
+  return useQuery({ queryKey: incomeKeys.events(filters), queryFn: () => incomeApi.events(filters), placeholderData: keepPreviousData });
 }
 
 /** Yield on cost de cada ativo e da carteira (a folha do ativo lê o dela daqui). */

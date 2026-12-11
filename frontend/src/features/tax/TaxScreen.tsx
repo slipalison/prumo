@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
-import type { TaxMonths, TaxpayerRef } from "../../api/taxTypes";
+import type { TaxMonth, TaxMonths, TaxpayerRef } from "../../api/taxTypes";
 import { StatusPill } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { IconAlert } from "../../components/icons";
@@ -8,8 +8,10 @@ import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
+import { useSort } from "../../lib/useSort";
 import { HowToReadToggle } from "../../components/HowToRead";
 import { Term } from "../../components/Term";
 import { AbroadNote, AbroadPanel } from "./AbroadPanel";
@@ -22,6 +24,7 @@ import { MonthDetails, MonthsPanel } from "./MonthsPanel";
 import { PendingTransfersPanel } from "./PendingTransfersPanel";
 import { usePortfolioScope } from "../../app/portfolioScope";
 import { SkippedPanel } from "./SkippedPanel";
+import { APURACAO_SORT, detailPools } from "./taxSort";
 import { darfAnswer, declarationYear, detailsSubtitle, openDarfs, type DarfAnswer, type YearMonthRef } from "./taxStory";
 import { DISCLAIMER, DISCLAIMER_MORE, periodName } from "./taxText";
 import { useCarryforward, useIrpf, useTaxMonths, useTaxMonthsOf } from "./useTax";
@@ -212,16 +215,27 @@ export function TaxScreen() {
         carry.data && <CarryforwardPanel carry={carry.data} />
       )}
 
-      {active.length > 0 && (
-        <Panel compact title="Como cada mês foi apurado" subtitle={detailsSubtitle(active.length)}>
-          <div className="tax-details">
-            {active.map((month) => (
-              <MonthDetails key={month.month} month={month} />
-            ))}
-          </div>
-        </Panel>
-      )}
+      {active.length > 0 && <MonthDetailsPanel months={active} />}
     </TaxPage>
+  );
+}
+
+/**
+ * "Como cada mês foi apurado": a conta de cada mês com movimento, e uma ordem
+ * só para as tabelas de todos eles, com o "Ordenar por" no alto do painel. Há
+ * o que ordenar quando algum mês tem dois grupos ou mais.
+ */
+function MonthDetailsPanel({ months }: Readonly<{ months: TaxMonth[] }>) {
+  const sort = useSort(APURACAO_SORT, { count: Math.max(0, ...months.map((month) => detailPools(month).length)) });
+  return (
+    <Panel compact title="Como cada mês foi apurado" subtitle={detailsSubtitle(months.length)}>
+      <SortBar sort={sort} />
+      <div className="tax-details">
+        {months.map((month) => (
+          <MonthDetails key={month.month} month={month} sort={sort} />
+        ))}
+      </div>
+    </Panel>
   );
 }
 

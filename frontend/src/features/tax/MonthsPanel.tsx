@@ -10,9 +10,12 @@ import { MoneyInput } from "../../components/MoneyInput";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortSpec } from "../../lib/sort";
+import { useSort, useStableOrder, type SortControl } from "../../lib/useSort";
 import { DoubtTip } from "./DoubtTip";
 import { LateChargeSheet } from "./LateChargeSheet";
 import { isoDay } from "../../lib/dates";
+import { APURACAO_SORT, detailPools } from "./taxSort";
 import { monthName, POOL_LABEL, rateText, SHORT_INSTRUMENT } from "./taxText";
 import { useDarfPaid, useInformedWithholding } from "./useTax";
 
@@ -33,6 +36,43 @@ const isQuiet = (month: TaxMonth) =>
   monthTax(month) === 0 &&
   month.darfs.every((d) => !d.payable && d.pending_after <= 0) &&
   !month.pools.some(hasLoss);
+
+/** O DARF de um pago está pago? Em atraso é o que está a pagar e venceu (datas ISO comparam como texto). */
+const darfPaid = (darf: Darf) => darf.paid !== null;
+const darfOverdue = (darf: Darf, today: string) => !darfPaid(darf) && darf.due_date < today;
+
+/** A soma dos DARFs a pagar do mês, ou nada sem DARF (o "–" da coluna). */
+function darfAmount(month: TaxMonth): number | null {
+  const payable = month.darfs.filter((d) => d.payable);
+  return payable.length === 0 ? null : payable.reduce((sum, d) => sum + d.amount, 0);
+}
+
+/** A situação do mês, pelo DARF que mais pede atenção: em atraso, a pagar, pago. Sem DARF, nada. */
+function darfStatus(month: TaxMonth, today: string): "overdue" | "payable" | "paid" | null {
+  const payable = month.darfs.filter((d) => d.payable);
+  if (payable.length === 0) return null;
+  if (payable.some((d) => darfOverdue(d, today))) return "overdue";
+  return payable.some((d) => !darfPaid(d)) ? "payable" : "paid";
+}
+
+/** Zero conta como sem dado na ordem, igual ao "–" da célula. */
+const orNull = (value: number) => (value === 0 ? null : value);
+
+/** Os meses do ano (`impostos.meses`): o padrão é de janeiro a dezembro. `today` decide o que está em atraso. */
+function monthsSort(today: string): SortSpec<TaxMonth> {
+  return {
+    id: "impostos.meses",
+    defaultIs: { by: "month", dir: "asc" },
+    fields: [
+      { key: "month", label: "Mês", kind: "ordinal", phrases: ["De janeiro a dezembro", "De dezembro a janeiro"], value: (month) => month.month },
+      { key: "sales", label: "Vendas de ações", kind: "number", value: (month) => orNull(stockSales(month)) },
+      { key: "tax", label: "Imposto do mês", kind: "number", value: (month) => orNull(monthTax(month)) },
+      { key: "darf", label: "DARF", kind: "number", value: darfAmount },
+      { key: "loss", label: "Prejuízo a compensar", kind: "number", value: (month) => orNull(month.pools.reduce((sum, p) => sum + p.loss_after, 0)) },
+      { key: "status", label: "Situação", kind: "status", rank: ["overdue", "payable", "paid"], value: (month) => darfStatus(month, today) },
+    ],
+  };
+}
 
 /** Zero é traço: o número que não existe não ocupa a vista. */
 function Amount({ value }: Readonly<{ value: number }>) {
@@ -71,19 +111,21 @@ function monthColumns(today: string, anchor: string): DataColumn<TaxMonth>[] {
       key: "month",
       label: "Mês",
       rowHeader: true,
+      sortBy: "month",
       cell: (month) => (
         <span id={monthAnchor(anchor, month.month)} className="tax-month-name" tabIndex={-1}>
           {monthName(month.month)}
         </span>
       ),
     },
-    { key: "sales", label: "Vendas de ações", align: "end", cell: (month) => <Amount value={stockSales(month)} /> },
-    { key: "tax", label: "Imposto do mês", align: "end", cell: (month) => <Amount value={monthTax(month)} /> },
-    { key: "darf", label: "DARF", cell: (month) => <DarfCell month={month} /> },
-    { key: "loss", label: "Prejuízo a compensar", cell: (month) => <LossCell month={month} /> },
+    { key: "sales", label: "Vendas de ações", align: "end", sortBy: "sales", cell: (month) => <Amount value={stockSales(month)} /> },
+    { key: "tax", label: "Imposto do mês", align: "end", sortBy: "tax", cell: (month) => <Amount value={monthTax(month)} /> },
+    { key: "darf", label: "DARF", sortBy: "darf", cell: (month) => <DarfCell month={month} /> },
+    { key: "loss", label: "Prejuízo a compensar", sortBy: "loss", cell: (month) => <LossCell month={month} /> },
     {
       key: "status",
       label: "Situação",
+      sortBy: "status",
       cell: (month) =>
         month.darfs
           .filter((d) => d.payable)
@@ -117,6 +159,11 @@ export function MonthsPanel({ data, target = null }: Readonly<{ data: TaxMonths;
   }, [anchor, target, data.year]);
   const pendingDarf = (data.closing.pending_darf.exchange_net_gain ?? 0) + (data.closing.pending_darf.capital_gain ?? 0);
   const opening = (data.months[0]?.pools ?? []).filter((p) => p.loss_before > 0);
+  const spec = monthsSort(data.today);
+  const sort = useSort(spec, { count: data.months.length });
+  // "Marcar como pago" não tira o mês do lugar (a linha não foge do ponteiro): a ordem se refaz
+  // num gesto ou em outro ano (o ano entra na chave). O mês alvo também fica onde a ordem o põe.
+  const rows = useStableOrder(data.months, (month) => `${month.year}-${month.month}`, spec, sort.state);
 
   return (
     <Panel
@@ -128,8 +175,9 @@ export function MonthsPanel({ data, target = null }: Readonly<{ data: TaxMonths;
         key={data.year}
         caption={`DARF por mês em ${data.year}`}
         columns={monthColumns(data.today, anchor)}
-        rows={data.months}
+        rows={rows}
         rowKey={(month) => String(month.month)}
+        sorting={sort}
         rowClassName={(month) => cx(isQuiet(month) && "tax-row--quiet", month.month === target && "tax-row--target") || undefined}
         className="tax-months"
       />
@@ -245,23 +293,27 @@ export function BalanceText({ balance, empty }: Readonly<{ balance: Balance; emp
   return <>{parts.map(([pool, value]) => `${POOL_LABEL[pool]} ${money.brl(value)}`).join(" · ")}</>;
 }
 
-/** A conta de um mês: vendas, grupos com a compensação, cripto e as dúvidas que tocam o número. */
-export function MonthDetails({ month }: Readonly<{ month: TaxMonth }>) {
+/**
+ * A conta de um mês: vendas, grupos com a compensação, cripto e as dúvidas que
+ * tocam o número. `sort` é a ordem que as tabelas de todos os meses dividem (o
+ * "Ordenar por" fica no alto do painel, e o cabeçalho de qualquer mês a muda).
+ */
+export function MonthDetails({ month, sort }: Readonly<{ month: TaxMonth; sort: SortControl<PoolResult> }>) {
   const money = useMoney();
   const name = monthName(month.month);
-  const pools = month.pools.filter((p) => p.result !== 0 || p.loss_before !== 0);
+  const pools = sortRows(detailPools(month), APURACAO_SORT, sort.state);
   const sales = month.sales.filter((s) => s.common_sales > 0 || s.day_trade_sales > 0);
   const exempt = month.exemptions.find((e) => e.id === "stock_sales");
 
-  const columns: DataColumn<(typeof pools)[number]>[] = [
-    { key: "pool", label: "Grupo", rowHeader: true, cell: (p) => POOL_LABEL[p.pool] },
-    { key: "result", label: "Resultado", align: "end", cell: (p) => money.brl(p.result) },
-    { key: "before", label: "Prejuízo antes", align: "end", cell: (p) => money.brl(p.loss_before) },
-    { key: "used", label: "Compensado", align: "end", cell: (p) => money.brl(p.loss_used) },
-    { key: "base", label: "Base", align: "end", cell: (p) => money.brl(p.base) },
-    { key: "rate", label: "Alíquota", align: "end", cell: (p) => rateText(p.rate) },
-    { key: "tax", label: "Imposto", align: "end", cell: (p) => money.brl(p.tax) },
-    { key: "after", label: "Prejuízo que fica", align: "end", cell: (p) => money.brl(p.loss_after) },
+  const columns: DataColumn<PoolResult>[] = [
+    { key: "pool", label: "Grupo", rowHeader: true, sortBy: "pool", cell: (p) => POOL_LABEL[p.pool] },
+    { key: "result", label: "Resultado", align: "end", sortBy: "result", cell: (p) => money.brl(p.result) },
+    { key: "before", label: "Prejuízo antes", align: "end", sortBy: "loss_before", cell: (p) => money.brl(p.loss_before) },
+    { key: "used", label: "Compensado", align: "end", sortBy: "loss_used", cell: (p) => money.brl(p.loss_used) },
+    { key: "base", label: "Base", align: "end", sortBy: "base", cell: (p) => money.brl(p.base) },
+    { key: "rate", label: "Alíquota", align: "end", sortBy: "rate", cell: (p) => rateText(p.rate) },
+    { key: "tax", label: "Imposto", align: "end", sortBy: "tax", cell: (p) => money.brl(p.tax) },
+    { key: "after", label: "Prejuízo que fica", align: "end", sortBy: "loss_after", cell: (p) => money.brl(p.loss_after) },
   ];
 
   return (
@@ -280,7 +332,7 @@ export function MonthDetails({ month }: Readonly<{ month: TaxMonth }>) {
       )}
       {pools.length > 0 && (
         <section aria-label={`Apuração de ${name}`}>
-          <DataTable caption={`Apuração de ${name}`} columns={columns} rows={pools} rowKey={(p) => p.pool} />
+          <DataTable caption={`Apuração de ${name}`} columns={columns} rows={pools} rowKey={(p) => p.pool} sorting={sort} sortBar={false} />
         </section>
       )}
       <CryptoLine gain={month.capital_gain} name={name} />
