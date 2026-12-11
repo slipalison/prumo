@@ -1036,3 +1036,86 @@ describe("textos da importação", () => {
     expect(reasonText("novo", "do servidor")).toBe("do servidor");
   });
 });
+
+describe("Importar da B3: ordenar a prévia", () => {
+  const NAMES = ["BOVV11", "PETR4", "Tesouro Direto"];
+  /** Os ativos na ordem da tabela (o cabeçalho da linha leva o código e o nome). */
+  const order = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole("rowheader")
+      .map((th) => NAMES.find((name) => th.textContent?.startsWith(name)));
+
+  async function openPreview() {
+    server.use(http.post(PREVIEW_URL, () => HttpResponse.json(preview())));
+    const rendered = await openImport();
+    await rendered.user.upload(fileInput(), xlsx("negociacao.xlsx"));
+    await rendered.user.click(screen.getByRole("button", { name: "Ler planilhas" }));
+    const summary = await screen.findByRole("region", { name: "O que entraria" });
+    const table = within(summary).getByRole("table", { name: /^Agrupado por ativo/ });
+    return { ...rendered, summary, table };
+  }
+
+  it("O que entraria abre na ordem da prévia e ordena por Compras e Situação; o detalhe aberto vai junto da linha", async () => {
+    const { user, summary, table } = await openPreview();
+    expect(order(table)).toEqual(["BOVV11", "PETR4", "Tesouro Direto"]);
+    const pick = within(summary).getByRole("combobox", { name: "Ordenar por" });
+    expect(pick).toHaveValue("");
+    expect(within(pick).getAllByRole("option")[0]).toHaveTextContent("Padrão: na ordem da prévia");
+
+    await user.click(screen.getByRole("button", { name: "Ver 5 linhas de PETR4" }));
+    await user.click(within(table).getByRole("button", { name: "Compras" }));
+    // Do maior para o menor; o título sem compra fica no fim.
+    expect(order(table)).toEqual(["PETR4", "BOVV11", "Tesouro Direto"]);
+    expect(within(table).getByRole("columnheader", { name: "Compras" })).toHaveAttribute("aria-sort", "descending");
+    const petrRow = within(table).getByRole("row", { name: /^PETR4/ });
+    expect(petrRow.nextElementSibling).toContainElement(within(table).getByRole("list", { name: "Linhas de PETR4" }));
+
+    await user.click(within(table).getByRole("button", { name: "Situação" }));
+    // Entra na carteira primeiro (BOVV11 e o título), depois o que já está (PETR4).
+    expect(order(table)).toEqual(["BOVV11", "Tesouro Direto", "PETR4"]);
+    expect(window.localStorage.getItem("prumo.sort.v1.importar.ativos")).toBe('{"by":"action","dir":"asc"}');
+
+    await user.selectOptions(within(summary).getByRole("combobox", { name: "Ordenar por" }), "Padrão: na ordem da prévia");
+    expect(order(table)).toEqual(["BOVV11", "PETR4", "Tesouro Direto"]);
+    expect(window.localStorage.getItem("prumo.sort.v1.importar.ativos")).toBeNull();
+  });
+
+  it("trocar a classe no seletor não move a linha; escolher a ordem de novo reordena", async () => {
+    const { user, table } = await openPreview();
+    // O ⓘ da classe continua no cabeçalho, ao lado do botão que ordena.
+    expect(within(table).getByRole("button", { name: "Sobre a classe dos ativos novos" })).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Classe" }));
+    expect(order(table)).toEqual(["PETR4", "BOVV11", "Tesouro Direto"]);
+
+    await user.selectOptions(within(table).getByLabelText("Classe de BOVV11"), "crypto");
+    expect(order(table)).toEqual(["PETR4", "BOVV11", "Tesouro Direto"]);
+
+    await user.click(within(table).getByRole("button", { name: "Classe" }));
+    expect(order(table)).toEqual(["Tesouro Direto", "BOVV11", "PETR4"]);
+  });
+
+  it("Linhas que não entendi ordenam pelo motivo e pelo texto; com o olho fechado, o texto não ordena", async () => {
+    const { user } = await openPreview();
+    const panel = screen.getByRole("region", { name: /Linhas que não entendi/ });
+    const lines = () => within(panel).getAllByRole("listitem").map((li) => li.textContent?.match(/linha (\d+)/)?.[1]);
+    expect(lines()).toEqual(["6", "9"]);
+    const pick = within(panel).getByRole("combobox", { name: "Ordenar por" });
+    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["Padrão: por arquivo e linha", "Motivo", "Texto da linha"]);
+
+    // "mercado que o Prumo…" vem antes de "motivo do servidor".
+    await user.selectOptions(pick, "Motivo");
+    expect(lines()).toEqual(["6", "9"]);
+    await user.click(within(panel).getByRole("button", { name: "Sentido: De A a Z" }));
+    expect(lines()).toEqual(["9", "6"]);
+
+    await user.selectOptions(pick, "Texto da linha");
+    expect(lines()).toEqual(["6", "9"]);
+    await user.click(within(panel).getByRole("button", { name: "Sentido: De A a Z" }));
+    expect(lines()).toEqual(["9", "6"]);
+
+    // Olho fechado: o texto some e deixa de ordenar (as linhas voltam à ordem do arquivo).
+    await user.click(screen.getByRole("button", { name: "Ocultar valores" }));
+    expect(lines()).toEqual(["6", "9"]);
+    for (const option of within(pick).getAllByRole("option")) expect(option.textContent).not.toMatch(/Opção de Compra/);
+  });
+});

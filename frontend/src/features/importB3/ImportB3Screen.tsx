@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent } from "react";
+import { useId, useRef, useState, type ChangeEvent } from "react";
 import { useB3Commit, useB3Preview } from "../../api/b3Import";
 import type {
   B3AssetDecision,
@@ -14,6 +14,7 @@ import type {
   B3PreviewInstitution,
   B3PreviewResponse,
   B3ReplacedEntry,
+  B3UnrecognizedRow,
 } from "../../api/b3ImportTypes";
 import { b3InstitutionsKeys } from "../../api/b3Institutions";
 import { usePortfolioName, usePortfolioScope } from "../../app/portfolioScope";
@@ -27,12 +28,17 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
 import { QuantityInput } from "../../components/QuantityInput";
 import { RowsSkeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
+import { SortHeader } from "../../components/SortHeader";
 import { useToast } from "../../components/toastContext";
 import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { signedQuantity } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { ariaSortFor, useSort, useStableOrder } from "../../lib/useSort";
 import {
   ACTION_LABEL,
   CLASS_BASIS_HINT,
@@ -405,7 +411,6 @@ function PreviewResult({
   onRefresh,
   onImport,
 }: Readonly<PreviewProps>) {
-  const money = useMoney();
   const { summary } = preview;
   const plans = plansOf(preview);
   const several = plans.length > 1;
@@ -513,22 +518,7 @@ function PreviewResult({
 
       {(preview.unrecognized.length > 0 || preview.ignored.length > 0) && (
         <Grid cols={2} alignStart>
-          {preview.unrecognized.length > 0 && (
-            <Panel
-              title={`Linhas que não entendi (${preview.unrecognized.length})`}
-              info="Estas linhas não entram. Se importarem para você, lance à mão na Carteira."
-              infoLabel="Sobre as linhas que não entendi"
-            >
-              <ul className="import-list">
-                {preview.unrecognized.map((row) => (
-                  <li key={`${row.file}-${row.sheet}-${row.line}`}>
-                    {preview.files[row.file]?.name ?? "arquivo"} · linha {row.line}: {reasonText(row.reason_code, row.reason)}
-                    <span className="import-list__text">{money.hidden ? "Conteúdo da linha oculto." : row.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          )}
+          {preview.unrecognized.length > 0 && <UnrecognizedPanel rows={preview.unrecognized} files={preview.files} />}
 
           {preview.ignored.length > 0 && (
             <Panel title="Linhas deixadas de fora de propósito">
@@ -544,6 +534,45 @@ function PreviewResult({
         </Grid>
       )}
     </>
+  );
+}
+
+/**
+ * As linhas que o Prumo não entendeu, por arquivo e linha (a ordem padrão) ou
+ * pelo motivo e pelo texto. Com o olho fechado, o texto da linha não aparece
+ * e não ordena.
+ */
+function UnrecognizedPanel({ rows, files }: Readonly<{ rows: B3UnrecognizedRow[]; files: B3FileReport[] }>) {
+  const money = useMoney();
+  const spec: SortSpec<B3UnrecognizedRow> = {
+    id: "importar.nao-entendi",
+    defaultLabel: "por arquivo e linha",
+    fields: [
+      { key: "reason", label: "Motivo", kind: "text", value: (row) => reasonText(row.reason_code, row.reason) },
+      { key: "text", label: "Texto da linha", kind: "text", value: (row) => (money.hidden ? null : row.text) },
+    ],
+  };
+  const sort = useSort(spec, { count: rows.length });
+  const keyOf = (row: B3UnrecognizedRow) => `${row.file}-${row.sheet}-${row.line}`;
+  const shown = sortRows(rows, spec, sort.state);
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${shown.map(keyOf).join(",")}`);
+  return (
+    <Panel
+      title={`Linhas que não entendi (${rows.length})`}
+      info="Estas linhas não entram. Se importarem para você, lance à mão na Carteira."
+      infoLabel="Sobre as linhas que não entendi"
+    >
+      <SortBar sort={sort} />
+      <ul ref={list} className="import-list">
+        {shown.map((row) => (
+          <li key={keyOf(row)} data-key={keyOf(row)}>
+            {files[row.file]?.name ?? "arquivo"} · linha {row.line}: {reasonText(row.reason_code, row.reason)}
+            <span className="import-list__text">{money.hidden ? "Conteúdo da linha oculto." : row.text}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -685,56 +714,110 @@ function PlansByPortfolio({ plans }: Readonly<{ plans: B3PortfolioPlan[] }>) {
   );
 }
 
+/** A classe que vale para o ativo: a escolhida agora, a da carteira ou a sugerida. */
+const classOf = (asset: B3AssetGroup, plan: B3AssetPlan | undefined, decision: B3AssetDecision | undefined) =>
+  decision?.asset_class ?? plan?.asset_class ?? asset.suggested_class;
+
+/** Quantas linhas do extrato o ativo junta: negócios, eventos e proventos. */
+const linesOf = (asset: B3AssetGroup) => asset.trades.length + asset.events.length + asset.income.length;
+
+/**
+ * A ordem da tabela "O que entraria": o padrão é a da prévia. Os campos leem a
+ * decisão de agora (a classe escolhida), mas trocar a classe no `<select>` não
+ * move a linha: a ordem só muda quando a pessoa a escolhe de novo.
+ */
+function assetsSort(planOf: (key: string) => B3AssetPlan | undefined, decisions: DecisionMap): SortSpec<B3AssetGroup> {
+  return {
+    id: "importar.ativos",
+    defaultLabel: "na ordem da prévia",
+    fields: [
+      { key: "key", label: "Ativo", kind: "text", value: titleOf },
+      {
+        key: "class",
+        label: "Classe",
+        kind: "ordinal",
+        value: (asset) => classOf(asset, planOf(asset.key), decisions[asset.key]),
+        rank: ASSET_CLASSES,
+        phrases: ["Na ordem das classes", "Na ordem inversa das classes"],
+      },
+      {
+        key: "action",
+        label: "Situação",
+        kind: "status",
+        value: (asset) => planOf(asset.key)?.action,
+        rank: ["create", "update", "skip", "nothing"],
+        phrases: ["Entra na carteira primeiro", "Nada novo primeiro"],
+      },
+      { key: "bought", label: "Compras", kind: "number", value: (asset) => (asset.totals.bought_quantity > 0 ? asset.totals.bought_quantity : null) },
+      { key: "sold", label: "Vendas", kind: "number", value: (asset) => (asset.totals.sold_quantity > 0 ? asset.totals.sold_quantity : null) },
+      { key: "net", label: "Saldo dos negócios", kind: "number", value: (asset) => (asset.trades.length > 0 ? asset.totals.net_quantity : null) },
+      { key: "income", label: "Proventos recebidos", kind: "number", value: (asset) => (asset.totals.income_received > 0 ? asset.totals.income_received : null) },
+      { key: "lines", label: "Linhas", kind: "number", value: linesOf },
+    ],
+  };
+}
+
 function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<TableProps>) {
   const [open, setOpen] = useState<string | null>(null);
+  const spec = assetsSort(planOf, decisions);
+  const sort = useSort(spec, { count: assets.length });
+  const rows = useStableOrder(assets, (asset) => asset.key, spec, sort.state);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((asset) => asset.key).join(",")}`);
+  const head = (by: string, label: string, end = false) => (
+    <th scope="col" className={end ? "is-end" : undefined} aria-sort={ariaSortFor(sort, by)}>
+      <SortHeader sort={sort} by={by} label={label} markTerms={false} align={end ? "end" : "start"} />
+    </th>
+  );
   return (
-    <div className="data-table data-table--stack import-table-wrap">
-      <table className="data-table__table import-table">
-        <caption className="sr-only">Agrupado por ativo. Em ativo novo, a classe é uma sugestão: quem confirma é você.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Ativo</th>
-            <th scope="col">
-              <span className="import-table__head">
-                Classe
-                <InfoTip label="Sobre a classe dos ativos novos" align="start">
-                  Em ativo novo, a classe é uma sugestão: quem confirma é você.
-                </InfoTip>
-              </span>
-            </th>
-            <th scope="col">Situação</th>
-            <th scope="col" className="is-end">
-              Compras
-            </th>
-            <th scope="col" className="is-end">
-              Vendas
-            </th>
-            <th scope="col" className="is-end">
-              Saldo dos negócios
-            </th>
-            <th scope="col" className="is-end">
-              Proventos recebidos
-            </th>
-            <th scope="col" className="is-end">
-              Linhas
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {assets.map((asset) => (
-            <AssetRows
-              key={asset.key}
-              asset={asset}
-              plan={planOf(asset.key)}
-              lines={lines}
-              decision={decisions[asset.key]}
-              decide={decide}
-              expanded={open === asset.key}
-              onToggle={() => setOpen(open === asset.key ? null : asset.key)}
-            />
-          ))}
-        </tbody>
-      </table>
+    <div className="import-table-block">
+      <SortBar sort={sort} />
+      <div className="data-table data-table--stack import-table-wrap">
+        <table className="data-table__table import-table">
+          <caption className="sr-only">
+            Agrupado por ativo. Em ativo novo, a classe é uma sugestão: quem confirma é você.
+            {sort.enabled && ` ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}
+          </caption>
+          <thead>
+            <tr>
+              {head("key", "Ativo")}
+              <th scope="col" aria-sort={ariaSortFor(sort, "class")}>
+                <SortHeader
+                  sort={sort}
+                  by="class"
+                  label="Classe"
+                  markTerms={false}
+                  info={
+                    <InfoTip label="Sobre a classe dos ativos novos" align="start">
+                      Em ativo novo, a classe é uma sugestão: quem confirma é você.
+                    </InfoTip>
+                  }
+                />
+              </th>
+              {head("action", "Situação")}
+              {head("bought", "Compras", true)}
+              {head("sold", "Vendas", true)}
+              {head("net", "Saldo dos negócios", true)}
+              {head("income", "Proventos recebidos", true)}
+              {head("lines", "Linhas", true)}
+            </tr>
+          </thead>
+          <tbody ref={body}>
+            {rows.map((asset) => (
+              <AssetRows
+                key={asset.key}
+                asset={asset}
+                plan={planOf(asset.key)}
+                lines={lines}
+                decision={decisions[asset.key]}
+                decide={decide}
+                expanded={open === asset.key}
+                onToggle={() => setOpen(open === asset.key ? null : asset.key)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -808,10 +891,10 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
   const { totals } = asset;
   const detailId = useId();
   const classId = useId();
-  const count = asset.trades.length + asset.events.length + asset.income.length;
+  const count = linesOf(asset);
   const title = titleOf(asset);
   const subtitle = asset.treasury ? asset.key : asset.name;
-  const assetClass = decision?.asset_class ?? plan?.asset_class ?? asset.suggested_class;
+  const assetClass = classOf(asset, plan, decision);
   const actionStatus: Record<B3AssetPlan["action"], Status> = {
     create: "ok",
     update: "info",
@@ -820,7 +903,7 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
   };
   return (
     <>
-      <tr>
+      <tr data-key={asset.key}>
         <th scope="row">
           <span className="import-asset__code">{title}</span>
           {subtitle && <span className="import-asset__name">{subtitle}</span>}
@@ -889,7 +972,8 @@ function AssetRows({ asset, plan, lines, decision, decide, expanded, onToggle }:
         </td>
       </tr>
       {expanded && (
-        <tr id={detailId}>
+        // O detalhe vai junto da linha dele quando a ordem muda.
+        <tr id={detailId} data-key={`${asset.key}:detail`}>
           <td colSpan={8} className="import-table__detail">
             <ul className="import-lines" aria-label={`Linhas de ${title}`}>
               {asset.trades.map((trade) => (
