@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { IncomeEvent, IncomeSummary } from "../../api/incomeTypes";
-import { emptySummary, estimateOf, knownYield, sampleEvent, sampleSummary } from "../../test/incomeHandlers";
+import { emptySummary, estimateOf, knownYield, sampleEvent, sampleSummary, serveIncomeEvents } from "../../test/incomeHandlers";
 import { defaultChecklists, defaultGoals, toPortfolio, type StoredAsset } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
@@ -18,8 +18,9 @@ function useSummary(summary: IncomeSummary) {
   server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)));
 }
 
+/** O livro do servidor: as duas listas (a receber e lançados) saem dele, filtradas e ordenadas. */
 function useEvents(events: IncomeEvent[]) {
-  server.use(http.get("/api/v1/income", () => HttpResponse.json(events)));
+  server.use(serveIncomeEvents(events));
 }
 
 async function openIncome() {
@@ -65,7 +66,7 @@ describe("Renda: sem proventos", () => {
   it("convida a definir a meta e a lançar, sem tabela nem rosca", async () => {
     await openIncome();
     expect(await screen.findByRole("button", { name: "Definir meta" })).toBeInTheDocument();
-    expect(screen.getByText("Nenhum pagamento a receber lançado. Lance os proventos anunciados para vê-los aqui.")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhum pagamento a receber lançado. Lance os proventos anunciados para vê-los aqui.")).toBeInTheDocument();
     // O livro está aberto, e vazio diz o que fazer, com o caminho.
     const ledger = await screen.findByRole("region", { name: "Proventos lançados" });
     expect(await within(ledger).findByText(/^Nenhum provento lançado ainda\. Lance um pelo botão/)).toBeInTheDocument();
@@ -184,7 +185,11 @@ describe("Renda: com proventos", () => {
   it("mostra os 12 meses, a barra da meta, os próximos pagamentos e a estimativa", async () => {
     const summary = sampleSummary();
     useSummary(summary);
-    useEvents([sampleEvent(), sampleEvent({ id: "e-2", symbol: "ITSA4", kind: "jcp", gross: 100, withholding: 15, net: 85, pay_date: "2026-10-30" })]);
+    useEvents([
+      ...summary.upcoming,
+      sampleEvent(),
+      sampleEvent({ id: "e-2", symbol: "ITSA4", kind: "jcp", gross: 100, withholding: 15, net: 85, pay_date: "2026-10-30" }),
+    ]);
     const { user } = await openIncome();
 
     // Barra de progresso contra a meta, com texto para o leitor de tela.
@@ -225,7 +230,7 @@ describe("Renda: com proventos", () => {
     // Próximos pagamentos.
     const upcoming = screen.getByRole("heading", { name: "Próximos pagamentos" }).closest("section");
     expect(upcoming).not.toBeNull();
-    expect(within(upcoming as HTMLElement).getByText("KNRI11")).toBeInTheDocument();
+    expect(await within(upcoming as HTMLElement).findByText("KNRI11")).toBeInTheDocument();
     expect(within(upcoming as HTMLElement).getByText("30/11")).toBeInTheDocument();
 
     // Estimativa, rotulada: o número é o título, com o bruto no subtítulo.

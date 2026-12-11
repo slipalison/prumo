@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useDeleteIncome } from "../../api/incomeQueries";
 import type { IncomeEvent } from "../../api/incomeTypes";
@@ -11,6 +11,9 @@ import { KIND_LABEL, STATUS_LABEL } from "../../lib/income";
 import { listItem, staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import type { SortControl } from "../../lib/useSort";
 import { useIsAllScope, usePortfolioName, useShowsPortfolioOfItems } from "../../app/portfolioScope";
 
 const payer = (event: IncomeEvent) => event.symbol ?? event.display_name;
@@ -32,6 +35,18 @@ function usePortfolioSuffix(): (event: IncomeEvent) => string {
   };
 }
 
+/**
+ * A lista que o servidor ordena desliza para a ordem nova quando ela chega
+ * (as linhas levam `data-key`), e fica um tom abaixo, com `aria-busy`,
+ * enquanto a nova não chega.
+ */
+function useListGlide<E extends HTMLElement>(sort: SortControl<IncomeEvent> | undefined, events: readonly IncomeEvent[]) {
+  const list = useRef<E>(null);
+  const keys = events.map((event) => event.id).join(",");
+  useReorderGlide(list, sort?.enabled ? sort.spec.id : "", `${orderKey(sort?.displayed ?? null)}#${keys}`);
+  return list;
+}
+
 /** O selo do provento que o Prumo calculou do anúncio da B3. */
 function AutoTag({ event }: Readonly<{ event: IncomeEvent }>) {
   if (event.source !== "b3_announcement") return null;
@@ -39,21 +54,28 @@ function AutoTag({ event }: Readonly<{ event: IncomeEvent }>) {
 }
 
 /**
- * Os próximos pagamentos, do mais perto para o mais longe. Com `filteredBy` (o filtro
- * de "Quem pagou"), a lista já vem só dele e o vazio diz de quem é. `tag` põe um
- * selo de outra área ao lado do provento (o "fora do padrão" da Agenda).
+ * Os próximos pagamentos, na ordem em que o servidor os mandou (o padrão é do
+ * mais perto para o mais longe). Com `filteredBy` (o filtro de "Quem pagou"),
+ * a lista já vem só dele e o vazio diz de quem é. `tag` põe um selo de outra
+ * área ao lado do provento (o "fora do padrão" da Agenda). `busy`: a lista
+ * nova (outra ordem, outro pagador) está a caminho.
  */
 export function UpcomingList({
   events,
   filteredBy,
   tag,
+  sort,
+  busy = false,
 }: Readonly<{
   events: IncomeEvent[];
   filteredBy?: string;
   tag?: (event: IncomeEvent) => ReactNode;
+  sort?: SortControl<IncomeEvent>;
+  busy?: boolean;
 }>) {
   const money = useMoney();
   const suffix = usePortfolioSuffix();
+  const list = useListGlide<HTMLOListElement>(sort, events);
   if (events.length === 0) {
     return (
       <p className="field__hint">
@@ -64,13 +86,9 @@ export function UpcomingList({
     );
   }
   return (
-    <ol className="income-list">
+    <ol ref={list} className={cx("income-list", busy && "is-refreshing")} aria-busy={busy || undefined}>
       {events.map((event, index) => (
-        <motion.li
-          key={event.id}
-          className="income-row"
-          {...listItem(index)}
-        >
+        <motion.li key={event.id} data-key={event.id} className="income-row" {...listItem(index)}>
           <span className="income-row__date">{isoDay(event.pay_date)}</span>
           <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
           <span className="income-row__who">
@@ -90,8 +108,17 @@ export function UpcomingList({
   );
 }
 
-/** Os proventos lançados, do mais novo para o mais velho; o lançado à mão se apaga. */
-export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent[]; filteredBy?: string }>) {
+/**
+ * Os proventos lançados, na ordem em que o servidor os mandou (o padrão é do
+ * mais novo para o mais velho); o lançado à mão se apaga, e a confirmação não
+ * move a linha.
+ */
+export function EventList({
+  events,
+  filteredBy,
+  sort,
+  busy = false,
+}: Readonly<{ events: IncomeEvent[]; filteredBy?: string; sort?: SortControl<IncomeEvent>; busy?: boolean }>) {
   // Em "Todas" a lista é só de leitura: apagar vale numa carteira.
   const readOnly = useIsAllScope();
   const suffix = usePortfolioSuffix();
@@ -99,6 +126,7 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
   const remove = useDeleteIncome();
   const money = useMoney();
   const toast = useToast();
+  const list = useListGlide<HTMLUListElement>(sort, events);
 
   if (events.length === 0) {
     if (filteredBy) return <p className="field__hint">{`Nenhum provento lançado de ${filteredBy}.`}</p>;
@@ -125,12 +153,12 @@ export function EventList({ events, filteredBy }: Readonly<{ events: IncomeEvent
     });
 
   return (
-    <ul className="income-list">
+    <ul ref={list} className={cx("income-list", busy && "is-refreshing")} aria-busy={busy || undefined}>
       {events.map((event, index) => {
         const asking = confirming === event.id;
         return (
           // Entra em cascata (CSS, `.m-enter`): do nono em diante, juntos.
-          <li key={event.id} className="income-row income-row--event m-enter" style={staggerIndex(index)}>
+          <li key={event.id} data-key={event.id} className="income-row income-row--event m-enter" style={staggerIndex(index)}>
             <span className="income-row__date">{isoDay(event.pay_date, true)}</span>
             <AssetIcon symbol={event.symbol} name={event.display_name} size="sm" />
             <span className="income-row__who">

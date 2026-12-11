@@ -5,7 +5,7 @@ import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { agendaOf, failAgenda, ITSA, setAgenda, setUnusualIncome } from "../../test/agendaHandlers";
 import { sampleRange } from "../../test/agendaDesignHandlers";
-import { sampleSummary } from "../../test/incomeHandlers";
+import { sampleSummary, serveIncomeEvents } from "../../test/incomeHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
@@ -365,7 +365,7 @@ describe("Agenda", () => {
 describe("Renda: o selo de fora do padrão", () => {
   it("marca o próximo pagamento cujo valor por cota se afastou do habitual", async () => {
     const summary = sampleSummary();
-    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)));
+    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)), serveIncomeEvents(summary.upcoming));
     const next = summary.upcoming[0];
     expect(next).toBeDefined();
     // Uma data com em três parcelas: um item com os três proventos da Renda.
@@ -392,7 +392,8 @@ describe("Renda: o selo de fora do padrão", () => {
   });
 
   it("sem nada fora do padrão, a lista fica como era", async () => {
-    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(sampleSummary())));
+    const summary = sampleSummary();
+    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)), serveIncomeEvents(summary.upcoming));
     renderApp("renda");
     const upcoming = await screen.findByRole("region", { name: "Próximos pagamentos" });
     await waitFor(() => expect(within(upcoming).getAllByRole("listitem").length).toBeGreaterThan(0));

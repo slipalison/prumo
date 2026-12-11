@@ -16,7 +16,7 @@ import { autoAnswer, roeChange, roeEvidence } from "../test/autoAnswersFixtures"
 import { samplePlan, type StoredAsset } from "../test/fixtures";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { sampleFundMarket, samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
-import { sampleCash } from "../test/incomeHandlers";
+import { incomeListResponse, sampleCash } from "../test/incomeHandlers";
 import { demoAgendaHandlers } from "./demoAgenda";
 import { demoAttribution } from "./demoAttribution";
 import { demoFundPropertiesHandlers } from "./demoFundProperties";
@@ -30,7 +30,7 @@ import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoPathPlans, demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
 import type { PathsBody } from "../test/strategyPlan";
 import { demoResults } from "../test/resultsHandlers";
-import { demoIncomeEvents, demoIncomeSummary } from "./demoIncome";
+import { demoIncomeLedger, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
 import { demoTypicalMonthsHandlers } from "./demoTypicalMonths";
 import { sampleImpact } from "../test/objectivesHandlers";
@@ -639,7 +639,7 @@ export const demoHandlers: HttpHandler[] = [
   ),
   http.get("/api/v1/risk/diversification", () => HttpResponse.json(sampleDiversification(largeRisk()))),
   http.get("/api/v1/income/summary", () => HttpResponse.json(demoIncomeSummary())),
-  http.get("/api/v1/income", () => HttpResponse.json(demoIncomeEvents())),
+  http.get("/api/v1/income", ({ request }) => incomeListResponse(demoIncomeLedger(), new URL(request.url))),
   ...demoIncomeHistoryHandlers(),
   ...demoTypicalMonthsHandlers(),
   http.get("/api/v1/cash", () => HttpResponse.json(sampleCash())),

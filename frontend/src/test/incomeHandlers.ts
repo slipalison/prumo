@@ -4,6 +4,7 @@ import type {
   IncomeEstimate,
   IncomeEstimateAsset,
   IncomeEvent,
+  IncomeKind,
   IncomeMonth,
   IncomeSummary,
   PortfolioYield,
@@ -220,6 +221,76 @@ export function sampleCash(): Cash {
   };
 }
 
+const INCOME_SORT_KEYS = ["pay_date", "name", "kind", "status", "value"];
+
+/** A ordem do tipo no servidor: a A–Z dos nomes (Amortização, Dividendo, JCP, Juros (cupom), Outro, Rendimento). */
+const KIND_ORDER: readonly IncomeKind[] = ["amortization", "dividend", "jcp", "interest", "other", "reit_income"];
+
+const textOrder = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
+const invalid = (detail: string) =>
+  HttpResponse.json(
+    { type: "urn:prumo:error:validation_failed", title: "Dados inválidos", status: 422, code: "validation_failed", detail },
+    { status: 422, headers: { "Content-Type": "application/problem+json" } },
+  );
+
+/** O campo de ordem de um provento, como o servidor compara. */
+function sortValueOf(event: IncomeEvent, key: string): number | string {
+  if (key === "name") return event.symbol ?? event.display_name;
+  if (key === "kind") return KIND_ORDER.indexOf(event.kind);
+  if (key === "status") return event.status === "upcoming" ? 0 : 1;
+  if (key === "value") return event.net;
+  return event.pay_date;
+}
+
+function compare(a: number | string, b: number | string): number {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return textOrder.compare(String(a), String(b));
+}
+
+/**
+ * O `GET /income` do servidor (docs/api.md, a rota com teto): filtra (`from`,
+ * `to`, `status`, `asset`), ordena **antes** de cortar no `limit` e valida a
+ * ordem (chave ou sentido desconhecido, ou sentido sem chave, dá 422). Sem
+ * `sort`, do mais recente ao mais antigo; com `status=upcoming`, do mais
+ * próximo ao mais distante, que também é o desempate.
+ */
+export function incomeListResponse(events: readonly IncomeEvent[], url: URL) {
+  const params = url.searchParams;
+  const sort = params.get("sort");
+  const direction = params.get("direction");
+  if (sort !== null && !INCOME_SORT_KEYS.includes(sort)) return invalid(`Valor desconhecido em sort: ${sort}.`);
+  if (direction !== null && direction !== "asc" && direction !== "desc") return invalid(`Valor desconhecido em direction: ${direction}.`);
+  if (direction !== null && sort === null) return invalid("direction precisa de sort.");
+  const status = params.get("status");
+  const asset = params.get("asset");
+  const from = params.get("from");
+  const to = params.get("to");
+  const limit = Number(params.get("limit") ?? "1000");
+  const upcoming = status === "upcoming";
+  const kept = events.filter(
+    (e) =>
+      (status === null || e.status === status) &&
+      (asset === null || e.asset_id === asset) &&
+      (from === null || e.pay_date >= from) &&
+      (to === null || e.pay_date <= to),
+  );
+  // O desempate (e a ordem sem `sort`): a data, e o id.
+  const tie = (a: IncomeEvent, b: IncomeEvent) => (upcoming ? 1 : -1) * (compare(a.pay_date, b.pay_date) || compare(a.id, b.id));
+  kept.sort(tie);
+  if (sort !== null) {
+    const opens = sort === "value" || (sort === "pay_date" && !upcoming) ? "desc" : "asc";
+    const sign = (direction ?? opens) === "asc" ? 1 : -1;
+    kept.sort((a, b) => sign * compare(sortValueOf(a, sort), sortValueOf(b, sort)));
+  }
+  return HttpResponse.json(kept.slice(0, limit));
+}
+
+/** O livro de proventos do servidor falso: `GET /income` com estes proventos, filtrados, ordenados e cortados. */
+export function serveIncomeEvents(events: readonly IncomeEvent[]) {
+  return http.get("/api/v1/income", ({ request }) => incomeListResponse(events, new URL(request.url)));
+}
+
 /**
  * O padrão da renda nos testes das outras telas: livro vazio, nada de caixa.
  * Os testes da tela Renda trocam por `server.use(...)` o que precisam.
@@ -228,5 +299,5 @@ export const incomeHandlers = [
   http.get("/api/v1/income/summary", () => HttpResponse.json(emptySummary())),
   http.get("/api/v1/income/yield-on-cost", () => HttpResponse.json(emptyYieldReport())),
   http.get("/api/v1/cash", () => HttpResponse.json(emptyCash())),
-  http.get("/api/v1/income", () => HttpResponse.json([])),
+  serveIncomeEvents([]),
 ];

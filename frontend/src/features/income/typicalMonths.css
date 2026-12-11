@@ -10,6 +10,11 @@
   min-width: 0;
 }
 
+/* O "Ordenar por" acima da grade, à vista também quando o cabeçalho some. */
+.typical__wrap > .sort-bar {
+  margin-bottom: var(--space-2);
+}
+
 .typical__table {
   width: 100%;
   border-collapse: separate;
