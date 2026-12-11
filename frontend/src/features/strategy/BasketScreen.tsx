@@ -31,7 +31,7 @@ import { BasketRule } from "./BasketRule";
 import { BASKET_CLASSES, basketClassTitle, basketYours, membersLine } from "./basketStory";
 import { classCountLabel, effectiveFilter, parseShares, rulerSummary, strategiesHref } from "./rulerStory";
 import { RulerFilterBar, RulerReasons, RulerStatusLine } from "./RulerFilters";
-import { backToFirstPage, RULER_SORT } from "./rulerSort";
+import { RULER_SORT } from "./rulerSort";
 import { RulerPager, RulerTable } from "./RulerTable";
 import { defaultShares, pathClassName, STUDY_LABEL } from "./strategyStory";
 import { useRulerFilter } from "./useRulerFilter";
@@ -352,14 +352,15 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
   const [remembered, chooseClass] = useViewChoice<AssetClass>("cesta.classe", BASKET_CLASSES, "br_stocks");
   const active = classes.includes(remembered) ? remembered : (classes[0] ?? remembered);
   // A ordem pedida vai já na consulta (seta e "Ordenar por" mudam no clique); a lista de antes fica até a nova chegar.
-  const requested = useSort(RULER_SORT, { count: 0, server: true });
+  // Cada gesto da ordem volta à primeira página (§ 6.1): o pedido vai já com a página 1.
+  const requested = useSort(RULER_SORT, { count: 0, server: true, onGesture: () => state.setPage(1) });
   const order = orderParams(RULER_SORT, requested.state) ?? RULE_ORDER;
   const queries = useBasketRuler(classes, objectiveId, effectiveFilter(settled), order, { active, page: state.page }, draft, enabled);
   const index = classes.indexOf(active);
   const query = queries[index];
   const page = query?.data;
   useServerSort(requested, query ?? IDLE_QUERY);
-  const sort = backToFirstPage(withCount(requested, page?.total ?? 0), () => state.setPage(1));
+  const sort = withCount(requested, page?.total ?? 0);
   const pick = (assetClass: AssetClass) => {
     chooseClass(assetClass);
     state.clear();

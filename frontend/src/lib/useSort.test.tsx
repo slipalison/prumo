@@ -176,6 +176,42 @@ describe("useSort: no servidor", () => {
   });
 });
 
+describe("useSort: onGesture", () => {
+  it("é chamado em cada gesto da pessoa, nunca ao abrir nem quando a lista chega ou falha", () => {
+    const gestures: unknown[] = [];
+    let query = { isSuccess: true, isError: false, isPlaceholderData: false };
+    const { result, rerender } = renderHook(() => {
+      const sort = useSort(list, { count: 3, server: true, onGesture: (next) => gestures.push(next) });
+      useServerSort(sort, query);
+      return sort;
+    });
+    expect(gestures).toEqual([]);
+    query = { isSuccess: true, isError: false, isPlaceholderData: true };
+    act(() => result.current.toggle("weight"));
+    expect(gestures).toEqual([{ by: "weight", dir: "desc" }]);
+    query = { isSuccess: false, isError: true, isPlaceholderData: false };
+    rerender();
+    expect(result.current.failed).toBe(true);
+    query = { isSuccess: true, isError: false, isPlaceholderData: true };
+    act(() => result.current.retry());
+    query = { isSuccess: true, isError: false, isPlaceholderData: false };
+    rerender();
+    expect(stored("teste.lista")).toBe('{"by":"weight","dir":"desc"}');
+    act(() => result.current.flip());
+    act(() => result.current.choose("name"));
+    act(() => result.current.set({ by: "share", dir: "asc" }));
+    act(() => result.current.reset());
+    expect(gestures).toEqual([
+      { by: "weight", dir: "desc" },
+      { by: "weight", dir: "desc" },
+      { by: "weight", dir: "asc" },
+      { by: "name", dir: "asc" },
+      { by: "share", dir: "asc" },
+      null,
+    ]);
+  });
+});
+
 describe("useStableOrder", () => {
   const start: Row[] = [
     { id: "a", weight: 1, share: 10, name: "A" },

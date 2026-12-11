@@ -32,6 +32,13 @@ export type SortOptions = {
    * `useServerSort(sort, query)` logo depois da consulta.
    */
   server?: boolean;
+  /**
+   * Chamado a cada gesto da pessoa (cabeçalho, "Ordenar por", sentido, volta
+   * ao padrão, ordem pronta, "Tentar de novo"), antes de a ordem mudar; nunca
+   * ao abrir a tela nem quando a lista do servidor chega ou falha. A Cesta
+   * volta à primeira página: a página 3 de outra ordem é outra lista.
+   */
+  onGesture?: (next: SortState) => void;
 };
 
 /** O estado de ordenação de uma tabela ou lista, e os gestos que o mudam. */
@@ -111,6 +118,7 @@ export function useSort<T>(spec: SortSpec<T>, options: SortOptions): SortControl
   const pending = server && requested !== undefined && !sameSortState(state, stored);
 
   const apply = (next: SortState) => {
+    options.onGesture?.(next);
     captureReorder(id);
     if (server) {
       setFailedState(undefined);

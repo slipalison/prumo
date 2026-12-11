@@ -574,7 +574,9 @@ por qualquer campo que está escrito na linha.
   padrão, nada fica gravado.
 - **Lista paginada ou com teto**: o servidor ordena antes de cortar (`sort` +
   `direction`), e o subtítulo diz o recorte ("Os 30 maiores proventos").
-  Trocar a ordem pede de novo, sem piscar para vazio.
+  Trocar a ordem pede de novo, sem piscar para vazio. A lista paginada volta
+  à primeira página a cada gesto da ordem (`onGesture` do `useSort`): a
+  página 3 de outra ordem é outra lista.
 - **Nunca recomenda**: a ordem não numera linhas, não destaca a primeira e não
   diz "melhor".
 - **Fora**: gráficos e legendas (a ordem é a mensagem), rankings ("as 5
