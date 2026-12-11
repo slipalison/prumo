@@ -11,7 +11,7 @@ import type {
 } from "../api/assistantsTypes";
 import { mcpBatches, undoneByOf } from "./answersFake";
 import { followSymbols, releaseSymbol, setFakeCeiling, unfollowSymbols } from "./marketHandlers";
-import { readSortQuery, sortedBy, sortProblem, type SortKeys, type SortRequest } from "./sortQuery";
+import { rankOf, readSortQuery, sortedBy, unknownField, validationProblem, type SortKeys, type SortRequest } from "./sortQuery";
 import { addStudyEntry, removeStudyEntry } from "./studyListHandlers";
 
 /*
@@ -279,10 +279,12 @@ export const assistantsHandlers = [
   }),
   http.get("/api/v1/assistants/activity", ({ request }) => {
     const query = new URL(request.url).searchParams;
+    const unknown = unknownField(query, ["period", "view", "sort", "direction"]);
+    if (unknown !== null) return validationProblem(unknown);
     const period = (query.get("period") ?? "7d") as ActivityPeriod;
     const view = viewOf(query.get("view"));
     const order = readSortQuery(query, ACTIVITY_KEYS[view]);
-    if (order && "error" in order) return sortProblem(order.error);
+    if (order && "error" in order) return validationProblem(order.error);
     if (order && failingSort) return problem(500, "internal", "falso fora do ar");
     // O servidor ordena o período inteiro e só então corta no teto (100 lotes, 200 acessos, 100 mudanças).
     return HttpResponse.json({
@@ -291,7 +293,7 @@ export const assistantsHandlers = [
       counts: { "7d": count("7d"), "30d": count("30d"), all: count("all") },
       batches: view === "answers" ? inOrder(batchesOf(period), order, (b) => b.count).slice(0, 100) : [],
       accesses: view === "access" ? inOrder(accessesOf(period), order, (a) => outcomeRank(a.outcome)).slice(0, 200) : [],
-      changes: view === "changes" ? inOrder(changesOf(period), order, (c) => ACTION_ORDER.indexOf(c.action)).slice(0, 100) : [],
+      changes: view === "changes" ? inOrder(changesOf(period), order, (c) => rankOf(ACTION_ORDER, c.action)).slice(0, 100) : [],
     });
   }),
   http.get("/api/v1/assistants/changes", ({ request }) => {

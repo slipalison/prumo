@@ -52,7 +52,7 @@ import { benchmarkHandlers } from "./benchmarkHandlers";
 import { contributionStrategyOf, incomeObjective, pathPlans, planAssetOf, planWithStrategy, type PathsBody, type PlanAsset } from "./strategyPlan";
 import type { StrategyChoice } from "../api/strategyTypes";
 import { panelHandlers } from "./panelHandlers";
-import { orderedByRoute } from "./routeOrder";
+import { orderedByRoute } from "./sortQuery";
 import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
 import { performanceHandlers } from "./performanceHandlers";

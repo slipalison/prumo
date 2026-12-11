@@ -11,6 +11,7 @@ import type {
   YieldOnCost,
   YieldReport,
 } from "../api/incomeTypes";
+import { rankOf, readSortQuery, sortedBy, unknownField, validationProblem, type SortKeys } from "./sortQuery";
 
 /** Os 12 meses que terminam em novembro de 2026, todos zerados. */
 export function emptyMonths(): IncomeMonth[] {
@@ -221,69 +222,66 @@ export function sampleCash(): Cash {
   };
 }
 
-const INCOME_SORT_KEYS = ["pay_date", "name", "kind", "status", "value"];
-
 /** A ordem do tipo no servidor: a A–Z dos nomes (Amortização, Dividendo, JCP, Juros (cupom), Outro, Rendimento). */
 const KIND_ORDER: readonly IncomeKind[] = ["amortization", "dividend", "jcp", "interest", "other", "reit_income"];
 
-const textOrder = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+/** A situação na ordem "pede atenção primeiro": a receber, depois recebido. */
+const STATUS_ORDER: readonly IncomeEvent["status"][] = ["upcoming", "received"];
 
-const invalid = (detail: string) =>
-  HttpResponse.json(
-    { type: "urn:prumo:error:validation_failed", title: "Dados inválidos", status: 422, code: "validation_failed", detail },
-    { status: 422, headers: { "Content-Type": "application/problem+json" } },
-  );
+/** Os campos de `IncomeQuery` (o servidor recusa outro: `deny_unknown_fields`). */
+const INCOME_FIELDS = ["from", "to", "status", "asset", "limit", "sort", "direction"];
 
-/** O campo de ordem de um provento, como o servidor compara. */
-function sortValueOf(event: IncomeEvent, key: string): number | string {
+/** A primeira direção de cada chave; a data é futura no "A receber" (mais próxima primeiro). */
+function incomeKeys(upcoming: boolean): SortKeys {
+  return { pay_date: upcoming ? "asc" : "desc", name: "asc", kind: "asc", status: "asc", value: "desc" };
+}
+
+/** O campo de ordem de um provento, como o servidor compara; tipo fora da ordem fixa é sem dado (vai para o fim). */
+function sortValueOf(event: IncomeEvent, key: string): number | string | null {
   if (key === "name") return event.symbol ?? event.display_name;
-  if (key === "kind") return KIND_ORDER.indexOf(event.kind);
-  if (key === "status") return event.status === "upcoming" ? 0 : 1;
+  if (key === "kind") return rankOf(KIND_ORDER, event.kind);
+  if (key === "status") return rankOf(STATUS_ORDER, event.status);
   if (key === "value") return event.net;
   return event.pay_date;
 }
 
-function compare(a: number | string, b: number | string): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  return textOrder.compare(String(a), String(b));
-}
-
 /**
- * O `GET /income` do servidor (docs/api.md, a rota com teto): filtra (`from`,
- * `to`, `status`, `asset`), ordena **antes** de cortar no `limit` e valida a
- * ordem (chave ou sentido desconhecido, ou sentido sem chave, dá 422). Sem
- * `sort`, do mais recente ao mais antigo; com `status=upcoming`, do mais
- * próximo ao mais distante, que também é o desempate.
+ * O `GET /income` do servidor (docs/api.md, a rota com teto): recusa
+ * parâmetro desconhecido, valida a ordem (como `domain::sorting`), filtra
+ * (`from`, `to`, `status`, `asset`), ordena **antes** de cortar no `limit`.
+ * Sem `sort` e no empate, a ordem do banco: `pay_date desc, created_at desc,
+ * id`; no "A receber", `pay_date, created_at, id`. O cadastro (`created_at`)
+ * é a ordem de `events`: o último foi cadastrado por último.
  */
 export function incomeListResponse(events: readonly IncomeEvent[], url: URL) {
   const params = url.searchParams;
-  const sort = params.get("sort");
-  const direction = params.get("direction");
-  if (sort !== null && !INCOME_SORT_KEYS.includes(sort)) return invalid(`Valor desconhecido em sort: ${sort}.`);
-  if (direction !== null && direction !== "asc" && direction !== "desc") return invalid(`Valor desconhecido em direction: ${direction}.`);
-  if (direction !== null && sort === null) return invalid("direction precisa de sort.");
+  const unknown = unknownField(params, INCOME_FIELDS);
+  if (unknown !== null) return validationProblem(unknown);
   const status = params.get("status");
+  const upcoming = status === "upcoming";
+  const order = readSortQuery(params, incomeKeys(upcoming));
+  if (order !== null && "error" in order) return validationProblem(order.error);
   const asset = params.get("asset");
   const from = params.get("from");
   const to = params.get("to");
   const limit = Number(params.get("limit") ?? "1000");
-  const upcoming = status === "upcoming";
-  const kept = events.filter(
-    (e) =>
-      (status === null || e.status === status) &&
-      (asset === null || e.asset_id === asset) &&
-      (from === null || e.pay_date >= from) &&
-      (to === null || e.pay_date <= to),
-  );
-  // O desempate (e a ordem sem `sort`): a data, e o id.
-  const tie = (a: IncomeEvent, b: IncomeEvent) => (upcoming ? 1 : -1) * (compare(a.pay_date, b.pay_date) || compare(a.id, b.id));
-  kept.sort(tie);
-  if (sort !== null) {
-    const opens = sort === "value" || (sort === "pay_date" && !upcoming) ? "desc" : "asc";
-    const sign = (direction ?? opens) === "asc" ? 1 : -1;
-    kept.sort((a, b) => sign * compare(sortValueOf(a, sort), sortValueOf(b, sort)));
-  }
-  return HttpResponse.json(kept.slice(0, limit));
+  const sign = upcoming ? 1 : -1;
+  const kept = events
+    .map((event, created) => ({ event, created }))
+    .filter(
+      ({ event: e }) =>
+        (status === null || e.status === status) &&
+        (asset === null || e.asset_id === asset) &&
+        (from === null || e.pay_date >= from) &&
+        (to === null || e.pay_date <= to),
+    )
+    .sort(
+      (a, b) =>
+        sign * a.event.pay_date.localeCompare(b.event.pay_date) || sign * (a.created - b.created) || a.event.id.localeCompare(b.event.id),
+    )
+    .map(({ event }) => event);
+  const ordered = order === null ? kept : sortedBy(kept, order.direction, (e) => sortValueOf(e, order.sort));
+  return HttpResponse.json(ordered.slice(0, limit));
 }
 
 /** O livro de proventos do servidor falso: `GET /income` com estes proventos, filtrados, ordenados e cortados. */

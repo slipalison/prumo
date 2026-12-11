@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { Cash, CashMovement } from "../api/cashTypes";
-import { orderedByRoute } from "./routeOrder";
+import { orderedByRoute, rankOf } from "./sortQuery";
 
 /** O teto dos movimentos recentes no servidor (`RECENT_SHOWN`). */
 const RECENT_SHOWN = 30;
@@ -21,7 +21,7 @@ const KINDS: readonly CashMovement["kind"][] = ["contribution", "income", "sale"
 export function cashResponse(request: Request, cash: Cash): Response {
   const recent = orderedByRoute(new URL(request.url), cash.recent, {
     date: { first: "desc", value: (m) => m.date },
-    kind: { first: "asc", value: (m) => KINDS.indexOf(m.kind) },
+    kind: { first: "asc", value: (m) => rankOf(KINDS, m.kind) },
     label: { first: "asc", value: (m) => m.label },
     amount: { first: "desc", value: signed },
   });
