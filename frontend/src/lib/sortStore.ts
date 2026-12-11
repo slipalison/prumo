@@ -105,7 +105,20 @@ function removeLegacy(key: string): void {
 }
 
 /**
- * O que roda uma vez, ao montar a tabela: traduz a escolha antiga e apaga a
+ * A escolha antiga já traduzida, só lendo (nada é gravado): é o que a tabela
+ * mostra no primeiro quadro, antes de `prepareStoredSort` gravar a chave nova
+ * no efeito. `null` quando não há escolha antiga ou ela era o padrão.
+ */
+export function legacySortFor(id: string): string | null {
+  const legacy = LEGACY[id];
+  if (!legacy) return null;
+  const old = readLegacy(VIEW_CHOICE_PREFIX + legacy.key);
+  const translated = old === null ? null : (legacy.values[old] ?? null);
+  return translated ? JSON.stringify(translated) : null;
+}
+
+/**
+ * O que roda uma vez, no efeito de montagem da tabela: traduz a escolha antiga e apaga a
  * chave corrompida (JSON inválido ou sentido desconhecido). Uma chave válida
  * com campo que não existe agora fica (a coluna pode só estar ausente nesta
  * visita); quem decide isso é o `useSort`, que conhece os campos.

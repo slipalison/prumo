@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   ariaSortOf,
   effectiveOrder,
@@ -15,7 +15,7 @@ import {
   type SortSpec,
   type SortState,
 } from "./sort";
-import { parseStoredSort, prepareStoredSort, readRawSort, subscribeSort, writeStoredSort } from "./sortStore";
+import { legacySortFor, parseStoredSort, prepareStoredSort, readRawSort, subscribeSort, writeStoredSort } from "./sortStore";
 import { captureReorder } from "./useReorderGlide";
 
 export type SortOptions = {
@@ -86,11 +86,14 @@ export type SortControl<T> = {
 export function useSort<T>(spec: SortSpec<T>, options: SortOptions): SortControl<T> {
   const { id } = spec;
   const server = options.server === true;
-  // Uma vez por tabela (e por `id`): a escolha antiga vira a nova, e a corrompida sai. Idempotente.
-  useMemo(() => prepareStoredSort(id), [id]);
+  // Uma vez por tabela (e por `id`), depois de montar: a escolha antiga vira a nova e a corrompida
+  // sai. O render só lê: a escolha antiga já traduzida vale desde o primeiro quadro.
+  useEffect(() => {
+    prepareStoredSort(id);
+  }, [id]);
   const raw = useSyncExternalStore(
     useCallback((listener: () => void) => subscribeSort(id, listener), [id]),
-    () => readRawSort(id),
+    () => readRawSort(id) ?? legacySortFor(id),
   );
   const parsed = parseStoredSort(raw);
   const stored = normalizeState(spec, parsed === "corrupt" ? null : parsed);
