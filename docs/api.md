@@ -5704,7 +5704,8 @@ fração (`0.05` é 5%); o `excess_return` também, em pontos percentuais
 `no_price`, `no_shares`, `non_positive_base` (prejuízo ou patrimônio ≤ 0 no P/L
 e no P/VP); nos retornos, os de [mercado.md](mercado.md#sem-número-os-motivos)
 (`listed_after_base_date`, `no_trade_near_base_date`, `history_pending`,
-`no_dividend_data`, `unadjusted_corporate_event`) e, só no `excess_return`,
+`no_dividend_data`, `unadjusted_corporate_event`, `session_unavailable`) e,
+só no `excess_return`,
 `benchmark_unavailable` (o benchmark da classe sem número); papel sem retorno
 total leva o motivo dele também no `excess_return`.
 

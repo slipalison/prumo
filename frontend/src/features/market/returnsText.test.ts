@@ -100,6 +100,11 @@ describe("as células do retorno", () => {
     expect(gapText("no_dividend_data", "dividend_yield")).toBe("a página do emissor na B3 ainda não foi lida");
     expect(gapText("unadjusted_corporate_event", "excess_return")).toBe("cisão, resgate ou outro evento no período que o Prumo não ajusta");
     expect(gapText("benchmark_unavailable", "excess_return")).toBe("a referência está sem número no período");
+    expect(gapText("session_unavailable", "price_return")).toBe("a B3 não tem mais o arquivo de um pregão do período");
+    // Todo motivo do servidor (`Gap::as_str` em returns.rs) tem a frase dele.
+    const codes = [...returnsSource.matchAll(/Gap::\w+ => "([a-z_]+)"/g)].map((m) => m[1] ?? "");
+    expect(codes).toContain("session_unavailable");
+    for (const code of codes) expect(gapText(code, "price_return"), code).not.toBe("sem número");
   });
 
   it("escrevem a data da linha que foge da janela comum", () => {

@@ -193,6 +193,7 @@ const RETURN_GAP_TEXT: Record<string, string> = {
   history_pending: "histórico de pregões ainda em leitura",
   no_dividend_data: "proventos do período ainda sem leitura completa na B3",
   unadjusted_corporate_event: "cisão, resgate ou outro evento no período que o Prumo não ajusta",
+  session_unavailable: "a B3 não tem mais o arquivo de um pregão do período",
   benchmark_unavailable: "a referência está sem número no período",
 };
 

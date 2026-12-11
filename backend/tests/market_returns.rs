@@ -1678,6 +1678,73 @@ async fn an_etf_is_a_benchmark_by_its_ticker() {
     );
 }
 
+/// O pregão antigo que a B3 respondeu sem arquivo (404) é pedido de novo:
+/// enquanto a resposta não vale (três tentativas), ele é "ainda em leitura",
+/// não feriado; o arquivo que volta é lido. O que nunca volta, num dia em que
+/// o Ibovespa fechou, é pregão que a B3 não tem mais, com motivo próprio.
+/// Antes, um 404 no preenchimento virava feriado para sempre e a data-base
+/// andava para o pregão anterior.
+#[tokio::test]
+async fn an_old_session_without_a_file_is_tried_again_before_it_counts() {
+    let base = date!(2025 - 11 - 28);
+    let later = |hours: i64| NOW + time::Duration::hours(hours);
+    for comes_back in [true, false] {
+        let db = database().await;
+        let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+        let (sessions, issuers) = year_of_sessions();
+        let file = sessions.files.lock().unwrap().remove(&base).unwrap();
+        let indexes = Arc::new(FakeIndexes::default());
+        let market = service(&db.store, &sessions, &issuers, &indexes).with_backfill(400);
+        market.round(NOW).await;
+        let store = &db.store;
+        let fort_in = |period| async move {
+            store
+                .market_returns(period, &["FORT3".to_owned()])
+                .await
+                .unwrap()["FORT3"]
+                .value
+                .clone()
+        };
+        // Uma resposta sem arquivo ainda não vale: a data-base fica em leitura.
+        let first = fort_in(ReturnPeriod::TwelveMonths).await;
+        assert_eq!(
+            first.gaps.get(&Measure::PriceReturn),
+            Some(&Gap::HistoryPending),
+            "{first:?}"
+        );
+        if comes_back {
+            sessions.files.lock().unwrap().insert(base, file);
+            let report = market.round(later(13)).await;
+            assert_eq!(report.sessions_backfilled, 1, "{report:?}");
+            let fort = fort_in(ReturnPeriod::TwelveMonths).await;
+            assert_eq!(fort.base_price_date, Some(base));
+            assert_eq!(fort.price_return, Some(dec!(0.4)));
+            continue;
+        }
+        market.round(later(13)).await;
+        market.round(later(26)).await;
+        // Três respostas sem arquivo num dia em que o Ibovespa fechou: a B3
+        // não tem mais o arquivo. Nada de pedir de novo, e o motivo é dele.
+        market.round(later(39)).await;
+        let tries: i32 =
+            sqlx::query_scalar("select absent_tries from market_sessions where trade_date = $1")
+                .bind(base)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(tries, 3, "o pregão sem arquivo foi pedido de novo");
+        let fort = fort_in(ReturnPeriod::TwelveMonths).await;
+        assert_eq!(fort.base_price_date, None, "{fort:?}");
+        assert_eq!(
+            fort.gaps.get(&Measure::PriceReturn),
+            Some(&Gap::SessionUnavailable)
+        );
+        // O ano (data-base 31/12/2025) não passa por ele.
+        let ytd = fort_in(ReturnPeriod::YearToDate).await;
+        assert!(ytd.price_return.is_some(), "{ytd:?}");
+    }
+}
+
 /// O emissor relido depois do fim da janela continua cobrindo a borda dos 12
 /// meses: a leitura de 27/11 já listava desde 27/11/2025, e a de 01/12 (que
 /// sozinha lista só desde 01/12/2025, depois da data-base de 30/11/2025) soma

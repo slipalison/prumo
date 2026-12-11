@@ -136,15 +136,21 @@ pub enum Gap {
     /// Evento em ações que o Prumo não ajusta (cisão, resgate) com data ex na
     /// janela.
     UnadjustedCorporateEvent,
+    /// Um pregão do período que houve (o Ibovespa fechou no dia) e cujo
+    /// arquivo a B3 não tem mais, nem depois de [`ABSENT_TRIES`] tentativas:
+    /// o fechamento-base dele (ou, no retorno total, o reinvestimento) não dá
+    /// para saber.
+    SessionUnavailable,
 }
 
 impl Gap {
-    pub const ALL: [Gap; 5] = [
+    pub const ALL: [Gap; 6] = [
         Gap::ListedAfterBaseDate,
         Gap::NoTradeNearBaseDate,
         Gap::HistoryPending,
         Gap::NoDividendData,
         Gap::UnadjustedCorporateEvent,
+        Gap::SessionUnavailable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -154,6 +160,7 @@ impl Gap {
             Gap::HistoryPending => "history_pending",
             Gap::NoDividendData => "no_dividend_data",
             Gap::UnadjustedCorporateEvent => "unadjusted_corporate_event",
+            Gap::SessionUnavailable => "session_unavailable",
         }
     }
 
@@ -172,6 +179,7 @@ impl Gap {
             Gap::UnadjustedCorporateEvent => {
                 "evento em acoes que o Prumo nao ajusta (cisao, resgate) no periodo"
             }
+            Gap::SessionUnavailable => "a B3 nao tem o arquivo de um pregao do periodo",
         }
     }
 }
@@ -207,16 +215,49 @@ impl Measure {
 
 // ---------------------------------------------------------------- pregões --
 
+/// Quantas vezes a B3 responde que não há arquivo de um dia do calendário
+/// antes de a resposta valer: um arquivo que ela não serviu numa hora pode
+/// voltar noutra.
+pub const ABSENT_TRIES: i32 = 3;
+
 /// O que se sabe de um dia de pregão do calendário.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionStatus {
     /// O arquivo da COTAHIST foi lido.
     Read,
-    /// A B3 respondeu que não há arquivo (um feriado que o calendário não
-    /// conhece): não é pregão.
+    /// A B3 respondeu [`ABSENT_TRIES`] vezes que não há arquivo e o Ibovespa
+    /// não fechou no dia (um feriado que o calendário não conhece): não é
+    /// pregão.
     Absent,
-    /// Ainda não lido (ou falhou, ou já saiu da janela guardada).
+    /// A B3 respondeu [`ABSENT_TRIES`] vezes que não há arquivo, mas o
+    /// Ibovespa fechou no dia: houve pregão e a B3 não tem mais o arquivo
+    /// ([`Gap::SessionUnavailable`]).
+    Unavailable,
+    /// Ainda não lido (ou falhou, ou a B3 ainda não respondeu
+    /// [`ABSENT_TRIES`] vezes que não há arquivo, ou já saiu da janela
+    /// guardada).
     Pending,
+}
+
+impl SessionStatus {
+    /// O estado de um pregão guardado (`market_sessions`): `status` como
+    /// gravado, `read_whole` se o que a conta precisa do arquivo está guardado
+    /// (os ETFs, na conta deles), `absent_tries` quantas vezes a B3 respondeu
+    /// que não há arquivo e `index_closed` se o Ibovespa fechou no dia.
+    pub fn of_stored(
+        status: &str,
+        read_whole: bool,
+        absent_tries: i32,
+        index_closed: bool,
+    ) -> Self {
+        let settled = absent_tries >= ABSENT_TRIES;
+        match status {
+            "read" if read_whole => SessionStatus::Read,
+            "absent" if settled && index_closed => SessionStatus::Unavailable,
+            "absent" if settled => SessionStatus::Absent,
+            _ => SessionStatus::Pending,
+        }
+    }
 }
 
 /// Os pregões guardados, por data. Dia que não está aqui é
@@ -255,16 +296,24 @@ impl Sessions {
         None
     }
 
-    /// Se algum pregão do calendário em `(after, until]` ainda não foi lido.
-    pub fn any_pending(&self, after: Date, until: Date) -> bool {
+    /// O motivo de faltar um pregão do calendário em `(after, until]`: o
+    /// arquivo que a B3 não tem mais ([`Gap::SessionUnavailable`], que não
+    /// passa) antes do ainda não lido ([`Gap::HistoryPending`]).
+    pub fn missing_in(&self, after: Date, until: Date) -> Option<Gap> {
         let mut day = after;
+        let mut found = None;
         while let Some(next) = day.next_day().filter(|d| *d <= until) {
             day = next;
-            if trading_session(day) && self.status(day) == SessionStatus::Pending {
-                return true;
+            if !trading_session(day) {
+                continue;
+            }
+            match self.status(day) {
+                SessionStatus::Unavailable => return Some(Gap::SessionUnavailable),
+                SessionStatus::Pending => found = Some(Gap::HistoryPending),
+                SessionStatus::Read | SessionStatus::Absent => {}
             }
         }
-        false
+        found
     }
 }
 
@@ -425,7 +474,8 @@ fn close_on(trades: &[Trade], day: Date) -> Option<Decimal> {
 /// O fechamento-base: o último em ou antes de `base_date`, andando para trás
 /// pelos pregões do calendário até [`BASE_SESSIONS`] pregões lidos. Dia que a
 /// B3 disse que não teve pregão não conta; dia ainda não lido para a busca
-/// (não dá para saber se o papel negociou nele).
+/// (não dá para saber se o papel negociou nele), e o pregão cujo arquivo a B3
+/// não tem mais também, com o motivo dele.
 fn base_close(
     trades: &[Trade],
     base_date: Date,
@@ -437,6 +487,7 @@ fn base_close(
         if trading_session(day) {
             match sessions.status(day) {
                 SessionStatus::Pending => return Err(Gap::HistoryPending),
+                SessionStatus::Unavailable => return Err(Gap::SessionUnavailable),
                 SessionStatus::Absent => {}
                 SessionStatus::Read => {
                     if let Some(close) = close_on(trades, day) {
@@ -597,8 +648,8 @@ pub fn asset_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions)
     out.price_return = Some((end * factor / base - Decimal::ONE).round_dp(RETURN_DP));
     // O preço só precisa da base e do fim; o total reinveste em cada data ex
     // e precisa da série inteira.
-    if sessions.any_pending(base_day, end_day) {
-        out.gaps.insert(Measure::TotalReturn, Gap::HistoryPending);
+    if let Some(gap) = sessions.missing_in(base_day, end_day) {
+        out.gaps.insert(Measure::TotalReturn, gap);
         return out;
     }
     match dividends_in(input, base_day, end_day) {

@@ -74,6 +74,9 @@ pub struct SessionState {
     /// lido por uma versão anterior, que deixava o ETF de fora, ou cujo
     /// volume de ETF uma versão anterior apagou.
     pub etf_read: bool,
+    /// Quantas vezes a B3 respondeu que não há arquivo do dia
+    /// (`domain::returns::ABSENT_TRIES`).
+    pub absent_tries: i32,
 }
 
 /// Se o pregão `s` (de `market_sessions`) tem os ETFs guardados: lido para
@@ -430,21 +433,24 @@ impl Store {
         to: Date,
         etfs: bool,
     ) -> Result<Sessions, StoreError> {
-        let rows: Vec<(Date, String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select trade_date, status, {ETF_STORED} from market_sessions s
-              where trade_date >= $1 and trade_date <= $2"
-        )))
-        .bind(from)
-        .bind(to)
-        .fetch_all(&self.pool)
-        .await?;
+        // O Ibovespa fechou no dia: o 404 é de um pregão que houve.
+        let rows: Vec<(Date, String, bool, i32, bool)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "select trade_date, status, {ETF_STORED}, absent_tries,
+                        exists (select 1 from index_history h
+                                 where h.code = 'ibov' and h.date = s.trade_date)
+                   from market_sessions s
+                  where trade_date >= $1 and trade_date <= $2"
+            )))
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
         Ok(Sessions::new(rows.into_iter().map(
-            |(date, status, etf_stored)| {
-                let status = match status.as_str() {
-                    "read" if etf_stored || !etfs => SessionStatus::Read,
-                    "absent" => SessionStatus::Absent,
-                    _ => SessionStatus::Pending,
-                };
+            |(date, status, etf_stored, absent_tries, index_closed)| {
+                let read_whole = etf_stored || !etfs;
+                let status =
+                    SessionStatus::of_stored(&status, read_whole, absent_tries, index_closed);
                 (date, status)
             },
         )))
@@ -455,9 +461,9 @@ impl Store {
         &self,
         from: Date,
     ) -> Result<HashMap<Date, SessionState>, StoreError> {
-        let rows: Vec<(Date, String, Option<OffsetDateTime>, bool)> =
+        let rows: Vec<(Date, String, Option<OffsetDateTime>, bool, i32)> =
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "select trade_date, status, attempted_at, {ETF_STORED}
+                "select trade_date, status, attempted_at, {ETF_STORED}, absent_tries
                    from market_sessions s where trade_date >= $1"
             )))
             .bind(from)
@@ -465,13 +471,14 @@ impl Store {
             .await?;
         Ok(rows
             .into_iter()
-            .map(|(date, status, attempted_at, etf_read)| {
+            .map(|(date, status, attempted_at, etf_read, absent_tries)| {
                 (
                     date,
                     SessionState {
                         status,
                         attempted_at,
                         etf_read,
+                        absent_tries,
                     },
                 )
             })
@@ -492,26 +499,27 @@ impl Store {
         now: OffsetDateTime,
         lease: time::Duration,
     ) -> Result<Option<SessionState>, StoreError> {
-        let claimed: Option<(String, Option<OffsetDateTime>, bool)> = sqlx::query_as(
+        let claimed: Option<(String, Option<OffsetDateTime>, bool, i32)> = sqlx::query_as(
             "insert into market_sessions as s (trade_date, status, claimed_until)
              values ($1, 'pending', $2::timestamptz + $3::interval)
              on conflict (trade_date) do update set claimed_until = excluded.claimed_until
               where s.status <> 'read'
                 and (s.claimed_until is null or s.claimed_until <= $2::timestamptz)
-             returning status, attempted_at, etf_read",
+             returning status, attempted_at, etf_read, absent_tries",
         )
         .bind(date)
         .bind(now)
         .bind(pg_interval(lease))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(
-            claimed.map(|(status, attempted_at, etf_read)| SessionState {
+        Ok(claimed.map(
+            |(status, attempted_at, etf_read, absent_tries)| SessionState {
                 status,
                 attempted_at,
                 etf_read,
-            }),
-        )
+                absent_tries,
+            },
+        ))
     }
 
     /// Solta a reserva de um pregão que, relido o estado, não precisava mais
@@ -586,12 +594,14 @@ impl Store {
         error: Option<&str>,
         now: OffsetDateTime,
     ) -> Result<(), StoreError> {
+        // Cada 404 conta uma tentativa (`absent_tries`).
         sqlx::query(
-            "insert into market_sessions (trade_date, status, attempted_at, last_error)
-             values ($1, $2, $3, $4)
+            "insert into market_sessions (trade_date, status, attempted_at, last_error, absent_tries)
+             values ($1, $2, $3, $4, case when $2 = 'absent' then 1 else 0 end)
              on conflict (trade_date) do update set
                 status = excluded.status, attempted_at = excluded.attempted_at,
-                last_error = excluded.last_error, claimed_until = null
+                last_error = excluded.last_error, claimed_until = null,
+                absent_tries = market_sessions.absent_tries + excluded.absent_tries
               where market_sessions.status <> 'read'",
         )
         .bind(date)

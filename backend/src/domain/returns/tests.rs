@@ -237,9 +237,12 @@ fn a_session_missing_in_the_middle_holds_only_the_total_return() {
     );
     assert!(!out.gaps.contains_key(&Measure::PriceReturn));
     // Um dia sem pregão na B3 (ausente) no meio não segura nada.
-    assert!(!all_read().any_pending(date!(2025 - 12 - 10), END));
-    assert!(Sessions::default().any_pending(date!(2026 - 12 - 04), END));
-    assert!(!Sessions::default().any_pending(END, END));
+    assert_eq!(all_read().missing_in(date!(2025 - 12 - 10), END), None);
+    assert_eq!(
+        Sessions::default().missing_in(date!(2026 - 12 - 04), END),
+        Some(Gap::HistoryPending)
+    );
+    assert_eq!(Sessions::default().missing_in(END, END), None);
 }
 
 #[test]
@@ -650,6 +653,89 @@ fn the_b3_coverage_adds_up_the_reads_in_a_row() {
         ),
         date!(2025 - 11 - 27)
     );
+}
+
+#[test]
+fn a_session_the_b3_no_longer_has_is_a_reason_of_its_own() {
+    // O estado guardado: o 404 só vale depois de três tentativas; com o
+    // Ibovespa fechando no dia, houve pregão e a B3 não tem o arquivo.
+    assert_eq!(
+        SessionStatus::of_stored("read", true, 0, true),
+        SessionStatus::Read
+    );
+    assert_eq!(
+        SessionStatus::of_stored("read", false, 0, true),
+        SessionStatus::Pending
+    );
+    assert_eq!(
+        SessionStatus::of_stored("absent", true, 1, false),
+        SessionStatus::Pending
+    );
+    assert_eq!(
+        SessionStatus::of_stored("absent", true, 2, true),
+        SessionStatus::Pending
+    );
+    assert_eq!(
+        SessionStatus::of_stored("absent", true, 3, false),
+        SessionStatus::Absent
+    );
+    assert_eq!(
+        SessionStatus::of_stored("absent", true, 3, true),
+        SessionStatus::Unavailable
+    );
+    assert_eq!(
+        SessionStatus::of_stored("failed", true, 0, true),
+        SessionStatus::Pending
+    );
+
+    let paper = trades(&[
+        (date!(2025 - 12 - 09), dec!(10)),
+        (date!(2026 - 06 - 01), dec!(10)),
+        (END, dec!(11)),
+    ]);
+    let with = |day: Date, status: SessionStatus| {
+        let mut states: Vec<(Date, SessionStatus)> = Vec::new();
+        let mut d = date!(2025 - 11 - 01);
+        while d <= END {
+            if trading_session(d) {
+                states.push((
+                    d,
+                    if d == day {
+                        status
+                    } else {
+                        SessionStatus::Read
+                    },
+                ));
+            }
+            d = d.next_day().unwrap();
+        }
+        Sessions::new(states)
+    };
+    // Na data-base: as duas medidas sem número, com o motivo próprio (não o
+    // "ainda em leitura", que nunca termina).
+    let base = with(date!(2025 - 12 - 10), SessionStatus::Unavailable);
+    let out = asset_return(&input(&paper, &[], &[]), twelve_months(), &base);
+    assert_eq!(
+        out.gaps.get(&Measure::PriceReturn),
+        Some(&Gap::SessionUnavailable)
+    );
+    assert_eq!(
+        out.gaps.get(&Measure::TotalReturn),
+        Some(&Gap::SessionUnavailable)
+    );
+    // No meio da janela: o preço sai (só precisa da base e do fim); o total,
+    // não, com o motivo.
+    let middle = with(date!(2026 - 03 - 10), SessionStatus::Unavailable);
+    let out = asset_return(&input(&paper, &[], &[]), twelve_months(), &middle);
+    assert_eq!(out.price_return, Some(dec!(0.1)));
+    assert_eq!(
+        out.gaps.get(&Measure::TotalReturn),
+        Some(&Gap::SessionUnavailable)
+    );
+    // O ausente que já valeu (feriado) não segura nada.
+    let holiday = with(date!(2026 - 03 - 10), SessionStatus::Absent);
+    let out = asset_return(&input(&paper, &[], &[]), twelve_months(), &holiday);
+    assert_eq!(out.total_return, Some(dec!(0.1)));
 }
 
 // ----------------------------------------------------------------- índices --

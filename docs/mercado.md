@@ -83,8 +83,14 @@ continua valendo.
 1. **Pregões.** Os dias de pregão (calendário do Prumo, `domain::tax::calendar`)
    dos últimos 45 dias que ainda não foram lidos: na primeira vez, ~30 arquivos;
    depois, um por dia. O do dia só depois das 20h de Brasília. Arquivo ausente
-   (404) tenta de novo em 3 horas, só nos últimos 5 dias (um feriado que o
-   calendário não conhece não fica tentando para sempre); falha, em 1 hora.
+   (404) tenta de novo em 3 horas nos últimos 5 dias; o mais velho (o do
+   preenchimento), em 12 horas, até a B3 responder 3 vezes que não há arquivo
+   (`market_sessions.absent_tries`, migração `0078`): um 404 de uma hora não
+   vira feriado para sempre. Enquanto a resposta não vale, o dia conta como
+   ainda não lido (`history_pending`). Depois, o dia em que o Ibovespa fechou
+   (`index_history`) é pregão cujo arquivo a B3 não tem mais
+   (`session_unavailable`); sem fechamento do Ibovespa, um feriado que o
+   calendário não conhece (não é pregão). Falha, em 1 hora.
    Depois, o **preenchimento** dos pregões de 46 a 420 dias atrás (o retorno de
    12 meses precisa deles): até 40 arquivos por rodada, do mais velho para o
    mais novo (as datas-base primeiro), um por vez, com a mesma reserva e o mesmo
@@ -375,6 +381,7 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
 | `history_pending` | a série guardada ainda não chega à data-base (o preenchimento dos pregões antigos, ou o índice, ainda não terminou); no retorno total, também um pregão ainda não lido no meio da janela (o provento seria reinvestido no fechamento errado; o retorno pelo preço sai, porque só precisa da base e do fim) |
 | `no_dividend_data` | só no retorno total: o emissor ainda não foi lido na B3, ou a janela começa antes do que a B3 cobre e o Yahoo não tem o papel |
 | `unadjusted_corporate_event` | evento em ações que o Prumo não ajusta (cisão, resgate, qualquer rótulo além de bonificação, desdobramento e grupamento) com data ex na janela: as duas medidas ficam sem número |
+| `session_unavailable` | um pregão que houve (o Ibovespa fechou no dia) e cujo arquivo a B3 não tem mais, depois de 3 tentativas: na busca do fechamento-base, as duas medidas; no meio da janela, só o retorno total (o provento seria reinvestido no fechamento errado). Não passa sozinho, ao contrário do `history_pending` |
 
 ### As tabelas
 

@@ -54,6 +54,7 @@ use crate::domain::market::{
     average_liquidity, parse_cotahist, parse_cotahist_etfs, screen_row, Classification, Kind,
     ScreenInput, ScreenRow, LIQUIDITY_SESSIONS,
 };
+use crate::domain::returns::ABSENT_TRIES;
 use crate::domain::sector::SectorSource;
 use crate::domain::tax::calendar::is_trading_day;
 use crate::domain::tax_book::TaxInstrument;
@@ -78,9 +79,14 @@ pub const ETF_REREAD_PER_ROUND: usize = 40;
 /// preenchimento (~250 pregões) leva umas 7 rodadas.
 pub const BACKFILL_PER_ROUND: usize = 40;
 /// Pregão que não veio (feriado fora do calendário, arquivo atrasado): tenta de
-/// novo depois disto, só nos últimos dias.
+/// novo depois disto, nos últimos dias.
 pub const ABSENT_RETRY: time::Duration = time::Duration::hours(3);
 pub const ABSENT_RETRY_DAYS: i64 = 5;
+/// O pregão mais velho que isso sem arquivo (o do preenchimento) é pedido de
+/// novo até a B3 responder [`ABSENT_TRIES`] vezes que não há arquivo, com
+/// esta folga entre um pedido e outro: um 404 de uma hora não vira feriado
+/// para sempre.
+pub const ABSENT_OLD_RETRY: time::Duration = time::Duration::hours(12);
 pub const FAILED_RETRY: time::Duration = time::Duration::hours(1);
 /// A B3 publica o arquivo do dia no começo da noite.
 pub const PUBLISHED_AT_HOUR: u8 = 20;
@@ -176,9 +182,11 @@ pub fn session_due(date: Date, state: Option<&SessionState>, now: OffsetDateTime
         |at: Option<OffsetDateTime>, wait: time::Duration| at.is_none_or(|at| now - at >= wait);
     match state.status.as_str() {
         "read" => false,
+        "absent" if (today - date).whole_days() <= ABSENT_RETRY_DAYS => {
+            since(state.attempted_at, ABSENT_RETRY)
+        }
         "absent" => {
-            (today - date).whole_days() <= ABSENT_RETRY_DAYS
-                && since(state.attempted_at, ABSENT_RETRY)
+            state.absent_tries < ABSENT_TRIES && since(state.attempted_at, ABSENT_OLD_RETRY)
         }
         "failed" => since(state.attempted_at, FAILED_RETRY),
         _ => true,
@@ -197,8 +205,10 @@ pub fn sessions_due(states: &HashMap<Date, SessionState>, now: OffsetDateTime) -
 /// Os pregões antigos a preencher agora (de `SESSION_WINDOW_DAYS + 1` a
 /// [`KEEP_DAYS`] dias atrás), do mais velho para o mais novo (as datas-base
 /// dos retornos vêm primeiro), até `limit`. A regra de cada dia é a de
-/// [`session_due`]: lido nunca de novo; ausente (404) não tenta de novo
-/// (é feriado); falha, depois de uma hora.
+/// [`session_due`]: lido nunca de novo; ausente (404) de novo a cada
+/// [`ABSENT_OLD_RETRY`] até [`ABSENT_TRIES`] respostas sem arquivo (aí vale:
+/// feriado, ou pregão cujo arquivo a B3 não tem mais); falha, depois de uma
+/// hora.
 pub fn backfill_due(
     states: &HashMap<Date, SessionState>,
     now: OffsetDateTime,
@@ -864,6 +874,7 @@ mod tests {
             status: status.to_owned(),
             attempted_at: ago.map(|a| now - a),
             etf_read: status == "read",
+            absent_tries: i32::from(status == "absent"),
         }
     }
 
@@ -924,19 +935,28 @@ mod tests {
         let all = backfill_due(&states, now, usize::MAX);
         assert_eq!(all.last(), Some(&date!(2026 - 10 - 15)));
         assert!(all.len() > 240 && all.len() < 270, "{}", all.len());
-        // Lido não volta; ausente velho (feriado) também não; a falha de há
-        // duas horas sim.
+        // Lido não volta; ausente velho com três 404 (já valeu) também não;
+        // a falha de há duas horas sim.
         states.insert(date!(2025 - 10 - 06), state("read", None, now));
-        states.insert(
-            date!(2025 - 10 - 07),
-            state("absent", Some(time::Duration::hours(4)), now),
-        );
+        let mut settled = state("absent", Some(time::Duration::hours(13)), now);
+        settled.absent_tries = ABSENT_TRIES;
+        states.insert(date!(2025 - 10 - 07), settled);
         states.insert(
             date!(2025 - 10 - 08),
             state("failed", Some(time::Duration::hours(2)), now),
         );
         let due = backfill_due(&states, now, 2);
         assert_eq!(due, vec![date!(2025 - 10 - 08), date!(2025 - 10 - 09)]);
+        // O ausente velho com menos de três 404 volta, com 12 horas de folga:
+        // um arquivo que a B3 não serviu numa hora pode voltar noutra.
+        let once = state("absent", Some(time::Duration::hours(4)), now);
+        states.insert(date!(2025 - 10 - 07), once.clone());
+        assert_eq!(backfill_due(&states, now, 1), vec![date!(2025 - 10 - 08)]);
+        let mut twice = state("absent", Some(time::Duration::hours(13)), now);
+        twice.absent_tries = ABSENT_TRIES - 1;
+        states.insert(date!(2025 - 10 - 07), twice);
+        assert_eq!(backfill_due(&states, now, 1), vec![date!(2025 - 10 - 07)]);
+        states.insert(date!(2025 - 10 - 07), once);
         // A releitura só dos ETFs anda da mais nova para a mais velha, a
         // partir de `since` (a janela guardada).
         let mut old = state("read", None, now);
