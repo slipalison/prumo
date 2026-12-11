@@ -205,7 +205,7 @@ describe("Ganhar de um índice em Objetivos", () => {
 });
 
 describe("As seis janelas: ordenar (inventário 38)", () => {
-  const KEY = "prumo.sort.v1.objetivos.janelas";
+  const STORAGE_ID = "prumo.sort.v1.objetivos.janelas";
   const ipca = () => sampleBenchmark({ id: "b-2", index_code: "ipca", index_label: "IPCA", rule: "spread", value: 6, main_window: "36m" });
   /** As janelas na ordem da tabela, pela chave de cada linha. */
   const windowsOf = (table: HTMLElement) => [...table.querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-key"));
@@ -222,7 +222,7 @@ describe("As seis janelas: ordenar (inventário 38)", () => {
     await user.click(within(cdi).getByRole("button", { name: "Ordenar por Excesso" }));
     expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["36m", "since_start", "since_created", "24m", "12m", "60m"]);
     expect(windowsOf(tableOf("Ganhar do IPCA + 6% ao ano"))).toEqual(["36m", "since_start", "since_created", "24m", "12m", "60m"]);
-    expect(window.localStorage.getItem(KEY)).toBe('{"by":"excess","dir":"desc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"excess","dir":"desc"}');
     // A principal (12 meses) continua marcada pelo nome, no lugar que a ordem deu.
     const main = tableOf("Ganhar de 110% do CDI").querySelector('tr[data-key="12m"]') as HTMLElement;
     expect(main).toHaveClass("is-marked");
@@ -264,7 +264,7 @@ describe("As seis janelas: ordenar (inventário 38)", () => {
     await user.click(within(cdi).getByRole("button", { name: "Ordenar por % do CDI" }));
     expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["36m", "since_start", "24m", "since_created", "12m", "60m"]);
     expect(windowsOf(tableOf("Ganhar do IPCA + 6% ao ano"))).toEqual(DEFAULT);
-    expect(window.localStorage.getItem(KEY)).toBe('{"by":"percent_of_index","dir":"desc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"percent_of_index","dir":"desc"}');
   });
 
   it("Resultado ordena pelo veredito escrito, sem cor sozinha; nenhuma opção leva R$", async () => {
@@ -279,7 +279,7 @@ describe("As seis janelas: ordenar (inventário 38)", () => {
   });
 
   it("a ordem vale também em Estratégias › Placar, visão Tabela", async () => {
-    window.localStorage.setItem(KEY, '{"by":"shadow","dir":"asc"}');
+    window.localStorage.setItem(STORAGE_ID, '{"by":"shadow","dir":"asc"}');
     const { user } = setup([sampleBenchmark()], "planejar/estrategias?objetivo=b-1");
     await screen.findByRole("heading", { name: "Como chegar lá?", level: 1 });
     await user.click(await screen.findByRole("button", { name: "Tabela" }));

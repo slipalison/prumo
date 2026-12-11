@@ -15,7 +15,7 @@ import { movementsSubtitle } from "./cashOrder";
  * teto de 30, e só `recent` muda. Dados FICTÍCIOS.
  */
 
-const KEY = "prumo.sort.v1.aportar.caixa";
+const STORAGE_ID = "prumo.sort.v1.aportar.caixa";
 
 /** A rota do caixa, guardando os endereços pedidos; `fail` faz o pedido ordenado falhar. */
 function serveCash(cash: Cash, state = { fail: false }) {
@@ -62,7 +62,7 @@ describe("Aportar: ordenar os movimentos do caixa", () => {
     expect(lines(detail)[2]).toMatch(/Aporte · Aporte\s*− R\$ 100,00/);
     expect(urls.at(-1)?.searchParams.toString()).toBe("sort=amount&direction=desc");
     expect(within(detail).getByText("3 movimentos, do maior para o menor")).toBeInTheDocument();
-    expect(window.localStorage.getItem(KEY)).toBe('{"by":"amount","dir":"desc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"amount","dir":"desc"}');
     // Saldo e fontes iguais.
     expect(detail).toHaveTextContent(/Proventos recebidos \(3 pagamentos\)\s*R\$\s612,00/);
     expect(detail).toHaveTextContent(/Já usado em aportes\s*− R\$\s100,00/);
@@ -74,7 +74,7 @@ describe("Aportar: ordenar os movimentos do caixa", () => {
     // Voltar pela opção padrão apaga a escolha.
     await user.selectOptions(within(detail).getByRole("combobox", { name: "Ordenar por" }), "Data (padrão)");
     await waitFor(() => expect(lines(detail)[0]).toMatch(/^20\/11 · Venda/));
-    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
   });
 
   it("no teto, o subtítulo diz o recorte: os 30 maiores de todos, não os maiores entre os 30 mais recentes", async () => {
@@ -104,7 +104,7 @@ describe("Aportar: ordenar os movimentos do caixa", () => {
     expect(lines(detail)[0]).toMatch(/^20\/11 · Venda/);
     expect(within(detail).getByRole("combobox", { name: "Ordenar por" })).toHaveValue("date");
     expect(within(detail).getByRole("list")).not.toHaveAttribute("aria-busy");
-    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
     state.fail = false;
     await user.click(within(detail).getByRole("button", { name: "Tentar de novo" }));
     await waitFor(() => expect(lines(detail)[2]).toMatch(/Aporte · Aporte/));

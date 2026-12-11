@@ -316,7 +316,7 @@ describe("Planejar › Cesta", () => {
 });
 
 describe("Planejar › Cesta › ordenar a régua no servidor (inventário 26, § 6.1)", () => {
-  const KEY = "prumo.sort.v1.cesta.regua";
+  const STORAGE_ID = "prumo.sort.v1.cesta.regua";
   const pick = (ruler: HTMLElement) => within(ruler).getByRole("combobox", { name: "Ordenar por" });
 
   it("o Ordenar por fica no lugar do seletor antigo, e o pedido diz a ordem padrão por escrito", async () => {
@@ -340,7 +340,7 @@ describe("Planejar › Cesta › ordenar a régua no servidor (inventário 26, �
     await waitFor(() => expect(lastQuery().get("sort")).toBe("adherence"));
     expect(lastQuery().get("direction")).toBe("desc");
     expect(lastQuery().get("page")).toBe("1");
-    await waitFor(() => expect(window.localStorage.getItem(KEY)).toBe('{"by":"adherence","dir":"desc"}'));
+    await waitFor(() => expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"adherence","dir":"desc"}'));
     expect(within(ruler).getByRole("columnheader", { name: /Aderência/ })).toHaveAttribute("aria-sort", "descending");
     expect(await within(ruler).findByText(/^1–50 de \d+/)).toBeInTheDocument();
   });
@@ -351,7 +351,7 @@ describe("Planejar › Cesta › ordenar a régua no servidor (inventário 26, �
     expect(pick(ruler)).toHaveDisplayValue("Ativo");
     expect(lastQuery().get("sort")).toBe("symbol");
     expect(lastQuery().get("direction")).toBe("asc");
-    expect(window.localStorage.getItem(KEY)).toBe('{"by":"symbol","dir":"asc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"symbol","dir":"asc"}');
     expect(window.localStorage.getItem("prumo.view.estrategias.cesta")).toBeNull();
     const shown = tickers(ruler);
     expect(shown).toEqual([...shown].sort(new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true }).compare));
@@ -373,10 +373,10 @@ describe("Planejar › Cesta › ordenar a régua no servidor (inventário 26, �
     expect(await within(ruler).findByText("Não deu para ordenar agora.")).toBeInTheDocument();
     expect(pick(ruler)).toHaveDisplayValue("Regra da cesta (padrão)");
     expect(tickers(ruler)).toEqual(before);
-    expect(window.localStorage.getItem(KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
     failing = false;
     await user.click(within(ruler).getByRole("button", { name: "Tentar de novo" }));
-    await waitFor(() => expect(window.localStorage.getItem(KEY)).toBe('{"by":"adherence","dir":"desc"}'));
+    await waitFor(() => expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"adherence","dir":"desc"}'));
     expect(pick(ruler)).toHaveDisplayValue("Aderência");
   });
 });

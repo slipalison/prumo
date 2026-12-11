@@ -97,7 +97,7 @@ describe("Objetivos › o placar", () => {
  * as faixas "Em andamento" seguem a ordem escolhida. FICTÍCIO.
  */
 
-const SORT_KEY = "prumo.sort.v1.objetivos.placar";
+const STORAGE_ID = "prumo.sort.v1.objetivos.placar";
 
 /** Ações Nacionais quase na meta, com prazo mais perto e aporte para o prazo menor que o do patrimônio. */
 const stocks = () =>
@@ -137,7 +137,7 @@ describe("Objetivos › ordenar o placar", () => {
     expect(names(table)).toEqual(bands());
     expect(board(table).getByRole("combobox", { name: "Ordenar por" })).toHaveDisplayValue("Padrão: na ordem das faixas");
     expect(table).toHaveAccessibleName(/^Como está cada objetivo\. Na ordem padrão: na ordem das faixas\. Os cabeçalhos com botão ordenam\.$/);
-    expect(window.localStorage.getItem(SORT_KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
   });
 
   it("ordenar pelo Andamento reordena o placar e as faixas; o índice, sem barra, fica no fim", async () => {
@@ -146,7 +146,7 @@ describe("Objetivos › ordenar o placar", () => {
     expect(names(table)).toEqual(["Valor em Ações Nacionais", "Renda mensal (média)", "Patrimônio total", "Ganhar de 110% do CDI"]);
     expect(bands()).toEqual(names(table));
     expect(within(table).getByRole("columnheader", { name: /Andamento/ })).toHaveAttribute("aria-sort", "descending");
-    expect(window.localStorage.getItem(SORT_KEY)).toBe('{"by":"progress","dir":"desc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"progress","dir":"desc"}');
     // "Degrau N de M" e o nome de cada faixa continuam os dela.
     expect(screen.getByRole("article", { name: "Patrimônio total" })).toBeInTheDocument();
   });
@@ -158,11 +158,11 @@ describe("Objetivos › ordenar o placar", () => {
     const order = names(table);
     expect(order.at(-1)).toBe("Ganhar de 110% do CDI");
     expect(bands()).toEqual(order);
-    expect(window.localStorage.getItem(SORT_KEY)).toBe('{"by":"when","dir":"asc"}');
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"when","dir":"asc"}');
   });
 
   it("Para o prazo: a ordem lembrada espera a conta chegar e se refaz uma vez; sem prazo vai para o fim", async () => {
-    window.localStorage.setItem(SORT_KEY, '{"by":"deadline","dir":"asc"}');
+    window.localStorage.setItem(STORAGE_ID, '{"by":"deadline","dir":"asc"}');
     const { table, objectives } = await openSorted();
     await waitFor(() => expect(names(table)).toEqual(["Valor em Ações Nacionais", "Patrimônio total", "Renda mensal (média)", "Ganhar de 110% do CDI"]));
     expect(bands()).toEqual(names(table));
@@ -171,12 +171,12 @@ describe("Objetivos › ordenar o placar", () => {
   });
 
   it("voltar ao padrão devolve a ordem das faixas e apaga a chave", async () => {
-    window.localStorage.setItem(SORT_KEY, '{"by":"name","dir":"desc"}');
+    window.localStorage.setItem(STORAGE_ID, '{"by":"name","dir":"desc"}');
     const { table, user } = await openSorted();
     expect(names(table)[0]).toBe("Valor em Ações Nacionais");
     await user.selectOptions(board(table).getByRole("combobox", { name: "Ordenar por" }), "Padrão: na ordem das faixas");
     expect(names(table)).toEqual(["Patrimônio total", "Valor em Ações Nacionais", "Renda mensal (média)", "Ganhar de 110% do CDI"]);
     expect(bands()).toEqual(names(table));
-    expect(window.localStorage.getItem(SORT_KEY)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_ID)).toBeNull();
   });
 });
