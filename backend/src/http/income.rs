@@ -24,6 +24,7 @@ use crate::domain::income::{
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
 use crate::domain::projection::progress::{Estimated, Received};
+use crate::domain::sorting::{lookup, rank, sorted, Direction, Order, TextKey};
 use crate::domain::yoc::asset_yield;
 use crate::error::{ApiError, ApiResult};
 use crate::income::{IncomeService, PortfolioIncome};
@@ -60,6 +61,75 @@ pub struct IncomeQuery {
     pub asset: Option<Uuid>,
     #[serde(default)]
     pub limit: Option<i64>,
+    /// `pay_date`, `name`, `kind`, `status` ou `value` (`docs/api.md`).
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub direction: Option<String>,
+}
+
+/// Por onde `GET /income` ordena, antes do `limit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IncomeSort {
+    PayDate,
+    /// O ativo: `symbol`, ou o nome sem símbolo.
+    Name,
+    Kind,
+    /// A receber antes de recebido.
+    Status,
+    /// O líquido.
+    Value,
+}
+
+/// A ordem fixa dos tipos: a de A a Z dos rótulos da tela (Amortização,
+/// Dividendo, JCP, Juros (cupom), Outro, Rendimento).
+const KIND_ORDER: [IncomeKind; 6] = [
+    IncomeKind::Amortization,
+    IncomeKind::Dividend,
+    IncomeKind::Jcp,
+    IncomeKind::Interest,
+    IncomeKind::Other,
+    IncomeKind::ReitIncome,
+];
+
+/// A situação na ordem "pede atenção primeiro": a receber, depois recebido.
+const STATUS_ORDER: [IncomeStatus; 2] = [IncomeStatus::Upcoming, IncomeStatus::Received];
+
+/// A chave de `sort` e a primeira direção dela. A data é passada na lista
+/// inteira (mais recente primeiro) e futura no "A receber" (mais próxima
+/// primeiro).
+fn income_key(key: &str, upcoming: bool) -> Option<(IncomeSort, Direction)> {
+    let pay_date = if upcoming {
+        Direction::Asc
+    } else {
+        Direction::Desc
+    };
+    let keys = [
+        ("pay_date", IncomeSort::PayDate, pay_date),
+        ("name", IncomeSort::Name, Direction::Asc),
+        ("kind", IncomeSort::Kind, Direction::Asc),
+        ("status", IncomeSort::Status, Direction::Asc),
+        ("value", IncomeSort::Value, Direction::Desc),
+    ];
+    lookup(&keys, key)
+}
+
+/// Os proventos na ordem pedida; o empate fica na ordem em que vieram.
+fn sorted_events(
+    events: Vec<IncomeEvent>,
+    order: Order<IncomeSort>,
+    today: Date,
+) -> Vec<IncomeEvent> {
+    let direction = order.direction;
+    match order.key {
+        IncomeSort::PayDate => sorted(events, direction, |e| Some(e.pay_date)),
+        IncomeSort::Name => sorted(events, direction, |e| {
+            TextKey::of(e.symbol.as_deref().unwrap_or(&e.display_name))
+        }),
+        IncomeSort::Kind => sorted(events, direction, |e| rank(&KIND_ORDER, &e.kind)),
+        IncomeSort::Status => sorted(events, direction, |e| rank(&STATUS_ORDER, &e.status(today))),
+        IncomeSort::Value => sorted(events, direction, |e| Some(e.net)),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -607,7 +677,14 @@ pub async fn list(
             "A data inicial nao pode ser depois da final.",
         ));
     }
+    let upcoming = query.status == Some(IncomeStatus::Upcoming);
+    let order =
+        super::sorting::requested(query.sort.as_deref(), query.direction.as_deref(), |key| {
+            income_key(key, upcoming)
+        })?;
     let (today, _) = today_and_now();
+    // Com `sort`, o conjunto inteiro do filtro vem na ordem do empate (a de
+    // hoje; no "A receber", do mais próximo) e o corte é depois da ordem.
     let filter = IncomeFilter {
         from: query.from,
         to: query.to,
@@ -615,9 +692,14 @@ pub async fn list(
         symbol: None,
         status: query.status,
         today,
-        limit,
+        limit: order.is_none().then_some(limit),
+        oldest_first: order.is_some() && upcoming,
     };
-    let events = state.store.income_events(&scope, &filter).await?;
+    let mut events = state.store.income_events(&scope, &filter).await?;
+    if let Some(order) = order {
+        events = sorted_events(events, order, today);
+        events.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    }
     Ok(Json(
         events
             .iter()
@@ -959,5 +1041,113 @@ pub async fn delete_goal(State(state): State<AppState>, scope: Scope) -> ApiResu
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+    use time::macros::date;
+
+    fn event(
+        n: u128,
+        symbol: Option<&str>,
+        kind: IncomeKind,
+        pay_date: Date,
+        net: Decimal,
+    ) -> IncomeEvent {
+        IncomeEvent {
+            id: Uuid::from_u128(n),
+            portfolio_id: PortfolioId(Uuid::from_u128(99)),
+            asset_id: None,
+            symbol: symbol.map(str::to_owned),
+            display_name: "Pagador Ficticio".to_owned(),
+            kind,
+            ex_date: None,
+            pay_date,
+            amount_per_unit: dec!(1),
+            quantity: dec!(1),
+            gross: net,
+            withholding: dec!(0),
+            net,
+            source: IncomeSource::Manual,
+            external_ref: None,
+        }
+    }
+
+    fn ids(events: &[IncomeEvent]) -> Vec<u128> {
+        events.iter().map(|e| e.id.as_u128()).collect()
+    }
+
+    #[test]
+    fn the_date_opens_by_the_list_it_is_in() {
+        assert_eq!(
+            income_key("pay_date", false),
+            Some((IncomeSort::PayDate, Direction::Desc))
+        );
+        assert_eq!(
+            income_key("pay_date", true),
+            Some((IncomeSort::PayDate, Direction::Asc))
+        );
+        assert_eq!(
+            income_key("value", true),
+            Some((IncomeSort::Value, Direction::Desc))
+        );
+        assert_eq!(income_key("name", false).map(|k| k.1), Some(Direction::Asc));
+        assert_eq!(income_key("net", false), None);
+    }
+
+    #[test]
+    fn kind_and_status_follow_the_fixed_order() {
+        let today = date!(2026 - 06 - 15);
+        let list = vec![
+            event(
+                1,
+                Some("AAAA11"),
+                IncomeKind::ReitIncome,
+                date!(2026 - 06 - 01),
+                dec!(5),
+            ),
+            event(
+                2,
+                Some("BBBB3"),
+                IncomeKind::Jcp,
+                date!(2026 - 07 - 01),
+                dec!(3),
+            ),
+            event(
+                3,
+                Some("CCCC3"),
+                IncomeKind::Dividend,
+                date!(2026 - 05 - 01),
+                dec!(9),
+            ),
+            event(
+                4,
+                None,
+                IncomeKind::Amortization,
+                date!(2026 - 06 - 20),
+                dec!(1),
+            ),
+        ];
+        let by = |key: IncomeSort, direction: Direction| {
+            ids(&sorted_events(
+                list.clone(),
+                Order { key, direction },
+                today,
+            ))
+        };
+        // Amortização, Dividendo, JCP, Rendimento: de A a Z dos rótulos.
+        assert_eq!(by(IncomeSort::Kind, Direction::Asc), [4, 3, 2, 1]);
+        assert_eq!(by(IncomeSort::Kind, Direction::Desc), [1, 2, 3, 4]);
+        // A receber antes; o empate fica na ordem em que vieram.
+        assert_eq!(by(IncomeSort::Status, Direction::Asc), [2, 4, 1, 3]);
+        assert_eq!(by(IncomeSort::Status, Direction::Desc), [1, 3, 2, 4]);
+        assert_eq!(by(IncomeSort::Value, Direction::Desc), [3, 1, 2, 4]);
+        // Sem símbolo, o nome.
+        assert_eq!(by(IncomeSort::Name, Direction::Asc), [1, 2, 3, 4]);
+        assert_eq!(by(IncomeSort::Name, Direction::Desc), [4, 3, 2, 1]);
+        assert_eq!(by(IncomeSort::PayDate, Direction::Asc), [3, 1, 4, 2]);
     }
 }

@@ -94,6 +94,7 @@ pub use benchmark_objectives::{
 };
 pub use income::{CachedDividends, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent};
 pub use income_auto::{AutoOutcome, B3IncomeSource, IncomeAutoState};
+pub use news::StoredNews;
 pub use objectives::{
     ContributionFlows, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
 };
@@ -101,6 +102,9 @@ pub use strategy::{ContributionStrategy, StoredStrategy, StrategyKind};
 
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 4;
+/// Quantos aportes o histórico mostra (os mais novos, ou os primeiros na
+/// ordem pedida).
+pub const CONTRIBUTIONS_SHOWN: i64 = 200;
 /// Quanto uma requisição espera por uma conexão antes de desistir.
 const SCREEN_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Quanto uma tarefa em segundo plano espera pela conexão dela.
@@ -1290,17 +1294,23 @@ impl Store {
         })
     }
 
-    /// Os aportes do alcance, do mais novo para o mais velho (até 200).
-    pub async fn contributions(&self, scope: &Scope) -> Result<Vec<Contribution>, StoreError> {
+    /// Os aportes do alcance, do mais novo para o mais velho, até `limit`
+    /// (`None`: todos; quem ordena por outra chave corta depois).
+    pub async fn contributions(
+        &self,
+        scope: &Scope,
+        limit: Option<i64>,
+    ) -> Result<Vec<Contribution>, StoreError> {
         let rows: Vec<ContributionRow> = sqlx::query_as(
             "select id, portfolio_id, created_at, amount, cash_used,
                     strategy_kind, strategy_params, objective_id, goal_distance_before,
                     goal_distance_after, objective_before, objective_after
                from contributions
               where portfolio_id = any($1)
-              order by created_at desc, id limit 200",
+              order by created_at desc, id limit $2",
         )
         .bind(scope.ids())
+        .bind(limit)
         .fetch_all(&self.pool)
         .await?;
         let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();

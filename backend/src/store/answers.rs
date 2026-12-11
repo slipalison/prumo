@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{Asset, Store, StoreError};
 use crate::domain::answers::{diff, plan_undo, Action, Change, Origin, UndoCandidate, UndoStep};
 use crate::domain::asset_class::{AssetClass, Checklist, Market};
+use crate::domain::sorting::Direction;
 
 /// Quantos eventos a leitura de um ativo devolve.
 pub const EVENTS_SHOWN: i64 = 200;
@@ -578,6 +579,22 @@ impl From<BatchRow> for BatchSummary {
 }
 
 /// O resumo dos lotes (`answer_events` como `e`), agrupado por lote.
+/// A consulta de [`Store::answer_events`] numa das duas ordens (texto fixo:
+/// nada do pedido entra no SQL).
+macro_rules! answer_events_sql {
+    ($order:literal) => {
+        concat!(
+            "select ",
+            event_columns!(),
+            " from answer_events e left join checklist_questions q on q.id = e.question_id
+             where e.user_id = $1 and e.market = $2 and e.symbol = $3
+             order by ",
+            $order,
+            " limit $4"
+        )
+    };
+}
+
 macro_rules! batch_select {
     () => {
         "select e.batch_id, min(e.at) as at, max(e.client_name) as client_name,
@@ -1179,27 +1196,27 @@ impl Store {
         })
     }
 
-    /// As mudanças de um símbolo (de estudo e de carteira), da mais nova, e
-    /// quantas são ao todo.
+    /// As mudanças de um símbolo (de estudo e de carteira), da mais nova
+    /// (`Desc`: `e.at desc, e.id desc`) ou da mais velha (`Asc`: `e.at,
+    /// e.id`), até [`EVENTS_SHOWN`], e quantas são ao todo.
     pub async fn answer_events(
         &self,
         user: Uuid,
         market: Market,
         symbol: &str,
+        direction: Direction,
     ) -> Result<(Vec<AnswerEvent>, u32), StoreError> {
-        let rows: Vec<EventRow> = sqlx::query_as(concat!(
-            "select ",
-            event_columns!(),
-            " from answer_events e left join checklist_questions q on q.id = e.question_id
-             where e.user_id = $1 and e.market = $2 and e.symbol = $3
-             order by e.at desc, e.id desc limit $4"
-        ))
-        .bind(user)
-        .bind(market_text(market))
-        .bind(symbol)
-        .bind(EVENTS_SHOWN)
-        .fetch_all(&self.pool)
-        .await?;
+        let sql = match direction {
+            Direction::Desc => answer_events_sql!("e.at desc, e.id desc"),
+            Direction::Asc => answer_events_sql!("e.at, e.id"),
+        };
+        let rows: Vec<EventRow> = sqlx::query_as(sql)
+            .bind(user)
+            .bind(market_text(market))
+            .bind(symbol)
+            .bind(EVENTS_SHOWN)
+            .fetch_all(&self.pool)
+            .await?;
         let (total,): (i64,) = sqlx::query_as(
             "select count(*) from answer_events where user_id = $1 and market = $2 and symbol = $3",
         )
@@ -1288,18 +1305,19 @@ impl Store {
     }
 
     /// Os lotes de respostas do assistente desde `since` (todos com `None`),
-    /// do mais novo.
+    /// do mais novo (`min(e.at) desc, batch_id`), até `limit` (`None`:
+    /// todos).
     pub async fn mcp_batches(
         &self,
         user: Uuid,
         since: Option<OffsetDateTime>,
-        limit: i64,
+        limit: Option<i64>,
     ) -> Result<Vec<BatchSummary>, StoreError> {
         let rows: Vec<BatchRow> = sqlx::query_as(concat!(
             batch_select!(),
             " where e.user_id = $1 and e.origin = 'mcp' and e.action = 'answer'
                 and ($2::timestamptz is null or e.at >= $2)
-              group by e.batch_id order by min(e.at) desc limit $3"
+              group by e.batch_id order by min(e.at) desc, e.batch_id limit $3"
         ))
         .bind(user)
         .bind(since)

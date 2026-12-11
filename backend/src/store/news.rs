@@ -181,13 +181,13 @@ impl Store {
         Ok(done.rows_affected())
     }
 
-    /// As notícias dos tickers, das mais novas para as mais velhas, publicadas
-    /// desde `since`, no máximo `limit` linhas.
+    /// As notícias dos tickers publicadas desde `since` (a janela inteira:
+    /// a rota conta e ordena antes de cortar), das mais novas para as mais
+    /// velhas (`published_at desc, item_id, symbol`), uma linha por ticker.
     pub async fn news_for(
         &self,
         symbols: &[String],
         since: OffsetDateTime,
-        limit: i64,
     ) -> Result<Vec<StoredNews>, StoreError> {
         if symbols.is_empty() {
             return Ok(Vec::new());
@@ -196,12 +196,10 @@ impl Store {
             "select symbol, item_id, title, outlet, published_at, url
                from news_items
               where symbol = any($1) and published_at >= $2
-              order by published_at desc, item_id, symbol
-              limit $3",
+              order by published_at desc, item_id, symbol",
         )
         .bind(symbols)
         .bind(since)
-        .bind(limit)
         .fetch_all(&self.pool)
         .await?)
     }

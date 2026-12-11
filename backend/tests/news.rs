@@ -402,3 +402,115 @@ async fn the_magic_number_inputs_come_from_the_stored_quote_and_dividends() {
     assert!(other.body["price"].is_null());
     assert!(other.body["last_yield"].is_null());
 }
+
+fn titles(body: &serde_json::Value) -> Vec<String> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `GET /news?sort=&direction=`: junta a mesma matéria, ordena a janela
+/// inteira e corta no `limit` depois; `total` e `by_symbol` contam a janela
+/// inteira e não mudam com a ordem; veículo vazio no fim nos dois sentidos.
+#[tokio::test]
+async fn the_headlines_sort_over_the_whole_window_before_the_limit() {
+    let db = database().await;
+    let p = person(&db, "ordem@example.com").await;
+    add_asset(&p, "br_reits", "KNRI11", 1).await;
+    add_asset(&p, "br_reits", "MXRF11", 1).await;
+    let now = OffsetDateTime::now_utc();
+    // A mesma matéria nos dois tickers (mesmo link e data): uma manchete só.
+    let mut shared = headline("shared", "Alfa: KNRI11 e MXRF11 juntos", 0);
+    shared.published_at = now - Duration::minutes(30);
+    let mut knri: Vec<Headline> = (1..=100)
+        .map(|i| headline(&format!("k{i}"), &format!("KNRI11 nota {i}"), i))
+        .collect();
+    knri.push(shared.clone());
+    // Fora da janela de 30 dias: não conta.
+    knri.push(headline("old", "KNRI11 de antes", 24 * 40));
+    let mut m1 = headline("m1", "Zeta MXRF11", 200);
+    m1.outlet = None;
+    let mut m2 = headline("m2", "beta MXRF11", 300);
+    m2.outlet = Some("Agência Fictícia".to_owned());
+    db.store.save_news("KNRI11", &knri, now).await.unwrap();
+    db.store
+        .save_news("MXRF11", &[shared, m1, m2], now)
+        .await
+        .unwrap();
+    let news = |query: &'static str| {
+        let router = p.app.router.clone();
+        async move {
+            let reply = get(&router, &format!("/api/v1/news?{query}")).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply.body
+        }
+    };
+    let counts = json!([
+        { "symbol": "KNRI11", "count": 101 },
+        { "symbol": "MXRF11", "count": 3 }
+    ]);
+
+    // Sem `sort`, como sempre: o `limit` conta as linhas por ticker (a
+    // matéria dos dois conta duas vezes) e junta depois.
+    let plain = news("limit=100").await;
+    assert_eq!(plain["items"].as_array().unwrap().len(), 99);
+    assert_eq!(plain["total"], 103);
+    assert_eq!(plain["by_symbol"], counts);
+    assert_eq!(plain["items"][0]["symbols"], json!(["KNRI11", "MXRF11"]));
+
+    // Com `sort`, o corte conta manchetes, depois da ordem.
+    let newest = news("limit=100&sort=published_at").await;
+    assert_eq!(newest["items"].as_array().unwrap().len(), 100);
+    let oldest = news("limit=100&sort=published_at&direction=asc").await;
+    let oldest_titles = titles(&oldest);
+    assert_eq!(oldest_titles[..2], ["beta MXRF11", "Zeta MXRF11"]);
+    assert!(!oldest_titles.contains(&"Alfa: KNRI11 e MXRF11 juntos".to_owned()));
+    assert!(!oldest_titles.contains(&"KNRI11 de antes".to_owned()));
+    // Título sem acento nem caixa, com o número pelo valor.
+    let by_title = titles(&news("limit=100&sort=title").await);
+    assert_eq!(
+        by_title[..5],
+        [
+            "Alfa: KNRI11 e MXRF11 juntos",
+            "beta MXRF11",
+            "KNRI11 nota 1",
+            "KNRI11 nota 2",
+            "KNRI11 nota 3"
+        ]
+    );
+    assert_eq!(by_title[11], "KNRI11 nota 10");
+    assert_eq!(
+        titles(&news("limit=1&sort=title&direction=desc").await),
+        ["Zeta MXRF11"]
+    );
+    // Veículo: o vazio no fim nos dois sentidos.
+    let outlet = titles(&news("limit=200&sort=outlet").await);
+    assert_eq!(outlet[0], "beta MXRF11");
+    assert_eq!(outlet[1], "Alfa: KNRI11 e MXRF11 juntos");
+    assert_eq!(outlet.last().unwrap(), "Zeta MXRF11");
+    let outlet_desc = titles(&news("limit=200&sort=outlet&direction=desc").await);
+    assert_eq!(outlet_desc[0], "Alfa: KNRI11 e MXRF11 juntos");
+    assert_eq!(outlet_desc[101], "beta MXRF11");
+    assert_eq!(outlet_desc.last().unwrap(), "Zeta MXRF11");
+    // As contagens são da janela inteira, em qualquer ordem.
+    for body in [&newest, &oldest] {
+        assert_eq!(body["total"], 103);
+        assert_eq!(body["by_symbol"], counts);
+    }
+
+    for (query, detail) in [
+        ("sort=preco", "Valor desconhecido em sort: preco."),
+        (
+            "sort=title&direction=za",
+            "Valor desconhecido em direction: za.",
+        ),
+        ("direction=desc", "direction vai junto com sort."),
+    ] {
+        let reply = get(&p.app.router, &format!("/api/v1/news?{query}")).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(reply.body["detail"], detail, "{query}");
+    }
+}

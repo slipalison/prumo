@@ -361,3 +361,140 @@ async fn a_us_paper_goes_to_the_study_list_when_answered() {
     assert_eq!(mine(&page.body, &q1)["answer"], false);
     assert_eq!(page.body["market"], "us");
 }
+
+/// Os ids de uma lista de eventos, na ordem da resposta.
+fn event_ids(events: &Value) -> Vec<String> {
+    events
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Uma mudança gravada direto no banco, há `minutes` minutos; devolve o id.
+async fn event_at(
+    pool: &sqlx::PgPool,
+    email: &str,
+    market: &str,
+    symbol: &str,
+    minutes: i32,
+) -> String {
+    let id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "insert into answer_events (id, batch_id, user_id, market, symbol, origin, action, at)
+         select $1, $1, id, $3, $4, 'app', 'answer', now() - make_interval(mins => $5)
+           from users where email = $2",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(market)
+    .bind(symbol)
+    .bind(minutes)
+    .execute(pool)
+    .await
+    .unwrap();
+    id.to_string()
+}
+
+/// `GET …/answers/events?direction=` (docs/api.md, "Histórico de respostas"):
+/// o sentido vale sobre o histórico inteiro antes do teto de 200; o `events`
+/// das respostas continua do mais novo; o que a rota não conhece é 422.
+#[tokio::test]
+async fn the_history_reads_in_both_directions_before_the_cap() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let email = "historico@prumo.test";
+    let r = &app_for(&db, email, &dir);
+    db.store.ensure_user(email).await.unwrap();
+    screen(&db.url, "FORT3", "stock").await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    // 202 mudanças: a mais velha e a mais nova ficam nas pontas.
+    let mut ids = Vec::new();
+    for minutes in (1..=202).rev() {
+        ids.push(event_at(&pool, email, "b3", "FORT3", minutes).await);
+    }
+    let oldest = ids[0].clone();
+    let newest = ids[201].clone();
+
+    let page = get(r, "/api/v1/market/assets/FORT3/answers").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    let history = get(r, "/api/v1/market/assets/FORT3/answers/events").await;
+    assert_eq!(history.status, StatusCode::OK, "{}", history.text);
+    assert_eq!(history.body["events_total"], 202);
+    // Sem nada, o mesmo do questionário: as 200 mais novas.
+    assert_eq!(history.body["events"], page.body["events"]);
+    let desc = event_ids(&history.body["events"]);
+    assert_eq!(desc.len(), 200);
+    assert_eq!(desc[0], newest);
+    assert!(!desc.contains(&oldest));
+    let named = get(
+        r,
+        "/api/v1/market/assets/FORT3/answers/events?sort=at&direction=desc",
+    )
+    .await;
+    assert_eq!(named.text, history.text);
+
+    // Da mais velha: a ordem vale antes do teto, e a mais velha entra.
+    for uri in [
+        "/api/v1/market/assets/FORT3/answers/events?direction=asc",
+        "/api/v1/market/assets/FORT3/answers/events?sort=at&direction=asc",
+    ] {
+        let asc = get(r, uri).await;
+        assert_eq!(asc.status, StatusCode::OK, "{uri}: {}", asc.text);
+        assert_eq!(asc.body["events_total"], 202);
+        assert_eq!(event_ids(&asc.body["events"]), ids[..200], "{uri}");
+    }
+    // O questionário não muda com o histórico.
+    let again = get(r, "/api/v1/market/assets/FORT3/answers").await;
+    assert_eq!(again.body["events"], page.body["events"]);
+
+    for (uri, status) in [
+        (
+            "/api/v1/market/assets/FORT3/answers/events?direction=up",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "/api/v1/market/assets/FORT3/answers/events?sort=prompt",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "/api/v1/market/assets/FORT3/answers/events?limit=5",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            "/api/v1/market/assets/NADA3/answers/events",
+            StatusCode::NOT_FOUND,
+        ),
+        // Rota da pessoa: com prefixo de carteira, 404.
+        (
+            "/api/v1/portfolios/all/market/assets/FORT3/answers/events",
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        assert_eq!(get(r, uri).await.status, status, "{uri}");
+    }
+    let detail = get(r, "/api/v1/market/assets/FORT3/answers/events?direction=up").await;
+    assert_eq!(
+        detail.body["detail"],
+        "Valor desconhecido em direction: up."
+    );
+
+    // A rota dos EUA, com a classe que já valia nas respostas.
+    let us_old = event_at(&pool, email, "us", "XMPL", 30).await;
+    let us_new = event_at(&pool, email, "us", "XMPL", 10).await;
+    let us = get(
+        r,
+        "/api/v1/market/us/XMPL/answers/events?class=intl_stocks&direction=asc",
+    )
+    .await;
+    assert_eq!(us.status, StatusCode::OK, "{}", us.text);
+    assert_eq!(
+        event_ids(&us.body["events"]),
+        [us_old.clone(), us_new.clone()]
+    );
+    let us_desc = get(r, "/api/v1/market/us/XMPL/answers/events").await;
+    assert_eq!(event_ids(&us_desc.body["events"]), [us_new, us_old]);
+    let bad_class = get(r, "/api/v1/market/us/XMPL/answers/events?class=br_stocks").await;
+    assert_eq!(bad_class.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

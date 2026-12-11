@@ -15,8 +15,10 @@ use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::answers::Origin;
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::assistant_changes::{Blocked, ChangeAction, UndoSkip};
+use crate::domain::sorting::{lookup, rank, sorted, Direction, KeyEntry, Order, TextKey};
 use crate::error::{ApiError, ApiResult};
 use crate::mcp::changes;
+use crate::store::answers::BatchSummary;
 use crate::store::assistant_changes::AssistantChange;
 use crate::store::assistants::{AccessEntry, AssistantClient, ACCESS_LOG_DAYS};
 
@@ -193,6 +195,171 @@ pub struct ActivityQuery {
     period: Period,
     #[serde(default)]
     view: View,
+    /// A chave da lista da `view` pedida (`docs/api.md`): a de outra visão é
+    /// recusada.
+    #[serde(default)]
+    sort: Option<String>,
+    #[serde(default)]
+    direction: Option<String>,
+}
+
+/// Por onde os lotes ordenam (`view=answers`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BatchSort {
+    /// O começo do lote.
+    At,
+    /// O nome do assistente; sem nome (a tela escreve "assistente via MCP")
+    /// vai para o fim, como em todas as visões.
+    Client,
+    Symbol,
+    /// Respostas no lote.
+    Count,
+}
+
+/// Por onde as chamadas ordenam (`view=access`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AccessSort {
+    At,
+    Client,
+    Symbol,
+    Outcome,
+}
+
+/// Por onde as ações ordenam (`view=changes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChangeSort {
+    At,
+    Client,
+    Symbol,
+    Action,
+}
+
+const BATCH_KEYS: [KeyEntry<BatchSort>; 4] = [
+    ("at", BatchSort::At, Direction::Desc),
+    ("client", BatchSort::Client, Direction::Asc),
+    ("symbol", BatchSort::Symbol, Direction::Asc),
+    ("count", BatchSort::Count, Direction::Desc),
+];
+
+const ACCESS_KEYS: [KeyEntry<AccessSort>; 4] = [
+    ("at", AccessSort::At, Direction::Desc),
+    ("client", AccessSort::Client, Direction::Asc),
+    ("symbol", AccessSort::Symbol, Direction::Asc),
+    ("outcome", AccessSort::Outcome, Direction::Asc),
+];
+
+const CHANGE_KEYS: [KeyEntry<ChangeSort>; 4] = [
+    ("at", ChangeSort::At, Direction::Desc),
+    ("client", ChangeSort::Client, Direction::Asc),
+    ("symbol", ChangeSort::Symbol, Direction::Asc),
+    ("action", ChangeSort::Action, Direction::Asc),
+];
+
+/// A ordem pedida para a lista da visão: cada visão tem as suas chaves, e a
+/// de outra visão é recusada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActivityOrder {
+    Answers(Option<Order<BatchSort>>),
+    Access(Option<Order<AccessSort>>),
+    Changes(Option<Order<ChangeSort>>),
+}
+
+impl ActivityOrder {
+    fn of(query: &ActivityQuery) -> ApiResult<Self> {
+        let (sort, direction) = (query.sort.as_deref(), query.direction.as_deref());
+        Ok(match query.view {
+            View::Answers => Self::Answers(super::sorting::requested(sort, direction, |k| {
+                lookup(&BATCH_KEYS, k)
+            })?),
+            View::Access => Self::Access(super::sorting::requested(sort, direction, |k| {
+                lookup(&ACCESS_KEYS, k)
+            })?),
+            View::Changes => Self::Changes(super::sorting::requested(sort, direction, |k| {
+                lookup(&CHANGE_KEYS, k)
+            })?),
+        })
+    }
+}
+
+/// O resultado na ordem "pede atenção primeiro": a falha e as recusas, um
+/// código que esta lista não conhece logo antes do `ok`, e o `ok` por último.
+const OUTCOME_ORDER: [&str; 9] = [
+    "failed",
+    "refused_blocked",
+    "refused_disabled",
+    "refused_rate_limit",
+    "refused_not_followed",
+    "refused_not_held",
+    "refused_ambiguous",
+    "refused_not_found",
+    "refused_invalid",
+];
+
+fn outcome_rank(outcome: &str) -> usize {
+    match rank(&OUTCOME_ORDER, &outcome) {
+        Some(position) => position,
+        None if outcome == "ok" => OUTCOME_ORDER.len() + 1,
+        None => OUTCOME_ORDER.len(),
+    }
+}
+
+/// O tipo de mudança na ordem em que as frases da tela começam: "Entrou na
+/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…".
+const ACTION_ORDER: [ChangeAction; 4] = [
+    ChangeAction::AddAsset,
+    ChangeAction::Follow,
+    ChangeAction::Unfollow,
+    ChangeAction::SetCeiling,
+];
+
+fn client_key(name: Option<&str>) -> Option<TextKey> {
+    name.and_then(TextKey::of)
+}
+
+/// Os lotes na ordem pedida; o empate fica na de hoje.
+fn sorted_batches(list: Vec<BatchSummary>, order: Order<BatchSort>) -> Vec<BatchSummary> {
+    let direction = order.direction;
+    match order.key {
+        BatchSort::At => sorted(list, direction, |b| Some(b.at)),
+        BatchSort::Client => sorted(list, direction, |b| client_key(b.client_name.as_deref())),
+        BatchSort::Symbol => sorted(list, direction, |b| TextKey::of(&b.symbol)),
+        BatchSort::Count => sorted(list, direction, |b| Some(b.count)),
+    }
+}
+
+/// As chamadas na ordem pedida; o empate fica na de hoje.
+fn sorted_accesses(list: Vec<AccessEntry>, order: Order<AccessSort>) -> Vec<AccessEntry> {
+    let direction = order.direction;
+    match order.key {
+        AccessSort::At => sorted(list, direction, |e| Some(e.at)),
+        AccessSort::Client => sorted(list, direction, |e| client_key(e.client_name.as_deref())),
+        AccessSort::Symbol => sorted(list, direction, |e| {
+            e.symbol.as_deref().and_then(TextKey::of)
+        }),
+        AccessSort::Outcome => sorted(list, direction, |e| Some(outcome_rank(&e.outcome))),
+    }
+}
+
+/// As ações na ordem pedida; o empate fica na de hoje.
+fn sorted_changes(list: Vec<AssistantChange>, order: Order<ChangeSort>) -> Vec<AssistantChange> {
+    let direction = order.direction;
+    match order.key {
+        ChangeSort::At => sorted(list, direction, |c| Some(c.at)),
+        ChangeSort::Client => sorted(list, direction, |c| client_key(c.client_name.as_deref())),
+        ChangeSort::Symbol => sorted(list, direction, |c| TextKey::of(&c.symbol)),
+        ChangeSort::Action => sorted(list, direction, |c| rank(&ACTION_ORDER, &c.action)),
+    }
+}
+
+/// Até `shown`, na ordem pedida: sem ordem, o corte é do banco; com ordem, o
+/// conjunto inteiro do período é ordenado e só então cortado.
+fn limit_of<K>(order: Option<Order<K>>, shown: i64) -> Option<i64> {
+    order.is_none().then_some(shown)
+}
+
+fn cut<T>(mut list: Vec<T>, shown: i64) -> Vec<T> {
+    list.truncate(usize::try_from(shown).unwrap_or(usize::MAX));
+    list
 }
 
 #[derive(Debug, Serialize)]
@@ -355,8 +522,15 @@ async fn batches(
     state: &AppState,
     user: Uuid,
     since: Option<OffsetDateTime>,
+    order: Option<Order<BatchSort>>,
 ) -> ApiResult<Vec<ActivityBatchDto>> {
-    let summaries = state.store.mcp_batches(user, since, BATCHES_SHOWN).await?;
+    let mut summaries = state
+        .store
+        .mcp_batches(user, since, limit_of(order, BATCHES_SHOWN))
+        .await?;
+    if let Some(order) = order {
+        summaries = cut(sorted_batches(summaries, order), BATCHES_SHOWN);
+    }
     let ids: Vec<Uuid> = summaries.iter().map(|b| b.batch_id).collect();
     let mut events = state.store.batch_events(user, &ids).await?;
     Ok(summaries
@@ -374,12 +548,13 @@ async fn batches(
         .collect())
 }
 
-/// `GET /assistants/activity?period=&view=`.
+/// `GET /assistants/activity?period=&view=&sort=&direction=`.
 async fn activity(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiQuery(query): ApiQuery<ActivityQuery>,
 ) -> ApiResult<Json<ActivityDto>> {
+    let order = ActivityOrder::of(&query)?;
     let now = OffsetDateTime::now_utc();
     let counts = CountsDto {
         week: count(&state, user.id, Period::Week.since(now)).await?,
@@ -395,22 +570,28 @@ async fn activity(
         accesses: Vec::new(),
         changes: Vec::new(),
     };
-    match query.view {
-        View::Answers => dto.batches = batches(&state, user.id, since).await?,
-        View::Access => {
-            dto.accesses = state
-                .store
-                .assistant_access_log(user.id, since, ACCESSES_SHOWN)
-                .await?
-                .into_iter()
-                .map(AccessEntryDto::from)
-                .collect();
+    match order {
+        ActivityOrder::Answers(order) => {
+            dto.batches = batches(&state, user.id, since, order).await?;
         }
-        View::Changes => {
-            let list = state
+        ActivityOrder::Access(order) => {
+            let mut list = state
                 .store
-                .assistant_changes(user.id, since, CHANGES_SHOWN)
+                .assistant_access_log(user.id, since, limit_of(order, ACCESSES_SHOWN))
                 .await?;
+            if let Some(order) = order {
+                list = cut(sorted_accesses(list, order), ACCESSES_SHOWN);
+            }
+            dto.accesses = list.into_iter().map(AccessEntryDto::from).collect();
+        }
+        ActivityOrder::Changes(order) => {
+            let mut list = state
+                .store
+                .assistant_changes(user.id, since, limit_of(order, CHANGES_SHOWN))
+                .await?;
+            if let Some(order) = order {
+                list = cut(sorted_changes(list, order), CHANGES_SHOWN);
+            }
             dto.changes = change_dtos(&state, user.id, &list).await?;
         }
     }
@@ -496,6 +677,64 @@ mod tests {
         assert!(serde_json::from_str::<ActivityQuery>(r#"{"period":"1y"}"#).is_err());
         let query: ActivityQuery = serde_json::from_str(r#"{"view":"changes"}"#).unwrap();
         assert_eq!(query.view, View::Changes);
+    }
+
+    fn order(query: &str) -> ApiResult<ActivityOrder> {
+        ActivityOrder::of(&serde_json::from_str(query).unwrap())
+    }
+
+    #[test]
+    fn each_view_has_its_own_keys() {
+        assert_eq!(
+            order(r#"{"view":"access","sort":"outcome"}"#),
+            Ok(ActivityOrder::Access(Some(Order {
+                key: AccessSort::Outcome,
+                direction: Direction::Asc
+            })))
+        );
+        assert!(order(r#"{"view":"changes","sort":"outcome"}"#).is_err());
+        assert!(order(r#"{"sort":"action"}"#).is_err());
+        assert_eq!(
+            order(r#"{"sort":"count"}"#),
+            Ok(ActivityOrder::Answers(Some(Order {
+                key: BatchSort::Count,
+                direction: Direction::Desc
+            })))
+        );
+        assert_eq!(
+            order(r#"{"view":"changes","sort":"at","direction":"asc"}"#),
+            Ok(ActivityOrder::Changes(Some(Order {
+                key: ChangeSort::At,
+                direction: Direction::Asc
+            })))
+        );
+        assert_eq!(
+            order(r#"{"view":"changes"}"#),
+            Ok(ActivityOrder::Changes(None))
+        );
+        assert!(order(r#"{"direction":"asc"}"#).is_err());
+    }
+
+    #[test]
+    fn failures_and_refusals_come_before_ok_and_an_unknown_code_just_before_it() {
+        assert_eq!(outcome_rank("failed"), 0);
+        assert!(outcome_rank("refused_invalid") < outcome_rank("refused_new_code"));
+        assert!(outcome_rank("refused_new_code") < outcome_rank("ok"));
+        let mut changes = vec![
+            change(ChangeAction::SetCeiling),
+            change(ChangeAction::Follow),
+            change(ChangeAction::AddAsset),
+            change(ChangeAction::Unfollow),
+        ];
+        changes = sorted_changes(
+            changes,
+            Order {
+                key: ChangeSort::Action,
+                direction: Direction::Asc,
+            },
+        );
+        let actions: Vec<ChangeAction> = changes.iter().map(|c| c.action).collect();
+        assert_eq!(actions, ACTION_ORDER);
     }
 
     fn change(action: ChangeAction) -> AssistantChange {

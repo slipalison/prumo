@@ -824,6 +824,18 @@ pub enum SortField {
 }
 
 impl SortKey {
+    /// A primeira direção do tipo da chave, quando o pedido HTTP não diz o
+    /// sentido (`docs/api.md`, "Ordenar no servidor"): indicador e "Seus
+    /// critérios" são números (maior primeiro); ticker, nome, setor e
+    /// segmento são texto (de A a Z).
+    pub fn first_direction(self) -> Direction {
+        match self {
+            SortKey::Field(SortField::Criteria) | SortKey::Indicator(_) => Direction::Desc,
+            SortKey::Field(SortField::Symbol | SortField::Name)
+            | SortKey::Field(SortField::Sector | SortField::Segment) => Direction::Asc,
+        }
+    }
+
     pub fn column(self) -> &'static str {
         match self {
             SortKey::Field(SortField::Symbol | SortField::Criteria) => "symbol",

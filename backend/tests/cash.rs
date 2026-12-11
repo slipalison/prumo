@@ -16,15 +16,16 @@ use axum::http::StatusCode;
 use common::*;
 use prumo::auth::DevAuthenticator;
 use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
-use prumo::domain::income::today_in_brazil;
+use prumo::domain::income::{amounts, today_in_brazil, IncomeKind, IncomeSource, Origin};
 use prumo::domain::portfolio::{PortfolioId, Scope};
 use prumo::http::dto::LivePricesDto;
 use prumo::http::{AppState, BuildInfo};
 use prumo::income::IncomeService;
 use prumo::live::LiveQuotes;
 use prumo::service::{self, QuoteService};
-use prumo::store::Store;
+use prumo::store::{NewIncomeEvent, Store};
 use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -208,6 +209,284 @@ async fn cash_income_yield_and_profit() {
     manual_income_uses_the_book_quantity_on_the_record_date(&env, &dir).await;
     yield_on_cost_and_the_estimate_on_the_record_date(&env, &dir).await;
     total_profit_is_capital_gain_plus_income_and_says_when_partial(&env, &dir).await;
+    the_cash_movements_sort_before_the_cut(&env, &dir).await;
+    the_contribution_history_sorts_before_the_cut(&env, &dir).await;
+}
+
+/// Um provento recebido de fundo, sem ativo (o rótulo é o símbolo).
+fn fund_income(symbol: &str, days: i64, per_unit: Decimal) -> NewIncomeEvent {
+    let pay_date = day_date(days);
+    NewIncomeEvent {
+        asset_id: None,
+        symbol: Some(symbol.to_owned()),
+        display_name: format!("Fundo {symbol}"),
+        kind: IncomeKind::ReitIncome,
+        ex_date: None,
+        pay_date,
+        amount_per_unit: per_unit,
+        quantity: dec!(10),
+        amounts: amounts(
+            Origin::Brazil,
+            IncomeKind::ReitIncome,
+            pay_date,
+            per_unit,
+            dec!(10),
+            None,
+        )
+        .unwrap(),
+        source: IncomeSource::Manual,
+        external_ref: None,
+    }
+}
+
+fn labels_of(recent: &Value) -> Vec<String> {
+    recent
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["label"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `GET /cash?sort=&direction=` muda só `recent`: a ordem vale sobre todos
+/// os movimentos (em "Todas", a união das carteiras) e o teto de 30 corta
+/// depois; saldo e fontes não mudam.
+async fn the_cash_movements_sort_before_the_cut(env: &Env, dir: &tempfile_dir::Dir) {
+    let me = person(env, "cx-ordem@prumo.test", dir);
+    let user = env.store.ensure_user(&me.email).await.unwrap();
+    let second = post(
+        &me.router,
+        "/api/v1/portfolios",
+        json!({ "name": "Segunda ficticia" }),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.text);
+    let second = PortfolioId(second.body["id"].as_str().unwrap().parse().unwrap());
+    start_cash_at(env, &me, 60).await;
+    // 32 rendimentos recentes (com valores repetidos), um antigo maior que
+    // todos na segunda carteira, e um aporte que tirou 100 do caixa.
+    for i in 1..=32 {
+        let per_unit = Decimal::from(10 + i % 4) / dec!(10);
+        env.store
+            .insert_income_event(
+                user,
+                PortfolioId(user),
+                &fund_income("FUND11", -i, per_unit),
+            )
+            .await
+            .unwrap();
+    }
+    env.store
+        .insert_income_event(user, second, &fund_income("AAAA11", -50, dec!(99.9)))
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into contributions (id, user_id, portfolio_id, amount, cash_used, created_at)
+         values ($1, $2, $2, 100, 100, now() - interval '2 days')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let read = |query: &'static str| {
+        let router = me.router.clone();
+        async move {
+            let reply = get(&router, &format!("/api/v1/portfolios/all/cash{query}")).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply
+        }
+    };
+    let plain = read("").await;
+    assert_eq!(plain.body["recent"].as_array().unwrap().len(), 30);
+    assert!(!labels_of(&plain.body["recent"]).contains(&"AAAA11".to_owned()));
+    // Sem `sort`, o mesmo texto de `sort=date&direction=desc`.
+    assert_eq!(plain.text, read("?sort=date&direction=desc").await.text);
+
+    // Valor com o sinal da tela: a maior entrada de todas primeiro, e o
+    // aporte (negativo) fora dos 30 maiores.
+    let top = read("?sort=amount").await.body;
+    let top_labels = labels_of(&top["recent"]);
+    assert_eq!(top_labels[0], "AAAA11", "{top}");
+    assert!(!top_labels.contains(&"Aporte".to_owned()));
+    let amounts: Vec<f64> = top["recent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["amount"].as_f64().unwrap())
+        .collect();
+    assert!(amounts.windows(2).all(|w| w[0] >= w[1]), "{amounts:?}");
+    let bottom = read("?sort=amount&direction=asc").await.body;
+    let bottom_labels = labels_of(&bottom["recent"]);
+    assert_eq!(bottom_labels[0], "Aporte");
+    assert!(!bottom_labels.contains(&"AAAA11".to_owned()));
+    // Tipo (Aporte, Provento, Venda) e ativo, de A a Z.
+    assert_eq!(
+        labels_of(&read("?sort=kind").await.body["recent"])[0],
+        "Aporte"
+    );
+    assert_eq!(
+        labels_of(&read("?sort=label").await.body["recent"])[..3],
+        ["AAAA11", "Aporte", "FUND11"]
+    );
+    // A mais antiga primeiro: o rendimento da segunda carteira vem junto.
+    assert_eq!(
+        labels_of(&read("?sort=date&direction=asc").await.body["recent"])[0],
+        "AAAA11"
+    );
+    // O resto da resposta não depende da ordem.
+    for field in ["balance", "since", "income", "sales", "used", "adjustment"] {
+        assert_eq!(top[field], plain.body[field], "{field}");
+    }
+    for (query, detail) in [
+        ("?sort=valor", "Valor desconhecido em sort: valor."),
+        ("?direction=asc", "direction vai junto com sort."),
+    ] {
+        let reply = get(&me.router, &format!("/api/v1/cash{query}")).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(reply.body["detail"], detail);
+    }
+    let unknown = get(&me.router, "/api/v1/cash?limit=5").await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+fn ids_of(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `GET /contributions?sort=&direction=`: a ordem vale sobre todos os aportes
+/// e o teto de 200 corta depois; o empate fica do mais novo para o mais
+/// velho; a carteira ordena pelo nome.
+async fn the_contribution_history_sorts_before_the_cut(env: &Env, dir: &tempfile_dir::Dir) {
+    let me = person(env, "aportes-ordem@prumo.test", dir);
+    let user = env.store.ensure_user(&me.email).await.unwrap();
+    let first = get(&me.router, "/api/v1/portfolios").await;
+    let first_id = first.body["portfolios"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let renamed = patch(
+        &me.router,
+        &format!("/api/v1/portfolios/{first_id}"),
+        json!({ "name": "Principal ficticia" }),
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.text);
+    let other = post(
+        &me.router,
+        "/api/v1/portfolios",
+        json!({ "name": "alfa ficticia" }),
+    )
+    .await;
+    assert_eq!(other.status, StatusCode::CREATED, "{}", other.text);
+    let other: Uuid = other.body["id"].as_str().unwrap().parse().unwrap();
+    // 201 aportes recentes na carteira 1 (valores repetidos: o empate), um
+    // antigo maior que todos e dois na outra carteira.
+    let insert = |portfolio: Uuid, hours: i64, value: i64| {
+        let pool = env.pool.clone();
+        async move {
+            let id = Uuid::new_v4();
+            sqlx::query(
+                "insert into contributions (id, user_id, portfolio_id, amount, created_at)
+                 values ($1, $2, $3, $4, now() - make_interval(hours => $5::int))",
+            )
+            .bind(id)
+            .bind(user)
+            .bind(portfolio)
+            .bind(Decimal::from(value))
+            .bind(i32::try_from(hours).unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "insert into contribution_items (id, contribution_id, display_name, quantity, unit_price, value)
+                 values ($1, $2, 'Fundo ficticio', 1, $3, $3)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .bind(Decimal::from(value))
+            .execute(&pool)
+            .await
+            .unwrap();
+            id.to_string()
+        }
+    };
+    let mut first_ids = Vec::new();
+    for i in 1..=201 {
+        first_ids.push(insert(user, i, 100 + i % 7).await);
+    }
+    let oldest = insert(user, 24 * 400, 99_999).await;
+    let alfa_new = insert(other, 3, 50).await;
+    let alfa_old = insert(other, 30, 60).await;
+    let list = |query: &'static str| {
+        let router = me.router.clone();
+        async move {
+            let reply = get(
+                &router,
+                &format!("/api/v1/portfolios/all/contributions{query}"),
+            )
+            .await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply
+        }
+    };
+    let plain = list("").await;
+    let plain_ids = ids_of(&plain.body);
+    assert_eq!(plain_ids.len(), 200);
+    assert!(!plain_ids.contains(&oldest));
+    assert_eq!(
+        plain.text,
+        list("?sort=created_at&direction=desc").await.text
+    );
+
+    // Pelo valor investido: o antigo maior vem primeiro (os 200 maiores de
+    // todos); do menor, ele não entra.
+    let top = list("?sort=invested").await.body;
+    assert_eq!(ids_of(&top)[0], oldest);
+    let invested: Vec<f64> = top
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["invested"].as_f64().unwrap())
+        .collect();
+    assert!(invested.windows(2).all(|w| w[0] >= w[1]), "{invested:?}");
+    let bottom = list("?sort=invested&direction=asc").await.body;
+    assert_eq!(ids_of(&bottom)[..2], [alfa_new.clone(), alfa_old.clone()]);
+    assert!(!ids_of(&bottom).contains(&oldest));
+
+    // Pela carteira, de A a Z ("alfa" antes de "Principal", sem caixa); o
+    // empate do mais novo para o mais velho.
+    let by_portfolio = ids_of(&list("?sort=portfolio").await.body);
+    assert_eq!(
+        by_portfolio[..3],
+        [alfa_new.clone(), alfa_old.clone(), first_ids[0].clone()]
+    );
+    let backwards = ids_of(&list("?sort=portfolio&direction=desc").await.body);
+    assert_eq!(backwards[..200], first_ids[..200]);
+    // Do mais antigo: o antigo primeiro.
+    assert_eq!(
+        ids_of(&list("?sort=created_at&direction=asc").await.body)[0],
+        oldest
+    );
+
+    for (query, detail) in [
+        ("?sort=valor", "Valor desconhecido em sort: valor."),
+        (
+            "?sort=invested&direction=maior",
+            "Valor desconhecido em direction: maior.",
+        ),
+        ("?direction=desc", "direction vai junto com sort."),
+    ] {
+        let reply = get(&me.router, &format!("/api/v1/contributions{query}")).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(reply.body["detail"], detail);
+    }
+    let unknown = get(&me.router, "/api/v1/contributions?limit=5").await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 async fn cash_comes_from_income_and_sales_and_goes_out_with_contributions(
