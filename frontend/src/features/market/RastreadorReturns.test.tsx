@@ -280,6 +280,46 @@ describe("Rastreador: quando a comparação não vale", () => {
     expect(chip("Ibovespa · padrão")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("o filtro guardado pelo MCP com outro nome do índice vira a ficha do índice, não um ticker", async () => {
+    savedScreens([{ id: "s-mcp", name: "Pelo assistente", criteria: { universe: "stocks", benchmark: "IBrX" }, created_at: "2026-11-30T12:00:00Z" }]);
+    const { user } = renderApp("mercado/rastreador");
+    const picker = await screen.findByRole("combobox", { name: "Filtros guardados" });
+    await user.selectOptions(picker, await within(picker).findByRole("option", { name: "Pelo assistente (ações)" }));
+    await settled({ benchmark: "IBXX" });
+    expect(chip("IBrX 100")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "IBRX (tirar da comparação)" })).not.toBeInTheDocument();
+    // Tocar no Ibovespa junta as duas sem repetir o índice (o servidor recusaria).
+    await user.click(chip("Ibovespa · padrão"));
+    await settled({ beat: ["IBOV", "IBXX"] });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("um dado inválido na comparação volta ao que a tabela mostra, com a frase, sem prender os controles", async () => {
+    server.use(
+      http.post("/api/v1/market/screen", async ({ request }) => {
+        const body = (await request.clone().json()) as { criteria: { beat?: string[] } };
+        if (!body.criteria.beat?.includes("CDI")) return undefined;
+        return HttpResponse.json(
+          { type: "urn:prumo:error:validation_failed", title: "Dados invalidos", status: 422, code: "validation_failed", detail: "benchmark repetido em beat: CDI" },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        );
+      }),
+    );
+    const { user } = renderApp("mercado/rastreador");
+    await table();
+    await user.click(chip("CDI"));
+    expect(await screen.findByText(/Não deu para comparar com essa escolha agora/)).toHaveTextContent(
+      "Não deu para comparar com essa escolha agora. A comparação continua com o Ibovespa.",
+    );
+    expect(chip("CDI")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(STOCKS_STORAGE_ID)).toBeNull();
+    // Os controles seguem vivos: outra escolha vai ao servidor e chega.
+    await user.click(chip("SMLL"));
+    await settled({ beat: ["IBOV", "SMLL"] });
+    expect(chip("SMLL")).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("a padrão sem número não derruba a tabela: Contra em — com o motivo (16)", async () => {
     setIndexDown("IBOV", true);
     renderApp("mercado/rastreador");

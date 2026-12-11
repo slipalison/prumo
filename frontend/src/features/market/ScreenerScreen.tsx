@@ -25,7 +25,7 @@ import { assetPath, INDICATOR, INDICATORS, isReturnIndicator, KIND_LABEL, LIST_L
 import { RangeField } from "./RangeField";
 import { ReturnGroup } from "./ReturnGroup";
 import { BENCHMARK_PROBLEMS, excessNames, dateNote, pendingCount, pendingNotice, savedOptionLabel, type ExcessNames } from "./returnsText";
-import { lensCriteria, useLensSettle, useReturnLens } from "./useReturnLens";
+import { isLensRefusal, lensCriteria, useLensSettle, useReturnLens } from "./useReturnLens";
 import { WideTable } from "./WideTable";
 import "./market.css";
 
@@ -569,7 +569,7 @@ export function ScreenerScreen() {
           </p>
         )}
         {screen.isPending && <Skeleton height={240} />}
-        {screen.isError && !requested.pending && !isReferenceProblem(screen.error) && (
+        {screen.isError && !requested.pending && !isReferenceProblem(screen.error) && !(lens.pending && isLensRefusal(screen.error)) && (
           <p className="form-error" role="alert">
             {errorMessage(screen.error)}
           </p>

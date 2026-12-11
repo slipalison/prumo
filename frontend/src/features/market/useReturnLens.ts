@@ -5,11 +5,11 @@ import type { SymbolSuggestion } from "../../api/types";
 import { readViewChoice, saveViewChoice } from "../../lib/viewChoice";
 import {
   addReference,
-  BENCHMARK_PROBLEMS,
   DEFAULT_PERIOD,
   DEFAULT_REFERENCE,
   failureNotice,
   forgetReferences,
+  LENS_REFUSALS,
   periodOf,
   periodStatus,
   PERIOD_VIEW,
@@ -74,8 +74,9 @@ export function lensCriteria(lens: Lens): Pick<Criteria, "period" | "benchmark" 
   return { period: lens.period, ...referenceCriteria(lens.universe, lens.refs) };
 }
 
-function isBenchmarkProblem(error: unknown): error is ApiError {
-  return error instanceof ApiError && (BENCHMARK_PROBLEMS as readonly string[]).includes(error.code);
+/** A recusa de uma escolha pendente da lente: volta ao que a tabela mostra, com a frase (`LENS_REFUSALS`). */
+export function isLensRefusal(error: unknown): error is ApiError {
+  return error instanceof ApiError && (LENS_REFUSALS as readonly string[]).includes(error.code);
 }
 
 type Fallback = { lens: Lens; notice: string | null };
@@ -202,7 +203,7 @@ export function useReturnLens(universe: Universe): ReturnLens {
       setState({ ...state, shown: wanted, status: statusOf(state.origin, data) });
     },
     fail: (error) => {
-      if (!isBenchmarkProblem(error) || sameLens(state.shown, wanted)) return;
+      if (!isLensRefusal(error) || sameLens(state.shown, wanted)) return;
       const fallback = fallbackOf(state, error);
       if (fallback) setState({ ...state, wanted: fallback.lens, origin: { kind: "fallback" }, notice: fallback.notice });
     },

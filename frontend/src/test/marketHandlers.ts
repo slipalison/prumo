@@ -277,7 +277,21 @@ const INDEXES: Record<string, IndexSeed> = {
   CDI: { label: "CDI", kind: "rate", returns: { ytd: 0.1302, "12m": 0.1435 } },
 };
 
-const INDEX_NAMES: Record<string, string> = { IBOVESPA: "IBOV", "IBRX-100": "IBXX", "SMALL CAP": "SMLL" };
+/** Os nomes de índice que o servidor aceita, dobrados como ele dobra (`ReferenceIndex::from_name`). */
+const INDEX_NAMES = new Map([
+  ["ibov", "IBOV"],
+  ["ibovespa", "IBOV"],
+  ["ifix", "IFIX"],
+  ["smll", "SMLL"],
+  ["small", "SMLL"],
+  ["smallcap", "SMLL"],
+  ["smallcaps", "SMLL"],
+  ["idiv", "IDIV"],
+  ["ibxx", "IBXX"],
+  ["ibrx", "IBXX"],
+  ["ibrx100", "IBXX"],
+  ["cdi", "CDI"],
+]);
 
 const DEFAULT_BENCHMARK: Record<Criteria["universe"], string> = { stocks: "IBOV", funds: "IFIX" };
 
@@ -591,8 +605,7 @@ function assetBenchmark(code: string, period: ReturnPeriod): BenchmarkReturn {
 
 /** Uma referência do pedido; o índice sem número recusa só quando foi escolhido. */
 function benchmarkOf(text: string, period: ReturnPeriod, explicit: boolean): BenchmarkReturn {
-  const upper = text.trim().toUpperCase();
-  const code = INDEX_NAMES[upper] ?? upper;
+  const code = INDEX_NAMES.get(text.replaceAll(/[ ._-]/g, "").toLowerCase()) ?? text.trim().toUpperCase();
   const index = INDEXES[code];
   if (!index) return assetBenchmark(code, period);
   const window = WINDOWS[period];

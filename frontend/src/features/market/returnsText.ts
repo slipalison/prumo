@@ -41,22 +41,41 @@ export const MAX_REFERENCES = 6;
 /** A referência padrão de cada tabela (o servidor a escolhe sem `benchmark` nem `beat`). */
 export const DEFAULT_REFERENCE: Record<Universe, string> = { stocks: "IBOV", funds: "IFIX" };
 
-/** Os outros nomes que o servidor aceita para os índices (o filtro guardado pelo MCP pode vir com eles). */
-const ALIASES: Record<string, string> = {
-  IBOVESPA: "IBOV",
-  "IBRX-100": "IBXX",
-  "IBRX 100": "IBXX",
-  IBRX100: "IBXX",
-  "SMALL CAP": "SMLL",
-};
+/**
+ * Os nomes dos índices que o servidor aceita, já dobrados (`foldIndexName`):
+ * a mesma lista de `ReferenceIndex::from_name` no backend (o teste confere as
+ * duas). O filtro guardado pelo MCP pode vir com qualquer um deles.
+ */
+export const INDEX_NAMES: ReadonlyMap<string, string> = new Map([
+  ["ibov", "IBOV"],
+  ["ibovespa", "IBOV"],
+  ["ifix", "IFIX"],
+  ["smll", "SMLL"],
+  ["small", "SMLL"],
+  ["smallcap", "SMLL"],
+  ["smallcaps", "SMLL"],
+  ["idiv", "IDIV"],
+  ["ibxx", "IBXX"],
+  ["ibrx", "IBXX"],
+  ["ibrx100", "IBXX"],
+  ["cdi", "CDI"],
+]);
+
+/** O nome dobrado como o servidor dobra: sem espaço, hífen, sublinhado e ponto, em minúsculas (`IBrX-100` → `ibrx100`). */
+function foldIndexName(text: string): string {
+  return text.replaceAll(/[ ._-]/g, "").toLowerCase();
+}
 
 const FIXED_ORDER = new Map(FIXED_REFERENCES.map((ref, index) => [ref.code, index]));
 const FIXED_NAME = new Map(FIXED_REFERENCES.map((ref) => [ref.code, ref.name]));
 
-/** O código de uma referência como a tela o guarda: o do índice, `CDI` ou o ticker em maiúsculas. */
+/**
+ * O código de uma referência como a tela o guarda: o do índice (por qualquer
+ * nome que o servidor aceita), `CDI` ou o ticker em maiúsculas. A regra é a do
+ * servidor: primeiro o índice, depois o ticker.
+ */
 export function normalizeReference(text: string): string {
-  const upper = text.trim().toUpperCase();
-  return ALIASES[upper] ?? upper;
+  return INDEX_NAMES.get(foldIndexName(text)) ?? text.trim().toUpperCase();
 }
 
 export function isFixedReference(code: string): boolean {
@@ -456,6 +475,14 @@ export function referencesStatus(benchmarks: readonly BenchmarkReturn[] | undefi
 
 export const BENCHMARK_PROBLEMS = ["benchmark_unknown", "benchmark_without_return", "benchmark_unavailable"] as const;
 
+/**
+ * As recusas que devolvem a escolha do período e das referências: as da
+ * referência e o dado inválido (`validation_failed`) do pedido que a escolha
+ * mudou (uma comparação que o servidor não aceita, como o mesmo índice por
+ * dois nomes). Sem isso, a escolha ficaria pendente e os controles, presos.
+ */
+export const LENS_REFUSALS = [...BENCHMARK_PROBLEMS, "validation_failed"] as const;
+
 export type ReferenceFailure = { code: string; benchmark?: string; gap?: string };
 
 /** Onde a escolha que falhou nasceu: cada uma pede uma frase. */
@@ -502,8 +529,9 @@ export function failureNotice(failure: ReferenceFailure, period: ReturnPeriod, o
   const code = failure.benchmark ? normalizeReference(failure.benchmark) : null;
   switch (origin.kind) {
     case "saved": {
-      const target = code ? ` com ${withArticle(code)}, ${savedFact(failure, period)}` : "";
-      return `O filtro “${origin.name}” compara${target}. A comparação ficou com ${listReferences(origin.fallback)}; o resto do filtro foi aplicado.`;
+      // Sem o código (um dado inválido na comparação do filtro), a frase não nomeia a referência.
+      const target = code ? ` compara com ${withArticle(code)}, ${savedFact(failure, period)}` : " traz uma comparação que não vale agora";
+      return `O filtro “${origin.name}”${target}. A comparação ficou com ${listReferences(origin.fallback)}; o resto do filtro foi aplicado.`;
     }
     case "remembered": {
       const back = `Voltou ao padrão, ${withArticle(origin.fallback)}.`;

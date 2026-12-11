@@ -1549,7 +1549,14 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   - o papel de referência continua na lista, com "· referência";
   - nenhuma cor de bom ou ruim; as palavras são "acima" e "abaixo";
   - "Limpar os critérios" não mexe em período nem em referência, e o filtro
-    guardado guarda e aplica os dois.
+    guardado guarda e aplica os dois;
+  - o índice vale por qualquer nome que o servidor aceita (`IBrX`, `ibrx_100`,
+    `Small Caps`; a mesma lista e a mesma dobra de `ReferenceIndex::from_name`,
+    conferidas por teste): o filtro guardado pelo assistente vira a ficha do
+    índice, nunca um ticker;
+  - a escolha que o servidor recusa (a referência sem número ou um dado
+    inválido na comparação) volta ao que a tabela mostra, com a frase, e os
+    controles seguem vivos.
 
   A tabela das ações cabe a partir de 1920 px. Abaixo disso, ela rola de lado
   com o Ativo preso, a borda avisa que há mais e a rolagem fica ao alcance sem

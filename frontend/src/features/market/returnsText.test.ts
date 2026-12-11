@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BenchmarkReturn, ReturnWindow } from "../../api/marketTypes";
 import type { SymbolSuggestion } from "../../api/types";
+import returnsSource from "../../../../backend/src/domain/returns.rs?raw";
 import { GLOSSARY } from "../../lib/glossary";
 import { BANNED } from "../../test/bannedWords";
 import { screenerSubtitle } from "./marketStory";
@@ -15,7 +16,9 @@ import {
   excessRangeHint,
   excessRangeName,
   failureNotice,
+  INDEX_NAMES,
   LIMIT_NOTICE,
+  normalizeReference,
   NOT_A_REFERENCE,
   pendingCount,
   pendingNotice,
@@ -36,6 +39,13 @@ import {
 } from "./returnsText";
 
 const STORAGE_ID = referencesStoreId("stocks");
+
+/** Uma função do servidor (`backend/src/domain/returns.rs`), da assinatura ao fim dela. */
+function rustFunction(name: string): string {
+  const start = returnsSource.indexOf(`fn ${name}(`);
+  if (start < 0) throw new Error(`${name} sumiu de returns.rs`);
+  return returnsSource.slice(start, returnsSource.indexOf("\n    }\n", start));
+}
 
 const money = { brl: (value: number) => `R$ ${value}`, compact: (value: number) => `R$ ${value}` } as Parameters<typeof formatIndicator>[2];
 
@@ -128,6 +138,37 @@ describe("as referências", () => {
     expect(referencesOf("funds", {})).toEqual(["IFIX"]);
     expect(referencesOf("stocks", { benchmark: "cdi" })).toEqual(["CDI"]);
     expect(referencesOf("stocks", { beat: ["itub4", "CDI", "Ibovespa", "small cap", "IBrX-100"] })).toEqual(["IBOV", "IBXX", "SMLL", "CDI", "ITUB4"]);
+  });
+
+  it("dobram os nomes dos índices como o servidor: a mesma lista e os mesmos caracteres de ReferenceIndex::from_name", () => {
+    const symbols = new Map([...rustFunction("symbol").matchAll(/ReferenceIndex::(\w+) => "([A-Z]+)"/g)].map((m): [string, string] => [m[1] ?? "", m[2] ?? ""]));
+    const fromName = rustFunction("from_name");
+    const names = [...fromName.matchAll(/((?:"[a-z0-9]+" \| )*"[a-z0-9]+") => Some\(ReferenceIndex::(\w+)\)/g)].flatMap((arm) =>
+      [...(arm[1] ?? "").matchAll(/"([a-z0-9]+)"/g)].map((name): [string, string | undefined] => [name[1] ?? "", symbols.get(arm[2] ?? "")]),
+    );
+    expect(names.length).toBe(12);
+    expect(new Map(names)).toEqual(INDEX_NAMES);
+    // Os caracteres que o servidor tira do nome antes de comparar.
+    const dropped = [...(fromName.match(/matches!\(c, ([^)]+)\)/)?.[1] ?? "").matchAll(/'(.)'/g)].map((m) => m[1] ?? "");
+    expect(dropped).toEqual([" ", "-", "_", "."]);
+    for (const char of dropped) expect(normalizeReference(`IBrX${char}100`)).toBe("IBXX");
+    // As grafias que um filtro guardado pelo MCP pode trazer.
+    const spellings: ReadonlyArray<readonly [string, string]> = [
+      ["IBrX", "IBXX"],
+      ["ibrx_100", "IBXX"],
+      ["IBrX 100", "IBXX"],
+      ["Small Caps", "SMLL"],
+      ["smallcap", "SMLL"],
+      ["Ibovespa", "IBOV"],
+      [" cdi ", "CDI"],
+      ["itub4", "ITUB4"],
+      [" knri11 ", "KNRI11"],
+      ["IBOV11", "IBOV11"],
+      ["constructor", "CONSTRUCTOR"],
+    ];
+    for (const [text, code] of spellings) expect(normalizeReference(text), text).toBe(code);
+    // O mesmo índice por dois nomes é uma referência só (o servidor recusaria o repetido).
+    expect(referencesOf("stocks", { beat: ["IBrX", "IBXX", "ibrx_100"] })).toEqual(["IBXX"]);
   });
 
   it("ficam lembradas por tabela; a padrão sozinha não ocupa lugar, e o que não vale é apagado", () => {
