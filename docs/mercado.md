@@ -528,6 +528,12 @@ Cidadão do BCB. Tolerância: ±0,5 p.p.
 - **Sem número no benchmark**: o escolhido recusa o pedido com o motivo (a
   tabela de antes fica); o da classe não derruba a tabela: ela vem, e a
   diferença fica sem número, com o motivo.
+- **Preço antigo**: o preço da linha é o último fechamento do lote padrão.
+  Quando ele ficou mais de 5 pregões atrás do
+  pregão da tabela, contados pelo calendário de pregões da B3
+  (`domain::market::stale_price`; feriado e fim de semana não contam), a linha
+  vem com `stale_price` e a tela escreve a data sob o preço ("preço de
+  19/11"), com o porquê no toque.
 
 ## Seguidos
 

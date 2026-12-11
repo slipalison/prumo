@@ -2041,6 +2041,17 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     let novo = find(&novo["rows"], "symbol", "NOVO3");
     assert_eq!(novo["gaps"]["excess_return"], "listed_after_base_date");
     assert_eq!(novo["return_dates"], Value::Null);
+    assert_eq!(novo["stale_price"], false);
+    // O fechamento de 19/11 está 6 pregões atrás do da tabela (30/11; o
+    // feriado de 20/11 não conta): preço antigo.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update market_screen set price_date = '2026-11-19' where symbol = 'NOVO3'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let page = ok(&f, "screen_assets", json!({ "universe": "stocks" })).await;
+    assert_eq!(find(&page["rows"], "symbol", "NOVO3")["stale_price"], true);
+    assert_eq!(find(&page["rows"], "symbol", "CRED3")["stale_price"], false);
 
     // O filtro guardado com beat; o benchmark do pedido fica no lugar dele.
     let saved = site(
@@ -2096,7 +2107,6 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(ytd["dividends"], 0.2);
     assert_eq!(ytd["dividends_used"], Value::Null);
     // Com a lista que a conta guardou: em ordem, uma linha por parcela.
-    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
     sqlx::query(
         "update market_returns set dividend_items = '[
             {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",

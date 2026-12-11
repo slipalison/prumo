@@ -5687,7 +5687,7 @@ requisição espera a B3 ou a CVM.
 balanço em `sector` e o segmento declarado em `segment`), `price` (fechamento do
 lote padrão, por unidade), `price_date`, `liquidity` (média diária de
 `sessions` pregões), `sessions`, `values` e `gaps`, `judicial_recovery`,
-`followed`, `in_portfolio`, `return_dates` e `is_benchmark`. `values` traz o
+`followed`, `in_portfolio`, `return_dates`, `is_benchmark` e `stale_price`. `values` traz o
 número de cada indicador que existe para o papel; `gaps`, o motivo de cada um
 que não existe — nunca os dois, nunca zero no lugar. Indicadores: `price`,
 `liquidity`, `price_to_earnings`, `price_to_book`, `dividend_yield`, `roe`,
@@ -5716,6 +5716,11 @@ total leva o motivo dele também no `excess_return`.
 - `is_benchmark`: o papel é um dos benchmarks do pedido. Ele fica na lista
   (com `excess_return` 0 quando é o único), nunca escondido; `false` fora do
   Rastreador.
+- `stale_price`: `true` quando o fechamento (`price_date`) ficou mais de 5
+  pregões atrás do pregão da tabela (`as_of` da resposta), contados pelo
+  calendário de pregões da B3 (feriado e fim de semana não contam; 5 pregões
+  atrás ainda é `false`). O preço e os indicadores que usam o preço são desse
+  fechamento. `false` fora do Rastreador.
 
 ### `POST /api/v1/market/screen`
 

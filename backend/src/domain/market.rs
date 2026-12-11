@@ -21,7 +21,7 @@ use time::{Date, Duration};
 
 use super::fundamentals::{AssetFundamentals, Figure};
 use super::income::estimate::shares_after;
-use super::income_auto::{parse_ticker, StockAnnouncement};
+use super::income_auto::{parse_ticker, trading_session, StockAnnouncement};
 use super::returns::{AssetReturn, Benchmark, Gap, Measure, ReturnPeriod, BENCHMARK_UNAVAILABLE};
 use super::sorting::OrderError;
 
@@ -490,6 +490,32 @@ pub fn dividends_12m(
         .filter(|(record, _)| *record > since && *record <= today)
         .filter_map(|(record, rate)| rate.checked_div(shares_after(*record, stock, today)))
         .sum()
+}
+
+/// Quantos pregões o fechamento de um papel pode ficar atrás do pregão da
+/// tabela antes de a linha do Rastreador ser marcada (`stale_price`).
+pub const STALE_PRICE_SESSIONS: usize = 5;
+
+/// O fechamento de `price_date` ficou mais de [`STALE_PRICE_SESSIONS`]
+/// pregões atrás de `as_of` (o pregão da tabela): os pregões de
+/// `(price_date, as_of]` pelo calendário da B3 (`trading_session`), não dias
+/// corridos. Feriado e fim de semana não contam.
+pub fn stale_price(price_date: Date, as_of: Date) -> bool {
+    let mut sessions = 0;
+    let mut day = price_date;
+    while day < as_of {
+        let Some(next) = day.next_day() else {
+            return false;
+        };
+        day = next;
+        if trading_session(day) {
+            sessions += 1;
+            if sessions > STALE_PRICE_SESSIONS {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// A variação de `previous` a `price` (fração); `None` sem base.
@@ -1431,6 +1457,26 @@ mod tests {
         let only = by("ONLY3");
         assert_eq!(only.close, None);
         assert_eq!(only.traded_value, dec!(100));
+    }
+
+    /// O preço é antigo com mais de 5 pregões entre ele e o da tabela, pelo
+    /// calendário da B3: o feriado e o fim de semana não contam.
+    #[test]
+    fn a_price_more_than_five_sessions_behind_is_stale() {
+        // Pregão da tabela: segunda, 30/11/2026.
+        let as_of = date!(2026 - 11 - 30);
+        assert!(!stale_price(as_of, as_of));
+        assert!(!stale_price(date!(2026 - 11 - 27), as_of));
+        // 23/11: 5 pregões depois dele (24, 25, 26, 27 e 30/11), no limite.
+        assert!(!stale_price(date!(2026 - 11 - 23), as_of));
+        // 19/11: o sexto (20/11 é feriado; não conta).
+        assert!(stale_price(date!(2026 - 11 - 19), as_of));
+        assert!(stale_price(date!(2026 - 06 - 01), as_of));
+        // Terça, 24/11: de 16/11 (seg) até ela são 5 pregões (17, 18, 19, 23 e
+        // 24), porque 20/11 é feriado; por dias úteis seriam 6.
+        let after_holiday = date!(2026 - 11 - 24);
+        assert!(!stale_price(date!(2026 - 11 - 16), after_holiday));
+        assert!(stale_price(date!(2026 - 11 - 13), after_holiday));
     }
 
     /// A unit com a classe `UNT` no ISIN (a BPAC11) entra como a de `CDA`: no

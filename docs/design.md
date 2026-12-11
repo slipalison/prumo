@@ -1544,6 +1544,13 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   O resto:
   - linha que foge da janela leva a data escrita sob o número ("desde
     23/12/2025"), sem botão;
+  - o Preço cujo fechamento ficou mais de 5 pregões atrás do pregão da tabela
+    (`stale_price`, contados pelo calendário da B3) leva, sob o número, o
+    relógio e a data escrita ("preço de 19/11"), na tinta de apoio, nunca só a
+    cor; tocar, focar ou passar o mouse abre o porquê (o último fechamento do
+    lote padrão é daquele dia; o preço e os indicadores que usam o preço são
+    dele). É botão porque o papel com preço antigo é raro: não vira fila de
+    paradas de teclado;
   - o subtítulo diz a janela, o retorno de cada referência e quantos ficaram
     acima e abaixo;
   - o papel de referência continua na lista, com "· referência";

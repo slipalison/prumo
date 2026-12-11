@@ -2164,3 +2164,51 @@ async fn sessions_read_by_an_older_universe_are_read_again_for_the_new_unit() {
     assert_eq!(quiet.universe_sessions_read, 0, "{quiet:?}");
     assert_eq!(calls(), settled);
 }
+
+/// A linha cujo fechamento ficou mais de 5 pregões atrás do pregão da tabela
+/// vem com `stale_price`, contados pelo calendário da B3 (o feriado de 20/11
+/// não conta); fora do Rastreador (a página do ativo), nunca.
+#[tokio::test]
+async fn a_price_more_than_five_sessions_behind_the_table_is_stale() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let dated = |symbol: &str, price_date: Date| ScreenRow {
+        price_date,
+        ..screen_line(symbol, Kind::Stock, "Financeiro", "PAPEL FICTICIO")
+    };
+    let rows = vec![
+        dated("HOJE3", SESSION),
+        // 24, 25, 26, 27 e 30/11: cinco pregões, no limite.
+        dated("CINC3", date!(2026 - 11 - 23)),
+        // 20/11 é feriado: de 19/11 a 30/11 são seis pregões.
+        dated("SEIS3", date!(2026 - 11 - 19)),
+    ];
+    db.store
+        .replace_market_screen_and_returns(&rows, &ReturnsSnapshot::default(), Some(SESSION), NOW)
+        .await
+        .unwrap();
+    let app = app(
+        &db.store,
+        "preco-antigo@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let page = screen(&app, json!({ "universe": "stocks" })).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(page.body["as_of"], "2026-11-30");
+    let stale: Vec<(&str, bool)> = page.body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["symbol"].as_str().unwrap(),
+                r["stale_price"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        stale,
+        vec![("CINC3", false), ("HOJE3", false), ("SEIS3", true)]
+    );
+}

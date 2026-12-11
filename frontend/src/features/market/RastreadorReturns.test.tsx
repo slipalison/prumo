@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SymbolSuggestion } from "../../api/types";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { marketSuggestions, savedScreens, screenRequests, setHistoryPending, setIndexDown } from "../../test/marketHandlers";
+import { marketSuggestions, sampleUniverse, savedScreens, screenRequests, setHistoryPending, setIndexDown, setMarketUniverse } from "../../test/marketHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { LIMIT_NOTICE, NOT_A_REFERENCE, referencesStoreId } from "./returnsText";
@@ -411,6 +411,20 @@ describe("Rastreador: datas, motivos e avisos", () => {
     expect((await cell("DELT3", /^Valorização/)).textContent).toBe("+16,10%, até 20/11/2026");
     expect((await cell("HOLD4", /^Valorização/)).textContent).toBe("+19,02%, de 17/12/2025 a 25/11/2026");
     expect((await cell("FORT3", /^Valorização/)).textContent).toBe("+22,45%");
+  });
+
+  it("o preço de mais de 5 pregões atrás diz a data dele com o relógio, e o porquê no toque", async () => {
+    setMarketUniverse(sampleUniverse().map((row) => (row.symbol === "RECU3" ? { ...row, price_date: "2026-11-18", stale_price: true } : row)));
+    const { user } = renderApp("mercado/rastreador");
+    const price = await cell("RECU3", /^Preço/);
+    const mark = within(price).getByRole("button", { name: /^Preço de 18\/11\/2026: fechamento de mais de 5 pregões/ });
+    expect(mark).toHaveTextContent("preço de 18/11");
+    expect(mark.querySelector("svg")).not.toBeNull();
+    await user.click(mark);
+    expect(await within(price).findByText(/O último fechamento do lote padrão é de 18\/11\/2026/)).toBeInTheDocument();
+    // A linha com o preço do pregão da tabela não tem marca nenhuma.
+    expect(within(await cell("FORT3", /^Preço/)).queryByRole("button")).toBeNull();
+    expect((await cell("FORT3", /^Preço/)).textContent).not.toMatch(/preço de/);
   });
 
   it("o sem número diz o motivo do retorno (22)", async () => {
