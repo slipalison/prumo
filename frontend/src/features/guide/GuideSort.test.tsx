@@ -38,6 +38,14 @@ describe("Glossário: ordenar", () => {
     expect(window.localStorage.getItem("prumo.sort.v1.tudo.glossario")).toBeNull();
   });
 
+  it("o Ordenar por conta o glossário inteiro: a busca que acha um termo ou nenhum não o tira da tela", async () => {
+    const { user } = renderApp("tudo/glossario");
+    const search = await screen.findByRole("searchbox", { name: "Buscar termo" });
+    await user.type(search, "xyzw");
+    expect(screen.getByText(/^Nenhum termo com/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toBeInTheDocument();
+  });
+
   it("com texto na busca, a opção padrão passa a Padrão: pela busca", async () => {
     const { user } = renderApp("tudo/glossario");
     await user.type(await screen.findByRole("searchbox", { name: "Buscar termo" }), "pre");

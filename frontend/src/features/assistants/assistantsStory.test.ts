@@ -23,6 +23,7 @@ import {
   retentionText,
   serverOffSteps,
   toolText,
+  unfilteredRows,
   viewOption,
 } from "./assistantsStory";
 import { CLIENT_GUIDES, fillUrl } from "./clientGuides";
@@ -282,5 +283,21 @@ describe("o recorte de cada visão da atividade, pela ordem", () => {
       ),
     );
     expect(offending(all.filter((text): text is string => text !== null))).toEqual([]);
+  });
+});
+
+describe("quantas linhas a visão tem sem o filtro do período (o Ordenar por conta essa)", () => {
+  const all = { answers: 5, assets: 1, accesses: 2, changes: 3 };
+
+  it("mudanças e acessos: a conta de todo o período, linha a linha", () => {
+    expect(unfilteredRows(all, "access", 1)).toBe(2);
+    expect(unfilteredRows(all, "changes", 0)).toBe(3);
+  });
+
+  it("respostas: a conta é de respostas, não de lotes; um lote por ativo, e ao menos os do período", () => {
+    // Cinco respostas num ativo só podem ser um lote: não vale como cinco linhas.
+    expect(unfilteredRows(all, "answers", 1)).toBe(1);
+    expect(unfilteredRows({ ...all, assets: 2 }, "answers", 0)).toBe(2);
+    expect(unfilteredRows(all, "answers", 3)).toBe(3);
   });
 });

@@ -126,6 +126,33 @@ describe("Ordenar: a atividade dos assistentes, no servidor", () => {
     expect(localStorage.getItem("prumo.sort.v1.assistentes.acessos")).toBe('{"by":"outcome","dir":"asc"}');
   });
 
+  it("o período filtra: o Ordenar por conta a lista de todo o período guardado e não some com uma linha só nos 7 dias", async () => {
+    setAssistantsAccess(true);
+    setAssistantsNow(() => NOW);
+    setAssistantAccesses([access({ at: hoursAgo(1), tool: "get_portfolio" }), access({ at: hoursAgo(24 * 10), tool: "get_income" })]);
+    const { user } = await openActivity();
+    await user.click(await screen.findByRole("button", { name: /^Todos os acessos/ }));
+    const panel = await screen.findByRole("region", { name: "1 acesso de assistentes nos últimos 7 dias" });
+    const table = await within(panel).findByRole("table", { name: /^Todos os acessos de assistentes/ });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(panel).getByRole("combobox", { name: "Ordenar por" })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: /^Tudo/ }));
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(3));
+    expect(within(panel).getByRole("combobox", { name: "Ordenar por" })).toBeInTheDocument();
+  });
+
+  it("Respostas: cada lote é de um ativo, então dois ativos respondidos fora do período já dão o Ordenar por", async () => {
+    setAssistantsAccess(true);
+    const fort = { market: "b3", symbol: "FORT3", assetClass: "br_stocks", followed: true, held: false, assetId: null } as const;
+    const hold = { market: "b3", symbol: "HOLD4", assetClass: "br_stocks", followed: true, held: false, assetId: null } as const;
+    simulateMcpAnswers(fort, [{ questionId: "q-s1", answer: true }], "Claude", new Date(Date.now() - 3600_000).toISOString());
+    simulateMcpAnswers(hold, [{ questionId: "q-s1", answer: true }], "Claude", new Date(Date.now() - 20 * 24 * 3600_000).toISOString());
+    await openActivity();
+    const panel = await screen.findByRole("region", { name: /^1 resposta via MCP nos últimos 7 dias/ });
+    expect(within(panel).getAllByRole("link", { name: /^(FORT3|HOLD4)$/ })).toHaveLength(1);
+    expect(within(panel).getByRole("combobox", { name: "Ordenar por" })).toBeInTheDocument();
+  });
+
   it("no teto, o subtítulo diz quais entraram: os 200 mais antigos de 201", async () => {
     setAssistantsAccess(true);
     setAssistantsNow(() => NOW);

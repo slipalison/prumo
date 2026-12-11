@@ -260,8 +260,8 @@ function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, tod
   const title = (
     <span aria-live="polite">{period.kind === "ahead" ? "Próximos 30 dias" : capitalize(monthTitle(period.month))}</span>
   );
-  // Uma ordem para a linha do tempo e para a lista do dia no Calendário.
-  const sort = useSort(AGENDA_SORT, { count: events.length });
+  // Uma ordem para a linha do tempo e para a lista do dia no Calendário. Conta o período sem filtro: o controle não pisca ao filtrar.
+  const sort = useSort(AGENDA_SORT, { count: agenda.events.length });
 
   return (
     <>
