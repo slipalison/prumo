@@ -111,11 +111,25 @@ describe("useSort: as escolhas antigas viram ordem", () => {
     expect(window.localStorage.getItem("prumo.view.risco.por-ativo")).toBeNull();
   });
 
-  it("a chave nova que já existe vence a antiga", () => {
+  it("a chave nova que já existe vence a antiga, e a antiga sai", () => {
     window.localStorage.setItem("prumo.view.risco.por-ativo", "peso");
     window.localStorage.setItem(SORT_PREFIX + "risco.ativos", '{"by":"name","dir":"asc"}');
     const { result } = renderHook(() => useSort(risk, { count: 3 }));
     expect(result.current.state).toEqual({ by: "name", dir: "asc" });
+    expect(window.localStorage.getItem("prumo.view.risco.por-ativo")).toBeNull();
+  });
+
+  it("voltar ao padrão não traz a escolha antiga de volta", () => {
+    const { result } = renderHook(() => useSort(risk, { count: 3 }));
+    // As duas convivendo depois da montagem (outra aba gravou a antiga, por exemplo).
+    window.localStorage.setItem("prumo.view.risco.por-ativo", "peso");
+    act(() => result.current.choose("name"));
+    expect(window.localStorage.getItem("prumo.view.risco.por-ativo")).toBeNull();
+    window.localStorage.setItem("prumo.view.risco.por-ativo", "peso");
+    act(() => result.current.reset());
+    expect(stored("risco.ativos")).toBeNull();
+    expect(window.localStorage.getItem("prumo.view.risco.por-ativo")).toBeNull();
+    expect(result.current.state).toBeNull();
   });
 });
 
