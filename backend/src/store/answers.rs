@@ -578,7 +578,6 @@ impl From<BatchRow> for BatchSummary {
     }
 }
 
-/// O resumo dos lotes (`answer_events` como `e`), agrupado por lote.
 /// A consulta de [`Store::answer_events`] numa das duas ordens (texto fixo:
 /// nada do pedido entra no SQL).
 macro_rules! answer_events_sql {
@@ -595,6 +594,7 @@ macro_rules! answer_events_sql {
     };
 }
 
+/// O resumo dos lotes (`answer_events` como `e`), agrupado por lote.
 macro_rules! batch_select {
     () => {
         "select e.batch_id, min(e.at) as at, max(e.client_name) as client_name,

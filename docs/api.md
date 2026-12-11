@@ -680,6 +680,12 @@ e [`GET /cash`](#get-apiv1cash). Cada rota lista as próprias chaves.
 
 - **`sort`**: a chave do campo. **`direction`**: `asc` ou `desc`.
 - **Sem `sort`**: a resposta é a de sempre (mesma ordem, mesmo corte).
+- **Custo, nas listas com teto**: pedir por nome a ordem em que a rota já lê
+  não lê mais do que sem `sort` (o teto fica no banco). É a ordem de sem
+  `sort`, da data mais nova; no "A receber" de `GET /income`, `pay_date`
+  `asc`; em `GET /news`, `published_at` `desc`, com o corte contando
+  manchetes. Outra ordem lê o conjunto inteiro do filtro (da pessoa, no
+  período ou alcance pedido) para ordenar antes de cortar.
 - **Sem `direction`**: a primeira direção do tipo da chave: número e data do
   maior (`desc`), texto e lista fixa do começo (`asc`). Exceções escritas na
   rota (a data do "A receber" abre da mais próxima).
