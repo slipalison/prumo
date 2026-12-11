@@ -5,12 +5,14 @@ import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
-import { CLASS_META } from "../../lib/assetClasses";
+import { ASSET_CLASSES, CLASS_META } from "../../lib/assetClasses";
 import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortSpec } from "../../lib/sort";
 import { excessOver } from "../../lib/story";
+import { useSort } from "../../lib/useSort";
 import { classesTitle } from "./performanceStory";
 
 const INFO =
@@ -52,12 +54,44 @@ export function ClassReturnsPanel({ period }: Readonly<{ period: PerformancePeri
   );
 }
 
+/** A diferença contra o índice da classe, pela mesma conta da célula; sem índice ou sem dado, sem número. */
+function versusOf(row: ClassPerformance): number | null {
+  const index = row.benchmark?.return_percent;
+  return index === null || index === undefined ? null : excessOver(row.return_percent, index);
+}
+
+/**
+ * A ordem da tabela por classe (docs/design.md, "Ordenar tabelas e listas"):
+ * por padrão, do maior peso para o menor (o que mais pesa no resultado vem
+ * primeiro); a classe ordena na ordem das classes do Prumo.
+ */
+const CLASS_SORT: SortSpec<ClassPerformance> = {
+  id: "desempenho.classes",
+  defaultIs: { by: "weight", dir: "desc" },
+  fields: [
+    {
+      key: "class",
+      label: "Classe",
+      kind: "ordinal",
+      rank: ASSET_CLASSES,
+      value: (row) => row.asset_class,
+      phrases: ["Na ordem das classes", "Na ordem inversa das classes"],
+    },
+    { key: "weight", label: "Peso", kind: "number", value: (row) => row.weight_percent },
+    { key: "return", label: "Rentabilidade", kind: "number", value: (row) => row.return_percent },
+    { key: "versus", label: "Contra o índice", kind: "number", value: versusOf },
+    { key: "value", label: "Patrimônio", kind: "number", value: (row) => row.market_value },
+  ],
+};
+
 function ClassTable({ data }: Readonly<{ data: ClassesPerformance }>) {
   const money = useMoney();
   const range = data.window;
   const withYear = spansYears(range?.from, range?.to);
-  // Do maior peso para o menor: o que mais pesa no resultado vem primeiro.
-  const rows = [...data.classes].sort((a, b) => b.weight_percent - a.weight_percent);
+  const sort = useSort(CLASS_SORT, { count: data.classes.length });
+  // A entrada na ordem padrão (do maior peso para o menor): é ela que desempata.
+  const byWeight = [...data.classes].sort((a, b) => b.weight_percent - a.weight_percent);
+  const rows = sortRows(byWeight, CLASS_SORT, sort.state);
   return (
     <DataTable
       caption="Peso, rentabilidade e diferença contra o índice de cada classe no período"
@@ -66,6 +100,7 @@ function ClassTable({ data }: Readonly<{ data: ClassesPerformance }>) {
       rowKey={(row) => row.asset_class}
       className="perf-classes"
       empty="Nenhuma classe teve patrimônio no período."
+      sorting={sort}
     />
   );
 }
@@ -106,6 +141,7 @@ function columns(
     {
       key: "class",
       label: "Classe",
+      sortBy: "class",
       rowHeader: true,
       cell: (row) => {
         const note = partialNote(row, range, withYear);
@@ -120,6 +156,7 @@ function columns(
     {
       key: "weight",
       label: "Peso",
+      sortBy: "weight",
       align: "end",
       cell: (row) => (
         <span className="perf-classes__weight">
@@ -133,17 +170,20 @@ function columns(
     {
       key: "return",
       label: "Rentabilidade",
+      sortBy: "return",
       align: "end",
       cell: (row) => <strong className="perf-classes__return">{formatSignedPercent(row.return_percent, 2)}</strong>,
     },
     {
       key: "versus",
       label: "Contra o índice",
+      sortBy: "versus",
       cell: (row) => <VersusIndex row={row} />,
     },
     {
       key: "value",
       label: "Patrimônio",
+      sortBy: "value",
       align: "end",
       wideOnly: true,
       cell: (row) => money.brl(row.market_value),

@@ -75,8 +75,9 @@ describe("Aportar: o caixa", () => {
     expect(detail).toHaveTextContent(/Vendas, líquido de taxas \(1 venda\)\s*R\$\s300,00/);
     expect(detail).toHaveTextContent(/Já usado em aportes\s*− R\$\s100,00/);
     // A data de partida e o aporte de dinheiro de fora ficam no ⓘ da linha do caixa.
-    await user.click(within(offer).getByRole("button", { name: "Como o caixa entra no aporte" }));
-    const tip = within(offer).getByRole("status");
+    const info = within(offer).getByRole("button", { name: "Como o caixa entra no aporte" });
+    await user.click(info);
+    const tip = document.getElementById(info.getAttribute("aria-controls") ?? "") as HTMLElement;
     expect(tip).toHaveTextContent("Conta desde 01/10/2026");
     expect(tip).toHaveTextContent(/Aportou dinheiro de fora\? Digite o valor total/);
     // Do mais novo ao mais velho, com o sentido escrito.

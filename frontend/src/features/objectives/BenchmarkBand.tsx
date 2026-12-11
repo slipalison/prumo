@@ -420,7 +420,7 @@ export function BenchmarkConquestCard({ objective, all, onEdit, index, today }: 
   const then = conquestThen(objective);
   const next = nextStep(objective, all);
   return (
-    <Reveal as="li" index={index}>
+    <Reveal as="li" index={index} data-key={`benchmark:${objective.id}`}>
       <GlassCard as="article" className={cx("objective-card conquest benchmark-conquest", fresh && "conquest--fresh")} aria-label={`Conquista: ${name}`}>
         <header className="objective-card__head">
           <div className="conquest__title">

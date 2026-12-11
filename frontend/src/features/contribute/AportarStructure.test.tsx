@@ -64,7 +64,7 @@ describe("Aportar: estrutura e explicações", () => {
     const result = await screen.findByRole("region", { name: "Resultado do aporte" });
     const plan = within(result).getByRole("heading", { name: /O plano: 4 ativos/ });
     const notices = within(result).getByRole("region", { name: /^Avisos/ });
-    const paths = await within(result).findByRole("table", { name: "Caminhos para o mesmo valor" });
+    const paths = await within(result).findByRole("table", { name: /^Caminhos para o mesmo valor/ });
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(plan, notices)).toBe(true);
     expect(follows(notices, paths)).toBe(true);

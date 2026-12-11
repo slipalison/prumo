@@ -12,6 +12,8 @@ import { isoDay, spansYears } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, formatSignedPoints } from "../../lib/format";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortSpec } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { assetBars, partialNote, type BarRow, type Range } from "./attributionRows";
 import { ATTRIBUTION_HOW } from "./performanceHowTo";
@@ -235,13 +237,31 @@ function focusOf(rows: readonly BarRow[], total: number): string | null {
   return pick.key;
 }
 
-/** A tabela inteira, por ativo, da maior contribuição para a menor. */
+/**
+ * A ordem da tabela por ativo (docs/design.md, "Ordenar tabelas e listas"):
+ * por padrão, da maior contribuição para a menor, como as barras.
+ */
+const ASSET_SORT: SortSpec<AssetAttribution> = {
+  id: "desempenho.atribuicao.ativos",
+  defaultIs: { by: "contribution", dir: "desc" },
+  fields: [
+    { key: "label", label: "Ativo", kind: "text", value: (row) => row.label },
+    { key: "contribution", label: "Contribuição", kind: "number", value: (row) => row.contribution_pp },
+    { key: "weight", label: "Peso médio", kind: "number", value: (row) => row.average_weight_percent },
+    { key: "return", label: "Rentabilidade", kind: "number", value: (row) => row.return_percent },
+  ],
+};
+
+/** A tabela inteira, por ativo: da maior contribuição para a menor, ou na ordem escolhida. */
 function AssetTable({
   assets,
   range,
   withYear,
 }: Readonly<{ assets: readonly AssetAttribution[]; range: Range; withYear: boolean }>) {
-  const rows = [...assets].sort((a, b) => b.contribution_pp - a.contribution_pp);
+  const sort = useSort(ASSET_SORT, { count: assets.length });
+  // A entrada já na ordem padrão: é ela que desempata.
+  const byContribution = [...assets].sort((a, b) => b.contribution_pp - a.contribution_pp);
+  const rows = sortRows(byContribution, ASSET_SORT, sort.state);
   return (
     <DataTable
       caption="Contribuição, peso médio e rentabilidade de cada ativo no período"
@@ -250,6 +270,7 @@ function AssetTable({
       rowKey={(row) => row.asset_id}
       className="attribution-table"
       empty="Nenhum ativo teve patrimônio no período."
+      sorting={sort}
     />
   );
 }
@@ -261,6 +282,7 @@ function assetColumns(range: Range, withYear: boolean): DataColumn<AssetAttribut
       key: "asset",
       label: "Ativo",
       rowHeader: true,
+      sortBy: "label",
       cell: (row) => {
         const note = partialNote(row, range, withYear);
         return (
@@ -278,18 +300,21 @@ function assetColumns(range: Range, withYear: boolean): DataColumn<AssetAttribut
       key: "contribution",
       label: "Contribuição",
       align: "end",
+      sortBy: "contribution",
       cell: (row) => <strong className="perf-classes__return">{formatSignedPoints(row.contribution_pp, 2)}</strong>,
     },
     {
       key: "weight",
       label: "Peso médio",
       align: "end",
+      sortBy: "weight",
       cell: (row) => formatPercent(row.average_weight_percent, 1),
     },
     {
       key: "return",
       label: "Rentabilidade",
       align: "end",
+      sortBy: "return",
       cell: (row) =>
         row.return_percent === null ? (
           <span className="perf-classes__missing">sem dia com dinheiro</span>

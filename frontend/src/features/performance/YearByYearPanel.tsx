@@ -1,14 +1,19 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { TermText } from "../../components/TermText";
 import type { BenchmarkCode, Performance, PerformanceYear } from "../../api/performanceTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
+import { SortBar } from "../../components/SortBar";
+import { SortHeader } from "../../components/SortHeader";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
+import { orderKey, orderSentence, SORT_HEADERS_HINT, sortRows, type SortSpec } from "../../lib/sort";
 import { direction } from "../../lib/story";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { ariaSortFor, useSort } from "../../lib/useSort";
 import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { ROLLING_HOW } from "./performanceHowTo";
 import { monthsTitle, rollingRange, rollingReading, rollingTitle } from "./performanceStory";
@@ -149,6 +154,28 @@ function monthStats(perf: Performance): Stat[] {
 
 type Compare = { code: BenchmarkCode; label: string } | null;
 
+/**
+ * A ordem dos anos (docs/design.md, "Ordenar tabelas e listas"): por padrão,
+ * do mais novo para o mais velho; ou pelo total do ano (No ano ou Acumulado,
+ * conforme a visão). Os meses não ordenam. A linha do índice anda com a da
+ * carteira: o par é uma unidade.
+ */
+function yearSortSpec(accumulated: boolean): SortSpec<PerformanceYear> {
+  return {
+    id: "desempenho.ano-a-ano",
+    defaultIs: { by: "year", dir: "desc" },
+    fields: [
+      { key: "year", label: "Ano", kind: "ordinal", first: "desc", phrases: ["Do mais velho ao mais novo", "Do mais novo ao mais velho"], value: (row) => row.year },
+      {
+        key: "total",
+        label: accumulated ? "Acumulado" : "No ano",
+        kind: "number",
+        value: (row) => (accumulated ? row.accumulated_percent : row.return_percent),
+      },
+    ],
+  };
+}
+
 /** Mês a mês com duas casas; o acumulado, maior, com uma (cabe sem rolar de lado no iPad). */
 function Cell({ value, digits }: Readonly<{ value: number | null | undefined; digits: number }>) {
   if (value === null || value === undefined) {
@@ -172,8 +199,16 @@ function YearTable({
   const index = compare && newest ? newest.benchmarks[compare.code] : undefined;
   const lastDay = perf.window?.to;
   const lagging = compare && index?.as_of && lastDay && index.as_of < lastDay ? index.as_of : null;
+  const spec = yearSortSpec(accumulated);
+  const sort = useSort(spec, { count: perf.years.length });
+  // A entrada na ordem padrão (do mais novo para o mais velho): é ela que desempata.
+  const rows = sortRows([...perf.years].reverse(), spec, sort.state);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((row) => row.year).join(",")}`);
+  const totalLabel = accumulated ? "Acumulado" : "No ano";
   return (
     <>
+      <SortBar sort={sort} className="year-table__sort" />
       {/* A rolagem lateral (celular) é do próprio navegador: o contêiner rolável recebe foco pelo teclado. */}
       <div className="month-table__scroll">
         <table className="month-table year-table">
@@ -182,20 +217,25 @@ function YearTable({
               ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
               : "Rentabilidade da carteira em cada mês e no ano"}
             {compare ? `, com o ${compare.label} nas mesmas janelas` : ""}
+            {sort.enabled && `. ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}
           </caption>
           <thead>
             <tr>
-              <th scope="col">Ano</th>
+              <th scope="col" aria-sort={ariaSortFor(sort, "year")}>
+                <SortHeader sort={sort} by="year" label="Ano" markTerms={false} />
+              </th>
               {MONTH_ABBR.map((m, i) => (
                 <th key={m} scope="col">
                   <abbr title={MONTH_NAMES[i]}>{m}</abbr>
                 </th>
               ))}
-              <th scope="col">{accumulated ? "Acumulado" : "No ano"}</th>
+              <th scope="col" aria-sort={ariaSortFor(sort, "total")}>
+                <SortHeader sort={sort} by="total" label={totalLabel} markTerms={false} />
+              </th>
             </tr>
           </thead>
-          <tbody>
-            {[...perf.years].reverse().map((row) => (
+          <tbody ref={body}>
+            {rows.map((row) => (
               <YearRows key={row.year} row={row} accumulated={accumulated} compare={compare} />
             ))}
           </tbody>
@@ -221,7 +261,7 @@ function YearRows({
   const digits = accumulated ? 1 : 2;
   return (
     <>
-      <tr className={cx(compare && "year-table__portfolio")}>
+      <tr data-key={String(row.year)} className={cx(compare && "year-table__portfolio")}>
         <th scope="row">{row.year}</th>
         {/* As colunas são os doze meses, fixos: o mês é a chave. */}
         {months.map((value, i) => (
@@ -230,7 +270,7 @@ function YearRows({
         <td className={cx("month-table__total", `is-${direction(total)}`)}>{formatSignedPercent(total, digits)}</td>
       </tr>
       {compare && (
-        <tr className="year-table__index">
+        <tr data-key={`${row.year}:index`} className="year-table__index">
           <th scope="row">
             <span className="sr-only">{row.year}, </span>
             {compare.label}

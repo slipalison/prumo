@@ -918,6 +918,16 @@
   list-style: none;
 }
 
+/* A ordem nova a caminho do servidor: a lista de agora fica, um tom abaixo
+   (o mesmo da tabela que ordena no servidor, styles/sort.css). */
+.history__list {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.history__list.is-refreshing {
+  opacity: 0.6;
+}
+
 .history__item {
   padding: var(--space-2) 0;
 }

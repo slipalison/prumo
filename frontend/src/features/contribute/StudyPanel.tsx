@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AssetIcon } from "../../components/AssetIcon";
 import { useBasketMembers } from "../../api/basket";
 import type { StudyMember } from "../../api/basketTypes";
@@ -6,6 +6,10 @@ import type { AssetClass } from "../../api/types";
 import { HowToRead } from "../../components/HowToRead";
 import { IconInfo } from "../../components/icons";
 import { Panel } from "../../components/Layout";
+import { SortBar } from "../../components/SortBar";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "../market/CriteriaParts";
 import { isSufficient, rangeText, studyHref } from "../market/criteriaStory";
 import { studyEmpty, studyOrigin, studyTitle } from "../strategy/basketStory";
@@ -33,10 +37,25 @@ type StudyPanelProps = {
   onAdd: (member: StudyMember) => void;
 };
 
+/**
+ * A ordem dos membros para estudar (docs/design.md, "Ordenar tabelas e
+ * listas"): por padrão, a da cesta (a régua). A nota possível é o teto do
+ * intervalo, como na Cesta.
+ */
+const STUDY_SORT: SortSpec<StudyMember> = {
+  id: "aportar.para-estudar",
+  defaultLabel: "na ordem da cesta",
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (member) => member.symbol },
+    { key: "adherence", label: "Aderência", kind: "number", value: (member) => member.adherence_percent },
+    { key: "full_score", label: "Nota possível", kind: "number", value: (member) => member.full_score_range[1] },
+  ],
+};
+
 function StudyLine({ member, onOpen, onAdd }: Readonly<{ member: StudyMember; onOpen: () => void; onAdd: () => void }>) {
   const counts = { yes: (member.answered + member.calculable_score) / 2, no: (member.answered - member.calculable_score) / 2, no_data: member.rules - member.answered, out_of_scale: 0 };
   return (
-    <li className="study-line">
+    <li className="study-line" data-key={member.symbol}>
       <span className="study-line__asset">
         <AssetIcon symbol={member.symbol} name={member.name} assetClass={member.asset_class} size="sm" />
         <a className="study-line__symbol" href={studyHref(member.symbol)}>
@@ -73,6 +92,10 @@ export function StudyPanel({ study, classes, objectiveId, onAdd }: Readonly<Stud
   // Os membros de hoje, para a frase de quando ninguém está fora: só os membros (`status=members`), sem a régua inteira.
   const pages = useBasketMembers(classes, objectiveId, null, study.length === 0);
   const members = pages.reduce((sum, q) => sum + (q.data?.members ?? 0), 0);
+  const sort = useSort(STUDY_SORT, { count: study.length });
+  const ordered = sortRows(study, STUDY_SORT, sort.state);
+  const list = useRef<HTMLOListElement>(null);
+  useReorderGlide(list, sort.enabled ? STUDY_SORT.id : "", `${orderKey(sort.state)}#${ordered.map((member) => member.symbol).join(",")}`);
   return (
     <Panel title={study.length > 0 ? studyTitle(study) : "Para estudar"} className="study-panel">
       {study.length === 0 ? (
@@ -83,8 +106,9 @@ export function StudyPanel({ study, classes, objectiveId, onAdd }: Readonly<Stud
             <IconInfo className="outside-notice__icon" width={16} height={16} aria-hidden="true" />
             <span className="outside-notice__text">{STUDY_NOTICE}</span>
           </p>
-          <ol className="study-lines">
-            {study.map((member) => (
+          <SortBar sort={sort} className="study-panel__sort" />
+          <ol ref={list} className="study-lines">
+            {ordered.map((member) => (
               <StudyLine
                 key={member.symbol}
                 member={member}

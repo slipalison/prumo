@@ -16,6 +16,9 @@ const LABEL: Record<TransactionKind, string> = {
   transfer_in: "Transferência de outra carteira",
 };
 
+/** A ordem dos tipos no Prumo, a do nome de cada um aqui em cima: é a ordem de "Tipo" nos lançamentos. */
+export const KIND_ORDER = Object.keys(LABEL) as readonly TransactionKind[];
+
 /** Em renda fixa por valor, compra é aplicação e ajuste é a atualização do saldo. */
 export function kindLabel(kind: TransactionKind, unit: UnitKind): string {
   if (unit === "value" && kind === "buy") return "Aplicação";

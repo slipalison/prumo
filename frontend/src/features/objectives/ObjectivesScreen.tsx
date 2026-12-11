@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useBenchmarkObjectives } from "../../api/benchmarkQueries";
 import type { BenchmarkListResponse, BenchmarkObjective } from "../../api/benchmarkTypes";
@@ -11,14 +11,19 @@ import { IconPlus, IconTrophy } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { objectiveName, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, sortRows } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { BenchmarkBand, BenchmarkConquestCard } from "./BenchmarkBand";
 import { BenchmarkSheet } from "./BenchmarkSheet";
 import { benchmarkStep, orderedBenchmarks, todayIso } from "./benchmarkStory";
 import { ObjectiveActions, ObjectiveBand, ObjectiveProgress } from "./ObjectiveBand";
 import { ObjectiveScoreboard } from "./ObjectiveScoreboard";
 import { ObjectiveSheet } from "./ObjectiveSheet";
+import { CONQUEST_SORT, conquestList } from "./conquestSort";
 import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
 import { useFirstSight } from "./useFirstSight";
 
@@ -197,28 +202,67 @@ function Loaded({ data, benchmarks, onEdit, onEditBenchmark }: Readonly<LoadedPr
         </section>
       )}
       {achieved.length + indexAchieved.length > 0 && (
-        <section aria-labelledby="objectives-achieved">
-          <h2 id="objectives-achieved" className="section-title" tabIndex={-1}>
-            Conquistas
-          </h2>
-          <Grid as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
-            {achieved.map((objective, index) => (
-              <ConquestCard key={objective.id} objective={objective} all={data.objectives} onEdit={onEdit} index={active.length + index} />
-            ))}
-            {indexAchieved.map((objective, index) => (
-              <BenchmarkConquestCard
-                key={objective.id}
-                objective={objective}
-                all={indexes}
-                onEdit={onEditBenchmark}
-                index={active.length + achieved.length + index}
-                today={today}
-              />
-            ))}
-          </Grid>
-        </section>
+        <Conquests
+          goals={achieved}
+          indexes={indexAchieved}
+          all={data.objectives}
+          allIndexes={indexes}
+          onEdit={onEdit}
+          onEditBenchmark={onEditBenchmark}
+          offset={active.length}
+          today={today}
+        />
       )}
     </>
+  );
+}
+
+type ConquestsProps = {
+  goals: readonly Objective[];
+  indexes: readonly BenchmarkObjective[];
+  all: readonly Objective[];
+  allIndexes: readonly BenchmarkObjective[];
+  onEdit: (objective: Objective) => void;
+  onEditBenchmark: (objective: BenchmarkObjective) => void;
+  /** Quantas faixas vêm antes, na cascata de entrada. */
+  offset: number;
+  today: string;
+};
+
+/**
+ * Conquistas: as de valor e as de índice numa grade só, da mais recente para a
+ * mais antiga, ou na ordem escolhida no "Ordenar por" (docs/design.md,
+ * "Ordenar tabelas e listas").
+ */
+function Conquests({ goals, indexes, all, allIndexes, onEdit, onEditBenchmark, offset, today }: Readonly<ConquestsProps>) {
+  const conquests = conquestList(goals, indexes);
+  const sort = useSort(CONQUEST_SORT, { count: conquests.length });
+  const ordered = sortRows(conquests, CONQUEST_SORT, sort.state);
+  const grid = useRef<HTMLElement>(null);
+  useReorderGlide(grid, sort.enabled ? CONQUEST_SORT.id : "", `${orderKey(sort.state)}#${ordered.map((c) => c.key).join(",")}`);
+  return (
+    <section aria-labelledby="objectives-achieved">
+      <h2 id="objectives-achieved" className="section-title" tabIndex={-1}>
+        Conquistas
+      </h2>
+      <SortBar sort={sort} className="objectives__sort" />
+      <Grid ref={grid} as="ul" cols="auto" minWidth="340px" alignStart className="objective-list">
+        {ordered.map((conquest, position) =>
+          conquest.kind === "goal" ? (
+            <ConquestCard key={conquest.key} objective={conquest.objective} all={all} onEdit={onEdit} index={offset + position} />
+          ) : (
+            <BenchmarkConquestCard
+              key={conquest.key}
+              objective={conquest.objective}
+              all={allIndexes}
+              onEdit={onEditBenchmark}
+              index={offset + position}
+              today={today}
+            />
+          ),
+        )}
+      </Grid>
+    </section>
   );
 }
 
@@ -236,7 +280,7 @@ function ConquestCard({ objective, all, onEdit, index }: Readonly<CardProps>) {
   const fresh = useFirstSight(objective.id);
   const rows = conquestRows(objective, all, money);
   return (
-    <Reveal as="li" index={index}>
+    <Reveal as="li" index={index} data-key={objective.id}>
       <GlassCard as="article" className={fresh ? "objective-card conquest conquest--fresh" : "objective-card conquest"} aria-label={`Conquista: ${name}`}>
         <header className="objective-card__head">
           <div className="conquest__title">
