@@ -309,6 +309,11 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
   fica sem número na janela.
 - **Pregão sem os ETFs guardados** (a releitura ainda não chegou) conta como
   ainda não lido (`history_pending`), não como dia sem negócio.
+- **Um ticker, uma linha**: o ticker que negociou como ETF (BDI 14) e como
+  ação, unit ou FII dentro da janela fica com a linha da tabela (a classe de
+  agora vence). Duas linhas do mesmo ticker violariam a chave de
+  `market_returns` e derrubariam a troca inteira (teste
+  `a_ticker_that_was_an_etf_and_is_now_in_the_table_keeps_one_return`).
 - **Medida** (`tests/universe_measure.rs`, 661 papéis e 150 ETFs com 290
   pregões, pool de 4): a conta dos retornos passa de 1,65 s e +2,7 MiB de pico
   (sem ETF) para 2,00 s e +4,1 MiB, com 300 linhas de ETF a mais; a troca da

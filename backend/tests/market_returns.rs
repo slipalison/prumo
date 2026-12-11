@@ -1678,6 +1678,48 @@ async fn an_etf_is_a_benchmark_by_its_ticker() {
     );
 }
 
+/// O ticker que negociou como ETF (BDI 14) e depois como FII (BDI 12) dentro
+/// da janela de 420 dias aparece nas duas séries: a troca grava uma linha só,
+/// a da tabela (a classe de agora vence), em vez de violar a chave de
+/// `market_returns` e derrubar a troca inteira a cada rodada.
+#[tokio::test]
+async fn a_ticker_that_was_an_etf_and_is_now_in_the_table_keeps_one_return() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = year_of_sessions_with(|day| {
+        if day < date!(2026 - 06 - 01) {
+            vec![etf_paper("TROC11", "BRTROCCTF000", 10000)]
+        } else {
+            vec![paper("TROC11", "BRTROCCTF000", 11000, 30_000_000)]
+        }
+    });
+    let indexes = Arc::new(FakeIndexes::default());
+    let report = service(&db.store, &sessions, &issuers, &indexes)
+        .with_backfill(400)
+        .round(NOW)
+        .await;
+    assert_eq!(report.screen_rows, Some(3), "{report:?}");
+    let as_etf: i64 =
+        sqlx::query_scalar("select count(*) from etf_sessions where symbol = 'TROC11'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(as_etf > 0, "o TROC11 tem de estar também na série dos ETFs");
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "select period, isin from market_returns where symbol = 'TROC11' order by period",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("12m".to_owned(), Some("BRTROCCTF000".to_owned())),
+            ("ytd".to_owned(), Some("BRTROCCTF000".to_owned())),
+        ]
+    );
+}
+
 /// O volume dos ETFs que uma réplica da versão anterior apagou (guardava 120
 /// dias) volta: o pregão que gravou ETF e perdeu as linhas é lido de novo só
 /// para eles; o pregão que não tinha ETF nenhum, não.

@@ -8,8 +8,13 @@
 //! é lida e solta), como os fundamentos da tabela. Os ETFs da B3 (fora da
 //! tabela, só para o benchmark por ticker) vêm depois, em lotes de
 //! [`BATCH`] tickers, pela série de `etf_sessions` ([`etf_return`]).
+//!
+//! Um papel por ticker: o ticker que negociou como ETF (BDI 14) e como ação,
+//! unit ou FII dentro da janela fica com a linha da tabela (a classe de agora
+//! vence). Duas linhas do mesmo ticker violariam a chave de `market_returns`
+//! e derrubariam a troca inteira.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rust_decimal::Decimal;
 use time::{Date, Duration};
@@ -51,14 +56,21 @@ async fn yahoo_dividends(
 }
 
 /// Os retornos dos ETFs da B3 com fechamento desde `from`, pelo ticker, sem
-/// ISIN: só o benchmark do Rastreador lê.
+/// ISIN: só o benchmark do Rastreador lê. O ticker que está na tabela
+/// (`in_table`: já é ação, unit ou FII) fica de fora: vale a linha dele.
 async fn etf_returns(
     store: &Store,
     from: Date,
     windows: &[Window],
     sessions: &Sessions,
+    in_table: &HashSet<&str>,
 ) -> Result<Vec<MarketReturn>, StoreError> {
-    let symbols = store.etf_symbols_since(from).await?;
+    let symbols: Vec<String> = store
+        .etf_symbols_since(from)
+        .await?
+        .into_iter()
+        .filter(|symbol| !in_table.contains(symbol.as_str()))
+        .collect();
     let mut out = Vec::with_capacity(symbols.len() * windows.len());
     for batch in symbols.chunks(BATCH) {
         let closes = store.etf_closes(batch, from).await?;
@@ -152,6 +164,7 @@ pub async fn build_returns(
         }
     }
     let etf_sessions = store.market_session_statuses(from, end, true).await?;
-    assets.extend(etf_returns(store, from, &windows, &etf_sessions).await?);
+    let in_table: HashSet<&str> = rows.iter().map(|r| r.symbol.as_str()).collect();
+    assets.extend(etf_returns(store, from, &windows, &etf_sessions, &in_table).await?);
     Ok(ReturnsSnapshot { assets, benchmarks })
 }
