@@ -31,11 +31,17 @@ function inCurrency(money: Money, value: number, currency: string): string {
   return `${currency} ${value.toLocaleString("pt-BR", { maximumFractionDigits: 8 })}`;
 }
 
-/** Renda fixa por valor: o aplicado (saldo inicial, compra, resgate) ou o que entrou e saiu, com sinal. */
-function valueDetail(t: Transaction, delta: number, money: Money): string {
-  const amount =
-    t.kind === "opening" || t.kind === "buy" || t.kind === "redemption" ? money.brl(t.quantity) : signedMoney(money, delta);
-  return t.kind === "opening" && t.unit_price === null ? `${amount} · custo desconhecido` : amount;
+/** Renda fixa por valor, o número que a linha escreve: o aplicado (saldo inicial, compra, resgate) ou o que entrou e saiu, com sinal. */
+function valueAmount(t: Transaction): { amount: number; signed: boolean } {
+  if (t.kind === "opening" || t.kind === "buy" || t.kind === "redemption") return { amount: t.quantity, signed: false };
+  return { amount: quantityDelta(t), signed: true };
+}
+
+/** Renda fixa por valor: o valor de `valueAmount`, com sinal quando é o que entrou e saiu. */
+function valueDetail(t: Transaction, money: Money): string {
+  const { amount, signed } = valueAmount(t);
+  const text = signed ? signedMoney(money, amount) : money.brl(amount);
+  return t.kind === "opening" && t.unit_price === null ? `${text} · custo desconhecido` : text;
 }
 
 /** A quantidade com o nome da unidade: "10 cotas", "0,5 BTC". */
@@ -61,8 +67,8 @@ function shiftText(units: string, delta: number, hidden: boolean): string {
  * a linha diz só o tipo e a data. O câmbio é cotação pública, não patrimônio.
  */
 function detail(t: Transaction, asset: Asset, unit: UnitKind, money: Money): string {
+  if (unit === "value") return valueDetail(t, money);
   const delta = quantityDelta(t);
-  if (unit === "value") return valueDetail(t, delta, money);
   const units = unitsText(t, asset, unit, money);
   const parts: string[] = [];
   if (t.kind === "adjustment" || t.kind === "split" || t.kind === "reverse_split") {
@@ -97,7 +103,8 @@ function ledgerSortSpec(valueBased: boolean): SortSpec<Transaction> {
     fields: [
       { key: "trade_date", label: "Data", kind: "date", when: "past", value: (t) => t.trade_date },
       { key: "kind", label: "Tipo", kind: "ordinal", rank: KIND_ORDER, value: (t) => t.kind },
-      { key: "quantity", label: valueBased ? "Valor" : "Quantidade", kind: "number", value: (t) => Math.abs(t.quantity) },
+      // O tamanho do número que a linha escreve (a mesma conta da célula): na renda fixa por valor, a amortização escreve zero.
+      { key: "quantity", label: valueBased ? "Valor" : "Quantidade", kind: "number", value: (t) => Math.abs(valueBased ? valueAmount(t).amount : t.quantity) },
       ...(valueBased
         ? []
         : [{ key: "unit_price", label: "Preço", kind: "number" as const, value: (t: Transaction) => t.unit_price, currency: (t: Transaction) => t.currency }]),
