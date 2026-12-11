@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   captionOrder,
   compareValues,
+  directionParts,
   directionPhrase,
   firstDirection,
   lowerFirst,
@@ -59,6 +60,15 @@ describe("primeira direção e frases", () => {
     expect(directionPhrase({ kind: "status" }, "asc")).toBe("Pede atenção primeiro");
     expect(directionPhrase({ kind: "ordinal" }, "desc")).toBe("Na ordem inversa");
     expect(directionPhrase({ kind: "number", phrases: ["Mais perto primeiro", "Mais longe primeiro"] }, "asc")).toBe("Mais perto primeiro");
+  });
+
+  it("parte a frase em curta e resto para o botão estreito; frase própria e texto não encurtam", () => {
+    expect(directionParts({ kind: "number" }, "desc")).toEqual(["Maior", " primeiro"]);
+    expect(directionParts({ kind: "date" }, "asc")).toEqual(["Mais antigo", " primeiro"]);
+    expect(directionParts({ kind: "date", when: "future" }, "asc")).toEqual(["Mais próximo", " primeiro"]);
+    expect(directionParts({ kind: "text" }, "asc")).toEqual(["De A a Z", ""]);
+    expect(directionParts({ kind: "status" }, "asc")).toEqual(["Pede atenção primeiro", ""]);
+    expect(directionParts({ kind: "number", phrases: ["Mais perto primeiro", "Mais longe primeiro"] }, "asc")).toEqual(["Mais perto primeiro", ""]);
   });
 });
 

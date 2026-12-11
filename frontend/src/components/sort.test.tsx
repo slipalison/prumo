@@ -5,6 +5,7 @@ import type { SortSpec } from "../lib/sort";
 import { useSort } from "../lib/useSort";
 import { DataTable, type DataColumn } from "./DataTable";
 import { InfoTip } from "./InfoTip";
+import { SortBar } from "./SortBar";
 import { SortCaption } from "./SortCaption";
 import { SortTh } from "./SortTh";
 
@@ -130,5 +131,26 @@ describe("tabela própria (SortTh e SortCaption)", () => {
     render(<OwnTable rows={ROWS.slice(0, 1)} />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByRole("table")).toHaveAccessibleName("Ativos");
+  });
+});
+
+describe("Ordenar por", () => {
+  function Bar() {
+    const sort = useSort(SPEC, { count: 2 });
+    return <SortBar sort={sort} />;
+  }
+
+  it("o sentido tem a frase inteira no nome, com a parte que some no estreito à parte", async () => {
+    const user = userEvent.setup();
+    render(<Bar />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "income");
+    const direction = screen.getByRole("button", { name: "Sentido: Maior primeiro" });
+    expect(direction).toHaveTextContent(/^Maior primeiro$/);
+    expect(direction.querySelector(".sort-bar__rest")).toHaveTextContent(/^primeiro$/);
+    await user.click(direction);
+    expect(screen.getByRole("button", { name: "Sentido: Menor primeiro" })).toBeInTheDocument();
+    // Sem comparativo, a frase fica inteira e nada some.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "name");
+    expect(screen.getByRole("button", { name: "Sentido: De A a Z" }).querySelector(".sort-bar__rest")).toBeNull();
   });
 });

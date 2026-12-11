@@ -79,6 +79,17 @@ const PHRASES: Record<"number" | "past" | "future" | "text" | "status" | "ordina
   ordinal: ["Na ordem do Prumo", "Na ordem inversa"],
 };
 
+/**
+ * A frase curta do botão de sentido em painel estreito: o comparativo, que ao
+ * lado da seta e do campo já diz a ordem ("↓ Maior", "↑ Mais próximo"). Só os
+ * tipos cuja frase é "comparativo + primeiro"; o resto não encurta.
+ */
+const SHORT: Partial<Record<keyof typeof PHRASES, readonly [string, string]>> = {
+  number: ["Menor", "Maior"],
+  past: ["Mais antigo", "Mais recente"],
+  future: ["Mais próximo", "Mais distante"],
+};
+
 /** "Maior primeiro" → "maior primeiro": a frase no meio de outra. Sigla fica como está ("P/L", "DY 12m"). */
 export function lowerFirst(text: string): string {
   const second = text.charAt(1);
@@ -102,6 +113,20 @@ export function firstDirection(field: Pick<SortField<unknown>, "kind" | "when" |
 export function directionPhrase(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): string {
   const phrases = field.phrases ?? (field.kind === "date" ? PHRASES[field.when === "future" ? "future" : "past"] : PHRASES[field.kind]);
   return dir === "asc" ? phrases[0] : phrases[1];
+}
+
+/**
+ * A frase do sentido em duas partes, `[curta, resto]`, com `curta + resto` =
+ * `directionPhrase`: no painel estreito o botão mostra só a curta ("Maior"),
+ * e o nome acessível continua com a frase inteira. Frase própria do campo
+ * (`phrases`) e os tipos sem comparativo não encurtam (o resto é vazio).
+ */
+export function directionParts(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): readonly [string, string] {
+  const phrase = directionPhrase(field, dir);
+  const kind = field.kind === "date" ? (field.when === "future" ? "future" : "past") : field.kind;
+  const short = field.phrases ? undefined : SHORT[kind];
+  const lead = short ? (dir === "asc" ? short[0] : short[1]) : undefined;
+  return lead && phrase.startsWith(lead) ? [lead, phrase.slice(lead.length)] : [phrase, ""];
 }
 
 /** O `aria-sort` da coluna ativa: o sentido dos valores descendo a coluna (na `rank`, em estado e ordinal). */

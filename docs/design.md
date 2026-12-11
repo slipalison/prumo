@@ -602,6 +602,13 @@ desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
   em cada linha, e o rótulo dela sobe um tom.
 - **Toque**: com ponteiro grosso, o `<select>` e o botão de sentido têm 44 px,
   e a área de toque do cabeçalho cresce para cima sem cobrir o termo vizinho.
+- **Painel estreito** (contêiner até 560 px, inclusive a coluna de ~400 px do
+  layout largo): "Ordenar por", o seletor esticado e o sentido numa linha só,
+  com a frase curta ("↓ Maior"; o nome acessível tem a frase inteira). Quando
+  o seletor ficaria abaixo de 9 rem, o sentido desce para baixo dele, alinhado
+  com ele, e o rótulo fica na altura da primeira linha: o botão nunca desce
+  sozinho embaixo do rótulo. Seletor cortado ("Rentabil…") seria pior que
+  duas linhas.
 - **Legenda**: a `<caption>` termina com a ordem em frase ("Ordenada por
   Preço, maior primeiro. Os cabeçalhos com botão ordenam."), e a região de
   status diz a ordem nova uma vez, só quando a pessoa troca.
