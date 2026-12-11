@@ -163,10 +163,34 @@ pub fn classify(bdi: &str, market: &str, isin: &str) -> Option<Kind> {
     }
 }
 
+/// A data do pregão de um registro (DATPRE), conferida com a dos registros
+/// anteriores ou, no primeiro, com a esperada: um arquivo é de um pregão só.
+fn check_session(
+    seen: &mut Option<Date>,
+    session: Date,
+    expected: Option<Date>,
+) -> Result<(), CotahistError> {
+    match seen.or(expected) {
+        Some(reference) if reference != session => Err(CotahistError::WrongDate {
+            expected: reference,
+            found: session,
+        }),
+        _ => {
+            *seen = Some(session);
+            Ok(())
+        }
+    }
+}
+
 /// Lê o arquivo de um pregão (o `.TXT` de dentro do zip). Devolve a data do
-/// arquivo e os papéis do universo. O fracionário (`PETR4F`, mercado 020)
+/// pregão e os papéis do universo. O fracionário (`PETR4F`, mercado 020)
 /// soma o volume e os negócios ao papel do lote padrão do mesmo ISIN; papel que
 /// só negociou no fracionário entra sem preço.
+///
+/// A data do pregão é a dos registros (DATPRE, posições 3 a 10 de cada linha
+/// `01`). A do cabeçalho é a da **geração** do arquivo: a B3 às vezes gera
+/// depois da meia-noite (o pregão de 28/11/2025 num arquivo de 29/11), e ela
+/// só vale para o arquivo sem nenhum registro.
 pub fn parse_cotahist(
     text: &[u8],
     expected: Option<Date>,
@@ -178,15 +202,8 @@ pub fn parse_cotahist(
     if !header.starts_with(b"00COTAHIST") || header.len() < 31 {
         return Err(CotahistError::MissingHeader);
     }
-    let date = ymd(field(header, 23, 31)).ok_or(CotahistError::MissingHeader)?;
-    if let Some(expected) = expected {
-        if expected != date {
-            return Err(CotahistError::WrongDate {
-                expected,
-                found: date,
-            });
-        }
-    }
+    let generated = ymd(field(header, 23, 31)).ok_or(CotahistError::MissingHeader)?;
+    let mut session: Option<Date> = None;
     let mut standard: BTreeMap<String, SessionQuote> = BTreeMap::new();
     // Volume do fracionário por ISIN, para somar depois.
     let mut odd_lots: BTreeMap<String, (Decimal, i32, String, String)> = BTreeMap::new();
@@ -200,6 +217,8 @@ pub fn parse_cotahist(
         if line.len() < LINE {
             return Err(CotahistError::BadLine(index + 2));
         }
+        let day = ymd(field(line, 2, 10)).ok_or(CotahistError::BadLine(index + 2))?;
+        check_session(&mut session, day, expected)?;
         let bdi = field(line, 10, 12);
         let market = field(line, 24, 27);
         let isin = field(line, 230, 242);
@@ -276,6 +295,13 @@ pub fn parse_cotahist(
             },
         );
     }
+    let date = match session {
+        Some(day) => day,
+        None => {
+            check_session(&mut session, generated, expected)?;
+            generated
+        }
+    };
     Ok((date, standard.into_values().collect()))
 }
 
@@ -1184,11 +1210,16 @@ mod tests {
         }
     }
 
-    /// A linha no formato real (245 caracteres).
+    /// A linha no formato real (245 caracteres), do pregão de 27/11/2026.
     fn line(p: &Paper<'_>) -> String {
+        line_of("20261127", p)
+    }
+
+    /// A linha no formato real, do pregão `session` (AAAAMMDD).
+    fn line_of(session: &str, p: &Paper<'_>) -> String {
         let mut s = String::new();
         s.push_str("01");
-        s.push_str("20261127");
+        s.push_str(session);
         s.push_str(p.bdi);
         s.push_str(&format!("{:<12}", p.symbol));
         s.push_str(p.market);
@@ -1213,8 +1244,14 @@ mod tests {
         s
     }
 
+    /// O arquivo gerado em 27/11/2026.
     fn file(lines: &[String]) -> Vec<u8> {
-        let mut text = format!("{:<245}", "00COTAHIST.2026BOVESPA 20261127");
+        file_generated("20261127", lines)
+    }
+
+    /// O arquivo com a data de geração `generated` (AAAAMMDD) no cabeçalho.
+    fn file_generated(generated: &str, lines: &[String]) -> Vec<u8> {
+        let mut text = format!("{:<245}", format!("00COTAHIST.2026BOVESPA {generated}"));
         text.push_str("\r\n");
         for l in lines {
             text.push_str(l);
@@ -1351,6 +1388,51 @@ mod tests {
             parse_cotahist(&broken, None),
             Err(CotahistError::BadLine(_))
         ));
+    }
+
+    /// O cabeçalho traz a data da geração do arquivo, que a B3 às vezes faz
+    /// depois da meia-noite: o pregão é o dos registros.
+    #[test]
+    fn a_file_generated_after_midnight_is_the_session_of_its_records() {
+        let stock = line_of("20251128", &paper("02", "FICT3", "BRFICTACNOR1"));
+        let text = file_generated("20251129", &[stock]);
+        let (date, quotes) = parse_cotahist(&text, Some(date!(2025 - 11 - 28))).unwrap();
+        assert_eq!(date, date!(2025 - 11 - 28));
+        assert_eq!(quotes.len(), 1);
+        // Sem a data esperada, a devolvida também é a do pregão.
+        let (date, _) = parse_cotahist(&text, None).unwrap();
+        assert_eq!(date, date!(2025 - 11 - 28));
+    }
+
+    /// Registro de outro pregão que o esperado, ou dois pregões no mesmo
+    /// arquivo: recusado, mesmo com o cabeçalho na data esperada.
+    #[test]
+    fn records_of_another_session_are_refused() {
+        let stock = paper("02", "FICT3", "BRFICTACNOR1");
+        let other = paper("12", "FAKE11", "BRFAKECTF007");
+        assert_eq!(
+            parse_cotahist(
+                &file_generated("20261126", &[line(&stock)]),
+                Some(date!(2026 - 11 - 26))
+            ),
+            Err(CotahistError::WrongDate {
+                expected: date!(2026 - 11 - 26),
+                found: date!(2026 - 11 - 27)
+            })
+        );
+        assert_eq!(
+            parse_cotahist(&file(&[line(&stock), line_of("20261126", &other)]), None),
+            Err(CotahistError::WrongDate {
+                expected: date!(2026 - 11 - 27),
+                found: date!(2026 - 11 - 26)
+            })
+        );
+        let mut unreadable = line(&stock);
+        unreadable.replace_range(2..10, "2026XX27");
+        assert_eq!(
+            parse_cotahist(&file(&[unreadable]), None),
+            Err(CotahistError::BadLine(2))
+        );
     }
 
     #[test]

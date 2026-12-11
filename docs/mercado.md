@@ -71,8 +71,12 @@ cotação (211–217) e ISIN (231–242). Preço e volume têm duas casas implí
   só soma volume e negócios ao papel do mesmo ISIN. Papel que só negociou no
   fracionário naquele pregão entra sem preço; o preço dele é o último pregão
   com lote padrão.
-- Arquivo de outro dia, sem cabeçalho ou com linha curta é **falha**, não
-  "pregão vazio".
+- **Data do pregão.** É a dos registros (data, 3–10, em toda linha `01`). A do
+  cabeçalho é a da **geração** do arquivo, e a B3 às vezes gera depois da
+  meia-noite: o pregão de 28/11/2025 vem num arquivo de 29/11. A do cabeçalho
+  só vale no arquivo sem nenhum registro.
+- Arquivo de outro dia (registro de outro pregão, ou dois pregões no mesmo
+  arquivo), sem cabeçalho ou com linha curta é **falha**, não "pregão vazio".
 
 ## A tarefa
 
