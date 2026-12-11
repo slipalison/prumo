@@ -93,10 +93,20 @@ impl MarketSnapshot {
         criteria: &Criteria,
         window: Option<Window>,
         excess_over: Option<Decimal>,
+        hidden: &[String],
         limit: i64,
         offset: i64,
     ) -> Result<(i64, Vec<ScreenLine>), StoreError> {
-        screen_page(&mut self.tx, criteria, window, excess_over, limit, offset).await
+        screen_page(
+            &mut self.tx,
+            criteria,
+            window,
+            excess_over,
+            hidden,
+            limit,
+            offset,
+        )
+        .await
     }
 
     /// Os setores, os segmentos e quantos esperam o retorno na janela

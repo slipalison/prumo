@@ -1219,8 +1219,9 @@ async fn the_screener_compares_the_period_return_with_the_benchmark() {
     assert_eq!(default.body["period"]["base_session"], "2025-11-28");
     assert_eq!(symbols(&default.body), symbols(&both.body));
 
-    // (c) No ano, os bancos acima de um banco: o próprio benchmark aparece,
-    // marcado, com folga zero (nenhum filtro escondido).
+    // (c) No ano, os bancos acima de um banco: com a faixa no excess_return,
+    // o próprio benchmark sai do resultado e da contagem (a folga dele para
+    // si mesmo é zero e não responde "quem ficou acima").
     let banks = screen(
         &app,
         json!({ "universe": "stocks", "period": "ytd", "benchmark": "banc4",
@@ -1228,20 +1229,52 @@ async fn the_screener_compares_the_period_return_with_the_benchmark() {
     )
     .await;
     assert_eq!(banks.status, StatusCode::OK, "{}", banks.text);
-    assert_eq!(symbols(&banks.body), vec!["BANC4", "CRED3"]);
+    assert_eq!(symbols(&banks.body), vec!["CRED3"]);
+    assert_eq!(banks.body["total"], 1);
     assert_eq!(
         banks.body["benchmarks"],
         json!([{ "code": "BANC4", "label": "BANCO FICTICIO", "kind": "asset",
                  "total_return": 0.15, "base_date": "2025-12-31", "end_date": "2026-11-30",
                  "value_as_of": "2026-11-30", "gap": null }])
     );
-    let bank = find(&banks.body["rows"], "symbol", "BANC4");
-    assert_eq!(bank["is_benchmark"], true);
-    assert!(close(number(&bank["values"]["excess_return"]), 0.0));
     assert_eq!(
         find(&banks.body["rows"], "symbol", "CRED3")["is_benchmark"],
         false
     );
+    // Abaixo dele (máximo), também sem ele; e com "incluir quem não tem o
+    // dado", o papel sem número entra e o benchmark continua fora.
+    let below = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "benchmark": "BANC4",
+                "sectors": ["Financeiro"], "ranges": { "excess_return": { "max": 0 } },
+                "include_missing": ["excess_return"] }),
+    )
+    .await;
+    assert_eq!(below.status, StatusCode::OK, "{}", below.text);
+    assert_eq!(symbols(&below.body), vec!["NOVO3", "POUP3"]);
+    assert_eq!(below.body["total"], 2);
+    // Sem a faixa, o benchmark fica na lista, marcado, com folga zero.
+    let all = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "benchmark": "BANC4",
+                "sectors": ["Financeiro"],
+                "ranges": { "excess_return": { "min": null, "max": null } } }),
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.text);
+    assert_eq!(symbols(&all.body), vec!["BANC4", "CRED3", "NOVO3", "POUP3"]);
+    let bank = find(&all.body["rows"], "symbol", "BANC4");
+    assert_eq!(bank["is_benchmark"], true);
+    assert!(close(number(&bank["values"]["excess_return"]), 0.0));
+    // Com um índice e um papel, sai só o papel (o índice não é linha).
+    let over_index = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "beat": ["IBOV", "BANC4"],
+                "sectors": ["Financeiro"], "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(over_index.status, StatusCode::OK, "{}", over_index.text);
+    assert_eq!(symbols(&over_index.body), vec!["CRED3"]);
 
     // O excesso contra cada tipo: índice da B3, CDI e papel.
     for (benchmark, period, expected) in [
@@ -1646,7 +1679,8 @@ async fn saved_screens_keep_the_period_and_the_benchmark() {
     assert_eq!(back, &criteria);
     let page = screen(&app, back.clone()).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
-    assert_eq!(symbols(&page.body), vec!["CRED3", "BANC4"]);
+    // Com a faixa no excess_return, o BANC4 (o benchmark) sai do resultado.
+    assert_eq!(symbols(&page.body), vec!["CRED3"]);
 
     let old = json!({ "universe": "funds", "sort": "dividend_yield", "direction": "desc" });
     let saved = post(

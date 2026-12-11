@@ -1553,7 +1553,9 @@ pela busca de ticker, pelo rastreador e pelos seguidos
     paradas de teclado;
   - o subtítulo diz a janela, o retorno de cada referência e quantos ficaram
     acima e abaixo;
-  - o papel de referência continua na lista, com "· referência";
+  - o papel de referência continua na lista, com "· referência"; com faixa
+    na Contra (mínimo ou máximo), ele sai do resultado e da contagem (a
+    diferença dele para si mesmo é zero e não responde "quem ficou acima");
   - nenhuma cor de bom ou ruim; as palavras são "acima" e "abaixo";
   - "Limpar os critérios" não mexe em período nem em referência, e o filtro
     guardado guarda e aplica os dois;

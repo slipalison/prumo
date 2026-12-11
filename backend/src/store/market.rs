@@ -384,8 +384,10 @@ fn push_screen_source(
 }
 
 /// O `where` dos critérios, só com nomes de coluna da lista fixa
-/// ([`Indicator::column`]) e valores como parâmetro.
-fn push_criteria(builder: &mut QueryBuilder<Postgres>, criteria: &Criteria) {
+/// ([`Indicator::column`]) e valores como parâmetro. `hidden`: os papéis que
+/// saem do resultado (os benchmarks do pedido com faixa no `excess_return`),
+/// na contagem e na página.
+fn push_criteria(builder: &mut QueryBuilder<Postgres>, criteria: &Criteria, hidden: &[String]) {
     builder.push(" where kind = any(");
     builder.push_bind(
         criteria
@@ -438,6 +440,12 @@ fn push_criteria(builder: &mut QueryBuilder<Postgres>, criteria: &Criteria) {
     }
     if criteria.exclude_judicial_recovery {
         builder.push(" and judicial_recovery is not true");
+    }
+    if !hidden.is_empty() {
+        builder
+            .push(" and symbol <> all(")
+            .push_bind(hidden.to_vec())
+            .push(")");
     }
 }
 
@@ -1486,19 +1494,20 @@ pub(super) async fn screen_page(
     criteria: &Criteria,
     window: Option<Window>,
     excess_over: Option<Decimal>,
+    hidden: &[String],
     limit: i64,
     offset: i64,
 ) -> Result<(i64, Vec<ScreenLine>), StoreError> {
     let period = criteria.return_period();
     let mut count: QueryBuilder<Postgres> = QueryBuilder::new("select count(*)");
     push_screen_source(&mut count, period, window, excess_over);
-    push_criteria(&mut count, criteria);
+    push_criteria(&mut count, criteria, hidden);
     let (total,): (i64,) = count.build_query_as().fetch_one(&mut *conn).await?;
 
     let mut select: QueryBuilder<Postgres> =
         QueryBuilder::new(format!("select {SCREEN_COLUMNS}, {RETURN_COLUMNS}"));
     push_screen_source(&mut select, period, window, excess_over);
-    push_criteria(&mut select, criteria);
+    push_criteria(&mut select, criteria, hidden);
     let sort = criteria.sort.unwrap_or(SortKey::Field(SortField::Symbol));
     let direction = match criteria.direction {
         Direction::Asc => " asc",

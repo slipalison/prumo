@@ -523,8 +523,10 @@ Cidadão do BCB. Tolerância: ±0,5 p.p.
   qualquer ação, unit, FII ou ETF da B3, sempre na mesma janela; vários ao
   mesmo tempo (até 6) medem contra o maior, então "acima de 0" é acima de
   todos. Sem escolha, o da classe: Ibovespa nas ações, IFIX nos FIIs. O papel
-  escolhido como benchmark fica na lista, marcado. Texto neutro: acima ou
-  abaixo do benchmark, nunca "melhor".
+  escolhido como benchmark fica na lista, marcado; com faixa na diferença
+  (mínimo ou máximo), ele sai do resultado e da contagem, porque a diferença
+  dele para si mesmo é zero e não responde "quem ficou acima (ou abaixo)".
+  Texto neutro: acima ou abaixo do benchmark, nunca "melhor".
 - **Sem número no benchmark**: o escolhido recusa o pedido com o motivo (a
   tabela de antes fica); o da classe não derruba a tabela: ela vem, e a
   diferença fica sem número, com o motivo.

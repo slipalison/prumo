@@ -5713,8 +5713,11 @@ total leva o motivo dele também no `excess_return`.
   fechamento-base e o do fim), para dizer quando a linha foge da janela comum
   (`period.base_session` e `period.end_date`); `null` sem a base ou o fim (o
   motivo vai em `gaps`) e fora do Rastreador.
-- `is_benchmark`: o papel é um dos benchmarks do pedido. Ele fica na lista
-  (com `excess_return` 0 quando é o único), nunca escondido; `false` fora do
+- `is_benchmark`: o papel é um dos benchmarks do pedido. Sem faixa no
+  `excess_return`, ele fica na lista (com `excess_return` 0 quando é o único);
+  com faixa no `excess_return` (`min` ou `max`), ele **sai do resultado**,
+  antes da contagem (`total`) e da página: a diferença dele para si mesmo é 0
+  e não responde "quem ficou acima (ou abaixo) dele". `false` fora do
   Rastreador.
 - `stale_price`: `true` quando o fechamento (`price_date`) ficou mais de 5
   pregões atrás do pregão da tabela (`as_of` da resposta), contados pelo
@@ -5770,6 +5773,10 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
   - Exemplo, os bancos que no ano ficaram acima do Itaú:
     `{ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
     "benchmark": "ITUB4", "ranges": { "excess_return": { "min": 0 } } }`.
+    A ITUB4 não vem na resposta nem conta no `total`: com faixa no
+    `excess_return` (`min` ou `max`), todo benchmark que é papel sai do
+    resultado. Sem essa faixa (ou com ela vazia), ele vem na lista com
+    `is_benchmark: true`. O índice e o CDI não são linha da tabela.
 - Sem número, o papel **sai** de uma faixa, a menos que o indicador esteja em
   `include_missing`. Sem faixa, nada é cortado (não há liquidez mínima
   escondida).

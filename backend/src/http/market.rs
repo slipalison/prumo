@@ -454,11 +454,15 @@ pub(crate) async fn screen_page(
     } else {
         (i64::from(page_size), offset)
     };
+    // Com faixa no `excess_return`, o benchmark que é papel sai do resultado
+    // (antes da contagem e da página): a diferença dele para si mesmo é 0.
+    let hidden = returns.hidden_benchmarks(criteria_in);
     let (count, read) = market
         .screen_page(
             criteria_in,
             returns.window,
             returns.excess_over,
+            &hidden,
             limit,
             from,
         )

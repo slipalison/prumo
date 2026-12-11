@@ -1180,6 +1180,17 @@ impl Criteria {
         Ok(out)
     }
 
+    /// Se o pedido filtra pelo `excess_return` (faixa com mínimo ou máximo):
+    /// aí o papel escolhido como benchmark sai do resultado, antes da contagem
+    /// e da página. A diferença dele para si mesmo é 0 por construção e não
+    /// responde à pergunta "quem ficou acima (ou abaixo) dele". Sem esse
+    /// filtro, ele fica na lista, marcado.
+    pub fn filters_excess_return(&self) -> bool {
+        self.ranges
+            .get(&Indicator::ExcessReturn)
+            .is_some_and(|r| r.min.is_some() || r.max.is_some())
+    }
+
     /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
     /// tabela inteira antes de paginar.
     pub fn personal(&self) -> bool {
@@ -2092,6 +2103,24 @@ mod tests {
         for field in ["period", "benchmark", "beat"] {
             assert!(back.get(field).is_none(), "{field}");
         }
+    }
+
+    /// Só a faixa no `excess_return` com mínimo ou máximo tira o benchmark do
+    /// resultado; a faixa vazia e a de outro indicador, não.
+    #[test]
+    fn only_a_bound_on_the_excess_return_filters_by_it() {
+        let read =
+            |value: serde_json::Value| -> Criteria { serde_json::from_value(value).unwrap() };
+        assert!(!read(serde_json::json!({ "universe": "stocks" })).filters_excess_return());
+        assert!(!read(serde_json::json!({ "universe": "stocks",
+            "ranges": { "excess_return": {}, "total_return": { "min": 0 } } }))
+        .filters_excess_return());
+        assert!(read(serde_json::json!({ "universe": "stocks",
+            "ranges": { "excess_return": { "min": 0 } } }))
+        .filters_excess_return());
+        assert!(read(serde_json::json!({ "universe": "funds",
+            "ranges": { "excess_return": { "max": -0.02 } } }))
+        .filters_excess_return());
     }
 
     fn stored(total: Option<Decimal>, gaps: &[(Measure, ReturnGap)]) -> AssetReturn {

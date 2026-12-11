@@ -2006,7 +2006,9 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
             .map(|r| r["symbol"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(symbols(&banks), vec!["BANC4", "CRED3"], "{banks}");
+    // Com a faixa no excess_return, o benchmark sai do resultado.
+    assert_eq!(symbols(&banks), vec!["CRED3"], "{banks}");
+    assert_eq!(banks["total"], 1);
     assert_eq!(
         banks["period"],
         json!({ "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
@@ -2016,7 +2018,15 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(banks["benchmarks"][0]["label"], "BANCO FICTICIO");
     assert_eq!(banks["benchmarks"][0]["kind"], "asset");
     assert_eq!(banks["benchmarks"][0]["total_return"], 0.15);
-    let bank = find(&banks["rows"], "symbol", "BANC4");
+    // Sem a faixa, ele fica na lista, marcado, com folga zero.
+    let all_banks = ok(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
+                "benchmark": "BANC4" }),
+    )
+    .await;
+    let bank = find(&all_banks["rows"], "symbol", "BANC4");
     assert_eq!(bank["is_benchmark"], true);
     assert_eq!(bank["indicators"]["excess_return"], 0.0);
     let cred = find(&banks["rows"], "symbol", "CRED3");
