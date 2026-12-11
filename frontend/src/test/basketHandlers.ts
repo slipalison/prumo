@@ -4,6 +4,7 @@ import type { WireAssetCriteria } from "../api/basketWire";
 import { ASSET_CLASSES, type AssetClass } from "../api/types";
 import { assetCriteriaOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, RULER_SORT_KEYS, seedOf, type CandidateSeed, type RulerQuery } from "./basketFake";
 import { wireAssetCriteria, wireCandidatesPage } from "./basketWire";
+import { readSortQuery } from "./sortQuery";
 
 /*
  * As rotas da cesta no banco falso: a régua de cada classe
@@ -123,15 +124,10 @@ const KNOWN_PARAMS = new Set([
   ...Object.keys(FILTER_VALUES),
 ]);
 
-/** A ordem pedida (`sort` e `direction`), `null` sem ela, ou o erro com o texto do servidor. */
+/** A ordem pedida (`sort` e `direction`), `null` sem ela, ou o erro com o texto do servidor (`domain::sorting`). */
 function sortOf(url: URL): RulerSort | null | string {
-  const sort = url.searchParams.get("sort");
-  const direction = url.searchParams.get("direction");
-  if (sort === null) return direction === null ? null : "direction vai junto com sort.";
-  const first = RULER_SORT_KEYS[sort];
-  if (!first) return `Valor desconhecido em sort: ${sort}.`;
-  if (direction !== null && direction !== "asc" && direction !== "desc") return `Valor desconhecido em direction: ${direction}.`;
-  return { sort, direction: direction ?? first };
+  const order = readSortQuery(url.searchParams, RULER_SORT_KEYS);
+  return order !== null && "error" in order ? order.error : order;
 }
 
 /** Os filtros, a ordem e a página da consulta, ou o erro (como o servidor). Sem `page_size`, o padrão do servidor (1000). */

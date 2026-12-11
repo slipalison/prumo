@@ -26,7 +26,7 @@ import { askedDeadline, currentMonth } from "../objectives/needStory";
 import { BenchmarkPanel } from "./BenchmarkPanel";
 import { GoalMultiples } from "./GoalMultiples";
 import { MonthsView } from "./MonthsView";
-import { pathsSortSpec, useColumns } from "./pathColumns";
+import { pathRowKey, pathsPremise, pathsSortSpec, useColumns } from "./pathColumns";
 import { PathsBoard } from "./PathsBoard";
 import { PathsTimeChart } from "./PathsTimeChart";
 import { SensitivityTable } from "./SensitivityTable";
@@ -302,7 +302,9 @@ function Views({ data, mix, onMix, name, refreshing }: Readonly<ViewsProps>) {
   // Uma ordem para os caminhos: o quadro, a faixa de Valor e Tempo, os pequenos múltiplos e o Mês a mês a seguem.
   const pathsSpec = pathsSortSpec(data, useColumns(data));
   const sort = useSort(pathsSpec, { count: data.strategies.length });
-  const strategies = useStableOrder(data.strategies, (entry) => entry.id, pathsSpec, sort.state);
+  // Trocar o prazo, a cesta ou o sob medida refaz a conta (o quadro fica montado): a chave leva a premissa, e a ordem acompanha.
+  const premise = pathsPremise(data);
+  const strategies = useStableOrder(data.strategies, (entry) => pathRowKey(premise, entry), pathsSpec, sort.state);
   const ordered: StrategiesResponse = { ...data, strategies };
   return (
     <div className="strategies__views" aria-busy={refreshing || undefined}>

@@ -121,6 +121,25 @@ describe("Aportar: ordenar os movimentos do caixa", () => {
     await waitFor(() => expect(lines(detail)[2]).toMatch(/Aporte · Aporte/));
   });
 
+  it("a chave de cada movimento vai ao DOM sem o valor, é única e segue o movimento em qualquer ordem", async () => {
+    // Dois rendimentos do mesmo ativo no mesmo dia: só o valor os separa.
+    const cash = sampleCash();
+    cash.recent = [...cash.recent, { date: "2026-11-14", kind: "income", label: "KNRI11", amount: 47 }];
+    serveCash(cash);
+    const { user, detail } = await openDetail();
+    const rows = () => within(detail).getAllByRole("listitem");
+    const byKey = () => new Map(rows().map((item) => [item.dataset.key ?? "", item.textContent?.replaceAll(" ", " ")]));
+    const before = byKey();
+    expect(before.size).toBe(4);
+    for (const key of before.keys()) expect(key).not.toMatch(/\b(300|12|100|47)\b/);
+
+    await user.selectOptions(within(detail).getByRole("combobox", { name: "Ordenar por" }), "Valor");
+    await waitFor(() => expect(lines(detail)[0]).toMatch(/^20\/11 · Venda · ITSA4/));
+    await waitFor(() => expect(lines(detail)[1]).toMatch(/KNRI11\s*\+ R\$ 47,00/));
+    // A mesma chave, a mesma linha: o deslize e o React acompanham o movimento certo.
+    expect(byKey()).toEqual(before);
+  });
+
   it("a frase acima da lista, por ordem e por tamanho", () => {
     expect(movementsSubtitle(1, null)).toBe("1 movimento");
     expect(movementsSubtitle(30, null)).toBe("Os 30 movimentos mais recentes");

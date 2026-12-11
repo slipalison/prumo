@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { MagicNumberInputs, News, NewsItem } from "../api/newsTypes";
+import { readSortQuery, sortedBy, unknownField, validationProblem, type SortKeys } from "./sortQuery";
 
 /*
  * O servidor falso das notícias e do número mágico do FII. Manchetes e valores
@@ -27,8 +28,11 @@ export function sampleNewsItems(): NewsItem[] {
   ];
 }
 
-const NEWS_SORT_KEYS = ["published_at", "title", "outlet"];
-const textOrder = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+/** As chaves de `GET /news` e a primeira direção de cada uma. */
+const NEWS_SORT_KEYS: SortKeys = { published_at: "desc", title: "asc", outlet: "asc" };
+
+/** Os campos de `NewsQuery` (o servidor recusa outro: `deny_unknown_fields`). */
+const NEWS_FIELDS = ["symbol", "days", "limit", "sort", "direction"];
 
 /** O que o servidor manda para estas manchetes: a contagem da janela inteira, e só então o corte. */
 export function newsResponse(all: readonly NewsItem[], symbol: string | null, url?: URL, limit = 100): News {
@@ -36,20 +40,11 @@ export function newsResponse(all: readonly NewsItem[], symbol: string | null, ur
   const counts = new Map<string, number>();
   for (const item of items) for (const s of item.symbols) counts.set(s, (counts.get(s) ?? 0) + 1);
   // Sem `sort` e no empate: da mais nova para a mais velha.
-  const ordered = [...items].sort((a, b) => b.published_at.localeCompare(a.published_at));
-  const sort = url?.searchParams.get("sort") ?? null;
-  if (sort !== null) {
-    const asc = (url?.searchParams.get("direction") ?? (sort === "published_at" ? "desc" : "asc")) === "asc";
-    const valueOf = (item: NewsItem) => (sort === "title" ? item.title : sort === "outlet" ? item.outlet : item.published_at);
-    ordered.sort((a, b) => {
-      const x = valueOf(a);
-      const y = valueOf(b);
-      // Veículo sem nome fica no fim, nos dois sentidos.
-      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-      const order = sort === "published_at" ? x.localeCompare(y) : textOrder.compare(x, y);
-      return asc ? order : -order;
-    });
-  }
+  const newest = [...items].sort((a, b) => b.published_at.localeCompare(a.published_at));
+  const order = url ? readSortQuery(url.searchParams, NEWS_SORT_KEYS) : null;
+  const valueOf = (item: NewsItem, sort: string) => (sort === "title" ? item.title : sort === "outlet" ? item.outlet : item.published_at);
+  // Veículo sem nome fica no fim, nos dois sentidos.
+  const ordered = order === null || "error" in order ? newest : sortedBy(newest, order.direction, (item) => valueOf(item, order.sort));
   return {
     days: 30,
     updated: new Date(Date.now() - 3 * HOUR_MS).toISOString(),
@@ -60,23 +55,18 @@ export function newsResponse(all: readonly NewsItem[], symbol: string | null, ur
 }
 
 /**
- * O `GET /news` do servidor (docs/api.md): filtra pelo ticker, conta a janela,
- * ordena (`published_at`, `title`, `outlet`; veículo sem nome no fim) e corta
- * nas 100. Chave ou sentido desconhecido, ou sentido sem chave, dá 422.
+ * O `GET /news` do servidor (docs/api.md): recusa parâmetro desconhecido,
+ * valida a ordem (como `domain::sorting`, com a mensagem dele), filtra pelo
+ * ticker, conta a janela, ordena (`published_at`, `title`, `outlet`; veículo
+ * sem nome no fim) e corta nas 100.
  */
 export function newsHandler(all: () => readonly NewsItem[] = sampleNewsItems) {
   return http.get("/api/v1/news", ({ request }) => {
     const url = new URL(request.url);
-    const sort = url.searchParams.get("sort");
-    const direction = url.searchParams.get("direction");
-    const bad =
-      (sort !== null && !NEWS_SORT_KEYS.includes(sort)) || (direction !== null && direction !== "asc" && direction !== "desc") || (direction !== null && sort === null);
-    if (bad) {
-      return HttpResponse.json(
-        { type: "urn:prumo:error:validation_failed", title: "Dados inválidos", status: 422, code: "validation_failed", detail: "Valor desconhecido em sort." },
-        { status: 422, headers: { "Content-Type": "application/problem+json" } },
-      );
-    }
+    const unknown = unknownField(url.searchParams, NEWS_FIELDS);
+    if (unknown !== null) return validationProblem(unknown);
+    const order = readSortQuery(url.searchParams, NEWS_SORT_KEYS);
+    if (order !== null && "error" in order) return validationProblem(order.error);
     return HttpResponse.json(newsResponse(all(), url.searchParams.get("symbol"), url));
   });
 }

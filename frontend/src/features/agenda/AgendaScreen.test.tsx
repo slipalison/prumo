@@ -313,6 +313,14 @@ describe("Agenda", () => {
     expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBeNull();
   });
 
+  it("o Ordenar por conta a lista sem filtro: filtrar até sobrar uma linha ou nenhuma não o tira da tela", async () => {
+    const { user } = await openAgenda();
+    const types = screen.getByRole("group", { name: "Tipo de evento" });
+    for (const chip of within(types).getAllByRole("button", { pressed: true })) await user.click(chip);
+    expect(within(timeline()).queryAllByRole("listitem").length).toBeLessThan(2);
+    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toBeInTheDocument();
+  });
+
   it("Data no inverso: os dias vão do mais distante ao mais próximo, e hoje cai no lugar dele", async () => {
     const { user } = await openAgenda();
     const list = timeline();

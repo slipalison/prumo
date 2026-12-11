@@ -6,7 +6,7 @@ import { Reveal } from "../../components/Reveal";
 import { SortBar } from "../../components/SortBar";
 import { Term } from "../../components/Term";
 import { plural } from "../../lib/format";
-import { GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
+import { GLOSSARY, GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
 import { hashQuery, useHash } from "../../lib/route";
 import { orderKey, sortRows } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
@@ -120,7 +120,8 @@ export function GlossaryScreen() {
   const searching = query.trim() !== "";
   // Com busca, o padrão é a ordem da busca; pelo termo, de A a Z, os assuntos se desfazem numa lista só.
   const spec = glossarySortSpec(searching);
-  const sort = useSort(spec, { count: found.length });
+  // Conta o glossário inteiro, não o que a busca achou: o controle não pisca enquanto a pessoa digita.
+  const sort = useSort(spec, { count: GLOSSARY.length });
   const flat = searching || sort.state !== null;
   useGroupJump();
 

@@ -131,6 +131,19 @@ export function viewCount(count: ActivityCount, view: ActivityView): number {
   return view === "changes" ? (count.changes ?? 0) : count.answers;
 }
 
+/**
+ * Quantas linhas a visão tem sem o filtro do período, para o "Ordenar por"
+ * (§ 2.1 da spec: conta a lista sem filtro, e o controle não pisca ao trocar
+ * de período). `all` é a conta de todo o período guardado. Mudanças e
+ * acessos vêm contados ali, linha a linha. Os lotes de respostas, não: a conta
+ * é de respostas. Cada lote é de um ativo, então há ao menos um lote por ativo
+ * respondido, e ao menos os lotes que vieram no período (`shown`).
+ */
+export function unfilteredRows(all: ActivityCount, view: ActivityView, shown: number): number {
+  if (view === "answers") return Math.max(all.assets, shown);
+  return Math.max(viewCount(all, view), shown);
+}
+
 /** A opção do seletor com a conta do período ("Mudanças · 3"); sem o dado ainda, só o nome. */
 export function viewOption(view: ActivityView, count: number | null): string {
   return count === null ? VIEW_LABEL[view] : `${VIEW_LABEL[view]} · ${count}`;

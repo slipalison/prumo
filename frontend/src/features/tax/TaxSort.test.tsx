@@ -1,10 +1,11 @@
 import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PendingTransfer, TaxMonth } from "../../api/taxTypes";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { server } from "../../test/server";
+import { sampleAbroad } from "../../test/taxAbroadHandlers";
 import { sampleMonths } from "../../test/taxHandlers";
 
 /*
@@ -257,6 +258,52 @@ describe("Impostos › ordenar", () => {
     await user.click(within(incomes).getByRole("button", { name: "Deduz até (15%)" }));
     await user.click(within(incomes).getByRole("button", { name: "Deduz até (15%)" }));
     expect(incomeOrder()).toEqual(["TNOTE30", "RLTY", "XMPL"]);
+  });
+
+  it("linhas iguais (dois lotes vendidos no mesmo dia, dois rendimentos iguais) têm chave própria, sem valor em dinheiro no DOM", async () => {
+    const report = sampleAbroad(2026);
+    const [loss, voox] = report.realizations;
+    const [rlty] = report.incomes;
+    if (!loss || !voox || !rlty) throw new Error("o exterior fictício mudou");
+    report.realizations = [loss, { ...voox, quantity: 7 }, { ...voox, quantity: 7, foreign_proceeds: 300, proceeds: 1500, result: 800 }];
+    report.incomes = [rlty, { ...rlty, foreign_tax: 60, credit_limit: 60 }];
+    report.skipped = [
+      { subject: "Bond Corporativo", date: "2026-05-04", reason: "value_only", amount: 100 },
+      { subject: "Bond Corporativo", date: "2026-05-04", reason: "value_only", amount: 200 },
+    ];
+    server.use(http.get("/api/v1/tax/abroad/:year", ({ params }) => HttpResponse.json(Number(params.year) === 2026 ? report : sampleAbroad(Number(params.year)))));
+    const months = sampleMonths(2026);
+    months.skipped = [
+      { subject: "KNRI11", date: "2026-03-10", reason: "amortization", amount: 10 },
+      { subject: "KNRI11", date: "2026-03-10", reason: "amortization", amount: 25 },
+    ];
+    server.use(http.get("/api/v1/tax/months", () => HttpResponse.json(months)));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const keysOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-key]")].map((row) => row.dataset.key ?? "");
+    const unique = (keys: string[]) => new Set(keys).size === keys.length;
+
+    const { user, unmount } = await openTaxes();
+    const domestic = screen.getByRole("list", { name: "Fora da conta" });
+    await user.selectOptions(within(domestic.closest("section") as HTMLElement).getByRole("combobox", { name: "Ordenar por" }), "Valor");
+    expect(within(domestic).getAllByRole("listitem")).toHaveLength(2);
+    expect(unique(keysOf(domestic))).toBe(true);
+    unmount();
+
+    await openDeclaration();
+    const sales = await screen.findByRole("table", { name: /^Vendas no exterior em 2026/ });
+    await user.click(within(sales).getByRole("button", { name: "Ganho ou perda" }));
+    expect(within(sales).getAllByRole("rowheader")).toHaveLength(3);
+    expect(unique(keysOf(sales))).toBe(true);
+    const incomes = screen.getByRole("table", { name: /^Proventos do exterior em 2026/ });
+    await user.click(within(incomes).getByRole("button", { name: "Retido nos EUA" }));
+    expect(within(incomes).getAllByRole("rowheader")).toHaveLength(2);
+    expect(unique(keysOf(incomes))).toBe(true);
+    const abroadSkipped = screen.getByRole("list", { name: "Não calculado no exterior" });
+    expect(unique(keysOf(abroadSkipped))).toBe(true);
+    // A chave vai para o DOM (`data-key`): nada de bruto, valor ou quantidade nela.
+    for (const key of [...keysOf(sales), ...keysOf(incomes), ...keysOf(abroadSkipped)]) expect(key).not.toMatch(/\b(600|1400|1500|100|200|7)\b/);
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    errors.mockRestore();
   });
 
   it("com o olho fechado, ordenar por valor funciona e nenhuma opção mostra R$", async () => {

@@ -4,6 +4,7 @@ import { Panel } from "../../components/Layout";
 import { SortBar } from "../../components/SortBar";
 import { isoDay } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
+import { keyBySource } from "../../lib/rowKeys";
 import { orderKey, sortRows } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useSort } from "../../lib/useSort";
@@ -13,8 +14,6 @@ import { SKIP_TEXT } from "./taxText";
 
 /** A mesma ordem no Imposto do mês e na Declaração: é a mesma lista em dois lugares. */
 const SKIPPED_SORT = skippedSort("impostos.fora-da-conta", SKIP_TEXT);
-
-const skippedKey = (item: Skipped) => `${item.subject}-${item.date ?? ""}-${item.reason}`;
 
 /**
  * O que ficou fora da conta, com o motivo de cada item, aberto: é dado que muda
@@ -26,6 +25,7 @@ export function SkippedPanel({ skipped, subtitle }: Readonly<{ skipped: Skipped[
   const money = useMoney();
   const sort = useSort(SKIPPED_SORT, { count: skipped.length });
   const rows = sortRows(skipped, SKIPPED_SORT, sort.state);
+  const skippedKey = keyBySource(skipped, (item) => `${item.subject}-${item.date ?? ""}-${item.reason}`);
   const list = useRef<HTMLUListElement>(null);
   useReorderGlide(list, sort.enabled ? SKIPPED_SORT.id : "", orderKey(sort.state));
   return (

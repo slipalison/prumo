@@ -29,6 +29,7 @@ import {
   periodChip,
   retentionText,
   toolText,
+  unfilteredRows,
   VIEW_LABEL,
   viewCount,
 } from "./assistantsStory";
@@ -220,10 +221,12 @@ export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: numbe
   // Trocar de visão: até a lista dela chegar, o esqueleto (a de outra visão não diz nada desta).
   const current = data?.view === view ? data : undefined;
   const shown = current ? shownOf(current, view) : 0;
+  // O período é filtro: o "Ordenar por" conta a visão em todo o período guardado.
+  const rows = current ? unfilteredRows(current.counts.all, view, shown) : 0;
   const sorts: Sorts = {
-    answers: withCount(answersOrder, view === "answers" ? shown : 0),
-    changes: withCount(changesOrder, view === "changes" ? shown : 0),
-    access: withCount(accessOrder, view === "access" ? shown : 0),
+    answers: withCount(answersOrder, view === "answers" ? rows : 0),
+    changes: withCount(changesOrder, view === "changes" ? rows : 0),
+    access: withCount(accessOrder, view === "access" ? rows : 0),
   };
   // O recorte é o da lista na tela (a ordem que chegou), não o da que foi pedida.
   const displayedOrders = {
