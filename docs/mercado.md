@@ -60,11 +60,26 @@ BDI (11–12), código de negociação (13–24), tipo de mercado (25–27), nom
 cotação (211–217) e ISIN (231–242). Preço e volume têm duas casas implícitas.
 
 - **Universo.** Mercado à vista (`010`), código BDI de lote padrão ou de regime
-  especial (`02`, `05`–`09`, `11`) com ISIN de ação (`ACN`) ou de unit (`CDA`),
-  e FII (BDI `12`, ISIN `CTF`). Ficam fora opção, termo, BDR (`BDR`), ETF (BDI
-  `14`, também `CTF`), FIAGRO (BDI `13`), direito e recibo, e o ticker que não é
-  4 caracteres + 1 ou 2 dígitos. Medido no pregão de 27/11/2026: 650 papéis
-  (361 ações, 30 delas só no fracionário naquele dia; 11 units; 278 FIIs).
+  especial (`02`, `05`–`09`, `11`) com ISIN de ação (`ACN`) ou de unit (`CDA`
+  ou `UNT`), e FII (BDI `12`, ISIN `CTF`). Ficam fora opção, termo, BDR
+  (`BDR`), ETF (BDI `14`, também `CTF`), FIAGRO (BDI `13`), direito e recibo, e
+  o ticker que não é 4 caracteres + 1 ou 2 dígitos. Medido no pregão de
+  27/11/2026: 650 papéis (361 ações, 30 delas só no fracionário naquele dia; 11
+  units; 278 FIIs).
+- **A classe do ISIN** (posições 7 a 9) diz ação ou unit, uma regra só
+  (`domain::market::share_kind`) para o lote padrão e para o papel que só
+  negociou no fracionário. Quase toda unit tem `CDA`; a BPAC11
+  (`BRBPACUNT006`) tem `UNT` e ficava fora do universo até 11/12/2026. Na
+  varredura do arquivo anual de 2026 da B3, a única outra `UNT` do mercado à
+  vista é a PPLA11, com o BDI `35` do segmento de BDR: fica fora pelo BDI,
+  como todo BDR. A RAIZ55 e a GOLL54 (classe `A01`) não são units e também
+  ficam fora.
+- **Versão do universo.** `market_quotes` só guarda os papéis do universo,
+  então a regra que passa a aceitar um papel novo sobe a versão
+  (`domain::market::UNIVERSE_VERSION`; 2 desde a `UNT`), e cada pregão guarda
+  a versão com que foi lido (`market_sessions.universe_version`, migração
+  `0079`; nulo, lido antes dela, é a 1). O pregão lido com uma versão anterior
+  é lido de novo pela tarefa ([A tarefa](#a-tarefa), passo 1).
 - **Preço por unidade.** O preço é o do **lote padrão** dividido pelo **fator de
   cotação** (papel cotado por lote de mil tem fator 1000: R$ 1.250,00 vira
   R$ 1,25). O fracionário (`PETR4F`, mercado `020`, BDI `96`) nunca dá preço:
@@ -109,6 +124,17 @@ continua valendo.
    (`market::ETF_REREAD_PER_ROUND`; ~200 na primeira vez). O pregão guarda
    quantos ETFs gravou (`market_sessions.etf_rows`, migração `0076`): o que
    gravou algum e não tem mais as linhas volta para a releitura.
+   O pregão lido com uma versão do universo anterior à de agora é lido de
+   novo inteiro (o universo e os ETFs do mesmo arquivo, um download só), do
+   mais novo ao mais velho, até 40 por rodada
+   (`market::UNIVERSE_REREAD_PER_ROUND`; os ~290 da janela em umas 8
+   rodadas), antes da releitura só dos ETFs. A série dos papéis que já
+   estavam sai igual; o papel novo ganha o histórico. Falha fica no log e o
+   pregão volta em 6 horas (a reserva). Enquanto o pregão não foi relido, ele
+   conta como ainda não lido **para o papel novo** (`history_pending` no
+   retorno no período, nunca `listed_after_base_date`); para os outros, vale
+   como lido. Toda releitura (do universo ou dos ETFs) refaz a tabela e o
+   retorno no período na mesma rodada, como o pregão novo.
 2. **Emissores.** A página de cada emissor do universo, nunca lido primeiro e
    depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
    pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
@@ -120,7 +146,7 @@ continua valendo.
    velha dela), e resposta sem nenhum não apaga nada. Emissor com código CVM
    novo acorda a tarefa dos fundamentos.
 3. **A tabela do rastreador** (`market_screen`), refeita quando chega pregão
-   (também o do preenchimento), quando um emissor foi lido, quando um índice
+   (também o do preenchimento e o relido), quando um emissor foi lido, quando um índice
    guardado ficou mais novo que o do retorno no período, ou a cada 6 horas (os
    balanços mudam sem aviso). Antes, os índices de referência (Ibovespa, IFIX,
    SMLL, IDIV, IBrX 100) são completados até o pregão da tabela e o CDI até o

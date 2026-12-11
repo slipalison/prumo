@@ -1961,3 +1961,160 @@ async fn etf_sessions_lost_to_the_old_version_are_read_again() {
         .unwrap();
     assert_eq!(back, 2);
 }
+
+/// A unit FICU11, com a classe `UNT` no ISIN, que a versão 2 do universo
+/// aceita: R$ 20,00 até 29/05/2026 e R$ 25,00 depois.
+fn unt_unit(day: Date) -> Paper<'static> {
+    let close = if day < date!(2026 - 06 - 01) {
+        2000
+    } else {
+        2500
+    };
+    paper("FICU11", "BRFICUUNT006", close, 40_000_000)
+}
+
+/// As linhas de uma tabela, em texto, para comparar antes e depois.
+async fn rows_of(
+    pool: &sqlx::PgPool,
+    sql: &'static str,
+) -> Vec<(String, String, String, String, i32)> {
+    sqlx::query_as(sql).fetch_all(pool).await.unwrap()
+}
+
+/// O pregão guardado que uma versão anterior do universo leu (sem a unit
+/// `UNT`, que ela deixava de fora) é lido de novo pela tarefa de sempre, do
+/// mais novo ao mais velho, 40 por rodada, com os ETFs do mesmo arquivo (sem
+/// baixar duas vezes). Enquanto a releitura não chega à data-base, o retorno
+/// da unit espera (`history_pending`, nunca "estreou depois"); no fim, ela tem
+/// a série inteira e o retorno no período, refeito pela rodada. O resto da
+/// série, os ETFs e o retorno dos outros papéis não mudam.
+#[tokio::test]
+async fn sessions_read_by_an_older_universe_are_read_again_for_the_new_unit() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = year_of_sessions_with(|day| {
+        vec![unt_unit(day), etf_paper("FETF11", "BRFETFCTF000", 10000)]
+    });
+    issuers.facts.lock().unwrap().insert(
+        "FICU".to_owned(),
+        IssuerFacts {
+            venue: "company",
+            trading_name: Some("FICTICIA UNIT".into()),
+            total_shares: Some(dec!(1000)),
+            cvm_code: None,
+            cash: Vec::new(),
+            stock: Vec::new(),
+        },
+    );
+    let indexes = Arc::new(FakeIndexes::default());
+    let market = service(&db.store, &sessions, &issuers, &indexes).with_backfill(400);
+    let first = market.round(NOW).await;
+    assert_eq!(first.screen_rows, Some(3), "{first:?}");
+    assert_eq!(first.universe_sessions_read, 0, "{first:?}");
+    let returns_of = |symbol: &'static str| {
+        let store = db.store.clone();
+        async move {
+            store
+                .market_returns(ReturnPeriod::TwelveMonths, &[symbol.to_owned()])
+                .await
+                .unwrap()
+                .remove(symbol)
+                .unwrap()
+                .value
+        }
+    };
+    let fort_before = returns_of("FORT3").await;
+    assert_eq!(returns_of("FICU11").await.price_return, Some(dec!(0.25)));
+
+    // Como a versão anterior deixou o banco: os pregões lidos sem a unit.
+    for sql in [
+        "update market_sessions set universe_version = null",
+        "delete from market_quotes where isin = 'BRFICUUNT006'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let quotes_sql = "select symbol, trade_date::text, coalesce(close::text, ''), \
+                      traded_value::text, trades from market_quotes order by 1, 2";
+    let etfs_sql = "select symbol, trade_date::text, coalesce(close::text, ''), \
+                    traded_value::text, trades from etf_sessions order by 1, 2";
+    let quotes_before = rows_of(&pool, quotes_sql).await;
+    let etfs_before = rows_of(&pool, etfs_sql).await;
+    let read: i64 =
+        sqlx::query_scalar("select count(*) from market_sessions where status = 'read'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(read > 250, "{read} pregões lidos");
+
+    let calls = || sessions.calls.load(std::sync::atomic::Ordering::SeqCst);
+    let before = calls();
+    let later = |minutes: i64| NOW + time::Duration::minutes(minutes);
+    let report = market.round(later(10)).await;
+    assert_eq!(report.universe_sessions_read, 40, "{report:?}");
+    assert_eq!(report.etf_sessions_read, 0, "{report:?}");
+    assert_eq!(calls() - before, 40, "um download por pregão relido");
+    assert_eq!(
+        report.screen_rows,
+        Some(3),
+        "a releitura refaz a tabela: {report:?}"
+    );
+    // Os 40 mais novos já têm a unit; a data-base de 12 meses ainda não.
+    let newest: Vec<Date> = sqlx::query_scalar(
+        "select trade_date from market_quotes where isin = 'BRFICUUNT006' order by trade_date",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(newest.len(), 40);
+    assert_eq!(newest.last(), Some(&date!(2026 - 11 - 30)));
+    let pending = returns_of("FICU11").await;
+    assert_eq!(
+        pending.gaps.get(&Measure::PriceReturn),
+        Some(&Gap::HistoryPending),
+        "{pending:?}"
+    );
+
+    let mut rounds = 1;
+    loop {
+        let report = market.round(later(10 + rounds * 10)).await;
+        if report.universe_sessions_read == 0 {
+            break;
+        }
+        rounds += 1;
+        assert!(rounds < 12, "a releitura não termina: {report:?}");
+    }
+    assert!((7..=9).contains(&rounds), "{rounds} rodadas");
+    let behind: i64 = sqlx::query_scalar(
+        "select count(*) from market_sessions
+          where status = 'read' and coalesce(universe_version, 1) < 2",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(behind, 0);
+    let unit_days: i64 =
+        sqlx::query_scalar("select count(*) from market_quotes where isin = 'BRFICUUNT006'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(unit_days, read, "a unit em todo pregão lido");
+    // O retorno da unit, refeito pela rodada.
+    let ficu = returns_of("FICU11").await;
+    assert_eq!(
+        ficu.base_price_date,
+        Some(date!(2025 - 11 - 28)),
+        "{ficu:?}"
+    );
+    assert_eq!(ficu.price_return, Some(dec!(0.25)));
+    // O resto não muda: a série, os ETFs e o retorno dos outros.
+    let mut quotes_after = rows_of(&pool, quotes_sql).await;
+    quotes_after.retain(|(symbol, ..)| symbol != "FICU11");
+    assert_eq!(quotes_after, quotes_before);
+    assert_eq!(rows_of(&pool, etfs_sql).await, etfs_before);
+    assert_eq!(returns_of("FORT3").await, fort_before);
+    // Nada mais a reler: a rodada seguinte não baixa pregão nenhum.
+    let settled = calls();
+    let quiet = market.round(later(200)).await;
+    assert_eq!(quiet.universe_sessions_read, 0, "{quiet:?}");
+    assert_eq!(calls(), settled);
+}
