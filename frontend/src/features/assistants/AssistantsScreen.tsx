@@ -2,8 +2,10 @@ import { useAssistants, useAssistantsActivity } from "../../api/assistants";
 import { errorMessage } from "../../api/client";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
+import { orderParams } from "../../lib/sort";
 import { AccessPanel } from "./AccessPanel";
 import { ActivityPanel } from "./ActivityPanel";
+import { ANSWERS_SORT } from "./assistantsSort";
 import { assistantsSummary, DISCONNECT_STEPS } from "./assistantsStory";
 import { CanPanel, ConnectPanel } from "./ConnectPanel";
 import "../answers/answers.css";
@@ -37,7 +39,8 @@ function Disconnect() {
 export function AssistantsScreen() {
   const query = useAssistants();
   const settings = query.data;
-  const week = useAssistantsActivity("7d", "answers", settings?.server.enabled === true);
+  // Só as contas da semana: na ordem padrão das respostas, o mesmo pedido que a atividade faz ao abrir.
+  const week = useAssistantsActivity("7d", "answers", orderParams(ANSWERS_SORT, null), settings?.server.enabled === true);
   const summary = settings ? assistantsSummary(settings, week.data?.counts["7d"] ?? null) : undefined;
   return (
     <Page className="mcp">

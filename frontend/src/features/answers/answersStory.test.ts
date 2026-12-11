@@ -14,6 +14,7 @@ import {
   eventOriginLabel,
   eventPrompt,
   groupByBatch,
+  historyCut,
   insideAnswersText,
   isStructural,
   originLabel,
@@ -167,5 +168,19 @@ describe("o resto", () => {
     expect(bringHint("FORT3", 6)).toBe("Com elas, FORT3 entra com nota +6 e já recebe aporte pela nota. Sem elas, entra sem nota e fica fora do aporte até você responder.");
     expect(bringHint("FORT3", -2)).toMatch(/^Com elas, FORT3 entra com nota −2 e fica fora do aporte \(nota negativa\)\./);
     expect(broughtText("FORT3", 12)).toBe("FORT3 entrou na carteira com as suas 12 respostas.");
+  });
+});
+
+describe("o recorte do histórico de respostas, pela ordem", () => {
+  it("com mais do que vieram, quais entraram e de quantas; com todas, quantas e em que ordem", () => {
+    expect(historyCut("desc", 200, 312)).toBe("As 200 mudanças mais recentes, de 312");
+    expect(historyCut("asc", 200, 312)).toBe("As 200 mudanças mais antigas, de 312");
+    expect(historyCut("desc", 12, 12)).toBe("12 mudanças, da mais nova para a mais velha");
+    expect(historyCut("asc", 12, 12)).toBe("12 mudanças, da mais velha para a mais nova");
+  });
+
+  it("com uma mudança só não há ordem a dizer", () => {
+    expect(historyCut("desc", 1, 1)).toBeNull();
+    expect(historyCut("desc", 0, 0)).toBeNull();
   });
 });

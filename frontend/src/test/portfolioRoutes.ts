@@ -66,9 +66,10 @@ export const PERSON_ROUTES: readonly string[] = [
 /**
  * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje: nenhuma.
+ * entrarem na lista de cima. Hoje: o histórico de respostas por data (R5 da
+ * ordenação), que entra logo depois de `/market/us/{symbol}/answers/clear`.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = [];
+export const PENDING_PERSON_ROUTES: readonly string[] = ["/market/assets/{symbol}/answers/events", "/market/us/{symbol}/answers/events"];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [

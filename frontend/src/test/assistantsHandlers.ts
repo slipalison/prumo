@@ -11,6 +11,7 @@ import type {
 } from "../api/assistantsTypes";
 import { mcpBatches, undoneByOf } from "./answersFake";
 import { followSymbols, releaseSymbol, setFakeCeiling, unfollowSymbols } from "./marketHandlers";
+import { readSortQuery, sortedBy, sortProblem, type SortKeys, type SortRequest } from "./sortQuery";
 import { addStudyEntry, removeStudyEntry } from "./studyListHandlers";
 
 /*
@@ -24,6 +25,13 @@ import { addStudyEntry, removeStudyEntry } from "./studyListHandlers";
  */
 
 export const FAKE_MCP_URL = "https://mcp.prumo.invalid/mcp";
+
+/** Faz a próxima leitura da atividade com `sort` responder erro (o "Ordenar por" diz "Não deu para ordenar agora."). */
+let failingSort = false;
+
+export function failActivitySort(on: boolean): void {
+  failingSort = on;
+}
 
 type State = {
   server: AssistantsSettings["server"];
@@ -50,6 +58,7 @@ let state = fresh();
 
 export function resetAssistants(): void {
   state = fresh();
+  failingSort = false;
 }
 
 /** O servidor sem o MCP: sem endereço, com as variáveis que faltam. */
@@ -204,6 +213,49 @@ function undo(change: AssistantChange): UndoChangeResult {
   return { undone: true, reason: null, change };
 }
 
+/** As chaves de `sort` de cada visão e o sentido sem `direction` (docs/api.md, R4); chave de outra visão é 422. */
+const ACTIVITY_KEYS: Record<ActivityView, SortKeys> = {
+  answers: { at: "desc", client: "asc", symbol: "asc", count: "desc" },
+  access: { at: "desc", client: "asc", symbol: "asc", outcome: "asc" },
+  changes: { at: "desc", client: "asc", symbol: "asc", action: "asc" },
+};
+
+/** Falha e recusas primeiro, `ok` por último; código desconhecido logo antes do `ok` (a lista do servidor). */
+const OUTCOME_ORDER = [
+  "failed",
+  "refused_blocked",
+  "refused_disabled",
+  "refused_rate_limit",
+  "refused_not_followed",
+  "refused_not_held",
+  "refused_ambiguous",
+  "refused_not_found",
+  "refused_invalid",
+];
+const outcomeRank = (outcome: string) => {
+  const at = OUTCOME_ORDER.indexOf(outcome);
+  if (at >= 0) return at;
+  return outcome === "ok" ? OUTCOME_ORDER.length + 1 : OUTCOME_ORDER.length;
+};
+
+/** "Entrou na carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…": a ordem em que as frases começam. */
+const ACTION_ORDER = ["add_asset", "follow", "unfollow", "set_ceiling"];
+
+/** Uma visão inteira do período, na ordem pedida (sem ordem, a de sempre), antes do teto; `own` é a chave só desta visão. */
+function inOrder<T extends { at: string; client_name: string | null; symbol: string | null }>(
+  rows: T[],
+  order: SortRequest | null,
+  own: (row: T) => string | number | null,
+): T[] {
+  if (!order) return rows;
+  return sortedBy(rows, order.direction, (row) => {
+    if (order.sort === "at") return Date.parse(row.at);
+    if (order.sort === "client") return row.client_name;
+    if (order.sort === "symbol") return row.symbol;
+    return own(row);
+  });
+}
+
 function viewOf(value: string | null): ActivityView {
   return value === "access" || value === "changes" ? value : "answers";
 }
@@ -229,13 +281,17 @@ export const assistantsHandlers = [
     const query = new URL(request.url).searchParams;
     const period = (query.get("period") ?? "7d") as ActivityPeriod;
     const view = viewOf(query.get("view"));
+    const order = readSortQuery(query, ACTIVITY_KEYS[view]);
+    if (order && "error" in order) return sortProblem(order.error);
+    if (order && failingSort) return problem(500, "internal", "falso fora do ar");
+    // O servidor ordena o período inteiro e só então corta no teto (100 lotes, 200 acessos, 100 mudanças).
     return HttpResponse.json({
       period,
       view,
       counts: { "7d": count("7d"), "30d": count("30d"), all: count("all") },
-      batches: view === "answers" ? batchesOf(period).slice(0, 100) : [],
-      accesses: view === "access" ? accessesOf(period).slice(0, 200) : [],
-      changes: view === "changes" ? changesOf(period).slice(0, 100) : [],
+      batches: view === "answers" ? inOrder(batchesOf(period), order, (b) => b.count).slice(0, 100) : [],
+      accesses: view === "access" ? inOrder(accessesOf(period), order, (a) => outcomeRank(a.outcome)).slice(0, 200) : [],
+      changes: view === "changes" ? inOrder(changesOf(period), order, (c) => ACTION_ORDER.indexOf(c.action)).slice(0, 100) : [],
     });
   }),
   http.get("/api/v1/assistants/changes", ({ request }) => {

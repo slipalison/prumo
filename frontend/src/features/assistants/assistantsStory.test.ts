@@ -4,6 +4,8 @@ import { offending } from "../../test/bannedWords";
 import {
   ACCESS_SCOPE_OFF,
   ACCESS_SCOPE_ON,
+  ACTIVITY_CAP,
+  activityCut,
   activityTitle,
   assistantsSummary,
   CAN_CHANGE,
@@ -237,5 +239,48 @@ describe("como conectar", () => {
       }
     }
     expect(fillUrl("url = {url}", null)).toBe("url = <endereço do servidor>");
+  });
+});
+
+describe("o recorte de cada visão da atividade, pela ordem", () => {
+  it("no teto, diz quais entraram; abaixo, quantas e em que ordem", () => {
+    expect(activityCut("answers", { by: "at", dir: "desc" }, 100)).toBe("Os 100 lotes mais recentes do período");
+    expect(activityCut("answers", { by: "at", dir: "asc" }, 100)).toBe("Os 100 lotes mais antigos do período");
+    expect(activityCut("answers", { by: "at", dir: "desc" }, 12)).toBe("12 lotes, do mais novo para o mais velho");
+    expect(activityCut("answers", { by: "at", dir: "asc" }, 12)).toBe("12 lotes, do mais velho para o mais novo");
+    expect(activityCut("answers", { by: "count", dir: "desc" }, 100)).toBe("Os 100 maiores lotes do período");
+    expect(activityCut("answers", { by: "count", dir: "asc" }, 100)).toBe("Os 100 menores lotes do período");
+    expect(activityCut("answers", { by: "count", dir: "desc" }, 3)).toBe("3 lotes, do maior para o menor");
+    expect(activityCut("answers", { by: "client", dir: "asc" }, 100)).toBe("Os 100 primeiros pelo assistente, de A a Z");
+    expect(activityCut("answers", { by: "symbol", dir: "desc" }, 4)).toBe("4 lotes, pelo ativo, de Z a A");
+  });
+
+  it("mudanças no feminino, com o tipo de mudança", () => {
+    expect(activityCut("changes", { by: "at", dir: "desc" }, 100)).toBe("As 100 mudanças mais recentes do período");
+    expect(activityCut("changes", { by: "at", dir: "asc" }, 100)).toBe("As 100 mudanças mais antigas do período");
+    expect(activityCut("changes", { by: "at", dir: "desc" }, 7)).toBe("7 mudanças, da mais nova para a mais velha");
+    expect(activityCut("changes", { by: "action", dir: "asc" }, 100)).toBe("As 100 primeiras pelo tipo de mudança");
+    expect(activityCut("changes", { by: "action", dir: "desc" }, 7)).toBe("7 mudanças, pelo tipo de mudança, ao contrário");
+    expect(activityCut("changes", { by: "client", dir: "asc" }, 100)).toBe("As 100 primeiras pelo assistente, de A a Z");
+  });
+
+  it("acessos com teto de 200, e as recusas e falhas antes ou por último", () => {
+    expect(ACTIVITY_CAP).toEqual({ answers: 100, changes: 100, access: 200 });
+    expect(activityCut("access", { by: "at", dir: "desc" }, 200)).toBe("Os 200 acessos mais recentes do período");
+    expect(activityCut("access", { by: "outcome", dir: "asc" }, 200)).toBe("Os 200 primeiros, recusas e falhas antes");
+    expect(activityCut("access", { by: "outcome", dir: "desc" }, 200)).toBe("Os 200 primeiros, recusas e falhas por último");
+    expect(activityCut("access", { by: "outcome", dir: "asc" }, 9)).toBe("9 acessos, recusas e falhas primeiro");
+    expect(activityCut("access", { by: "symbol", dir: "asc" }, 9)).toBe("9 acessos, pelo ativo, de A a Z");
+  });
+
+  it("com menos de duas linhas não há ordem a dizer, e nada recomenda", () => {
+    expect(activityCut("access", { by: "at", dir: "desc" }, 1)).toBeNull();
+    expect(activityCut("access", { by: "at", dir: "desc" }, 0)).toBeNull();
+    const all = (["answers", "changes", "access"] as const).flatMap((view) =>
+      ["at", "client", "symbol", "count", "action", "outcome"].flatMap((by) =>
+        (["asc", "desc"] as const).flatMap((dir) => [activityCut(view, { by, dir }, 5), activityCut(view, { by, dir }, 200)]),
+      ),
+    );
+    expect(offending(all.filter((text): text is string => text !== null))).toEqual([]);
   });
 });

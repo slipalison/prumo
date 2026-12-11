@@ -1,20 +1,25 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useUndoAnswers } from "../../api/answers";
 import { useAssistantsActivity } from "../../api/assistants";
-import type { AccessEntry, ActivityBatch, ActivityCount, ActivityPeriod, ActivityView, AssistantsActivity } from "../../api/assistantsTypes";
+import type { AccessEntry, ActivityBatch, ActivityCount, ActivityPeriod, ActivityView, AssistantChange, AssistantsActivity } from "../../api/assistantsTypes";
 import { errorMessage } from "../../api/client";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { IconAlert } from "../../components/icons";
 import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
+import { effectiveOrder, orderKey, orderParams } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useServerSort, useSort, withCount, type ServerSortQuery, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { answersCount, answerValueWord, dayTime, eventPrompt, originLabel, shortDayAtTime, undoCountLabel, undoneResultText } from "../answers/answersStory";
 import { studyHref } from "../market/criteriaStory";
 import {
+  activityCut,
   activityTitle,
   clientName,
   EMPTY_ACCESS,
@@ -27,6 +32,7 @@ import {
   VIEW_LABEL,
   viewCount,
 } from "./assistantsStory";
+import { ACCESS_SORT, ANSWERS_SORT, CHANGES_SORT } from "./assistantsSort";
 import { ChangeList } from "./ChangeList";
 
 /*
@@ -35,6 +41,11 @@ import { ChangeList } from "./ChangeList";
  * acessos, com as recusas), cada opção com a conta do período, e o período
  * por chips com a conta da visão. Recusa leva o ícone e a palavra: é proteção
  * funcionando, não erro de quem lê.
+ *
+ * Cada visão tem teto e ordena no servidor, antes do corte (docs/design.md,
+ * "Ordenar tabelas e listas"): o "Ordenar por" fecha a linha do período, a
+ * lista de agora fica um tom abaixo até a nova chegar, e o subtítulo diz o
+ * recorte que a ordem escolheu.
  */
 
 const PERIODS = ["7d", "30d", "all"] as const satisfies readonly ActivityPeriod[];
@@ -56,7 +67,7 @@ type BatchProps = { batch: ActivityBatch; busy: boolean; onUndo: (batchId: strin
 function Batch({ batch, busy, onUndo, seen }: Readonly<BatchProps>) {
   const redo = batch.undo_batch_id;
   return (
-    <li className={cx("answer-history__batch", batch.undone && "is-undone")}>
+    <li data-key={batch.batch_id} className={cx("answer-history__batch", batch.undone && "is-undone")}>
       <p className="answer-history__head">
         <span className="answer-history__when">{dayTime(batch.at)}</span>
         <span className="auto-answer__tag">
@@ -90,13 +101,15 @@ function Batch({ batch, busy, onUndo, seen }: Readonly<BatchProps>) {
   );
 }
 
+// "O que fez" não ordena: a frase é montada aqui, e o servidor não a tem. O ativo citado nela é campo do "Ordenar por".
 const ACCESS_COLUMNS: DataColumn<AccessEntry>[] = [
-  { key: "at", label: "Quando", cell: (entry) => <span className="mcp-activity__when">{dayTime(entry.at)}</span> },
-  { key: "client", label: "Assistente", rowHeader: true, cell: (entry) => clientName({ name: entry.client_name }) },
+  { key: "at", label: "Quando", sortBy: "at", cell: (entry) => <span className="mcp-activity__when">{dayTime(entry.at)}</span> },
+  { key: "client", label: "Assistente", rowHeader: true, sortBy: "client", cell: (entry) => clientName({ name: entry.client_name }) },
   { key: "tool", label: "O que fez", cell: (entry) => toolText(entry) },
   {
     key: "outcome",
     label: "Resultado",
+    sortBy: "outcome",
     cell: (entry) =>
       entry.outcome === "ok" ? (
         outcomeText(entry)
@@ -109,46 +122,121 @@ const ACCESS_COLUMNS: DataColumn<AccessEntry>[] = [
   },
 ];
 
-type BodyProps = {
-  data: AssistantsActivity;
-  view: ActivityView;
+const accessKey = (entry: AccessEntry) => `${entry.at}-${entry.tool}-${entry.symbol ?? ""}-${entry.outcome}`;
+
+type BatchListProps = {
+  batches: readonly ActivityBatch[];
+  sort: SortControl<ActivityBatch>;
+  busy: boolean;
   seen: Set<string>;
   undoing: boolean;
   onUndo: (batchId: string) => void;
-  onResult: (text: string) => void;
 };
 
-const accessKey = (entry: AccessEntry) => `${entry.at}-${entry.tool}-${entry.symbol ?? ""}-${entry.outcome}`;
-
-/** A visão escolhida, com o vazio de cada uma (o que vem, não "nada aqui"). */
-function ActivityBody({ data, view, seen, undoing, onUndo, onResult }: Readonly<BodyProps>) {
-  if (view === "access") {
-    return <DataTable caption="Todos os acessos de assistentes" columns={ACCESS_COLUMNS} rows={data.accesses} rowKey={accessKey} empty={EMPTY_ACCESS} />;
-  }
-  if (view === "changes") {
-    const changes = data.changes ?? [];
-    if (changes.length === 0) return <p className="mcp-empty">{EMPTY_CHANGES}</p>;
-    return <ChangeList changes={changes} seen={seen} onResult={onResult} />;
-  }
-  if (data.batches.length === 0) return <p className="mcp-empty">{EMPTY_ANSWERS}</p>;
+/** Os lotes na ordem que o servidor mandou; ao reordenar, deslizam para o lugar novo. */
+function BatchList({ batches, sort, busy, seen, undoing, onUndo }: Readonly<BatchListProps>) {
+  const list = useRef<HTMLOListElement>(null);
+  useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.displayed)}#${batches.map((b) => b.batch_id).join(",")}`);
   return (
-    <ol className="answer-history__batches mcp-activity__batches">
-      {data.batches.map((batch) => (
+    <ol ref={list} className={cx("answer-history__batches mcp-activity__batches", busy && "is-refreshing")} aria-busy={busy || undefined}>
+      {batches.map((batch) => (
         <Batch key={batch.batch_id} batch={batch} busy={undoing} onUndo={onUndo} seen={seen} />
       ))}
     </ol>
   );
 }
 
+/** As três ordens, uma por visão (cada uma lembrada à parte). */
+type Sorts = { answers: SortControl<ActivityBatch>; changes: SortControl<AssistantChange>; access: SortControl<AccessEntry> };
+
+type BodyProps = {
+  data: AssistantsActivity;
+  view: ActivityView;
+  sorts: Sorts;
+  /** A lista nova (outro período, outra ordem) ainda não chegou: a de agora fica, um tom abaixo. */
+  busy: boolean;
+  seen: Set<string>;
+  undoing: boolean;
+  onUndo: (batchId: string) => void;
+  onResult: (text: string) => void;
+};
+
+/** A visão escolhida, com o vazio de cada uma (o que vem, não "nada aqui"). */
+function ActivityBody({ data, view, sorts, busy, seen, undoing, onUndo, onResult }: Readonly<BodyProps>) {
+  if (view === "access") {
+    return (
+      <DataTable
+        caption="Todos os acessos de assistentes"
+        columns={ACCESS_COLUMNS}
+        rows={data.accesses}
+        rowKey={accessKey}
+        empty={EMPTY_ACCESS}
+        sorting={sorts.access}
+        sortBar={false}
+        busy={busy}
+      />
+    );
+  }
+  if (view === "changes") {
+    const changes = data.changes ?? [];
+    if (changes.length === 0) return <p className="mcp-empty">{EMPTY_CHANGES}</p>;
+    return <ChangeList changes={changes} sort={sorts.changes} busy={busy} seen={seen} onResult={onResult} />;
+  }
+  if (data.batches.length === 0) return <p className="mcp-empty">{EMPTY_ANSWERS}</p>;
+  return <BatchList batches={data.batches} sort={sorts.answers} busy={busy} seen={seen} undoing={undoing} onUndo={onUndo} />;
+}
+
+/** Quantas linhas a visão trouxe (no teto, o teto). */
+function shownOf(data: AssistantsActivity, view: ActivityView): number {
+  if (view === "access") return data.accesses.length;
+  return view === "changes" ? (data.changes ?? []).length : data.batches.length;
+}
+
+/** A consulta, para a ordem de uma visão que não está na tela: nada chega nem falha para ela. */
+const IDLE: ServerSortQuery = { isSuccess: false, isError: false, isPlaceholderData: false };
+
 export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: number }>) {
   const [view, setView] = useViewChoice<ActivityView>("assistentes.atividade", VIEWS, "answers");
   const [period, setPeriod] = useState<ActivityPeriod>("7d");
-  const query = useAssistantsActivity(period, view);
+  // Uma ordem por visão; quem habilita é a lista que chegou (duas linhas ou mais no período).
+  const answersOrder = useSort(ANSWERS_SORT, { count: 0, server: true });
+  const changesOrder = useSort(CHANGES_SORT, { count: 0, server: true });
+  const accessOrder = useSort(ACCESS_SORT, { count: 0, server: true });
+  const requested = { answers: answersOrder, changes: changesOrder, access: accessOrder }[view];
+  const orders = {
+    answers: orderParams(ANSWERS_SORT, answersOrder.state),
+    changes: orderParams(CHANGES_SORT, changesOrder.state),
+    access: orderParams(ACCESS_SORT, accessOrder.state),
+  };
+  const order = orders[view];
+  const query = useAssistantsActivity(period, view, order);
+  useServerSort(answersOrder, view === "answers" ? query : IDLE);
+  useServerSort(changesOrder, view === "changes" ? query : IDLE);
+  useServerSort(accessOrder, view === "access" ? query : IDLE);
+  // A ordem que falha não tira a lista da tela: fica a última que chegou.
+  const [lastData, setLastData] = useState(query.data);
+  if (query.data && query.data !== lastData) setLastData(query.data);
+  const data = query.data ?? (requested.pending ? lastData : undefined);
+  // Trocar de visão: até a lista dela chegar, o esqueleto (a de outra visão não diz nada desta).
+  const current = data?.view === view ? data : undefined;
+  const shown = current ? shownOf(current, view) : 0;
+  const sorts: Sorts = {
+    answers: withCount(answersOrder, view === "answers" ? shown : 0),
+    changes: withCount(changesOrder, view === "changes" ? shown : 0),
+    access: withCount(accessOrder, view === "access" ? shown : 0),
+  };
+  // O recorte é o da lista na tela (a ordem que chegou), não o da que foi pedida.
+  const displayedOrders = {
+    answers: effectiveOrder(ANSWERS_SORT, answersOrder.displayed),
+    changes: effectiveOrder(CHANGES_SORT, changesOrder.displayed),
+    access: effectiveOrder(ACCESS_SORT, accessOrder.displayed),
+  };
+  const displayed = displayedOrders[view];
+  const cut = current && displayed ? activityCut(view, displayed, shown) : null;
   const undo = useUndoAnswers();
   const toast = useToast();
   const [seen] = useState(() => new Set<string>());
   const [live, setLive] = useState("");
-  const data = query.data;
   const count = data?.counts[period];
   const onUndo = (batchId: string) =>
     undo.mutate(
@@ -162,7 +250,7 @@ export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: numbe
   return (
     <Panel
       title={count ? activityTitle(count, period, view) : "Atividade dos assistentes"}
-      subtitle={retentionText(retentionDays)}
+      subtitle={cut ? `${cut}. ${retentionText(retentionDays)}` : retentionText(retentionDays)}
       className="mcp-activity"
     >
       <div className="mcp-activity__controls">
@@ -174,14 +262,29 @@ export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: numbe
             </button>
           ))}
         </fieldset>
+        {/* O "Ordenar por" da visão na tela, no fim da linha do período. */}
+        {view === "answers" && <SortBar sort={sorts.answers} />}
+        {view === "changes" && <SortBar sort={sorts.changes} />}
+        {view === "access" && <SortBar sort={sorts.access} />}
       </div>
-      {query.isPending && <Skeleton height={140} />}
-      {query.isError && (
+      {(query.isPending || (data !== undefined && current === undefined)) && <Skeleton height={140} />}
+      {query.isError && !requested.pending && (
         <p className="form-error" role="alert">
           Não consegui ler a atividade agora. {errorMessage(query.error)}
         </p>
       )}
-      {data && <ActivityBody data={data} view={view} seen={seen} undoing={undo.isPending} onUndo={onUndo} onResult={setLive} />}
+      {current && (
+        <ActivityBody
+          data={current}
+          view={view}
+          sorts={sorts}
+          busy={query.isPlaceholderData}
+          seen={seen}
+          undoing={undo.isPending}
+          onUndo={onUndo}
+          onResult={setLive}
+        />
+      )}
       {/* O retorno dos Desfazer, para o leitor de tela: `<output>` é a região viva. */}
       <output className="sr-only">{live}</output>
     </Panel>

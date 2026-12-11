@@ -417,7 +417,7 @@ describe("tela Análise", () => {
       "#/ajustes/analise",
     );
     // Ações: Bazin, Graham e Pelas duas.
-    const stocks = within(references.getByRole("table", { name: "Ações" }));
+    const stocks = within(references.getByRole("table", { name: /^Ações/ }));
     const itsa = stocks.getByRole("rowheader", { name: "ITSA4" }).closest("tr") as HTMLElement;
     expect(cellOf(itsa, "Bazin")).toHaveTextContent(/R\$\s12,50/);
     expect(cellOf(itsa, "Graham")).toHaveTextContent(/R\$\s9,50/);
@@ -430,7 +430,7 @@ describe("tela Análise", () => {
       within(itsa).getByText(/Média de 4 anos de dividendos: R\$\s0,75 por cota ao ano, dividida por 6% ao ano/),
     ).toBeInTheDocument();
     // FIIs: o tipo, VP, Rendimento e Pelas duas; nunca Bazin nem Graham.
-    const funds = within(references.getByRole("table", { name: "FIIs" }));
+    const funds = within(references.getByRole("table", { name: /^FIIs/ }));
     expect(funds.queryByRole("columnheader", { name: "Bazin" })).toBeNull();
     const knri = funds.getByRole("rowheader", { name: /^KNRI11/ }).closest("tr") as HTMLElement;
     expect(cellOf(knri, "Tipo")).toHaveTextContent("Tijolo");
@@ -473,7 +473,7 @@ describe("tela Análise", () => {
   it("o nome do FII abre a linha com o P/VP, o caixa, a liquidez e os CAGRs, e fecha de novo", async () => {
     const { user } = await openReferences();
     const references = card("Referências de preço");
-    const funds = within(references.getByRole("table", { name: "FIIs" }));
+    const funds = within(references.getByRole("table", { name: /^FIIs/ }));
     // Fechada por padrão: a tabela não cresce.
     expect(funds.queryByText("Liquidez média diária")).toBeNull();
     const toggle = funds.getByRole("button", { name: "KNRI11: caixa, liquidez e crescimento" });
@@ -530,7 +530,7 @@ describe("tela Análise", () => {
     expect(patch?.body).toEqual({ ceiling: { method: "fund_yield" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // A tabela mostra o teto novo: o valor de hoje e o método.
-    const knri = within(references.getByRole("table", { name: "FIIs" }))
+    const knri = within(references.getByRole("table", { name: /^FIIs/ }))
       .getByRole("rowheader", { name: /^KNRI11/ })
       .closest("tr") as HTMLElement;
     await waitFor(() => expect(cellOf(knri, "Seu teto")).toHaveTextContent(/R\$\s137,21\s*Rendimento/));
@@ -576,7 +576,7 @@ describe("tela Análise", () => {
     );
     const { user } = await openReferences();
     const references = card("Referências de preço");
-    const funds = within(references.getByRole("table", { name: "FIIs" }));
+    const funds = within(references.getByRole("table", { name: /^FIIs/ }));
     const trxf = funds.getByRole("rowheader", { name: /^TRXF11/ }).closest("tr") as HTMLElement;
     expect(cellOf(trxf, "Seu teto")).toHaveTextContent("Rendimento: sem valor");
     await user.click(within(trxf).getByRole("button", { name: "Por que o teto de TRXF11 está sem valor" }));
