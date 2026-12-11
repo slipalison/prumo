@@ -349,7 +349,7 @@ describe("Renda › Ano por mês", () => {
   it("abre do ano mais recente; ordena por Total e volta pelo Ano; os meses não ordenam", async () => {
     const { user } = renderWithProviders(<YearTable years={years} caption="Proventos por ano e por mês" />);
     expect(rowYears()).toEqual(["2026", "2025", "2024"]);
-    expect(screen.getByRole("table")).toHaveAccessibleName(/^Proventos por ano e por mês Ordenada por Ano, mais recente primeiro\. Os cabeçalhos com botão ordenam\.$/);
+    expect(screen.getByRole("table")).toHaveAccessibleName(/^Proventos por ano e por mês\. Ordenada por Ano, mais recente primeiro\. Os cabeçalhos com botão ordenam\.$/);
     expect(screen.queryByRole("button", { name: "jan" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Total" }));

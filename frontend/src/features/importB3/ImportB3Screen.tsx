@@ -771,7 +771,7 @@ function AssetsTable({ assets, planOf, lines, decisions, decide }: Readonly<Tabl
       <SortBar sort={sort} />
       <div className="data-table data-table--stack import-table-wrap">
         <table className="data-table__table import-table">
-          <SortCaption sort={sort} className="sr-only">
+          <SortCaption sort={sort}>
             Agrupado por ativo. Em ativo novo, a classe é uma sugestão: quem confirma é você.
           </SortCaption>
           <thead>

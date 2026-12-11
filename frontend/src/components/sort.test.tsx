@@ -84,7 +84,7 @@ function OwnTable({ rows, sorting = true }: Readonly<{ rows: Row[]; sorting?: bo
   const used = sorting ? sort : undefined;
   return (
     <table>
-      <SortCaption sort={used} className="sr-only">
+      <SortCaption sort={used}>
         Ativos
       </SortCaption>
       <thead>

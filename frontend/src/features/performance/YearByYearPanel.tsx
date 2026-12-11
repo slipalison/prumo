@@ -213,7 +213,7 @@ function YearTable({
       {/* A rolagem lateral (celular) é do próprio navegador: o contêiner rolável recebe foco pelo teclado. */}
       <div className="month-table__scroll">
         <table className="month-table year-table">
-          <SortCaption sort={sort} className="sr-only">
+          <SortCaption sort={sort}>
             {`${
               accumulated ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês" : "Rentabilidade da carteira em cada mês e no ano"
             }${compare ? `, com o ${compare.label} nas mesmas janelas` : ""}.`}

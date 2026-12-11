@@ -172,7 +172,7 @@ export function YieldSources({ data }: Readonly<{ data: StrategiesResponse }>) {
           <SortBar sort={sort} />
           <div className="yield-sources__wrap">
             <table className="yield-table">
-              <SortCaption sort={sort} className="sr-only">
+              <SortCaption sort={sort}>
                 De onde vem o rendimento de cada ativo, em R$ por cota, bruto
               </SortCaption>
               <thead>

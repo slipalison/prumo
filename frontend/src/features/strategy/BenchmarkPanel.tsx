@@ -237,7 +237,7 @@ function ShadowPanel({ objective }: Readonly<{ objective: BenchmarkObjective }>)
           <SortBar sort={sort} />
           <div className="data-table data-table--stack benchmark-table__wrap">
             <table className="data-table__table benchmark-table">
-              <SortCaption sort={sort} className="sr-only">
+              <SortCaption sort={sort}>
                 Patrimônio na base, carteira-sombra e patrimônio hoje, por janela
               </SortCaption>
               <thead>
@@ -421,7 +421,7 @@ function CatchUpTable({ objective }: Readonly<{ objective: BenchmarkObjective }>
       <SortBar sort={sort} />
       <div className="data-table data-table--stack benchmark-table__wrap">
         <table className="data-table__table benchmark-table">
-          <SortCaption sort={sort} className="data-table__caption">
+          <SortCaption sort={sort} visible className="data-table__caption">
             Retorno para empatar, por janela
           </SortCaption>
           <thead>
@@ -550,7 +550,7 @@ function HistoryPanel({ objective, rows }: Readonly<{ objective: BenchmarkObject
         <SortBar sort={sort} />
         <div className="data-table data-table--stack benchmark-table__wrap">
           <table className="data-table__table benchmark-table history-table">
-            <SortCaption sort={sort} className="sr-only">
+            <SortCaption sort={sort}>
               {`Frequência histórica dos outros índices contra ${objectiveTarget(objective)}`}
             </SortCaption>
             <thead>

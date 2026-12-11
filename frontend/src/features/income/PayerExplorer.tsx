@@ -205,7 +205,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
             label={group ? `Quem pagou dentro de ${group.label}, lista com rolagem` : "Quem pagou, lista com rolagem"}
           >
             <table className="payers__table">
-              <SortCaption sort={sort} className="sr-only">
+              <SortCaption sort={sort}>
                 {group ? `Quem pagou dentro de ${group.label}` : "Quem pagou nos últimos 12 meses"}
               </SortCaption>
               <thead>

@@ -120,7 +120,7 @@ function ValueTimeRows({ data, sort }: Readonly<StripProps>) {
       </h3>
       <p className="vt__caption">{stripCaption(data, money)}</p>
       <table className={cx("vt-table", deadline && "vt-table--deadline")}>
-        <SortCaption sort={sorted} className="sr-only">
+        <SortCaption sort={sorted}>
           Valor e Tempo de cada caminho
         </SortCaption>
         <thead>

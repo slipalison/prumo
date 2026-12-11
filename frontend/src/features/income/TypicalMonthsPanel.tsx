@@ -84,7 +84,7 @@ export function TypicalMonthsPanel() {
         <div className="typical__wrap">
           <SortBar sort={sort} />
           <table className="typical__table" {...cross.table}>
-            <SortCaption sort={sort} className="sr-only">
+            <SortCaption sort={sort}>
               {`${title}. Em quantos dos últimos 5 anos cada ativo teve data com em cada mês`}
             </SortCaption>
             <thead>

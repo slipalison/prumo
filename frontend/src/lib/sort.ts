@@ -250,10 +250,13 @@ export function orderSentence<T>(spec: SortSpec<T>, state: SortState): string {
 /**
  * O que a legenda (`<caption>`) de uma tabela que ordena ganha no fim, só para
  * o leitor de tela: a frase da ordem e o aviso de que os cabeçalhos ordenam.
+ * A legenda que não fecha a frase ganha o ponto antes ("Ativos seguidos.
+ * Ordenada por Preço, …"): sem ele, o leitor emenda as duas numa frase só.
  * Quem escreve é o `SortCaption` (e a `DataTable`, por ele).
  */
-export function captionOrder<T>(spec: SortSpec<T>, state: SortState): string {
-  return ` ${orderSentence(spec, state)} ${SORT_HEADERS_HINT}`;
+export function captionOrder<T>(caption: string, spec: SortSpec<T>, state: SortState): string {
+  const closed = /[.!?…]$/.test(caption.trim());
+  return `${closed ? "" : "."} ${orderSentence(spec, state)} ${SORT_HEADERS_HINT}`;
 }
 
 /** A frase da região de status, dita uma vez a cada mudança: "Ordenado por Valor, maior primeiro.". */

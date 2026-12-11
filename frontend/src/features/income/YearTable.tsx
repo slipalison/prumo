@@ -47,7 +47,7 @@ export function YearTable({ years, caption }: Readonly<YearTableProps>) {
       <SortBar sort={sort} />
       <div className="income-table-wrap">
         <table className="income-table">
-          <SortCaption sort={sort} className="sr-only">
+          <SortCaption sort={sort}>
             {caption}
           </SortCaption>
           <thead>

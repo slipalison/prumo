@@ -90,7 +90,7 @@ export function SensitivityTable({ data }: Readonly<{ data: StrategiesResponse }
         <SortBar sort={sort} />
         <div className="sensitivity__wrap">
           <table className="sensitivity-table">
-            <SortCaption sort={sort} className="sr-only">
+            <SortCaption sort={sort}>
               {`E se ${income ? "o rendimento" : "a rentabilidade"} for outro`}
             </SortCaption>
             <thead>

@@ -91,7 +91,7 @@ export function PathsBoard({ data, sort, mix, onMix, objectiveName: name }: Read
       <ValueTimeStrip data={data} sort={sort} />
       <div className="paths-board__wrap">
         <table className="paths-table">
-          <SortCaption sort={sort} className="sr-only">
+          <SortCaption sort={sort}>
             {`Caminhos de aporte para ${name}, lado a lado`}
           </SortCaption>
           <thead>

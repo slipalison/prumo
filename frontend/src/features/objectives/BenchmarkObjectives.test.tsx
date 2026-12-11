@@ -254,7 +254,7 @@ describe("As seis janelas: ordenar (inventário 38)", () => {
     const { user } = setup([sampleBenchmark()], "planejar/estrategias?objetivo=b-1");
     await screen.findByRole("heading", { name: "Como chegar lá?", level: 1 });
     await user.click(await screen.findByRole("button", { name: "Tabela" }));
-    const table = screen.getByRole("table", { name: /^As seis janelas Ordenada por Em reais, menor primeiro\./ });
+    const table = screen.getByRole("table", { name: /^As seis janelas\. Ordenada por Em reais, menor primeiro\./ });
     expect(windowsOf(table)).toEqual(["12m", "24m", "since_created", "since_start", "36m", "60m"]);
   });
 });
@@ -284,7 +284,7 @@ describe("Ganhar de um índice em Estratégias (visão 8)", () => {
     const { user } = await openStrategies([sampleBenchmark()]);
     const keys = (table: HTMLElement) => [...table.querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-key"));
 
-    const shadow = await screen.findByRole("table", { name: /^Patrimônio na base, carteira-sombra e patrimônio hoje, por janela Ordenada por Janela, da mais curta à mais longa\./ });
+    const shadow = await screen.findByRole("table", { name: /^Patrimônio na base, carteira-sombra e patrimônio hoje, por janela\. Ordenada por Janela, da mais curta à mais longa\./ });
     expect(keys(shadow)).toEqual(["12m", "24m", "36m", "since_start", "since_created"]);
     await user.click(within(shadow).getByRole("button", { name: "Patrimônio na base" }));
     expect(keys(shadow)).toEqual(["since_created", "12m", "24m", "36m", "since_start"]);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  captionOrder,
   compareValues,
   directionPhrase,
   firstDirection,
@@ -157,6 +158,12 @@ describe("frases da ordem", () => {
     expect(orderSentence(caseB, null)).toBe("Na ordem padrão: na ordem em que foram cadastrados.");
     expect(orderSentence(caseA, null)).toBe("Ordenada por Data, mais recente primeiro.");
     expect(statusSentence(caseB, { by: "name", dir: "desc" })).toBe("Ordenado por Ativo, de Z a A.");
+  });
+
+  it("fecha a frase da legenda antes de somar a ordem, sem ponto dobrado", () => {
+    expect(captionOrder("Ativos seguidos", caseA, null)).toBe(". Ordenada por Data, mais recente primeiro. Os cabeçalhos com botão ordenam.");
+    expect(captionOrder("Agrupado por ativo. Quem confirma é você.", caseA, null)).toBe(" Ordenada por Data, mais recente primeiro. Os cabeçalhos com botão ordenam.");
+    expect(captionOrder("Rentabilidade em cada mês. ", caseB, null)).toBe(" Na ordem padrão: na ordem em que foram cadastrados. Os cabeçalhos com botão ordenam.");
   });
 
   it("diz a ordem num pedaço de frase, sem baixar sigla", () => {

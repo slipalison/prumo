@@ -242,7 +242,7 @@ export function BenchmarkWindowsTable({ objective }: Readonly<{ objective: Bench
       <SortBar sort={sort} />
       <div className="data-table data-table--stack benchmark-table__wrap">
         <table className="data-table__table benchmark-table">
-          <SortCaption sort={sort} className="data-table__caption">
+          <SortCaption sort={sort} visible className="data-table__caption">
             As seis janelas
           </SortCaption>
           <thead>

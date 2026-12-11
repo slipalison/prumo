@@ -163,7 +163,7 @@ export function DataTable<T>({
       className={cx("data-table", cozy && "data-table--cozy", stack && "data-table--stack", waiting && "is-refreshing", className)}
     >
       <table className="data-table__table" aria-busy={waiting || undefined}>
-        <SortCaption sort={sorted} className={showCaption ? "data-table__caption" : "sr-only"}>
+        <SortCaption sort={sorted} visible={showCaption} className={showCaption ? "data-table__caption" : undefined}>
           {caption}
         </SortCaption>
         <thead>
