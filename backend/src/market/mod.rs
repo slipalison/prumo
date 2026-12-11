@@ -14,7 +14,8 @@
 //!    [`KEEP_DAYS`]; o volume dos ETFs, só [`ETF_KEEP_DAYS`].
 //! 2. **Emissores.** A página pública de cada emissor do universo na B3, a cada
 //!    3 dias: número de ações, código CVM (os fundamentos passam a ler os
-//!    balanços dessa companhia) e os proventos de ~12 meses. Uma pausa entre
+//!    balanços dessa companhia), os proventos e os eventos em ações que a
+//!    página lista (~12 meses), acumulados entre leituras. Uma pausa entre
 //!    pedidos, como nas outras buscas na B3.
 //! 3. **A tabela.** Refeita quando chega pregão novo, quando um emissor foi
 //!    lido, ou a cada 6 horas (os balanços da CVM mudam sem aviso), em lotes de

@@ -584,9 +584,15 @@ impl Store {
     }
 
     /// Grava o que a B3 disse do emissor: as ações (ou cotas), o nome de
-    /// pregão, os proventos e os eventos em ações (trocados inteiros) e, na
-    /// companhia, o código CVM
+    /// pregão, os proventos, os eventos em ações e, na companhia, o código CVM
     /// e as ações no mesmo lugar dos fundamentos (`b3_issuer_cvm`).
+    ///
+    /// Proventos e eventos em ações **acumulam**, como os da carteira
+    /// (`save_b3_announcements`): o que a B3 deixou de listar dentro do
+    /// período que a resposta cobre (data com a partir da mais velha dela) sai
+    /// (foi corrigido ou cancelado); o mais velho fica, e o retorno de 12
+    /// meses do Rastreador tem a janela inteira quando a página da B3 anda.
+    /// Resposta sem nenhum não apaga nada.
     pub async fn save_market_issuer(
         &self,
         issuer: &str,
@@ -611,10 +617,13 @@ impl Store {
         .bind(now)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("delete from market_dividends where issuer = $1")
-            .bind(issuer)
-            .execute(&mut *tx)
-            .await?;
+        if let Some(oldest) = facts.cash.iter().map(|c| c.record_date).min() {
+            sqlx::query("delete from market_dividends where issuer = $1 and record_date >= $2")
+                .bind(issuer)
+                .bind(oldest)
+                .execute(&mut *tx)
+                .await?;
+        }
         let isins: Vec<&str> = facts.cash.iter().map(|c| c.isin.as_str()).collect();
         let records: Vec<Date> = facts.cash.iter().map(|c| c.record_date).collect();
         let labels: Vec<&str> = facts.cash.iter().map(|c| c.label.as_str()).collect();
@@ -634,10 +643,13 @@ impl Store {
         .bind(&pays)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("delete from market_stock_events where issuer = $1")
-            .bind(issuer)
-            .execute(&mut *tx)
-            .await?;
+        if let Some(oldest) = facts.stock.iter().map(|s| s.record_date).min() {
+            sqlx::query("delete from market_stock_events where issuer = $1 and record_date >= $2")
+                .bind(issuer)
+                .bind(oldest)
+                .execute(&mut *tx)
+                .await?;
+        }
         let isins: Vec<&str> = facts.stock.iter().map(|s| s.isin.as_str()).collect();
         let records: Vec<Date> = facts.stock.iter().map(|s| s.record_date).collect();
         let labels: Vec<&str> = facts.stock.iter().map(|s| s.label.as_str()).collect();

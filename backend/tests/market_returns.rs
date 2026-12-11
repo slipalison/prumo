@@ -12,8 +12,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use common::market::cash as cash_of;
 use common::market::*;
 use common::*;
+use prumo::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
@@ -293,4 +295,152 @@ async fn old_sessions_are_filled_a_few_per_round_and_kept() {
         sessions.calls.load(std::sync::atomic::Ordering::SeqCst),
         calls
     );
+}
+
+/// Uma resposta da página do FII FAKE: rendimento de R$ 1,00 no dia 10 de
+/// cada mês de `from` a `to` (inclusive), menos os de `skip`, com os valores
+/// de `changed`.
+fn fund_page(from: Date, to: Date, skip: &[Date], changed: &[(Date, Decimal)]) -> IssuerFacts {
+    let mut cash = Vec::new();
+    let mut day = from;
+    while day <= to {
+        if !skip.contains(&day) {
+            let rate = changed
+                .iter()
+                .find(|(d, _)| *d == day)
+                .map_or(dec!(1), |(_, r)| *r);
+            cash.push(CashAnnouncement {
+                label: "RENDIMENTO".into(),
+                ..cash_of("FAKE", "BRFAKECTF007", day, rate)
+            });
+        }
+        day = match day.month() {
+            time::Month::December => day.replace_year(day.year() + 1).unwrap(),
+            _ => day,
+        }
+        .replace_month(day.month().next())
+        .unwrap();
+    }
+    IssuerFacts {
+        venue: "fund",
+        trading_name: Some("FII FAKE".into()),
+        total_shares: Some(dec!(10000)),
+        cvm_code: None,
+        cash,
+        stock: Vec::new(),
+    }
+}
+
+/// Os proventos e os eventos em ações da página do emissor acumulam: a
+/// leitura nova troca só o período que ela cobre (o corrigido muda, o
+/// cancelado sai) e o mais velho fica. O DY do Rastreador continua olhando só
+/// os 365 dias até hoje.
+#[tokio::test]
+async fn the_dividends_accumulate_and_the_yield_still_looks_at_twelve_months() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = sources();
+    // A primeira leitura (na rodada) lista de 10/10/2025 a 10/09/2026.
+    issuers.facts.lock().unwrap().insert(
+        "FAKE".into(),
+        fund_page(date!(2025 - 10 - 10), date!(2026 - 09 - 10), &[], &[]),
+    );
+    let indexes = Arc::new(FakeIndexes::default());
+    service(&db.store, &sessions, &issuers, &indexes)
+        .round(NOW)
+        .await;
+    let isin = vec!["BRFAKECTF007".to_owned()];
+    assert_eq!(
+        db.store.market_dividends(&isin).await.unwrap()[&isin[0]].len(),
+        12
+    );
+
+    // A seguinte cobre de 10/12/2025 a 10/11/2026: o de março foi cancelado e
+    // o de maio corrigido para R$ 1,10.
+    let page = fund_page(
+        date!(2025 - 12 - 10),
+        date!(2026 - 11 - 10),
+        &[date!(2026 - 03 - 10)],
+        &[(date!(2026 - 05 - 10), dec!(1.10))],
+    );
+    db.store
+        .save_market_issuer("FAKE", &page, NOW)
+        .await
+        .unwrap();
+    let stored = db.store.market_dividends(&isin).await.unwrap()[&isin[0]].clone();
+    let dates: Vec<Date> = stored.iter().map(|(d, _)| *d).collect();
+    // Out/2025 e nov/2025 ficaram; mar/2026 saiu; maio sem repetir.
+    assert_eq!(stored.len(), 13, "{stored:?}");
+    assert_eq!(dates.first(), Some(&date!(2025 - 10 - 10)));
+    assert!(!dates.contains(&date!(2026 - 03 - 10)));
+    let may: Vec<&(Date, Decimal)> = stored
+        .iter()
+        .filter(|(d, _)| *d == date!(2026 - 05 - 10))
+        .collect();
+    assert_eq!(may, vec![&(date!(2026 - 05 - 10), dec!(1.1))]);
+
+    // Uma leitura sem provento nenhum não apaga o histórico.
+    let empty = IssuerFacts {
+        cash: Vec::new(),
+        ..page.clone()
+    };
+    db.store
+        .save_market_issuer("FAKE", &empty, NOW)
+        .await
+        .unwrap();
+    assert_eq!(
+        db.store.market_dividends(&isin).await.unwrap()[&isin[0]].len(),
+        13
+    );
+    db.store
+        .save_market_issuer("FAKE", &page, NOW)
+        .await
+        .unwrap();
+
+    // Os eventos em ações também: o desdobramento antigo fica quando a página
+    // passa a listar só o grupamento novo.
+    let event = |record: Date, label: &str, factor: Decimal| StockAnnouncement {
+        issuer: "FAKE".into(),
+        isin: "BRFAKECTF007".into(),
+        label: label.into(),
+        record_date: record,
+        factor,
+        approved_on: None,
+    };
+    let with_split = IssuerFacts {
+        stock: vec![event(date!(2025 - 10 - 20), "DESDOBRAMENTO", dec!(100))],
+        ..page.clone()
+    };
+    db.store
+        .save_market_issuer("FAKE", &with_split, NOW)
+        .await
+        .unwrap();
+    let with_reverse = IssuerFacts {
+        stock: vec![event(date!(2026 - 10 - 20), "GRUPAMENTO", dec!(0.5))],
+        ..page.clone()
+    };
+    db.store
+        .save_market_issuer("FAKE", &with_reverse, NOW)
+        .await
+        .unwrap();
+    let events = db.store.market_stock_events(&isin).await.unwrap()[&isin[0]].clone();
+    let labels: Vec<&str> = events.iter().map(|e| e.label.as_str()).collect();
+    assert_eq!(labels, vec!["DESDOBRAMENTO", "GRUPAMENTO"]);
+    db.store
+        .save_market_issuer("FAKE", &page, NOW)
+        .await
+        .unwrap();
+    sqlx::query("delete from market_stock_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // O DY: só as datas com de 30/11/2025 a 30/11/2026 (10 × 1,00 + 1,10),
+    // nunca os dois mais velhos guardados.
+    let read = db.store.market_read_sessions(30).await.unwrap();
+    let rows = prumo::market::build_screen(&db.store, &read, NOW)
+        .await
+        .unwrap();
+    let fake = rows.iter().find(|r| r.symbol == "FAKE11").unwrap();
+    assert_eq!(fake.dividends_12m, Some(dec!(11.1)));
 }
