@@ -29,10 +29,12 @@ const YEAR_VIEW = "desempenho.ano-a-ano";
 /** Onde essa escolha fica guardada neste navegador. */
 export const YEAR_VIEW_KEY = VIEW_CHOICE_PREFIX + YEAR_VIEW;
 
-const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
-  { id: "year", label: "Ano" },
-  { id: "accumulated", label: "Acumulado" },
-  { id: "rolling", label: "12 meses móveis" },
+// Os nomes levam "(visão)": "Ano" e "Acumulado" são também os cabeçalhos que ordenam a tabela, e
+// "12 meses móveis" é o termo do subtítulo. O botão do cabeçalho fica com o nome da coluna (§ 2.9).
+const MODES: ReadonlyArray<{ id: Mode; label: string; name: string }> = [
+  { id: "year", label: "Ano", name: "Ano (visão)" },
+  { id: "accumulated", label: "Acumulado", name: "Acumulado (visão)" },
+  { id: "rolling", label: "12 meses móveis", name: "12 meses móveis (visão)" },
 ];
 
 const TABLE_INFO =
