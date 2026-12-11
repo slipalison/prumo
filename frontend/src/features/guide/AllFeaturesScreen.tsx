@@ -3,16 +3,22 @@ import { useNavAreas } from "../../app/navContext";
 import { Page, PageHeader } from "../../components/Layout";
 import { IconChecklist, IconPlus, IconSearch, IconSparkle } from "../../components/icons";
 import { Reveal } from "../../components/Reveal";
+import { SortBar } from "../../components/SortBar";
 import { plural } from "../../lib/format";
 import { consumeSearchFocus } from "../../lib/navSearch";
+import { orderKey, sortRows } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
+import type { NavArea } from "../../app/navigation";
 import { areaFeatures, INNER_FEATURES, searchFeatures, type Feature, type SearchResult } from "./featureMap";
+import { featuresSortSpec } from "./guideSort";
 import { groupAnchor, useGroupJump } from "./groupJump";
 import { GuideIndex } from "./GuideIndex";
 import { Highlight } from "./highlight";
 import "./guide.css";
 
 type FeatureItemProps = {
-  feature: Pick<Feature, "label" | "where" | "description" | "href">;
+  feature: Pick<Feature, "key" | "label" | "where" | "description" | "href">;
   /** O que foi digitado na busca: o trecho achado no nome e na descrição fica em destaque. */
   query?: string;
 };
@@ -24,7 +30,7 @@ type FeatureItemProps = {
  */
 function FeatureItem({ feature, query = "" }: Readonly<FeatureItemProps>) {
   return (
-    <li className="feature">
+    <li className="feature" data-key={feature.key}>
       <a className="feature__link" href={feature.href}>
         <Highlight text={feature.label} query={query} />
       </a>
@@ -74,29 +80,53 @@ function GroupIcon({ id }: Readonly<{ id: string }>) {
   return <Icon className="feature-group__icon" width={18} height={18} />;
 }
 
-function Results({ query, results, onClear }: Readonly<{ query: string; results: readonly SearchResult[]; onClear: () => void }>) {
-  if (results.length === 0) {
-    return (
-      <section className="feature-results feature-results--empty m-enter" aria-label="Resultado da busca">
-        <span className="feature-results__icon" aria-hidden="true">
-          <IconSearch width={20} height={20} />
-        </span>
-        <p className="feature-results__empty">
-          Nada com “{query.trim()}”. Tente outra palavra (o nome de um número, de um gráfico ou de uma tela) ou veja o mapa inteiro.
-        </p>
-        <button type="button" className="link-btn" onClick={onClear}>
-          Limpar a busca
-        </button>
-      </section>
-    );
-  }
+/** Todas as funções numa lista só, como o mapa as mostra: as das áreas, depois as de dentro das folhas e dos botões. */
+function everyFeature(areas: readonly NavArea[]): SearchResult[] {
+  return [...areas.flatMap(areaFeatures), ...INNER_FEATURES.flatMap((group) => group.features)].map((feature) => ({
+    key: feature.key,
+    label: feature.label,
+    where: feature.where,
+    description: feature.description,
+    href: feature.href,
+  }));
+}
+
+type FeatureRowsProps = {
+  /** O nome acessível da região ("Resultado da busca", "Todas as funções, pelo nome"). */
+  label: string;
+  features: readonly SearchResult[];
+  query?: string;
+  /** A ordem da lista na tela, para o deslize ao reordenar. */
+  order: string;
+};
+
+/** Uma lista corrida de funções (a busca, ou todas pelo nome): cada uma diz onde fica. */
+function FeatureRows({ label, features, query = "", order }: Readonly<FeatureRowsProps>) {
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, "tudo.funcoes", `${order}#${features.map((feature) => feature.key).join(",")}`);
   return (
-    <section className="feature-results" aria-label="Resultado da busca">
-      <ul className="feature-list feature-list--results">
-        {results.map((result) => (
-          <FeatureItem key={result.key} feature={result} query={query} />
+    <section className="feature-results" aria-label={label}>
+      <ul ref={list} className="feature-list feature-list--results">
+        {features.map((feature) => (
+          <FeatureItem key={feature.key} feature={feature} query={query} />
         ))}
       </ul>
+    </section>
+  );
+}
+
+function NoResults({ query, onClear }: Readonly<{ query: string; onClear: () => void }>) {
+  return (
+    <section className="feature-results feature-results--empty m-enter" aria-label="Resultado da busca">
+      <span className="feature-results__icon" aria-hidden="true">
+        <IconSearch width={20} height={20} />
+      </span>
+      <p className="feature-results__empty">
+        Nada com “{query.trim()}”. Tente outra palavra (o nome de um número, de um gráfico ou de uma tela) ou veja o mapa inteiro.
+      </p>
+      <button type="button" className="link-btn" onClick={onClear}>
+        Limpar a busca
+      </button>
     </section>
   );
 }
@@ -117,8 +147,12 @@ export function AllFeaturesScreen() {
   const field = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const countId = useId();
-  const results = searchFeatures(query, areas);
   const searching = query.trim() !== "";
+  const everything = everyFeature(areas);
+  // Com busca, o padrão é a ordem da busca; o nome ordena os resultados de A a Z.
+  const spec = featuresSortSpec(searching);
+  const sort = useSort(spec, { count: everything.length });
+  const results = sortRows(searchFeatures(query, areas), spec, sort.state);
   useGroupJump();
 
   // Quem chegou pelo atalho quer digitar; quem tocou em "Tudo" quer ler o mapa (e no celular o teclado não sobe à toa).
@@ -141,35 +175,42 @@ export function AllFeaturesScreen() {
     <Page className="guide">
       <PageHeader title="O que você quer ver?" summary="Tudo o que o Prumo faz, pela pergunta que cada parte responde." />
 
-      <div className="feature-search">
-        <label className="sr-only" htmlFor={fieldId}>
-          Buscar função ou termo
-        </label>
-        <IconSearch className="feature-search__icon" width={18} height={18} />
-        <input
-          ref={field}
-          id={fieldId}
-          type="search"
-          className="feature-search__input"
-          placeholder="Buscar função ou termo: reserva, risco, DARF, P/VP…"
-          autoComplete="off"
-          value={query}
-          aria-describedby={countId}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onKey}
-          data-nav-search=""
-        />
-        <kbd className="feature-search__key" aria-hidden="true">
-          /
-        </kbd>
+      <div className="feature-tools">
+        <div className="feature-search">
+          <label className="sr-only" htmlFor={fieldId}>
+            Buscar função ou termo
+          </label>
+          <IconSearch className="feature-search__icon" width={18} height={18} />
+          <input
+            ref={field}
+            id={fieldId}
+            type="search"
+            className="feature-search__input"
+            placeholder="Buscar função ou termo: reserva, risco, DARF, P/VP…"
+            autoComplete="off"
+            value={query}
+            aria-describedby={countId}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={onKey}
+            data-nav-search=""
+          />
+          <kbd className="feature-search__key" aria-hidden="true">
+            /
+          </kbd>
+        </div>
+        <SortBar sort={sort} className="feature-tools__sort" />
       </div>
       <output id={countId} className="sr-only">
         {searching ? `${results.length} ${plural(results.length, ["resultado", "resultados"])}. Enter abre o primeiro.` : ""}
       </output>
 
-      {searching ? (
-        <Results query={query} results={results} onClear={() => setQuery("")} />
-      ) : (
+      {searching && results.length === 0 && <NoResults query={query} onClear={() => setQuery("")} />}
+      {searching && results.length > 0 && <FeatureRows label="Resultado da busca" features={results} query={query} order={orderKey(sort.state)} />}
+      {/* Pelo nome, as áreas se desfazem numa lista só, e cada função diz onde fica. */}
+      {!searching && sort.state !== null && (
+        <FeatureRows label="Todas as funções, pelo nome" features={sortRows(everything, spec, sort.state)} order={orderKey(sort.state)} />
+      )}
+      {!searching && sort.state === null && (
         <>
           <GuideIndex
             label="Grupos do mapa"
