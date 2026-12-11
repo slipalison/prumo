@@ -590,6 +590,8 @@ As peças (`lib/sort.ts`, `lib/useSort.ts`, `lib/sortStore.ts`,
   acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto.
 - **Servidor**: o controle mostra a ordem nova na hora, a lista anterior fica
   um tom abaixo (`aria-busy`) até a nova chegar, e nada é gravado antes disso.
+  Lista que não é `DataTable` leva a classe `sort-list` e o `aria-busy`; o tom
+  abaixo sai do `sort.css`, nunca de uma cópia na tela.
   Na falha, o controle volta à ordem mostrada e aparece "Não deu para ordenar
   agora." com "Tentar de novo", em texto atenuado (não é erro de quem lê).
 - **Coluna ativa**: só o cabeçalho e a seta mudam de tinta (texto atenuado →

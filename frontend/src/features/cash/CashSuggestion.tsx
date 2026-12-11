@@ -5,7 +5,6 @@ import { IconChevronDown } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Skeleton } from "../../components/Skeleton";
 import { SortBar } from "../../components/SortBar";
-import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
@@ -179,7 +178,7 @@ function CashMovements({ base, open }: Readonly<{ base: CashMovement[]; open: bo
         <p className="cash-detail__caption">{movementsSubtitle(movements.length, sort.displayed)}</p>
         <SortBar sort={sort} className="cash-detail__sort" />
       </div>
-      <ul ref={list} className={cx("cash-detail__recent", refreshing && "is-refreshing")} aria-busy={refreshing || undefined}>
+      <ul ref={list} className="cash-detail__recent sort-list" aria-busy={refreshing || undefined}>
         {keyed.map(({ key, movement }) => (
           <li key={key} data-key={key}>
             <span>

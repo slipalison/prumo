@@ -138,7 +138,7 @@ function BatchList({ batches, sort, busy, seen, undoing, onUndo }: Readonly<Batc
   const list = useRef<HTMLOListElement>(null);
   useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.displayed)}#${batches.map((b) => b.batch_id).join(",")}`);
   return (
-    <ol ref={list} className={cx("answer-history__batches mcp-activity__batches", busy && "is-refreshing")} aria-busy={busy || undefined}>
+    <ol ref={list} className="answer-history__batches mcp-activity__batches sort-list" aria-busy={busy || undefined}>
       {batches.map((batch) => (
         <Batch key={batch.batch_id} batch={batch} busy={undoing} onUndo={onUndo} seen={seen} />
       ))}

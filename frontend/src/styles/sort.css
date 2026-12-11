@@ -292,11 +292,18 @@
   }
 }
 
-/* A lista nova a caminho (servidor): a de agora fica, um tom abaixo; a seta já mudou. */
-.data-table {
+/* ---- A lista nova a caminho (ordem no servidor) ----
+   A de agora fica, um tom abaixo, até a nova chegar; a seta e o "Ordenar por"
+   já mudaram. Na `DataTable`, pela classe que ela mesma põe; em qualquer outra
+   lista (cartões, linhas, lotes), pela classe `sort-list` com o `aria-busy` que
+   a lista já diz ao leitor de tela: o estado é um só para o olho e para o
+   ouvido, e não há como um ficar sem o outro. */
+.data-table,
+.sort-list {
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 
-.data-table.is-refreshing {
+.data-table.is-refreshing,
+.sort-list[aria-busy="true"] {
   opacity: 0.6;
 }

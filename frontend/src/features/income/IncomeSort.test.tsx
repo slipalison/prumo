@@ -163,7 +163,8 @@ describe("Renda › Proventos lançados: ordem no servidor, antes do corte", () 
     expect(pick).toHaveValue("value");
     const list = region.querySelector(".income-list") as HTMLElement;
     await waitFor(() => expect(list).toHaveAttribute("aria-busy", "true"));
-    expect(list).toHaveClass("is-refreshing");
+    // O tom abaixo vem do `aria-busy` numa `sort-list` (sort.css): o mesmo estado para o olho e para o leitor de tela.
+    expect(list).toHaveClass("sort-list");
     expect(itemsOf(region)[0]).toHaveTextContent("REC0");
     expect(sortStatus(region)).toHaveTextContent("");
     expect(stored("renda.lancados")).toBeNull();

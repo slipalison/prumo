@@ -956,16 +956,6 @@
   font-size: var(--text-sm);
 }
 
-/* A ordem nova a caminho do servidor: a lista de agora fica, um tom abaixo
-   (o mesmo da tabela que ordena no servidor, styles/sort.css). */
-.cash-detail__recent {
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-
-.cash-detail__recent.is-refreshing {
-  opacity: 0.6;
-}
-
 
 /* --- Objetivos no aporte --- */
 
