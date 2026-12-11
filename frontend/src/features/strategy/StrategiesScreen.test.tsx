@@ -370,6 +370,58 @@ describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-
   });
 });
 
+describe("Planejar › Estratégias › De onde vem o rendimento: ordenar (inventário 45)", () => {
+  const symbolsOf = (table: HTMLElement) => [...table.querySelectorAll("tbody:not(.yield-table__group) .yield-table__symbol")].map((cell) => cell.textContent ?? "");
+  const tableAndPanel = async () => {
+    const table = await screen.findByRole("table", { name: /^De onde vem o rendimento de cada ativo/ });
+    return { table, panel: within(table.closest(".panel") as HTMLElement) };
+  };
+
+  it("abre por classe; qualquer coluna de dado ordena, e a diferença entre as bases é campo do Ordenar por, sem o seletor antigo", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const { table, panel } = await tableAndPanel();
+    expect(panel.queryByRole("button", { name: "Pela diferença entre as bases" })).toBeNull();
+    const pick = panel.getByRole("combobox", { name: "Ordenar por" });
+    expect(pick).toHaveDisplayValue("Classe (padrão)");
+    const options = within(pick).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(expect.arrayContaining(["Rendimento, média", "Rendimento, 12 meses", "Diferença entre as bases", "12 meses", "49–60"]));
+    expect(options.some((o) => o?.includes("R$"))).toBe(false);
+
+    await user.click(within(table).getByRole("button", { name: "Ativo" }));
+    const symbols = symbolsOf(table);
+    expect(symbols).toEqual([...symbols].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })));
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.rendimento")).toBe('{"by":"symbol","dir":"asc"}');
+
+    await user.selectOptions(pick, "Diferença entre as bases");
+    expect(panel.getByRole("button", { name: /^Sentido: Maior primeiro/ })).toBeInTheDocument();
+    expect(table).toHaveAccessibleName(/Ordenada por Diferença entre as bases, maior primeiro\./);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.rendimento")).toBe('{"by":"base_gap","dir":"desc"}');
+  });
+
+  it("a escolha antiga \"Pela diferença entre as bases\" abre como a ordem nova, e a chave antiga sai", async () => {
+    window.localStorage.setItem("prumo.view.estrategias.rendimento", "gap");
+    await openStrategies([income()], [exampleModel()]);
+    const { panel } = await tableAndPanel();
+    expect(panel.getByRole("combobox", { name: "Ordenar por" })).toHaveDisplayValue("Diferença entre as bases");
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.rendimento")).toBe('{"by":"base_gap","dir":"desc"}');
+    expect(window.localStorage.getItem("prumo.view.estrategias.rendimento")).toBeNull();
+  });
+
+  it("o grupo dos que não pagam continua no fim, com a mesma ordem dentro dele", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const { table } = await tableAndPanel();
+    await user.click(within(table).getByRole("button", { name: "Ativo" }));
+    await user.click(within(table).getByRole("button", { name: "Ativo" }));
+    const group = within(table).getByRole("rowheader", { name: /^Não paga proventos/ });
+    await user.click(within(group).getByRole("button", { name: "ver" }));
+    const bodies = table.querySelectorAll("tbody");
+    expect(bodies[bodies.length - 1]).toHaveClass("yield-table__group");
+    expect(within(bodies[bodies.length - 1] as HTMLElement).getByRole("rowheader", { name: /^XPTO3/ })).toBeInTheDocument();
+    const symbols = symbolsOf(table);
+    expect(symbols).toEqual([...symbols].sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true })));
+  });
+});
+
 describe("Planejar › Estratégias › renda só com quem paga (decisão do dono 3)", () => {
   it("quem não paga sai dos caminhos: o aviso diz, e De onde vem o rendimento agrupa com nome, contagem e ver", async () => {
     const { user } = await openStrategies([income()], [exampleModel()]);
