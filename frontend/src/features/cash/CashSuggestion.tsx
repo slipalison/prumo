@@ -8,6 +8,7 @@ import { SortBar } from "../../components/SortBar";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
+import { useOpaqueKeys } from "../../lib/rowKeys";
 import { isoDay } from "../../lib/dates";
 import { orderKey, orderParams } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
@@ -89,18 +90,11 @@ const KIND_LABEL: Record<CashMovement["kind"], string> = {
 };
 
 /**
- * Os movimentos com a chave do React: o conteúdo do movimento e, se dois saírem
- * iguais (mesmo dia, tipo, ativo e valor), a ordem entre os iguais.
+ * O que distingue um movimento de outro (o servidor não manda id): dia, tipo,
+ * ativo e valor. Fica na memória: a chave que vai ao DOM é opaca
+ * (`useOpaqueKeys`), porque o olho fechado não esconde atributo.
  */
-function keyedMovements(movements: CashMovement[]): { key: string; movement: CashMovement }[] {
-  const seen = new Map<string, number>();
-  return movements.map((movement) => {
-    const signature = `${movement.date}-${movement.kind}-${movement.label}-${movement.amount}`;
-    const repeat = seen.get(signature) ?? 0;
-    seen.set(signature, repeat + 1);
-    return { key: repeat === 0 ? signature : `${signature}#${repeat}`, movement };
-  });
-}
+const movementSignature = (movement: CashMovement) => `${movement.date}|${movement.kind}|${movement.label}|${movement.amount}`;
 
 /** De onde o saldo veio: proventos, vendas e o que os aportes já usaram; embaixo, os movimentos. */
 function CashDetail({ cash, open }: Readonly<{ cash: Cash; open: boolean }>) {
@@ -157,7 +151,8 @@ function CashMovements({ base, open }: Readonly<{ base: CashMovement[]; open: bo
   const sort = withCount(requested, base.length);
   const refreshing = requested.pending;
   const list = useRef<HTMLUListElement>(null);
-  const keyed = keyedMovements(movements ?? []);
+  const keys = useOpaqueKeys(movements ?? [], movementSignature);
+  const keyed = (movements ?? []).map((movement, index) => ({ key: keys[index] ?? "", movement }));
   useReorderGlide(list, sort.enabled ? CASH_SORT.id : "", `${orderKey(sort.displayed)}#${keyed.map((one) => one.key).join(",")}`);
 
   if (!movements) {
