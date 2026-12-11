@@ -187,23 +187,52 @@ describe("Planejar › Estratégias", () => {
     const strip = await screen.findByRole("table", { name: /^Valor e Tempo de cada caminho/ });
     const names = (table: HTMLElement) => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector(".paths-table__title, .vt-row__title")?.textContent);
     const before = names(board);
+    // O "Ordenar por" dos caminhos (a página tem outros, um por tabela).
+    const panel = board.closest<HTMLElement>(".panel");
+    if (!panel) throw new Error("o quadro saiu do painel");
     expect(names(strip)).toEqual(before);
     // Pelo Ordenar por: o Caminho, de A a Z, vale para as duas tabelas.
-    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "Caminho");
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Caminho");
     const sorted = [...before].sort((a, b) => (a ?? "").localeCompare(b ?? "", "pt-BR"));
     expect(names(board)).toEqual(sorted);
     expect(names(strip)).toEqual(sorted);
-    expect(screen.getByRole("button", { name: "Sentido: De A a Z" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Sentido: De A a Z" })).toBeInTheDocument();
     expect(within(strip).getByRole("columnheader", { name: /^Caminho/ })).toHaveAttribute("aria-sort", "ascending");
     // Os pequenos múltiplos seguem a mesma ordem; no Mês a mês, "Hoje" fica fixo no começo.
     const multiples = [...document.querySelectorAll(".goal-multiple__title")].map((title) => title.firstChild?.textContent);
     expect(multiples).toEqual(sorted);
     const strips = [...document.querySelectorAll(".months-strip__title")].map((title) => title.textContent ?? "");
     if (strips.length > 0) expect(strips[0]).toMatch(/^Hoje: /);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "Padrão: na ordem fixa dos caminhos");
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Padrão: na ordem fixa dos caminhos");
     expect(names(board)).toEqual(before);
-    expect(screen.queryByRole("button", { name: /^Sentido:/ })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /^Sentido:/ })).not.toBeInTheDocument();
     expect(window.localStorage.getItem("prumo.sort.v1.estrategias.caminhos")).toBeNull();
+  });
+
+  it("E se as premissas forem outras: da menor taxa para a maior; o capital ordena, e as linhas com nome vão junto", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const table = await screen.findByRole("table", { name: /^E se o rendimento for outro/ });
+    const rates = () =>
+      within(table)
+        .getAllByRole("rowheader")
+        .map((cell) => Number((cell.textContent ?? "").split("%")[0]?.replace(",", ".")));
+    expect(table).toHaveAccessibleName(/Ordenada por Rendimento do dinheiro novo, menor primeiro\. Os cabeçalhos com botão ordenam\.$/);
+    expect(rates()).toEqual([...rates()].sort((a, b) => a - b));
+    const named = table.querySelectorAll(".sensitivity-table__name").length;
+    expect(named).toBeGreaterThan(0);
+
+    const capital = within(table).getByRole("button", { name: "Capital à vista para a meta" });
+    await user.click(capital);
+    await user.click(capital);
+    // Menos capital pede quem rende mais: do menor capital para o maior é a taxa ao contrário.
+    expect(rates()).toEqual([...rates()].sort((a, b) => b - a));
+    expect(table.querySelectorAll(".sensitivity-table__name")).toHaveLength(named);
+    expect(within(table).getByRole("columnheader", { name: "Capital à vista para a meta" })).toHaveAttribute("aria-sort", "ascending");
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.e-se")).toBe('{"by":"capital","dir":"asc"}');
+    // Nenhuma opção do "Ordenar por" leva R$: a data entra pelo nome.
+    const select = table.closest(".data-table-block")?.querySelector("select");
+    expect([...(select?.options ?? [])].map((option) => option.textContent)).toContain("Chega com o aporte de hoje");
+    expect([...(select?.options ?? [])].some((option) => /R\$/.test(option.textContent ?? ""))).toBe(false);
   });
 
   it("sem prazo: o aporte por mês espera um mês no campo", async () => {

@@ -9,6 +9,8 @@ import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { formatMonth, objectiveName, shortDate } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { sortRows } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { DeadlineField } from "./DeadlineField";
 import {
   contributionTitle,
@@ -20,6 +22,7 @@ import {
   scenarioRows,
   sensitivityTitle,
 } from "./needStory";
+import { contributionSortSpec, rateSortSpec } from "./needSort";
 
 type NeedQuery = UseQueryResult<NeedResponse>;
 
@@ -145,6 +148,15 @@ export function WhatIfBlock({ objective, need }: Readonly<{ objective: Objective
 
 type TablesProps = { data: NeedResponse; income: boolean; perMonth: string; money: ReturnType<typeof useMoney> };
 
+/** A data com o aporte das premissas, no "Ordenar por": o nome da coluna sem o valor (nada do controle leva R$). */
+const etaField = (income: boolean) => (income ? "Previsão com o aporte de hoje" : "Chega com o aporte de hoje");
+
+/**
+ * As duas tabelas "e se" de um objetivo. Cada uma ordena por qualquer coluna,
+ * e a ordem vale em todas as faixas (o mesmo `id`): um "Ordenar por" por
+ * tabela, junto dela, porque as faixas são longas e o controle de uma ficaria
+ * longe das outras.
+ */
 function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) {
   const deadline = data.deadline && !data.deadline_passed ? formatMonth(data.deadline) : null;
   const { lever, rows } = data.sensitivity;
@@ -153,6 +165,10 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
 
   const rateColumns = rateColumnsOf({ rateLabel, income, deadline, contribution, money });
   const contributionColumns = contributionColumnsOf(money, income);
+  const rateSpec = rateSortSpec({ rate: rateLabel, capital: income, required: deadline ? `Aporte por mês para ${deadline}` : null, eta: etaField(income) });
+  const contributionSpec = contributionSortSpec(income ? "Previsão (base)" : "Chega em (base)");
+  const rateSort = useSort(rateSpec, { count: rows.length });
+  const contributionSort = useSort(contributionSpec, { count: data.months_by_contribution.length });
 
   return (
     <div className="objective-band__tables">
@@ -173,9 +189,10 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
         <DataTable
           caption={lever === "real_return" ? "Se a rentabilidade for outra" : "Se o rendimento for outro"}
           columns={rateColumns}
-          rows={rows}
+          rows={sortRows(rows, rateSpec, rateSort.state)}
           rowKey={(row) => String(row.rate_percent)}
           stack={income}
+          sorting={rateSort}
         />
       </Panel>
       <Panel
@@ -189,9 +206,10 @@ function WhatIfTables({ data, income, perMonth, money }: Readonly<TablesProps>) 
         <DataTable
           caption="Se o aporte for outro"
           columns={contributionColumns}
-          rows={data.months_by_contribution}
+          rows={sortRows(data.months_by_contribution, contributionSpec, contributionSort.state)}
           rowKey={(row) => String(row.factor)}
           stack={false}
+          sorting={contributionSort}
         />
       </Panel>
     </div>
@@ -212,6 +230,7 @@ function rateColumnsOf({ rateLabel, income, deadline, contribution, money }: Rat
   const columns: DataColumn<SensitivityRow>[] = [
     {
       key: "rate",
+      sortBy: "rate",
       label: rateLabel,
       rowHeader: true,
       cell: (row) => (row.premise ? <strong>{rateText(row.rate_percent)} (sua premissa)</strong> : rateText(row.rate_percent)),
@@ -220,6 +239,7 @@ function rateColumnsOf({ rateLabel, income, deadline, contribution, money }: Rat
   if (income) {
     columns.push({
       key: "capital",
+      sortBy: "capital",
       label: "Capital à vista para a meta",
       align: "end",
       cell: (row) => <Bold on={row.premise}>{row.capital === null ? "sem conta" : money.brl(row.capital)}</Bold>,
@@ -228,6 +248,7 @@ function rateColumnsOf({ rateLabel, income, deadline, contribution, money }: Rat
   if (deadline) {
     columns.push({
       key: "required",
+      sortBy: "required",
       label: `Aporte por mês para ${deadline}`,
       align: "end",
       cell: (row) => <Bold on={row.premise}>{row.required_contribution ? requiredValue(row.required_contribution, money) : "sem conta"}</Bold>,
@@ -235,6 +256,7 @@ function rateColumnsOf({ rateLabel, income, deadline, contribution, money }: Rat
   }
   columns.push({
     key: "eta",
+    sortBy: "eta",
     // Na renda, a data é previsão: a coluna diz (revisão do designer, C1).
     label: income ? "Previsão com o aporte de hoje" : `Chega com ${contribution} por mês`,
     align: "end",
@@ -248,6 +270,7 @@ function contributionColumnsOf(money: TablesProps["money"], income: boolean): Da
   return [
     {
       key: "amount",
+      sortBy: "amount",
       label: "Aporte por mês",
       rowHeader: true,
       cell: (row) => {
@@ -255,7 +278,7 @@ function contributionColumnsOf(money: TablesProps["money"], income: boolean): Da
         return row.factor === 1 ? <strong>{text}</strong> : text;
       },
     },
-    { key: "eta", label: income ? "Previsão (base)" : "Chega em (base)", align: "end", cell: (row) => <Bold on={row.factor === 1}>{shortDate(row.eta)}</Bold> },
+    { key: "eta", sortBy: "eta", label: income ? "Previsão (base)" : "Chega em (base)", align: "end", cell: (row) => <Bold on={row.factor === 1}>{shortDate(row.eta)}</Bold> },
   ];
 }
 

@@ -6,6 +6,8 @@ import { CountUp } from "../../components/CountUp";
 import { Term } from "../../components/Term";
 import { futureValue, monthsToTarget, yearByYear, type YearRow } from "../../lib/calculators";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortSpec } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { compoundTitle } from "./calculatorsStory";
 import { DecimalField } from "./Fields";
 import { SplitMeter } from "./ResultMeter";
@@ -20,6 +22,21 @@ function shownYears(rows: YearRow[]): YearRow[] {
   if (rows.length <= 15) return rows;
   return rows.filter((row) => row.year % 5 === 0 || row.year === rows.length);
 }
+
+/**
+ * A ordem da tabela ano a ano (`calc.juros-compostos`): do primeiro ano ao
+ * último, como a conta corre; qualquer coluna ordena o que a tabela mostra.
+ */
+const YEARS_SORT: SortSpec<YearRow> = {
+  id: "calc.juros-compostos",
+  defaultIs: { by: "year", dir: "asc" },
+  fields: [
+    { key: "year", label: "Ano", kind: "ordinal", value: (row) => row.year, phrases: ["Do primeiro ano ao último", "Do último ano ao primeiro"] },
+    { key: "invested", label: "Você pôs", kind: "number", value: (row) => row.invested },
+    { key: "interest", label: "Juros", kind: "number", value: (row) => row.interest },
+    { key: "balance", label: "Saldo", kind: "number", value: (row) => row.balance },
+  ],
+};
 
 /**
  * Juros compostos: quanto tempo até um valor, ou quanto vira em N anos, com
@@ -39,14 +56,17 @@ export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) 
   const horizon = Math.min(Math.max(Math.round(years), 1), MAX_YEARS);
   const months = target > 0 ? monthsToTarget(input, target) : null;
   const balance = futureValue(input, horizon * 12);
-  const rows = yearByYear(input, horizon);
+  // A ordem vale sobre os anos que a tabela mostra (de 5 em 5 depois de 15). As
+  // premissas mudam todos os números de uma vez: a ordem acompanha (não é dado ao vivo).
+  const shown = shownYears(yearByYear(input, horizon));
+  const sort = useSort(YEARS_SORT, { count: shown.length });
   const invested = initial + monthly * horizon * 12;
 
   const columns: DataColumn<YearRow>[] = [
-    { key: "year", label: "Ano", rowHeader: true, cell: (row) => `${row.year}º ano` },
-    { key: "invested", label: "Você pôs", align: "end", cell: (row) => money.brl(row.invested) },
-    { key: "interest", label: "Juros", align: "end", cell: (row) => money.brl(row.interest) },
-    { key: "balance", label: "Saldo", align: "end", cell: (row) => money.brl(row.balance) },
+    { key: "year", sortBy: "year", label: "Ano", rowHeader: true, cell: (row) => `${row.year}º ano` },
+    { key: "invested", sortBy: "invested", label: "Você pôs", align: "end", cell: (row) => money.brl(row.invested) },
+    { key: "interest", sortBy: "interest", label: "Juros", align: "end", cell: (row) => money.brl(row.interest) },
+    { key: "balance", sortBy: "balance", label: "Saldo", align: "end", cell: (row) => money.brl(row.balance) },
   ];
 
   return (
@@ -71,7 +91,13 @@ export function CompoundCalculator({ prefill }: Readonly<{ prefill: Prefill }>) 
           ]}
         />
         <SplitMeter put={invested} total={balance} />
-        <DataTable caption="O saldo ano a ano" columns={columns} rows={shownYears(rows)} rowKey={(row) => String(row.year)} />
+        <DataTable
+          caption="O saldo ano a ano"
+          columns={columns}
+          rows={sortRows(shown, YEARS_SORT, sort.state)}
+          rowKey={(row) => String(row.year)}
+          sorting={sort}
+        />
       </Panel>
       <Panel title="Premissas" subtitle="Troque à vontade; o resultado acompanha" compact>
         <div className="calc-form">

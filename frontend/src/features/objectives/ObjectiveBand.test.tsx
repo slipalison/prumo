@@ -84,7 +84,7 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     expect(
       within(whatIf).getByRole("heading", { level: 4, name: "Entre 0% e 8% ao ano acima da inflação, a meta chega entre abr/2037 e jan/2053." }),
     ).toBeInTheDocument();
-    const rates = within(whatIf).getByRole("table", { name: "Se a rentabilidade for outra" });
+    const rates = within(whatIf).getByRole("table", { name: /^Se a rentabilidade for outra/ });
     expect(within(rates).getByRole("columnheader", { name: "Aporte por mês para dez/2032" })).toBeInTheDocument();
     expect(within(rates).getByRole("columnheader", { name: /Chega com R\$\s2\.400,00 por mês/ })).toBeInTheDocument();
     const premise = within(rates).getByRole("rowheader", { name: "5,10% (sua premissa)" });
@@ -93,7 +93,7 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     expect(
       within(whatIf).getByRole("heading", { level: 4, name: "Com o dobro do aporte de hoje, a meta chega em ago/2035, 4 anos e 4 meses antes." }),
     ).toBeInTheDocument();
-    const amounts = within(whatIf).getByRole("table", { name: "Se o aporte for outro" });
+    const amounts = within(whatIf).getByRole("table", { name: /^Se o aporte for outro/ });
     expect(within(amounts).getByRole("rowheader", { name: /R\$\s2\.400,00 \(o de hoje\)/ }).querySelector("strong")).not.toBeNull();
     expect(amounts).toHaveTextContent(/R\$\s4\.800,00 \(o dobro\)ago\/2035/);
 
@@ -150,7 +150,7 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     const deadline = within(band).getByRole("region", { name: "Para chegar no prazo" });
     expect(await within(deadline).findByText(/^Sem prazo escolhido\. Escolha um mês no campo acima/)).toBeInTheDocument();
     expect(within(deadline).queryByText("guardado")).not.toBeInTheDocument();
-    const rates = await within(band).findByRole("table", { name: "Se a rentabilidade for outra" });
+    const rates = await within(band).findByRole("table", { name: /^Se a rentabilidade for outra/ });
     expect(within(rates).queryByRole("columnheader", { name: /Aporte por mês para/ })).not.toBeInTheDocument();
     expect(within(band).queryByTestId("projection-deadline")).not.toBeInTheDocument();
     expect(within(band).queryByLabelText("Quanto falta em outras bases: Patrimônio total")).not.toBeInTheDocument();
@@ -237,7 +237,7 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
         })),
       },
     }));
-    const rates = await within(band).findByRole("table", { name: "Se o rendimento for outro" });
+    const rates = await within(band).findByRole("table", { name: /^Se o rendimento for outro/ });
     expect(within(rates).getByRole("columnheader", { name: "Capital à vista para a meta" })).toBeInTheDocument();
     // Na renda, a data é previsão: a coluna diz (revisão do designer, C1).
     expect(within(rates).getByRole("columnheader", { name: "Previsão com o aporte de hoje" })).toBeInTheDocument();
@@ -247,6 +247,72 @@ describe("Objetivos: quanto falta e o aporte para o prazo", () => {
     ).toBeInTheDocument();
     expect(await within(band).findByRole("heading", { level: 4, name: /^Para chegar em dez\/2030, a conta pede/ })).toBeInTheDocument();
     expect(within(band).getByLabelText(/^Aporte por mês para o prazo/)).toHaveTextContent("Otimista (proventos crescendo 2,00% ao ano)");
+  });
+});
+
+/** As linhas de uma tabela, pelo nome da linha (o `<th scope="row">`). */
+const rowNames = (table: HTMLElement) => within(table).getAllByRole("rowheader").map((cell) => (cell.textContent ?? "").replaceAll("\u00a0", " "));
+
+describe("Objetivos: ordenar as tabelas \"e se\"", () => {
+  it("se a taxa for outra: da menor taxa para a maior; a data ordena da mais cedo e a premissa vai junto", async () => {
+    const { user, band } = await openBand([timed()]);
+    const rates = await within(band).findByRole("table", { name: /^Se a rentabilidade for outra/ });
+    expect(rates).toHaveAccessibleName(/Ordenada por Rentabilidade real ao ano, menor primeiro\. Os cabeçalhos com botão ordenam\.$/);
+    expect(within(rates).getByRole("columnheader", { name: "Rentabilidade real ao ano" })).toHaveAttribute("aria-sort", "ascending");
+    expect(rowNames(rates)).toEqual(["0%", "2%", "4%", "5,10% (sua premissa)", "6%", "8%"]);
+    // Nenhuma opção leva o aporte em reais: a coluna da data entra pelo nome.
+    const whatIf = within(band).getByRole("region", { name: "E se as premissas forem outras?" });
+    const select = within(whatIf).getAllByRole("combobox", { name: "Ordenar por" })[0] as HTMLSelectElement;
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      "Rentabilidade real ao ano (padrão)",
+      "Aporte por mês para dez/2032",
+      "Chega com o aporte de hoje",
+    ]);
+
+    await user.click(within(rates).getByRole("button", { name: /^Chega com R\$\s2\.400,00 por mês$/ }));
+    expect(within(rates).getByRole("columnheader", { name: /^Chega com/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(rowNames(rates)).toEqual(["8%", "6%", "5,10% (sua premissa)", "4%", "2%", "0%"]);
+    expect(within(whatIf).getByRole("button", { name: "Sentido: Mais cedo primeiro" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.objetivos.e-se-taxa")).toBe('{"by":"eta","dir":"asc"}');
+
+    await user.click(within(rates).getByRole("button", { name: "Aporte por mês para dez/2032" }));
+    expect(rowNames(rates)).toEqual(["0%", "2%", "4%", "5,10% (sua premissa)", "6%", "8%"]);
+    expect(within(rates).getByRole("columnheader", { name: "Aporte por mês para dez/2032" })).toHaveAttribute("aria-sort", "descending");
+  });
+
+  it("se o aporte for outro: do menor aporte para o maior; a data inverte, e o aporte de hoje vai junto", async () => {
+    const { user, band } = await openBand([timed()]);
+    const amounts = await within(band).findByRole("table", { name: /^Se o aporte for outro/ });
+    const names = () => rowNames(amounts).map((name) => name.replace(/^R\$\s?[\d.,]+ /, ""));
+    expect(names()).toEqual(["(metade)", "(o de hoje)", "(1,5 vez)", "(o dobro)"]);
+    await user.click(within(amounts).getByRole("button", { name: "Chega em (base)" }));
+    expect(names()).toEqual(["(o dobro)", "(1,5 vez)", "(o de hoje)", "(metade)"]);
+    await user.click(within(amounts).getByRole("button", { name: "Chega em (base)" }));
+    expect(names()).toEqual(["(metade)", "(o de hoje)", "(1,5 vez)", "(o dobro)"]);
+    expect(within(amounts).getByRole("columnheader", { name: "Chega em (base)" })).toHaveAttribute("aria-sort", "descending");
+    expect(window.localStorage.getItem("prumo.sort.v1.objetivos.e-se-aporte")).toBe('{"by":"eta","dir":"desc"}');
+  });
+
+  it("as faixas dividem a ordem: ordenar numa reordena a outra; a coluna que falta numa abre no padrão sem perder a escolha", async () => {
+    const classGoal = sampleObjective({ id: "o-2", kind: "class_value", asset_class: "br_stocks", target: 300_000 });
+    const fake = fakeObjectives([timed(), classGoal]);
+    server.use(...fake.handlers);
+    const { user } = renderApp("planejar/objetivos");
+    const first = await screen.findByRole("article", { name: "Patrimônio total" });
+    const second = await screen.findByRole("article", { name: "Valor em Ações Nacionais" });
+    const firstRates = await within(first).findByRole("table", { name: /^Se a rentabilidade for outra/ });
+    const secondRates = await within(second).findByRole("table", { name: /^Se a rentabilidade for outra/ });
+
+    await user.click(within(firstRates).getByRole("button", { name: /^Chega com/ }));
+    expect(rowNames(secondRates)[0]).toBe("8%");
+    expect(within(secondRates).getByRole("columnheader", { name: /^Chega com/ })).toHaveAttribute("aria-sort", "ascending");
+
+    // Só a faixa com prazo tem "Aporte por mês para…": na outra, a tabela abre no padrão e a escolha fica guardada.
+    await user.click(within(firstRates).getByRole("button", { name: "Aporte por mês para dez/2032" }));
+    expect(within(secondRates).getByRole("columnheader", { name: "Rentabilidade real ao ano" })).toHaveAttribute("aria-sort", "ascending");
+    expect(window.localStorage.getItem("prumo.sort.v1.objetivos.e-se-taxa")).toBe('{"by":"required","dir":"desc"}');
+    // O anúncio sai uma vez, na faixa onde a pessoa ordenou.
+    expect(screen.getAllByText("Ordenado por Aporte por mês para dez/2032, maior primeiro.")).toHaveLength(1);
   });
 });
 
