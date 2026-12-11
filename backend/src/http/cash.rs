@@ -127,6 +127,12 @@ fn sorted_movements(
 }
 
 impl CashDto {
+    /// O caixa como `GET /cash` sem `sort`: `recent` do mais novo, cortado em
+    /// [`RECENT_SHOWN`] (o assistente lê o mesmo, `get_cash`).
+    pub(crate) fn newest_first(report: CashReport) -> Self {
+        Self::of(report, None)
+    }
+
     /// O caixa, com `recent` na ordem pedida e cortado em [`RECENT_SHOWN`].
     /// Saldo, fontes, `used` e `adjustment` não dependem da ordem.
     fn of(report: CashReport, order: Option<Order<CashSort>>) -> Self {

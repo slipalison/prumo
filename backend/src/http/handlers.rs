@@ -12,8 +12,8 @@ use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use super::dto::{
-    AssetDto, ContributionDto, ContributionRequest, CreateAssetRequest, GoalsRequest,
-    GoalsResponse, InfoResponse, MeResponse, PlanRequest, PortfolioDto, QuestionDto,
+    AssetDto, ContributionDto, ContributionItemRequest, ContributionRequest, CreateAssetRequest,
+    GoalsRequest, GoalsResponse, InfoResponse, MeResponse, PlanRequest, PortfolioDto, QuestionDto,
     QuestionPatchRequest, QuestionRequest, RefreshDto, ScopeDto, SymbolDto, SymbolQuery,
     UpdateAssetRequest,
 };
@@ -37,7 +37,9 @@ use crate::quotes::QuoteProvider;
 use crate::service::{self, QuoteService};
 use crate::store::answers::EventMeta;
 use crate::store::assistant_changes::NewChange;
-use crate::store::{AssetPatch, NewAsset, NewContributionItem, OpeningCost, Store, StoreError};
+use crate::store::{
+    AssetPatch, ContributionAlong, NewAsset, NewContributionItem, OpeningCost, Store, StoreError,
+};
 
 /// Teto de valores aceitos (10^15), para número absurdo não virar overflow de `numeric`.
 fn max_money() -> Decimal {
@@ -180,14 +182,14 @@ pub async fn portfolio(
     Ok(Json(PortfolioDto::new(described, &view, &ceilings)))
 }
 
-pub async fn set_goals(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    WritablePortfolio(portfolio): WritablePortfolio,
-    ApiJson(body): ApiJson<GoalsRequest>,
-) -> ApiResult<Json<GoalsResponse>> {
+/// As metas por classe como a tela as manda: cada uma de 0 a 100, com até
+/// duas casas, somando 100. A classe que falta fica com zero. A mesma regra
+/// da tela e do assistente (`set_class_targets`).
+pub(crate) fn goal_targets(
+    raw: impl IntoIterator<Item = (AssetClass, serde_json::Value)>,
+) -> ApiResult<Targets> {
     let mut targets = Targets::default();
-    for (class, raw) in body.targets {
+    for (class, raw) in raw {
         let percent = match raw {
             serde_json::Value::Number(n) => n.to_string().parse::<Decimal>().ok(),
             _ => None,
@@ -209,9 +211,19 @@ pub async fn set_goals(
             sum.normalize()
         )));
     }
+    Ok(targets)
+}
+
+pub async fn set_goals(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiJson(body): ApiJson<GoalsRequest>,
+) -> ApiResult<Json<GoalsResponse>> {
+    let targets = goal_targets(body.targets)?;
     state
         .store
-        .set_goals(user.id, portfolio, targets, today())
+        .set_goals(user.id, portfolio, targets, today(), None)
         .await?;
     let response = AssetClass::ALL
         .into_iter()
@@ -691,25 +703,28 @@ pub async fn plan(
     ))
 }
 
-pub async fn record_contribution(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    WritablePortfolio(portfolio): WritablePortfolio,
-    ApiJson(body): ApiJson<ContributionRequest>,
-) -> ApiResult<impl IntoResponse> {
-    let amount = non_negative("O valor do aporte", body.amount)?;
+/// O aporte registrado como a tela o manda, conferido: o valor, o caixa
+/// usado (em centavos) e os itens (pelo menos um, cada ativo uma vez,
+/// quantidade e preço positivos). A mesma regra da tela e do assistente
+/// (`register_contribution`).
+pub(crate) fn contribution_parts(
+    amount: Decimal,
+    cash_used: Option<Decimal>,
+    raw: &[ContributionItemRequest],
+) -> ApiResult<(Decimal, Decimal, Vec<NewContributionItem>)> {
+    let amount = non_negative("O valor do aporte", amount)?;
     let cash_used = round_cents(non_negative(
         "O caixa usado",
-        body.cash_used.unwrap_or(Decimal::ZERO),
+        cash_used.unwrap_or(Decimal::ZERO),
     )?);
-    if body.items.is_empty() {
+    if raw.is_empty() {
         return Err(ApiError::validation(
             "O aporte precisa de pelo menos um item.",
         ));
     }
     let mut seen: HashMap<Uuid, ()> = HashMap::new();
-    let mut items = Vec::with_capacity(body.items.len());
-    for item in body.items {
+    let mut items = Vec::with_capacity(raw.len());
+    for item in raw {
         if seen.insert(item.asset_id, ()).is_some() {
             return Err(ApiError::validation(
                 "Cada ativo aparece uma vez no aporte.",
@@ -721,6 +736,16 @@ pub async fn record_contribution(
             unit_price: positive("O preco", item.unit_price)?,
         });
     }
+    Ok((amount, cash_used, items))
+}
+
+pub async fn record_contribution(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiJson(body): ApiJson<ContributionRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let (amount, cash_used, items) = contribution_parts(body.amount, body.cash_used, &body.items)?;
     // A estratégia: o antes e o depois saem da carteira de antes e do que de
     // fato foi comprado, nunca de número do cliente.
     let record = match body.strategy {
@@ -750,7 +775,10 @@ pub async fn record_contribution(
             amount,
             cash_used,
             &items,
-            record.as_ref(),
+            ContributionAlong {
+                strategy: record.as_ref(),
+                change: None,
+            },
         )
         .await?;
     Ok((

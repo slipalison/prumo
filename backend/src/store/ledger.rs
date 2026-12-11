@@ -26,7 +26,9 @@ use sqlx::{FromRow, Postgres, Transaction as DbTransaction};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use super::assistant_changes::{record_change, NewChange};
+use super::assistant_changes::{
+    record_change, rows_before, transaction_value, BookUndo, NewChange,
+};
 use super::{decode_error, Asset, AssetRow, NewAsset, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::assistant_changes::added_value;
@@ -505,6 +507,49 @@ async fn rebuild_one(
     Ok(position)
 }
 
+/// Um lançamento, lido na transação de quem escreve.
+async fn transaction_in(
+    tx: &mut DbTransaction<'_, Postgres>,
+    portfolio: PortfolioId,
+    id: Uuid,
+) -> Result<Option<Transaction>, StoreError> {
+    let row: Option<TransactionRow> = sqlx::query_as(concat!(
+        "select ",
+        transaction_columns!(),
+        " from transactions where portfolio_id = $1 and id = $2"
+    ))
+    .bind(portfolio.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(Transaction::try_from).transpose()?)
+}
+
+/// A ação do assistente num lançamento do ativo, completa com o que a escrita
+/// gravou: o ativo (se ainda existe; sem ele, o símbolo da foto do
+/// lançamento), a carteira, o antes, o depois e o livro do desfazer.
+pub(crate) fn book_change<'a>(
+    change: &NewChange<'a>,
+    portfolio: PortfolioId,
+    asset: Option<&'a Asset>,
+    shown: &'a Transaction,
+    values: (Option<serde_json::Value>, Option<serde_json::Value>),
+    book: BookUndo,
+) -> NewChange<'a> {
+    let (before, after) = values;
+    NewChange {
+        market: asset.map(Asset::market),
+        symbol: asset.map_or(shown.symbol.as_deref(), |a| a.symbol.as_deref()),
+        asset_class: Some(shown.asset_class),
+        portfolio: Some(portfolio),
+        asset_id: asset.map(|a| a.id),
+        before,
+        after,
+        book: Some(book),
+        ..change.clone()
+    }
+}
+
 /// Data no futuro não é negócio que aconteceu.
 async fn check_date(tx: &mut DbTransaction<'_, Postgres>, date: Date) -> Result<(), StoreError> {
     if date > today(tx).await? {
@@ -618,12 +663,14 @@ impl Store {
     }
 
     /// Grava um lançamento e refaz a posição. `NotFound` se o ativo não é da
-    /// carteira; [`StoreError::Ledger`] se o livro não fecha.
+    /// carteira; [`StoreError::Ledger`] se o livro não fecha. Com `change` (o
+    /// assistente), a ação entra no histórico na mesma transação.
     pub async fn insert_transaction(
         &self,
         user: Uuid,
         portfolio: PortfolioId,
         new: &NewTransaction,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Transaction, StoreError> {
         let mut tx = self.pool.begin().await?;
         let asset = lock_asset(&mut tx, portfolio, new.asset_id)
@@ -632,6 +679,16 @@ impl Store {
         check_date(&mut tx, new.fields.trade_date).await?;
         let stored = insert_row(&mut tx, user, portfolio, &asset, new).await?;
         rebuild(&mut tx, asset.id).await?;
+        if let Some(change) = change {
+            let book = BookUndo {
+                ids: vec![stored.id],
+                rows_before: "[]".to_owned(),
+                ..BookUndo::default()
+            };
+            let values = (None, Some(transaction_value(&stored)));
+            let change = book_change(change, portfolio, Some(&asset), &stored, values, book);
+            record_change(&mut tx, &change).await?;
+        }
         tx.commit().await?;
         Ok(stored)
     }
@@ -639,11 +696,15 @@ impl Store {
     /// Troca os campos de um lançamento e refaz a posição desde o começo:
     /// mexer num lançamento antigo muda tudo o que vem depois dele. A perna de
     /// uma transferência não passa por aqui ([`Store::update_transfer`]).
+    ///
+    /// Com `change` (o assistente), a edição que mudou alguma coisa entra no
+    /// histórico na mesma transação, com a linha inteira de antes.
     pub async fn update_transaction(
         &self,
         portfolio: PortfolioId,
         id: Uuid,
         fields: &TransactionFields,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Option<Transaction>, StoreError> {
         let mut tx = self.pool.begin().await?;
         let owner: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
@@ -664,10 +725,14 @@ impl Store {
         })?;
         // Trava o ativo antes de tocar no lançamento: duas edições do mesmo
         // ativo entram uma de cada vez.
-        lock_asset(&mut tx, portfolio, asset_id)
+        let asset = lock_asset(&mut tx, portfolio, asset_id)
             .await?
             .ok_or(StoreError::NotFound)?;
         check_date(&mut tx, fields.trade_date).await?;
+        let before = transaction_in(&mut tx, portfolio, id)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        let rows = rows_before(&mut tx, &[id]).await?;
         let row: TransactionRow = sqlx::query_as(concat!(
             "update transactions set
                 kind = $3, trade_date = $4, quantity = $5, unit_price = $6, fees = $7,
@@ -688,44 +753,84 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         rebuild(&mut tx, asset_id).await?;
+        let stored = Transaction::try_from(row)?;
+        if let Some(change) = change.filter(|_| before.fields != stored.fields) {
+            let book = BookUndo {
+                ids: vec![id],
+                rows_before: rows,
+                ..BookUndo::default()
+            };
+            let values = (
+                Some(transaction_value(&before)),
+                Some(transaction_value(&stored)),
+            );
+            let change = book_change(change, portfolio, Some(&asset), &stored, values, book);
+            record_change(&mut tx, &change).await?;
+        }
         tx.commit().await?;
-        Ok(Some(Transaction::try_from(row)?))
+        Ok(Some(stored))
     }
 
     /// Apaga um lançamento e refaz a posição. Apagar a compra que sustenta
     /// uma venda posterior é recusado. Apagar uma perna de transferência apaga
-    /// as duas (e refaz os dois ativos).
+    /// as duas (e refaz os dois ativos). Com `change` (o assistente), entra no
+    /// histórico na mesma transação, com as linhas inteiras que o desfazer
+    /// recria.
     pub async fn delete_transaction(
         &self,
         portfolio: PortfolioId,
         id: Uuid,
+        change: Option<&NewChange<'_>>,
     ) -> Result<bool, StoreError> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-            "select asset_id, transfer_id from transactions where portfolio_id = $1 and id = $2",
-        )
-        .bind(portfolio.as_uuid())
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((asset_id, transfer_id)) = owner else {
+        let Some(current) = transaction_in(&mut tx, portfolio, id).await? else {
             return Ok(false);
         };
-        if let Some(transfer) = transfer_id {
+        let ids: Vec<Uuid> = match current.transfer_id {
+            Some(transfer) => {
+                // As duas pernas: os dois ativos travados na ordem de sempre,
+                // antes de ler o que o desfazer recria.
+                let legs: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+                    "select id, asset_id from transactions where transfer_id = $1 order by seq",
+                )
+                .bind(transfer)
+                .fetch_all(&mut *tx)
+                .await?;
+                let assets: Vec<Option<Uuid>> = legs.iter().map(|(_, asset)| *asset).collect();
+                transfers::lock_all(&mut tx, &assets).await?;
+                legs.into_iter().map(|(leg, _)| leg).collect()
+            }
+            None => vec![id],
+        };
+        let asset = match current.asset_id {
+            Some(asset_id) => lock_asset(&mut tx, portfolio, asset_id).await?,
+            None => None,
+        };
+        let rows = match change {
+            Some(_) => rows_before(&mut tx, &ids).await?,
+            None => String::new(),
+        };
+        if let Some(transfer) = current.transfer_id {
             delete_transfer(&mut tx, transfer).await?;
-            tx.commit().await?;
-            return Ok(true);
+        } else {
+            sqlx::query("delete from transactions where portfolio_id = $1 and id = $2")
+                .bind(portfolio.as_uuid())
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            if let Some(asset) = &asset {
+                rebuild(&mut tx, asset.id).await?;
+            }
         }
-        if let Some(asset_id) = asset_id {
-            lock_asset(&mut tx, portfolio, asset_id).await?;
-        }
-        sqlx::query("delete from transactions where portfolio_id = $1 and id = $2")
-            .bind(portfolio.as_uuid())
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        if let Some(asset_id) = asset_id {
-            rebuild(&mut tx, asset_id).await?;
+        if let Some(change) = change {
+            let book = BookUndo {
+                ids,
+                rows_before: rows,
+                ..BookUndo::default()
+            };
+            let values = (Some(transaction_value(&current)), None);
+            let change = book_change(change, portfolio, asset.as_ref(), &current, values, book);
+            record_change(&mut tx, &change).await?;
         }
         tx.commit().await?;
         Ok(true)

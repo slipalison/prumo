@@ -23,8 +23,8 @@ use crate::store::{Store, StoreError};
 /// nova, atrás de uma que se desfaça.
 const OPEN_LOOKED: i64 = 100;
 
-/// Uma ação nova do assistente da chamada, com id novo e sem carteira, ativo,
-/// antes nem depois (a escrita completa com o que gravou).
+/// Uma ação nova do assistente da chamada num ativo, com id novo e sem
+/// carteira, antes nem depois (a escrita completa com o que gravou).
 pub(super) fn new_change<'a>(
     ctx: &'a Ctx<'_>,
     action: ChangeAction,
@@ -32,31 +32,51 @@ pub(super) fn new_change<'a>(
     symbol: &'a str,
 ) -> NewChange<'a> {
     NewChange {
-        id: Uuid::new_v4(),
-        user: ctx.user,
-        client: ctx.client,
-        action,
-        market,
-        symbol,
-        asset_class: None,
-        portfolio: None,
-        asset_id: None,
-        before: None,
-        after: None,
-        ceiling: None,
-        at: ctx.now,
+        market: Some(market),
+        symbol: Some(symbol),
+        ..action_change(ctx, action)
     }
 }
 
+/// Uma ação nova do assistente da chamada, com id novo e nada mais: a escrita
+/// completa com o ativo, a carteira, o antes e o depois que gravou.
+pub(super) fn action_change<'a>(ctx: &'a Ctx<'_>, action: ChangeAction) -> NewChange<'a> {
+    NewChange::new(ctx.user, ctx.client, action, ctx.now)
+}
+
 /// A frase de um motivo de não desfazer, para o assistente repassar.
-fn skip_sentence(skip: UndoSkip) -> &'static str {
+fn skip_sentence(action: ChangeAction, skip: UndoSkip) -> &'static str {
     match skip {
-        UndoSkip::Blocked(Blocked::HasRecords) => {
-            "o ativo já tem lançamento, aporte ou provento depois da adição"
-        }
+        UndoSkip::Blocked(Blocked::HasRecords) => match action {
+            ChangeAction::CreatePortfolio => {
+                "a carteira já tem ativo, lançamento, meta ou outro registro"
+            }
+            action if action.writes_book() => {
+                "um lançamento depois deste depende dele (a posição ficaria negativa)"
+            }
+            _ => "o ativo já tem lançamento, aporte ou provento depois da adição",
+        },
         UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
         UndoSkip::Blocked(Blocked::Limit) => "voltar a seguir passaria do limite",
         UndoSkip::AlreadyUndone => "essa mudança já tinha sido desfeita",
+    }
+}
+
+/// O nome da carteira da ação: a de hoje ou, se ela saiu, a do depois.
+fn portfolio_name(change: &AssistantChange) -> Option<&str> {
+    change
+        .portfolio
+        .as_ref()
+        .map(|(_, name)| name.as_str())
+        .or_else(|| change.after.as_ref()?.get("name")?.as_str())
+}
+
+/// Do que a ação trata, para a frase: o ativo; sem ele, a carteira.
+fn subject(change: &AssistantChange) -> String {
+    match (change.symbol.as_deref(), portfolio_name(change)) {
+        (Some(symbol), _) => symbol.to_owned(),
+        (None, Some(name)) => format!("carteira {name}"),
+        (None, None) => "carteira".to_owned(),
     }
 }
 
@@ -97,17 +117,19 @@ pub async fn undo(
     let Some((change, skip)) = store.undo_assistant_change(user, id, origin, now).await? else {
         return Ok(None);
     };
-    if skip.is_none() && change.market() == Market::B3 {
-        match change.action {
+    if skip.is_none() {
+        match (change.action, change.market()) {
             // Voltou a seguir: cotação agora (o streamer refaz a assinatura);
             // falha não é erro.
-            ChangeAction::Unfollow => {
-                let _ = quotes.quote_now(Market::B3, &change.symbol).await;
+            (ChangeAction::Unfollow, Some(Market::B3)) => {
+                let _ = quotes.quote_now(Market::B3, change.symbol_text()).await;
             }
-            // Deixou de seguir, ou o ativo saiu: o streamer deixa de
-            // acompanhar o símbolo, se ninguém mais o tem.
-            ChangeAction::Follow | ChangeAction::AddAsset => quotes.live().resync(),
-            ChangeAction::SetCeiling => {}
+            // Deixou de seguir, ou o ativo saiu (a adição, ou o que a
+            // transferência criou no destino): o streamer deixa de acompanhar
+            // o símbolo, se ninguém mais o tem.
+            (ChangeAction::Follow | ChangeAction::AddAsset, Some(Market::B3))
+            | (ChangeAction::TransferPosition, _) => quotes.live().resync(),
+            _ => {}
         }
     }
     Ok(Some(UndoReport {
@@ -122,7 +144,8 @@ pub async fn undo(
 
 /// A frase de uma ação desfeita.
 fn undone_sentence(change: &AssistantChange) -> String {
-    let symbol = &change.symbol;
+    let symbol = change.symbol.as_deref().unwrap_or("o ativo");
+    let portfolio = portfolio_name(change).unwrap_or_default();
     match change.action {
         ChangeAction::Follow => format!("Desfeito: o Prumo deixou de seguir {symbol}."),
         ChangeAction::Unfollow => format!("Desfeito: o Prumo voltou a seguir {symbol}."),
@@ -132,6 +155,28 @@ fn undone_sentence(change: &AssistantChange) -> String {
         },
         ChangeAction::SetCeiling => {
             format!("Desfeito: o teto de {symbol} voltou ao que era antes.")
+        }
+        ChangeAction::CreatePortfolio => format!("Desfeito: a carteira {portfolio} saiu."),
+        ChangeAction::UpdatePortfolio => {
+            format!("Desfeito: a carteira {portfolio} voltou ao que era antes.")
+        }
+        ChangeAction::SetClassTargets => {
+            format!("Desfeito: as metas por classe da carteira {portfolio} voltaram às de antes.")
+        }
+        ChangeAction::AddTransaction => {
+            format!("Desfeito: o lançamento de {symbol} saiu do livro.")
+        }
+        ChangeAction::UpdateTransaction => {
+            format!("Desfeito: o lançamento de {symbol} voltou ao que era antes.")
+        }
+        ChangeAction::DeleteTransaction => {
+            format!("Desfeito: o lançamento apagado de {symbol} voltou ao livro.")
+        }
+        ChangeAction::RegisterContribution => format!(
+            "Desfeito: o aporte registrado na carteira {portfolio} saiu, com as compras dele."
+        ),
+        ChangeAction::TransferPosition => {
+            format!("Desfeito: a transferência de {symbol} saiu das duas carteiras.")
         }
     }
 }
@@ -143,6 +188,14 @@ fn action_words(action: ChangeAction) -> &'static str {
         ChangeAction::Unfollow => "deixar de seguir",
         ChangeAction::AddAsset => "adicionar à carteira",
         ChangeAction::SetCeiling => "teto",
+        ChangeAction::CreatePortfolio => "criar carteira",
+        ChangeAction::UpdatePortfolio => "editar carteira",
+        ChangeAction::SetClassTargets => "metas por classe",
+        ChangeAction::AddTransaction => "lançar",
+        ChangeAction::UpdateTransaction => "editar lançamento",
+        ChangeAction::DeleteTransaction => "apagar lançamento",
+        ChangeAction::RegisterContribution => "registrar aporte",
+        ChangeAction::TransferPosition => "transferir",
     }
 }
 
@@ -152,8 +205,8 @@ pub(super) fn report_json(report: &UndoReport) -> Value {
         None => undone_sentence(&report.change),
         Some(skip) => format!(
             "Nada foi desfeito em {}: {}.",
-            report.change.symbol,
-            skip_sentence(skip)
+            subject(&report.change),
+            skip_sentence(report.change.action, skip)
         ),
     };
     json!({
@@ -182,9 +235,9 @@ impl PassedOver {
             }),
             sentence: format!(
                 "{} ({}: {})",
-                change.symbol,
+                subject(change),
                 action_words(change.action),
-                skip_sentence(skip)
+                skip_sentence(change.action, skip)
             ),
         }
     }
@@ -279,8 +332,10 @@ pub(super) async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
                 };
                 match report.skip {
                     None => {
-                        let mut outcome = Outcome::ok(report_json(&report))
-                            .about(change.market(), &change.symbol);
+                        let mut outcome = Outcome::ok(report_json(&report));
+                        if let (Some(market), Some(symbol)) = (change.market(), &change.symbol) {
+                            outcome = outcome.about(market, symbol);
+                        }
                         outcome.count = Some(1);
                         return Ok(with_passed_over(outcome, &passed));
                     }
@@ -326,14 +381,15 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             client_name: None,
             action,
-            market: "b3".to_owned(),
-            symbol: "FORT3".to_owned(),
+            market: Some("b3".to_owned()),
+            symbol: Some("FORT3".to_owned()),
             asset_class: None,
             portfolio: Some((PortfolioId(Uuid::from_u128(1)), "Renda".to_owned())),
             asset_id: None,
             before: None,
             after: None,
             ceiling: None,
+            state: None,
             undone: None,
         }
     }
@@ -346,8 +402,14 @@ mod tests {
             (UndoSkip::Blocked(Blocked::Limit), "limite"),
             (UndoSkip::AlreadyUndone, "já tinha"),
         ] {
-            assert!(skip_sentence(skip).contains(words), "{skip:?}");
+            assert!(
+                skip_sentence(ChangeAction::AddAsset, skip).contains(words),
+                "{skip:?}"
+            );
         }
+        let has_records = UndoSkip::Blocked(Blocked::HasRecords);
+        assert!(skip_sentence(ChangeAction::CreatePortfolio, has_records).contains("carteira"));
+        assert!(skip_sentence(ChangeAction::AddTransaction, has_records).contains("depende"));
     }
 
     #[test]
@@ -382,5 +444,27 @@ mod tests {
             "Desfeito: FORT3 saiu da carteira Renda."
         );
         assert!(undone_sentence(&change(ChangeAction::Unfollow)).contains("voltou a seguir"));
+        let mut created = change(ChangeAction::CreatePortfolio);
+        created.symbol = None;
+        created.market = None;
+        created.portfolio = None;
+        created.after = Some(json!({ "name": "Reserva", "taxpayer_id": null }));
+        assert_eq!(
+            undone_sentence(&created),
+            "Desfeito: a carteira Reserva saiu."
+        );
+        assert_eq!(subject(&created), "carteira Reserva");
+        let passed = PassedOver::change(&created, UndoSkip::Blocked(Blocked::HasRecords));
+        assert!(
+            passed
+                .sentence
+                .starts_with("carteira Reserva (criar carteira"),
+            "{}",
+            passed.sentence
+        );
+        for action in ChangeAction::ALL {
+            assert!(!action_words(action).is_empty());
+            assert!(undone_sentence(&change(action)).starts_with("Desfeito:"));
+        }
     }
 }
