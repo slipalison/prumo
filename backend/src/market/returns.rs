@@ -23,8 +23,8 @@ use super::{HISTORY_DAYS, RETURN_INDEXES};
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::ScreenRow;
 use crate::domain::returns::{
-    asset_return, b3_coverage, etf_return, level_return, rate_return, AssetInput, ReturnPeriod,
-    Sessions, Window, YahooDividends,
+    asset_return, etf_return, level_return, rate_return, AssetInput, ReturnPeriod, Sessions,
+    Window, YahooDividends,
 };
 use crate::history::IndexCode;
 use crate::store::market_returns::{MarketBenchmarkReturn, MarketReturn, ReturnsSnapshot};
@@ -146,7 +146,7 @@ pub async fn build_returns(
                         .get(&row.isin)
                         .map_or(no_dividends.as_slice(), Vec::as_slice)
                 }),
-                b3_since: read.map(|(oldest, last_read)| b3_coverage(*oldest, *last_read)),
+                b3_since: read.copied(),
                 yahoo: yahoo
                     .get(&format!("{}.SA", row.symbol))
                     .map(|(fetched_on, events)| YahooDividends {

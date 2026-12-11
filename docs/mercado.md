@@ -338,12 +338,19 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
   `shares_after`), então vem por cota do fim. JCP bruto, como no DY: o
   retorno total fica um pouco acima do que o investidor pessoa física recebe
   (viés documentado). `dividends` é a soma, por cota do fim.
-- **A borda dos 12 meses**: a página do emissor lista ~12 meses, e os
-  proventos (e os eventos em ações) **acumulam** entre leituras: a B3 cobre
-  desde a data com mais antiga guardada ou 365 dias antes da última leitura, o
-  que vier antes (`domain::returns::b3_coverage`, a mesma premissa do DY).
-  Janela que começa antes disso usa o histórico do Yahoo (`dividend_cache`, o
-  dos ativos da carteira) **só** para as datas ex anteriores à cobertura, com o
+- **A borda dos 12 meses**: a página do emissor lista ~12 meses (365 dias
+  antes da leitura, ou a data com mais antiga dela, a mesma premissa do DY), e
+  os proventos (e os eventos em ações) **acumulam** entre leituras. A
+  cobertura também: `market_issuers.dividends_since` guarda desde que data com
+  a B3 cobre tudo, somando as leituras seguidas (a página nova alcança o dia
+  da anterior; com um buraco maior que a página, recomeça na leitura nova;
+  `domain::returns::extend_b3_coverage`, migração `0077`). Assim o emissor
+  relido depois do fim da janela (ou a janela de 366 dias) continua com a
+  borda coberta. O emissor gravado por uma versão anterior, sem a coluna,
+  volta à conta de uma leitura só (`b3_coverage`: a data com mais antiga
+  guardada ou 365 dias antes da última leitura). Janela que começa antes da
+  cobertura usa o histórico do Yahoo (`dividend_cache`, o dos ativos da
+  carteira) **só** para as datas ex anteriores à cobertura, com o
   valor levado da cota do dia em que foi baixado (o Yahoo ajusta pelos eventos
   até ali) para a do fim: dividido pelos eventos em ações com data ex entre o
   dia baixado e o fim; baixado depois do fim, multiplicado pelos eventos entre

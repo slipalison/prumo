@@ -308,15 +308,34 @@ pub struct YahooDividends<'a> {
     pub events: &'a [(Date, Decimal)],
 }
 
-/// Desde quando os proventos do emissor guardados da B3 cobrem tudo: a página
-/// lista os ~12 meses antes de cada leitura (a mesma premissa do DY,
-/// [`DIVIDEND_WINDOW_DAYS`]) e as leituras acumulam
-/// (`Store::save_market_issuer`); a data com mais antiga guardada, se for mais
+/// Desde quando os proventos do emissor guardados da B3 cobrem tudo, por uma
+/// leitura só: a página lista os ~12 meses antes da leitura (a mesma premissa
+/// do DY, [`DIVIDEND_WINDOW_DAYS`]); a data com mais antiga, se for mais
 /// velha, também (a página que a listou cobria dali em diante). `last_read`:
-/// o dia da última leitura do emissor.
+/// o dia da leitura. A cobertura que soma as leituras seguidas é
+/// [`extend_b3_coverage`]; esta conta sozinha vale para o emissor que uma
+/// versão anterior gravou sem ela.
 pub fn b3_coverage(oldest_record: Option<Date>, last_read: Date) -> Date {
     let listed = last_read - Duration::days(DIVIDEND_WINDOW_DAYS);
     oldest_record.map_or(listed, |oldest| oldest.min(listed))
+}
+
+/// Desde quando os proventos da B3 cobrem tudo depois de mais uma leitura do
+/// emissor em `read_on` (que lista os ~12 meses antes dela e, se for mais
+/// velha, a data com mais antiga da página, `oldest_listed`). `previous`: a
+/// cobertura guardada e o dia da leitura anterior. As leituras somam enquanto
+/// forem seguidas (a página nova alcança o dia da anterior); com um buraco
+/// maior que a página, a cobertura recomeça na leitura nova.
+pub fn extend_b3_coverage(
+    previous: Option<(Date, Date)>,
+    read_on: Date,
+    oldest_listed: Option<Date>,
+) -> Date {
+    let listed = b3_coverage(oldest_listed, read_on);
+    match previous {
+        Some((since, last_read)) if listed <= last_read => since.min(listed),
+        _ => listed,
+    }
 }
 
 /// O que a conta de um papel lê.
@@ -330,8 +349,9 @@ pub struct AssetInput<'a> {
     /// Os proventos em dinheiro que a B3 listou para o ISIN (data com, valor
     /// bruto por cota da época). `None`: o emissor ainda não foi lido.
     pub dividends: Option<&'a [(Date, Decimal)]>,
-    /// Desde que data com os proventos da B3 cobrem tudo ([`b3_coverage`]):
-    /// dela em diante (pela data ex) valem os da B3. `None` com `dividends`:
+    /// Desde que data com os proventos da B3 cobrem tudo (a guardada por
+    /// emissor, [`extend_b3_coverage`]; sem ela, [`b3_coverage`]): dela em
+    /// diante (pela data ex) valem os da B3. `None` com `dividends`:
     /// a cobertura é desconhecida (tudo pelo Yahoo, nenhum da B3).
     pub b3_since: Option<Date>,
     /// O histórico do Yahoo, usado só antes do que a B3 cobre. `None`: nunca

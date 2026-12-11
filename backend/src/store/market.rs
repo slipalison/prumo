@@ -15,11 +15,14 @@ use uuid::Uuid;
 use super::assistant_changes::{record_change, NewChange};
 use super::market_returns::gaps_of;
 use super::{decode_error, lock_user, ListAdd, Store, StoreError};
+use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use crate::domain::market::{
     Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField, SortKey, Universe,
 };
-use crate::domain::returns::{AssetReturn, ReturnPeriod, SessionStatus, Sessions, Window};
+use crate::domain::returns::{
+    b3_coverage, extend_b3_coverage, AssetReturn, ReturnPeriod, SessionStatus, Sessions, Window,
+};
 
 fn pg_interval(duration: time::Duration) -> String {
     format!("{} seconds", duration.whole_seconds())
@@ -34,6 +37,32 @@ pub(super) async fn lock(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// A cobertura dos proventos da B3 guardada para o emissor e o dia da última
+/// leitura (`None`: nunca lido). Sem a cobertura guardada (gravada por uma
+/// versão anterior), a conta de uma leitura só (`b3_coverage`).
+async fn previous_b3_coverage(
+    conn: &mut PgConnection,
+    issuer: &str,
+) -> Result<Option<(Date, Date)>, StoreError> {
+    let row: Option<(Option<Date>, Option<Date>, OffsetDateTime)> = sqlx::query_as(
+        "select i.dividends_since,
+                (select min(d.record_date) from market_dividends d where d.issuer = i.issuer),
+                i.fetched_at
+           from market_issuers i
+          where i.issuer = $1 and i.fetched_at is not null",
+    )
+    .bind(issuer)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(|(since, oldest, fetched_at)| {
+        let last_read = today_in_brazil(fetched_at);
+        (
+            since.unwrap_or_else(|| b3_coverage(oldest, last_read)),
+            last_read,
+        )
+    }))
 }
 
 /// O que se sabe de um pregão.
@@ -740,20 +769,29 @@ impl Store {
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, issuer).await?;
+        let previous = previous_b3_coverage(&mut tx, issuer).await?;
+        let since = extend_b3_coverage(
+            previous,
+            today_in_brazil(now),
+            facts.cash.iter().map(|c| c.record_date).min(),
+        );
         sqlx::query(
             "insert into market_issuers
-                (issuer, venue, trading_name, total_shares, fetched_at, attempted_at, claimed_until, last_error)
-             values ($1, $2, $3, $4, $5, $5, null, null)
+                (issuer, venue, trading_name, total_shares, fetched_at, attempted_at, claimed_until,
+                 last_error, dividends_since)
+             values ($1, $2, $3, $4, $5, $5, null, null, $6)
              on conflict (issuer) do update set
                 venue = excluded.venue, trading_name = excluded.trading_name,
                 total_shares = excluded.total_shares, fetched_at = excluded.fetched_at,
-                attempted_at = excluded.attempted_at, claimed_until = null, last_error = null",
+                attempted_at = excluded.attempted_at, claimed_until = null, last_error = null,
+                dividends_since = excluded.dividends_since",
         )
         .bind(issuer)
         .bind(facts.venue)
         .bind(facts.trading_name.as_deref())
         .bind(facts.total_shares)
         .bind(now)
+        .bind(since)
         .execute(&mut *tx)
         .await?;
         if let Some(oldest) = facts.cash.iter().map(|c| c.record_date).min() {

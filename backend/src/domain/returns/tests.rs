@@ -602,6 +602,56 @@ fn the_b3_covers_the_year_before_each_read_or_its_oldest_record() {
     assert_eq!(out.total_return, Some(dec!(0.1)));
 }
 
+#[test]
+fn the_b3_coverage_adds_up_the_reads_in_a_row() {
+    let first = extend_b3_coverage(None, date!(2026 - 11 - 27), None);
+    assert_eq!(first, date!(2025 - 11 - 27));
+    // A releitura de 01/12 lista desde 01/12/2025, mas a anterior (27/11)
+    // já cobria desde 27/11/2025: a cobertura não anda para a frente.
+    let second = extend_b3_coverage(
+        Some((first, date!(2026 - 11 - 27))),
+        date!(2026 - 12 - 01),
+        None,
+    );
+    assert_eq!(second, date!(2025 - 11 - 27));
+    // E segue somando: dois anos de releituras de 3 em 3 dias cobrem tudo.
+    let mut since = first;
+    let mut read = date!(2026 - 11 - 27);
+    while read < date!(2028 - 11 - 27) {
+        let next = read + time::Duration::days(3);
+        since = extend_b3_coverage(Some((since, read)), next, None);
+        read = next;
+    }
+    assert_eq!(since, date!(2025 - 11 - 27));
+    // A data com mais antiga da página, se for mais velha, também.
+    assert_eq!(
+        extend_b3_coverage(
+            Some((first, date!(2026 - 11 - 27))),
+            date!(2026 - 12 - 01),
+            Some(date!(2025 - 06 - 10))
+        ),
+        date!(2025 - 06 - 10)
+    );
+    // Um buraco maior que a página (366 dias sem leitura): recomeça.
+    assert_eq!(
+        extend_b3_coverage(
+            Some((first, date!(2026 - 11 - 27))),
+            date!(2027 - 11 - 29),
+            None
+        ),
+        date!(2026 - 11 - 29)
+    );
+    // A página nova que alcança exatamente o dia da anterior ainda soma.
+    assert_eq!(
+        extend_b3_coverage(
+            Some((first, date!(2026 - 11 - 27))),
+            date!(2027 - 11 - 27),
+            None
+        ),
+        date!(2025 - 11 - 27)
+    );
+}
+
 // ----------------------------------------------------------------- índices --
 
 #[test]

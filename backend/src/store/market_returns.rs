@@ -19,7 +19,7 @@ use super::{Store, StoreError};
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::ScreenRow;
 use crate::domain::returns::{
-    AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod, Trade, Window,
+    b3_coverage, AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod, Trade, Window,
 };
 use crate::history::IndexCode;
 
@@ -330,26 +330,33 @@ impl Store {
         Ok(out)
     }
 
-    /// Os emissores já lidos na B3: a data com mais antiga guardada (de
-    /// qualquer ISIN dele; `None` sem provento nenhum) e o dia da última
-    /// leitura, para `domain::returns::b3_coverage`.
+    /// Os emissores já lidos na B3 e desde que data com os proventos
+    /// guardados cobrem tudo: a cobertura somada das leituras seguidas
+    /// (`dividends_since`, `domain::returns::extend_b3_coverage`); no emissor
+    /// que uma versão anterior gravou sem ela, a conta de uma leitura só
+    /// (`domain::returns::b3_coverage`: a data com mais antiga guardada, de
+    /// qualquer ISIN dele, e o dia da última leitura).
     pub async fn market_dividend_coverage(
         &self,
         issuers: &[String],
-    ) -> Result<HashMap<String, (Option<Date>, Date)>, StoreError> {
-        let rows: Vec<(String, Option<Date>, OffsetDateTime)> = sqlx::query_as(
-            "select i.issuer, min(d.record_date), i.fetched_at
+    ) -> Result<HashMap<String, Date>, StoreError> {
+        let rows: Vec<(String, Option<Date>, Option<Date>, OffsetDateTime)> = sqlx::query_as(
+            "select i.issuer, i.dividends_since, min(d.record_date), i.fetched_at
                from market_issuers i
                left join market_dividends d on d.issuer = i.issuer
               where i.issuer = any($1) and i.fetched_at is not null
-              group by i.issuer, i.fetched_at",
+              group by i.issuer, i.dividends_since, i.fetched_at",
         )
         .bind(issuers)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(issuer, oldest, fetched_at)| (issuer, (oldest, today_in_brazil(fetched_at))))
+            .map(|(issuer, since, oldest, fetched_at)| {
+                let since =
+                    since.unwrap_or_else(|| b3_coverage(oldest, today_in_brazil(fetched_at)));
+                (issuer, since)
+            })
             .collect())
     }
 

@@ -1678,6 +1678,42 @@ async fn an_etf_is_a_benchmark_by_its_ticker() {
     );
 }
 
+/// O emissor relido depois do fim da janela continua cobrindo a borda dos 12
+/// meses: a leitura de 27/11 já listava desde 27/11/2025, e a de 01/12 (que
+/// sozinha lista só desde 01/12/2025, depois da data-base de 30/11/2025) soma
+/// com ela. Antes, a cobertura olhava só a última leitura, e o FORT3 (que não
+/// tem Yahoo) caía em `no_dividend_data` a cada releitura.
+#[tokio::test]
+async fn an_issuer_read_after_the_window_end_keeps_the_border_covered() {
+    let db = database().await;
+    let (sessions, issuers) = year_of_sessions();
+    let indexes = Arc::new(FakeIndexes::default());
+    let market = service(&db.store, &sessions, &issuers, &indexes).with_backfill(400);
+    let first = market.round(datetime!(2026-11-27 23:30 UTC)).await;
+    assert!(first.issuers_fetched > 0, "{first:?}");
+    let later = market.round(datetime!(2026-12-01 12:00 UTC)).await;
+    assert!(
+        later.issuers_fetched > 0,
+        "o emissor tem de ser relido: {later:?}"
+    );
+    assert_eq!(later.screen_rows, Some(2), "{later:?}");
+    let twelve = db
+        .store
+        .market_returns(ReturnPeriod::TwelveMonths, &["FORT3".to_owned()])
+        .await
+        .unwrap();
+    let fort = &twelve["FORT3"].value;
+    assert_eq!(fort.window.base_date, date!(2025 - 11 - 30));
+    assert_eq!(fort.window.end_date, date!(2026 - 11 - 30));
+    assert_eq!(
+        fort.gaps.get(&Measure::TotalReturn),
+        None,
+        "{:?}",
+        fort.gaps
+    );
+    assert_eq!(fort.total_return, Some(dec!(0.46)));
+}
+
 /// O ticker que negociou como ETF (BDI 14) e depois como FII (BDI 12) dentro
 /// da janela de 420 dias aparece nas duas séries: a troca grava uma linha só,
 /// a da tabela (a classe de agora vence), em vez de violar a chave de
