@@ -172,6 +172,65 @@ export const ACTIVITY_CAP: Record<ActivityView, number> = { answers: 100, change
 
 const ACTIVITY_NOUN: Record<ActivityView, string> = { answers: "lotes", changes: "mudanças", access: "acessos" };
 
+/** O que as frases do recorte usam: a visão (pelo nome e gênero dela), o sentido e as contas. */
+type CutContext = {
+  asc: boolean;
+  /** A lista chegou ao teto: a frase diz quais entraram, não quantas. */
+  atCap: boolean;
+  cap: number;
+  shown: number;
+  /** "lotes", "mudanças" ou "acessos". */
+  noun: string;
+  /** "mudanças" é feminino; "lotes" e "acessos", masculino. */
+  feminine: boolean;
+};
+
+/** O item do par que vale no sentido: o primeiro no crescente, o segundo no decrescente. */
+function inDirection(context: CutContext, pair: readonly [asc: string, desc: string]): string {
+  return context.asc ? pair[0] : pair[1];
+}
+
+/** Pelo assistente ou pelo ativo: "Os 100 primeiros pelo ativo, de A a Z", "4 lotes, pelo ativo, de Z a A". */
+function cutByName(context: CutContext, what: string): string {
+  const az = inDirection(context, ["de A a Z", "de Z a A"]);
+  if (!context.atCap) return `${context.shown} ${context.noun}, ${what}, ${az}`;
+  const the = context.feminine ? "As" : "Os";
+  const firsts = context.feminine ? "primeiras" : "primeiros";
+  return `${the} ${context.cap} ${firsts} ${what}, ${az}`;
+}
+
+/** Pela data: "Os 100 lotes mais recentes do período", "7 mudanças, da mais nova para a mais velha". */
+function cutByTime(context: CutContext): string {
+  const { feminine, noun } = context;
+  if (context.atCap) {
+    const the = feminine ? "As" : "Os";
+    const oldest = feminine ? "mais antigas" : "mais antigos";
+    return `${the} ${context.cap} ${noun} ${inDirection(context, [oldest, "mais recentes"])} do período`;
+  }
+  const span: readonly [string, string] = feminine
+    ? ["da mais velha para a mais nova", "da mais nova para a mais velha"]
+    : ["do mais velho para o mais novo", "do mais novo para o mais velho"];
+  return `${context.shown} ${noun}, ${inDirection(context, span)}`;
+}
+
+/** Pelo tamanho do lote: "Os 100 maiores lotes do período", "3 lotes, do maior para o menor". */
+function cutByCount(context: CutContext): string {
+  if (context.atCap) return `Os ${context.cap} ${inDirection(context, ["menores", "maiores"])} lotes do período`;
+  return `${context.shown} lotes, ${inDirection(context, ["do menor para o maior", "do maior para o menor"])}`;
+}
+
+/** Pelo tipo de mudança: "As 100 primeiras pelo tipo de mudança", "7 mudanças, pelo tipo de mudança, ao contrário". */
+function cutByAction(context: CutContext): string {
+  const how = inDirection(context, ["pelo tipo de mudança", "pelo tipo de mudança, ao contrário"]);
+  return context.atCap ? `As ${context.cap} primeiras ${how}` : `${context.shown} mudanças, ${how}`;
+}
+
+/** Pelo resultado: "Os 200 primeiros, recusas e falhas antes", "9 acessos, recusas e falhas primeiro". */
+function cutByOutcome(context: CutContext): string {
+  if (context.atCap) return `Os ${context.cap} primeiros, recusas e falhas ${inDirection(context, ["antes", "por último"])}`;
+  return `${context.shown} acessos, recusas e falhas ${inDirection(context, ["primeiro", "por último"])}`;
+}
+
 /**
  * O recorte da lista, pela ordem que está na tela (docs/design.md, "Ordenar
  * tabelas e listas"): no teto, quais entraram ("Os 100 lotes mais recentes do
@@ -182,32 +241,20 @@ const ACTIVITY_NOUN: Record<ActivityView, string> = { answers: "lotes", changes:
 export function activityCut(view: ActivityView, order: { by: string; dir: "asc" | "desc" }, shown: number): string | null {
   if (shown < 2) return null;
   const cap = ACTIVITY_CAP[view];
-  const atCap = shown >= cap;
-  const asc = order.dir === "asc";
-  const feminine = view === "changes";
-  const noun = ACTIVITY_NOUN[view];
-  const the = feminine ? "As" : "Os";
-  const firsts = feminine ? "primeiras" : "primeiros";
+  const context: CutContext = { asc: order.dir === "asc", atCap: shown >= cap, cap, shown, noun: ACTIVITY_NOUN[view], feminine: view === "changes" };
   switch (order.by) {
     case "client":
-    case "symbol": {
-      const what = order.by === "client" ? "pelo assistente" : "pelo ativo";
-      const az = asc ? "de A a Z" : "de Z a A";
-      return atCap ? `${the} ${cap} ${firsts} ${what}, ${az}` : `${shown} ${noun}, ${what}, ${az}`;
-    }
-    case "at": {
-      if (atCap) return `${the} ${cap} ${noun} ${asc ? (feminine ? "mais antigas" : "mais antigos") : "mais recentes"} do período`;
-      if (feminine) return `${shown} ${noun}, ${asc ? "da mais velha para a mais nova" : "da mais nova para a mais velha"}`;
-      return `${shown} ${noun}, ${asc ? "do mais velho para o mais novo" : "do mais novo para o mais velho"}`;
-    }
+      return cutByName(context, "pelo assistente");
+    case "symbol":
+      return cutByName(context, "pelo ativo");
+    case "at":
+      return cutByTime(context);
     case "count":
-      return atCap ? `Os ${cap} ${asc ? "menores" : "maiores"} lotes do período` : `${shown} lotes, ${asc ? "do menor para o maior" : "do maior para o menor"}`;
-    case "action": {
-      const how = asc ? "pelo tipo de mudança" : "pelo tipo de mudança, ao contrário";
-      return atCap ? `As ${cap} primeiras ${how}` : `${shown} mudanças, ${how}`;
-    }
+      return cutByCount(context);
+    case "action":
+      return cutByAction(context);
     case "outcome":
-      return atCap ? `Os ${cap} primeiros, recusas e falhas ${asc ? "antes" : "por último"}` : `${shown} acessos, recusas e falhas ${asc ? "primeiro" : "por último"}`;
+      return cutByOutcome(context);
     default:
       return null;
   }
