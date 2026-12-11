@@ -495,6 +495,64 @@ fn the_yahoo_amounts_follow_the_splits_after_they_were_fetched() {
 }
 
 #[test]
+fn the_yahoo_dated_on_the_record_day_at_the_b3_border_counts_once() {
+    let paper = trades(&[
+        (date!(2025 - 12 - 10), dec!(10)),
+        (date!(2026 - 01 - 15), dec!(10)),
+        (END, dec!(10)),
+    ]);
+    // A B3 cobre desde a data com de 10/03/2026 (data ex 11/03) e lista ali
+    // R$ 0,20; o Yahoo data o mesmo provento pela data com (10/03), um pregão
+    // antes da cobertura.
+    let b3 = [(date!(2026 - 03 - 10), dec!(0.20))];
+    let by_record_day = [
+        (date!(2026 - 01 - 15), dec!(0.10)),
+        (date!(2026 - 03 - 10), dec!(0.20)),
+    ];
+    let border = AssetInput {
+        b3_since: Some(date!(2026 - 03 - 10)),
+        yahoo: Some(YahooDividends {
+            fetched_on: date!(2026 - 12 - 01),
+            events: &by_record_day,
+        }),
+        ..input(&paper, &[], &b3)
+    };
+    let out = asset_return(&border, twelve_months(), &all_read());
+    // 0,10 de janeiro (Yahoo) + 0,20 (B3), uma vez só.
+    assert_eq!(out.dividends, Some(dec!(0.3)));
+    // Com o Yahoo trazendo também a data ex do registro (11/03), o de 10/03 é
+    // outro provento (data com 09/03, antes da B3): os dois contam.
+    let two_payments = [
+        (date!(2026 - 01 - 15), dec!(0.10)),
+        (date!(2026 - 03 - 10), dec!(0.05)),
+        (date!(2026 - 03 - 11), dec!(0.20)),
+    ];
+    let distinct = AssetInput {
+        yahoo: Some(YahooDividends {
+            fetched_on: date!(2026 - 12 - 01),
+            events: &two_payments,
+        }),
+        ..border
+    };
+    let out = asset_return(&distinct, twelve_months(), &all_read());
+    assert_eq!(out.dividends, Some(dec!(0.35)));
+    // Sem a cobertura, tudo pelo Yahoo: a lista da B3 não soma por cima.
+    let unknown = AssetInput {
+        b3_since: None,
+        yahoo: Some(YahooDividends {
+            fetched_on: date!(2026 - 12 - 01),
+            events: &[
+                (date!(2026 - 01 - 15), dec!(0.10)),
+                (date!(2026 - 03 - 11), dec!(0.20)),
+            ],
+        }),
+        ..border
+    };
+    let out = asset_return(&unknown, twelve_months(), &all_read());
+    assert_eq!(out.dividends, Some(dec!(0.3)));
+}
+
+#[test]
 fn the_yahoo_amounts_fetched_after_the_end_undo_the_splits_after_the_end() {
     // Baixado em 15/12/2026, depois do fim (10/12); desdobramento 1:2 com data
     // com 11/12 (data ex 14/12, fora da janela): o Yahoo já dá o R$ 0,20 de

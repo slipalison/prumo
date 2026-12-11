@@ -332,7 +332,7 @@ pub struct AssetInput<'a> {
     pub dividends: Option<&'a [(Date, Decimal)]>,
     /// Desde que data com os proventos da B3 cobrem tudo ([`b3_coverage`]):
     /// dela em diante (pela data ex) valem os da B3. `None` com `dividends`:
-    /// a cobertura é desconhecida (tudo pelo Yahoo).
+    /// a cobertura é desconhecida (tudo pelo Yahoo, nenhum da B3).
     pub b3_since: Option<Date>,
     /// O histórico do Yahoo, usado só antes do que a B3 cobre. `None`: nunca
     /// baixado, ou o Yahoo não tem o papel.
@@ -475,17 +475,39 @@ fn yahoo_on_end(
     }
 }
 
+/// O provento do Yahoo datado em `day` é um que a B3 já lista (`records`: as
+/// datas com que a B3 cobre)? O Yahoo às vezes data o provento pela data com
+/// (o pregão antes da data ex), e na borda da cobertura esse dia cai antes
+/// dela: sem evento do Yahoo na data ex do registro, o do dia `day` é o mesmo
+/// provento, e contar os dois o dobraria.
+fn listed_by_b3(day: Date, records: &[Date], yahoo: &[(Date, Decimal)]) -> bool {
+    records.iter().any(|record| {
+        let ex = ex_date_after(*record);
+        *record <= day && day < ex && yahoo.iter().all(|(other, _)| *other != ex)
+    })
+}
+
 /// Os proventos com data ex em `(base, end]`, por cota do fim, em ordem. Os
-/// da B3, divididos pelos eventos em ações com data com no mesmo dia ou depois
-/// ([`shares_after`]); antes do que a B3 cobre, os do Yahoo, levados da cota
-/// do dia em que foram baixados para a do fim ([`yahoo_on_end`]).
+/// da B3 desde a cobertura ([`b3_coverage`]), divididos pelos eventos em
+/// ações com data com no mesmo dia ou depois ([`shares_after`]); antes dela,
+/// os do Yahoo (sem os que a B3 já lista, [`listed_by_b3`]), levados da cota
+/// do dia em que foram baixados para a do fim ([`yahoo_on_end`]). Sem a
+/// cobertura, tudo pelo Yahoo.
 fn dividends_in(
     input: &AssetInput<'_>,
     base: Date,
     end: Date,
 ) -> Result<Vec<(Date, Decimal)>, Gap> {
     let b3 = input.dividends.ok_or(Gap::NoDividendData)?;
-    let mut paid: Vec<(Date, Decimal)> = b3
+    // A B3 cobre as datas ex desde a da cobertura; a janela que começa antes
+    // precisa do Yahoo para o começo.
+    let covered_from = input.b3_since.map(ex_date_after);
+    let covered: Vec<(Date, Decimal)> = b3
+        .iter()
+        .filter(|(record, _)| covered_from.is_some_and(|from| ex_date_after(*record) >= from))
+        .copied()
+        .collect();
+    let mut paid: Vec<(Date, Decimal)> = covered
         .iter()
         .filter_map(|(record, rate)| {
             let ex = ex_date_after(*record);
@@ -496,13 +518,14 @@ fn dividends_in(
             Some((ex, amount))
         })
         .collect();
-    // A B3 cobre as datas ex desde a da cobertura ([`b3_coverage`]); a
-    // janela que começa antes precisa do Yahoo para o começo.
-    let covered_from = input.b3_since.map(ex_date_after);
     if covered_from.is_none_or(|from| ex_date_after(base) < from) {
         let yahoo = input.yahoo.ok_or(Gap::NoDividendData)?;
+        let records: Vec<Date> = covered.iter().map(|(record, _)| *record).collect();
         paid.extend(yahoo.events.iter().filter_map(|(ex, amount)| {
-            let inside = *ex > base && *ex <= end && covered_from.is_none_or(|from| *ex < from);
+            let inside = *ex > base
+                && *ex <= end
+                && covered_from.is_none_or(|from| *ex < from)
+                && !listed_by_b3(*ex, &records, yahoo.events);
             inside.then(|| {
                 (
                     *ex,

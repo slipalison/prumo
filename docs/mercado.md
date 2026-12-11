@@ -347,7 +347,12 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
   valor levado da cota do dia em que foi baixado (o Yahoo ajusta pelos eventos
   até ali) para a do fim: dividido pelos eventos em ações com data ex entre o
   dia baixado e o fim; baixado depois do fim, multiplicado pelos eventos entre
-  o fim e o dia baixado. Sem ele, `no_dividend_data` no retorno total.
+  o fim e o dia baixado. Sem ele, `no_dividend_data` no retorno total. Na
+  borda, o provento que o Yahoo data pela data com (o pregão antes da data ex)
+  cai antes da cobertura: o do Yahoo num dia entre a data com e a data ex de
+  um registro da B3 é o mesmo provento e não conta de novo (a não ser que o
+  Yahoo traga também a data ex do registro: aí são dois). Sem a cobertura
+  conhecida, tudo vem do Yahoo e nada da B3 soma por cima.
 - **Arredondamento**: retornos com 8 casas (fração: 0,12 = 12%); fator e soma
   de proventos com 12.
 
