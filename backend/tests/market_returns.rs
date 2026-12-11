@@ -22,7 +22,10 @@ use common::market::*;
 use common::*;
 use prumo::domain::income_auto::{trading_session, CashAnnouncement, StockAnnouncement};
 use prumo::domain::market::{Kind, ScreenRow};
-use prumo::domain::returns::{AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod, Sessions};
+use prumo::domain::returns::{
+    AssetReturn, BenchmarkReturn, DividendSource, Gap, Measure, PaidDividend, ReturnPeriod,
+    Sessions,
+};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
@@ -379,16 +382,17 @@ async fn the_dividends_accumulate_and_the_yield_still_looks_at_twelve_months() {
         .await
         .unwrap();
     let stored = db.store.market_dividends(&isin).await.unwrap()[&isin[0]].clone();
-    let dates: Vec<Date> = stored.iter().map(|(d, _)| *d).collect();
+    let dates: Vec<Date> = stored.iter().map(|d| d.record_date).collect();
     // Out/2025 e nov/2025 ficaram; mar/2026 saiu; maio sem repetir.
     assert_eq!(stored.len(), 13, "{stored:?}");
     assert_eq!(dates.first(), Some(&date!(2025 - 10 - 10)));
     assert!(!dates.contains(&date!(2026 - 03 - 10)));
-    let may: Vec<&(Date, Decimal)> = stored
+    let may: Vec<(Date, Decimal)> = stored
         .iter()
-        .filter(|(d, _)| *d == date!(2026 - 05 - 10))
+        .filter(|d| d.record_date == date!(2026 - 05 - 10))
+        .map(|d| (d.record_date, d.rate))
         .collect();
-    assert_eq!(may, vec![&(date!(2026 - 05 - 10), dec!(1.1))]);
+    assert_eq!(may, vec![(date!(2026 - 05 - 10), dec!(1.1))]);
 
     // Uma leitura sem provento nenhum não apaga o histórico.
     let empty = IssuerFacts {
@@ -474,6 +478,28 @@ fn stored_return(symbol: &str, period: ReturnPeriod, total: Option<Decimal>) -> 
             close: Some(dec!(33)),
             split_factor: Some(dec!(1)),
             dividends: total.map(|_| dec!(1.2)),
+            dividend_items: total.map(|_| {
+                vec![
+                    PaidDividend {
+                        source: DividendSource::Yahoo,
+                        label: None,
+                        record_date: None,
+                        ex_date: date!(2025 - 12 - 15),
+                        rate: dec!(1.2),
+                        amount: dec!(0.6),
+                        pay_date: None,
+                    },
+                    PaidDividend {
+                        source: DividendSource::B3,
+                        label: Some("JRS CAP PROPRIO".into()),
+                        record_date: Some(date!(2026 - 05 - 29)),
+                        ex_date: date!(2026 - 06 - 01),
+                        rate: dec!(0.6),
+                        amount: dec!(0.6),
+                        pay_date: Some(date!(2026 - 06 - 15)),
+                    },
+                ]
+            }),
             price_return: Some(dec!(0.1)),
             total_return: total,
             gaps,
@@ -683,6 +709,25 @@ async fn the_screen_refresh_writes_the_returns_of_papers_and_indexes() {
     // 42 ÷ 40: 30 → 43,80.
     assert_eq!(fort.total_return, Some(dec!(0.46)));
     assert!(fort.gaps.is_empty(), "{:?}", fort.gaps);
+    // O provento que a conta usou, guardado com ela (o get_asset_profile o
+    // mostra): tipo, data com, data ex (o pregão seguinte), valor.
+    let items = fort
+        .dividend_items
+        .as_ref()
+        .expect("a lista vem com a soma");
+    let used: Vec<_> = items
+        .iter()
+        .map(|d| (d.label.as_deref(), d.record_date, d.ex_date, d.amount))
+        .collect();
+    assert_eq!(
+        used,
+        vec![(
+            Some("DIVIDENDO"),
+            Some(date!(2026 - 04 - 30)),
+            date!(2026 - 05 - 04),
+            dec!(1.5)
+        )]
+    );
     let fake = &twelve["FAKE11"].value;
     assert_eq!(fake.price_return, None);
     assert_eq!(fake.total_return, None);
@@ -880,6 +925,7 @@ fn period_return(
             close: price.map(|p| dec!(10) * (Decimal::ONE + p)),
             split_factor: price.map(|_| Decimal::ONE),
             dividends: total.map(|_| dec!(0.4)),
+            dividend_items: None,
             price_return: price,
             total_return: total,
             gaps,

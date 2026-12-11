@@ -438,6 +438,38 @@ pub fn liquidity_over_sessions(traded: &[(Date, Decimal)], sessions: &[Date]) ->
     average_liquidity(&days, sessions.len())
 }
 
+/// Uma linha de provento em dinheiro que a B3 publica para um ISIN
+/// (`market_dividends`): a data com, o tipo como a B3 escreve (`DIVIDENDO`,
+/// `JRS CAP PROPRIO`, `RENDIMENTO`...), o valor bruto por cota da época e a
+/// data de pagamento. A B3 publica o provento pago em parcelas em uma linha
+/// por parcela (mesma data com, datas de pagamento diferentes): cada parcela
+/// é um pagamento e conta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CashDividend {
+    pub record_date: Date,
+    pub label: String,
+    pub rate: Decimal,
+    pub pay_date: Option<Date>,
+}
+
+/// As linhas sem repetição: a idêntica (mesma data com, tipo, valor e data de
+/// pagamento; o ISIN é o da lista) conta uma vez só, a primeira; a parcela,
+/// que difere na data de pagamento, fica. A ordem é a de `lines`.
+pub fn distinct_dividends(lines: &[CashDividend]) -> Vec<&CashDividend> {
+    let mut seen = BTreeSet::new();
+    lines
+        .iter()
+        .filter(|d| {
+            seen.insert((
+                d.record_date,
+                d.label.as_str(),
+                d.rate.normalize(),
+                d.pay_date,
+            ))
+        })
+        .collect()
+}
+
 /// Os proventos com data com nos 365 dias até `today`, por cota **de hoje**.
 ///
 /// O valor que a B3 publica é por cota da época. Cada provento é dividido
@@ -2026,6 +2058,7 @@ mod tests {
             close: Some(dec!(11)),
             split_factor: Some(dec!(1)),
             dividends: total.map(|_| dec!(0.5)),
+            dividend_items: None,
             price_return: Some(dec!(0.1)),
             total_return: total,
             gaps: gaps.iter().copied().collect(),

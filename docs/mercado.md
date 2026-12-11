@@ -384,6 +384,29 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
   `shares_after`), então vem por cota do fim. JCP bruto, como no DY: o
   retorno total fica um pouco acima do que o investidor pessoa física recebe
   (viés documentado). `dividends` é a soma, por cota do fim.
+  - **A janela é a da data ex**, nunca a do pagamento: a data com no pregão do
+    fechamento-base conta (a data ex é a seguinte); a data com antes dele não
+    (o provento já saiu do preço da base); a data com no pregão do fim não
+    (a data ex passa do fim). O provento declarado num ano e pago no outro
+    conta onde cai a data ex dele: a data com de 15/12/2025 paga em março de
+    2026 entra nos 12 meses até 10/12/2026 e fica fora do "no ano" (base
+    30/12/2025).
+  - **Parcelas**: a B3 publica o provento pago em parcelas em **uma linha por
+    parcela**, com a mesma data com e o mesmo valor e datas de pagamento
+    diferentes (conferido em 11/12/2026 na página de uma companhia elétrica:
+    cada provento em 2 linhas, pagas em 30/06 e 30/12). Cada parcela é um
+    pagamento e conta. A linha **idêntica** (mesma data com, tipo, valor e data
+    de pagamento, no mesmo ISIN) conta uma vez só
+    (`domain::market::distinct_dividends`; nenhuma no banco em 11/12/2026,
+    mas a regra não depende disso). O DY lê as linhas pela mesma regra.
+  - **A lista**: a conta guarda, com a soma, os proventos que ela usou
+    (`market_returns.dividend_items`, migração `0080`; nula sem a soma ou no
+    retorno gravado por uma versão anterior), na ordem da data ex, da data
+    com, do pagamento e do tipo: a fonte (`b3` ou `yahoo`), o tipo como a B3
+    escreve, a data com, a data ex, o valor publicado, o valor por cota do fim
+    e o pagamento (o Yahoo não diz tipo, data com nem pagamento). O
+    `get_asset_profile` do MCP mostra a lista e a soma em cada período
+    (`dividends_used`, [mcp.md](mcp.md)); a tela ainda não.
 - **A borda dos 12 meses**: a página do emissor lista ~12 meses (365 dias
   antes da leitura, ou a data com mais antiga dela, a mesma premissa do DY), e
   os proventos (e os eventos em ações) **acumulam** entre leituras. A

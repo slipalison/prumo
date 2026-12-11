@@ -2091,6 +2091,35 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(ytd["benchmark"]["total_return"], 0.1);
     assert_eq!(ytd["gaps"], json!({}));
     assert_eq!(profile["returns"]["12m"]["excess_return"], -0.1);
+    // Retorno gravado sem a lista dos proventos (uma versão anterior): o
+    // número fica, a lista é nula.
+    assert_eq!(ytd["dividends"], 0.2);
+    assert_eq!(ytd["dividends_used"], Value::Null);
+    // Com a lista que a conta guardou: em ordem, uma linha por parcela.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query(
+        "update market_returns set dividend_items = '[
+            {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",
+             \"ex_date\": \"2026-06-11\", \"rate\": \"0.1\", \"amount\": \"0.1\",
+             \"pay_date\": \"2026-06-30\"},
+            {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",
+             \"ex_date\": \"2026-06-11\", \"rate\": \"0.1\", \"amount\": \"0.1\",
+             \"pay_date\": \"2026-12-30\"}]'::jsonb
+          where symbol = 'CRED3' and period = 'ytd'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let profile = ok(&f, "get_asset_profile", json!({ "symbol": "CRED3" })).await;
+    assert_eq!(
+        profile["returns"]["ytd"]["dividends_used"],
+        json!({ "total": 0.2, "items": [
+            { "source": "b3", "label": "DIVIDENDO", "record_date": "2026-06-10",
+              "ex_date": "2026-06-11", "rate": 0.1, "amount": 0.1, "pay_date": "2026-06-30" },
+            { "source": "b3", "label": "DIVIDENDO", "record_date": "2026-06-10",
+              "ex_date": "2026-06-11", "rate": 0.1, "amount": 0.1, "pay_date": "2026-12-30" }
+        ] })
+    );
     let novo = ok(&f, "get_asset_profile", json!({ "symbol": "NOVO3" })).await;
     assert_eq!(
         novo["returns"]["12m"]["gaps"]["total_return"],

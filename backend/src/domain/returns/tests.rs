@@ -44,11 +44,26 @@ fn event(label: &str, record: Date, factor: Decimal) -> StockAnnouncement {
     }
 }
 
+/// Uma linha de provento da B3: dividendo, sem data de pagamento.
+fn dividend(record: Date, rate: Decimal) -> CashDividend {
+    line(record, "DIVIDENDO", rate, None)
+}
+
+/// Uma linha de provento como a B3 publica (uma por parcela).
+fn line(record: Date, label: &str, rate: Decimal, pay: Option<Date>) -> CashDividend {
+    CashDividend {
+        record_date: record,
+        label: label.into(),
+        rate,
+        pay_date: pay,
+    }
+}
+
 /// A B3 cobre tudo desde antes da janela; nenhum provento.
 fn input<'a>(
     trades: &'a [Trade],
     stock: &'a [StockAnnouncement],
-    dividends: &'a [(Date, Decimal)],
+    dividends: &'a [CashDividend],
 ) -> AssetInput<'a> {
     AssetInput {
         trades,
@@ -311,7 +326,7 @@ fn a_bonus_and_a_dividend_on_the_same_record_date() {
         (END, dec!(19)),
     ]);
     let bonus = [event("BONIFICACAO", record, dec!(10))];
-    let paid = [(record, dec!(1.10))];
+    let paid = [dividend(record, dec!(1.10))];
     let out = asset_return(&input(&paper, &bonus, &paid), twelve_months(), &all_read());
     assert_eq!(out.split_factor, Some(dec!(1.1)));
     assert_eq!(out.dividends, Some(dec!(1)));
@@ -354,7 +369,7 @@ fn a_dividend_with_record_date_on_the_base_counts_and_one_before_does_not() {
     ]);
     // Data com no pregão da base: a data ex (11/12) é depois do fechamento
     // de onde se mede, então quem comprou na base recebe.
-    let on_base = [(base, dec!(0.50))];
+    let on_base = [dividend(base, dec!(0.50))];
     let out = asset_return(&input(&paper, &[], &on_base), twelve_months(), &all_read());
     assert_eq!(out.dividends, Some(dec!(0.5)));
     // (9,5 + 0,5) ÷ 10 = 1 no dia ex; depois 10 ÷ 9,5.
@@ -362,10 +377,185 @@ fn a_dividend_with_record_date_on_the_base_counts_and_one_before_does_not() {
     let expected = (dec!(10) / dec!(9.5) - dec!(1)).round_dp(8);
     assert_eq!(out.total_return, Some(expected));
     // Data com no pregão anterior: a data ex é a própria base, já no preço.
-    let before = [(date!(2025 - 12 - 09), dec!(0.50))];
+    let before = [dividend(date!(2025 - 12 - 09), dec!(0.50))];
     let out = asset_return(&input(&paper, &[], &before), twelve_months(), &all_read());
     assert_eq!(out.dividends, Some(dec!(0)));
     assert_eq!(out.total_return, Some(dec!(0)));
+}
+
+/// O que a conta do total usou, em ordem: data ex, data com, pagamento.
+fn used(out: &AssetReturn) -> Vec<(Option<Date>, Date, Decimal, Option<Date>)> {
+    out.dividend_items
+        .as_ref()
+        .expect("a lista vem com a soma")
+        .iter()
+        .map(|d| (d.record_date, d.ex_date, d.amount, d.pay_date))
+        .collect()
+}
+
+/// A janela dos proventos é a da data ex (o pregão seguinte à data com):
+/// depois do pregão do fechamento-base, até o fim. A data com antes da base
+/// já saiu do preço da base; a data com na base conta (a data ex é a seguinte);
+/// a data com no fim não conta (a data ex passa do fim). O provento declarado
+/// num ano e pago no outro conta pela data ex: em 12 meses o de 15/12/2025
+/// entra; no ano (base 30/12/2025), não, mesmo pago em 2026.
+#[test]
+fn the_dividends_used_follow_the_ex_date_from_the_base_session_to_the_end() {
+    let paper = trades(&[
+        (date!(2025 - 12 - 10), dec!(10)),
+        (date!(2025 - 12 - 30), dec!(10)),
+        (END, dec!(10)),
+    ]);
+    let declared = date!(2025 - 12 - 15);
+    let next_year = date!(2026 - 03 - 31);
+    let lines = [
+        line(END, "DIVIDENDO", dec!(0.60), Some(date!(2027 - 01 - 15))),
+        dividend(date!(2025 - 12 - 09), dec!(0.50)),
+        dividend(date!(2025 - 12 - 10), dec!(0.50)),
+        line(declared, "DIVIDENDO", dec!(0.40), Some(next_year)),
+        line(
+            date!(2025 - 12 - 30),
+            "JRS CAP PROPRIO",
+            dec!(0.10),
+            Some(date!(2026 - 02 - 27)),
+        ),
+    ];
+    let twelve = asset_return(&input(&paper, &[], &lines), twelve_months(), &all_read());
+    assert_eq!(twelve.base_price_date, Some(date!(2025 - 12 - 10)));
+    assert_eq!(
+        used(&twelve),
+        vec![
+            (
+                Some(date!(2025 - 12 - 10)),
+                date!(2025 - 12 - 11),
+                dec!(0.50),
+                None
+            ),
+            (
+                Some(declared),
+                date!(2025 - 12 - 16),
+                dec!(0.40),
+                Some(next_year)
+            ),
+            (
+                Some(date!(2025 - 12 - 30)),
+                date!(2026 - 01 - 02),
+                dec!(0.10),
+                Some(date!(2026 - 02 - 27))
+            ),
+        ]
+    );
+    assert_eq!(twelve.dividends, Some(dec!(1)));
+    let ytd = asset_return(
+        &input(&paper, &[], &lines),
+        ReturnPeriod::YearToDate.window(END),
+        &all_read(),
+    );
+    assert_eq!(ytd.base_price_date, Some(date!(2025 - 12 - 30)));
+    assert_eq!(
+        used(&ytd),
+        vec![(
+            Some(date!(2025 - 12 - 30)),
+            date!(2026 - 01 - 02),
+            dec!(0.10),
+            Some(date!(2026 - 02 - 27))
+        )]
+    );
+    assert_eq!(ytd.dividends, Some(dec!(0.1)));
+    // O tipo e o valor publicado vão junto; a fonte é a B3.
+    let first = &ytd.dividend_items.as_ref().unwrap()[0];
+    assert_eq!(first.label.as_deref(), Some("JRS CAP PROPRIO"));
+    assert_eq!(first.rate, dec!(0.10));
+    assert_eq!(first.source, DividendSource::B3);
+}
+
+/// A B3 publica o provento pago em parcelas em uma linha por parcela (mesma
+/// data com e valor, pagamentos diferentes): cada parcela conta. A linha
+/// idêntica (mesma data com, tipo, valor e pagamento) conta uma vez só.
+#[test]
+fn each_installment_counts_and_an_identical_line_counts_once() {
+    let paper = trades(&[(date!(2025 - 12 - 10), dec!(10)), (END, dec!(10))]);
+    let record = date!(2026 - 06 - 10);
+    let jcp = line(
+        date!(2026 - 03 - 10),
+        "JRS CAP PROPRIO",
+        dec!(0.30),
+        Some(date!(2026 - 04 - 15)),
+    );
+    let lines = [
+        line(record, "DIVIDENDO", dec!(0.25), Some(date!(2026 - 12 - 30))),
+        jcp.clone(),
+        line(record, "DIVIDENDO", dec!(0.25), Some(date!(2026 - 06 - 30))),
+        CashDividend {
+            rate: dec!(0.300),
+            ..jcp
+        },
+    ];
+    let out = asset_return(&input(&paper, &[], &lines), twelve_months(), &all_read());
+    assert_eq!(
+        used(&out),
+        vec![
+            (
+                Some(date!(2026 - 03 - 10)),
+                date!(2026 - 03 - 11),
+                dec!(0.30),
+                Some(date!(2026 - 04 - 15))
+            ),
+            (
+                Some(record),
+                date!(2026 - 06 - 11),
+                dec!(0.25),
+                Some(date!(2026 - 06 - 30))
+            ),
+            (
+                Some(record),
+                date!(2026 - 06 - 11),
+                dec!(0.25),
+                Some(date!(2026 - 12 - 30))
+            ),
+        ]
+    );
+    // 0,30 + 2 × 0,25: a parcela não é repetição; a linha idêntica é.
+    assert_eq!(out.dividends, Some(dec!(0.8)));
+    // Com o mesmo preço na base e no fim, o total é a soma sobre a base.
+    assert_eq!(out.total_return, Some(dec!(0.08)));
+}
+
+/// O provento do Yahoo (antes da cobertura da B3) entra na lista sem o tipo,
+/// a data com e o pagamento, que ele não dá.
+#[test]
+fn a_yahoo_dividend_is_listed_without_what_the_yahoo_does_not_say() {
+    let paper = trades(&[(date!(2025 - 12 - 10), dec!(10)), (END, dec!(10))]);
+    let events = [(date!(2026 - 01 - 15), dec!(0.10))];
+    let only_yahoo = AssetInput {
+        b3_since: None,
+        yahoo: Some(YahooDividends {
+            fetched_on: date!(2026 - 12 - 01),
+            events: &events,
+        }),
+        ..input(&paper, &[], &[])
+    };
+    let out = asset_return(&only_yahoo, twelve_months(), &all_read());
+    let items = out.dividend_items.expect("a lista vem com a soma");
+    assert_eq!(
+        items,
+        vec![PaidDividend {
+            source: DividendSource::Yahoo,
+            label: None,
+            record_date: None,
+            ex_date: date!(2026 - 01 - 15),
+            rate: dec!(0.10),
+            amount: dec!(0.10),
+            pay_date: None,
+        }]
+    );
+    // Sem a soma (o emissor não lido), sem a lista.
+    let unread = AssetInput {
+        dividends: None,
+        ..input(&paper, &[], &[])
+    };
+    let out = asset_return(&unread, twelve_months(), &all_read());
+    assert_eq!((out.dividends, out.dividend_items), (None, None));
 }
 
 #[test]
@@ -378,7 +568,7 @@ fn dividends_are_reinvested_not_summed() {
         (date!(2026 - 06 - 11), dec!(20)),
         (END, dec!(40)),
     ]);
-    let paid = [(date!(2026 - 06 - 10), dec!(1))];
+    let paid = [dividend(date!(2026 - 06 - 10), dec!(1))];
     let out = asset_return(&input(&paper, &[], &paid), twelve_months(), &all_read());
     assert_eq!(out.price_return, Some(dec!(1)));
     // Reinvestido: 20 → (20 + 1) ÷ 21 × 21 = 21 no dia ex... o nível é
@@ -419,8 +609,8 @@ fn the_yahoo_fills_only_before_what_the_b3_lists() {
     // A B3 lista desde a data com de 10/03/2026; o Yahoo tem um provento
     // antes (data ex 15/01) e o mesmo de julho que a B3 já tem.
     let b3 = [
-        (date!(2026 - 03 - 10), dec!(0.20)),
-        (date!(2026 - 07 - 14), dec!(0.30)),
+        dividend(date!(2026 - 03 - 10), dec!(0.20)),
+        dividend(date!(2026 - 07 - 14), dec!(0.30)),
     ];
     let events = [
         (date!(2026 - 01 - 15), dec!(0.10)),
@@ -507,7 +697,7 @@ fn the_yahoo_dated_on_the_record_day_at_the_b3_border_counts_once() {
     // A B3 cobre desde a data com de 10/03/2026 (data ex 11/03) e lista ali
     // R$ 0,20; o Yahoo data o mesmo provento pela data com (10/03), um pregão
     // antes da cobertura.
-    let b3 = [(date!(2026 - 03 - 10), dec!(0.20))];
+    let b3 = [dividend(date!(2026 - 03 - 10), dec!(0.20))];
     let by_record_day = [
         (date!(2026 - 01 - 15), dec!(0.10)),
         (date!(2026 - 03 - 10), dec!(0.20)),

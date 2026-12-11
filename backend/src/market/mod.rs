@@ -53,8 +53,8 @@ use crate::domain::asset_class::AssetClass;
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::{
-    average_liquidity, parse_cotahist, parse_cotahist_etfs, screen_row, Classification, Kind,
-    ScreenInput, ScreenRow, LIQUIDITY_SESSIONS, UNIVERSE_VERSION,
+    average_liquidity, distinct_dividends, parse_cotahist, parse_cotahist_etfs, screen_row,
+    Classification, Kind, ScreenInput, ScreenRow, LIQUIDITY_SESSIONS, UNIVERSE_VERSION,
 };
 use crate::domain::returns::ABSENT_TRIES;
 use crate::domain::sector::SectorSource;
@@ -873,7 +873,20 @@ pub async fn build_screen(
         .collect();
     let records = store.market_issuer_records(&issuers).await?;
     let isins: Vec<String> = quotes.iter().map(|q| q.isin.clone()).collect();
-    let dividends = store.market_dividends(&isins).await?;
+    // O DY lê a data com e o valor de cada linha, sem a idêntica repetida
+    // (a parcela conta; `distinct_dividends`, a regra do retorno no período).
+    let dividends: HashMap<String, Vec<(Date, Decimal)>> = store
+        .market_dividends(&isins)
+        .await?
+        .into_iter()
+        .map(|(isin, lines)| {
+            let events = distinct_dividends(&lines)
+                .into_iter()
+                .map(|d| (d.record_date, d.rate))
+                .collect();
+            (isin, events)
+        })
+        .collect();
     let stock_events = store.market_stock_events(&isins).await?;
     let keys: Vec<(SectorSource, String)> = quotes
         .iter()

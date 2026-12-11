@@ -18,8 +18,8 @@ use super::{decode_error, lock_user, ListAdd, Store, StoreError};
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use crate::domain::market::{
-    Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField, SortKey, Universe,
-    UNIVERSE_VERSION,
+    CashDividend, Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField,
+    SortKey, Universe, UNIVERSE_VERSION,
 };
 use crate::domain::returns::{
     b3_coverage, extend_b3_coverage, AssetReturn, ReturnPeriod, SessionStatus, Sessions, Window,
@@ -340,6 +340,8 @@ impl ScreenLineDbRow {
                 close: self.r_close.map(|d| d.normalize()),
                 split_factor: self.r_split_factor.map(|d| d.normalize()),
                 dividends: self.r_dividends.map(|d| d.normalize()),
+                // A tabela não mostra a lista: só o perfil do ativo a lê.
+                dividend_items: None,
                 price_return: self.price_return.map(|d| d.normalize()),
                 total_return: self.total_return.map(|d| d.normalize()),
                 gaps: self.r_gaps.map(|g| gaps_of(&g.0)).unwrap_or_default(),
@@ -971,21 +973,29 @@ impl Store {
             .collect())
     }
 
-    /// Os proventos de cada ISIN (data com, valor por cota).
+    /// Os proventos de cada ISIN, uma linha por parcela, como a B3 publica
+    /// (data com, tipo, valor por cota da época, pagamento), em ordem de data
+    /// com e de pagamento.
     pub async fn market_dividends(
         &self,
         isins: &[String],
-    ) -> Result<HashMap<String, Vec<(Date, Decimal)>>, StoreError> {
-        let rows: Vec<(String, Date, Decimal)> = sqlx::query_as(
-            "select isin, record_date, rate from market_dividends where isin = any($1)
-              order by isin, record_date",
+    ) -> Result<HashMap<String, Vec<CashDividend>>, StoreError> {
+        let rows: Vec<(String, Date, String, Decimal, Option<Date>)> = sqlx::query_as(
+            "select isin, record_date, label, rate, pay_date from market_dividends
+              where isin = any($1)
+              order by isin, record_date, pay_date nulls last, label, rate",
         )
         .bind(isins)
         .fetch_all(&self.pool)
         .await?;
-        let mut out: HashMap<String, Vec<(Date, Decimal)>> = HashMap::new();
-        for (isin, date, rate) in rows {
-            out.entry(isin).or_default().push((date, rate.normalize()));
+        let mut out: HashMap<String, Vec<CashDividend>> = HashMap::new();
+        for (isin, record_date, label, rate, pay_date) in rows {
+            out.entry(isin).or_default().push(CashDividend {
+                record_date,
+                label,
+                rate: rate.normalize(),
+                pay_date,
+            });
         }
         Ok(out)
     }

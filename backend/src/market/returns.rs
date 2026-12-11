@@ -21,7 +21,7 @@ use time::{Date, Duration};
 
 use super::{HISTORY_DAYS, RETURN_INDEXES};
 use crate::domain::income::today_in_brazil;
-use crate::domain::market::{universe_version_of, ScreenRow};
+use crate::domain::market::{universe_version_of, CashDividend, ScreenRow};
 use crate::domain::returns::{
     asset_return, etf_return, level_return, rate_return, AssetInput, ReturnPeriod, Sessions,
     Window, YahooDividends,
@@ -139,7 +139,7 @@ pub async fn build_returns(
     let issuers: Vec<String> = rows.iter().map(|r| r.issuer.clone()).collect();
     let coverage = store.market_dividend_coverage(&issuers).await?;
     let mut assets = Vec::with_capacity(rows.len() * windows.len());
-    let no_dividends: Vec<(Date, Decimal)> = Vec::new();
+    let no_dividends: Vec<CashDividend> = Vec::new();
     for batch in rows.chunks(BATCH) {
         let isins: Vec<String> = batch.iter().map(|r| r.isin.clone()).collect();
         let trades = store.market_closes_by_isin(&isins, from).await?;

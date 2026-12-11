@@ -25,6 +25,7 @@ use crate::domain::answers::{
 use crate::domain::asset_class::Market;
 use crate::domain::market::{Indicator, ScreenRow};
 use crate::domain::portfolio::Scope;
+use crate::domain::returns::AssetReturn;
 use crate::error::ApiError;
 use crate::period_returns;
 use crate::service;
@@ -194,8 +195,10 @@ fn questionnaire_tools() -> Vec<Tool> {
              e os indicadores do rastreador (B3), e se a pessoa segue ou tem. Na B3, o retorno \
              no ano (ytd) e em 12 meses (12m): pelo preço e com os proventos, as datas da \
              conta, o benchmark da classe (Ibovespa nas ações, IFIX nos FIIs) e a diferença \
-             para ele, com o motivo de cada número que falta. Sem notícias e sem valores da \
-             carteira.",
+             para ele, com o motivo de cada número que falta; e os proventos que a conta \
+             usou em cada período (dividends_used: tipo, data com, data ex, valor por cota, \
+             pagamento e a soma), uma linha por parcela, contados pela data ex. Sem notícias \
+             e sem valores da carteira.",
             schema(asset_schema()),
         )
         .with_title("Perfil do ativo")
@@ -737,6 +740,7 @@ async fn profile_returns(store: &Store, row: &ScreenRow) -> Result<Value, Refusa
                 "total_return": value(Indicator::TotalReturn),
                 "excess_return": value(Indicator::ExcessReturn),
                 "dividends": decimal(stored.and_then(|r| r.dividends)),
+                "dividends_used": dividends_used(stored),
                 "split_factor": decimal(stored.and_then(|r| r.split_factor)),
                 "gaps": gaps,
                 "benchmark": {
@@ -751,6 +755,35 @@ async fn profile_returns(store: &Store, row: &ScreenRow) -> Result<Value, Refusa
         );
     }
     Ok(Value::Object(out))
+}
+
+/// Os proventos que a conta do retorno total usou no período, em ordem de
+/// data ex, e a soma deles (o `dividends`): a lista que a própria conta fez
+/// (`domain::returns::dividends_in`), guardada com o retorno. `null` sem a
+/// soma ou com o retorno guardado por uma versão anterior, sem a lista.
+fn dividends_used(stored: Option<&AssetReturn>) -> Value {
+    let Some((total, items)) =
+        stored.and_then(|r| Some((r.dividends?, r.dividend_items.as_ref()?)))
+    else {
+        return Value::Null;
+    };
+    let day = |d: Option<time::Date>| d.map_or(Value::Null, |d| json!(d.to_string()));
+    let number = |d: rust_decimal::Decimal| d.to_f64().map_or(Value::Null, |v| json!(v));
+    let items: Vec<Value> = items
+        .iter()
+        .map(|d| {
+            json!({
+                "source": d.source.as_str(),
+                "label": d.label,
+                "record_date": day(d.record_date),
+                "ex_date": d.ex_date.to_string(),
+                "rate": number(d.rate),
+                "amount": number(d.amount),
+                "pay_date": day(d.pay_date),
+            })
+        })
+        .collect();
+    json!({ "total": number(total), "items": items })
 }
 
 fn sheet_json(t: &Target, s: &Sheet, ctx: &Ctx<'_>) -> Value {
