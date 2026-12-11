@@ -13,9 +13,9 @@ import { staggerIndex } from "../../lib/motion";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
-import { useSort } from "../../lib/useSort";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
-import { COMPOSITION_SORT, useStableTree } from "./compositionSort";
+import { COMPOSITION_SORT, sortTree } from "./compositionSort";
 import { compositionTitle } from "./portfolioStory";
 import { Sankey } from "./Sankey";
 import { useNarrow } from "./useNarrow";
@@ -116,7 +116,8 @@ function compositionColumns(money: Money, headings: string[]): Array<DataColumn<
  */
 function CompositionTable({ rows, columns }: Readonly<{ rows: CompositionNode[]; columns: Array<DataColumn<CompositionNode>> }>) {
   const sort = useSort(COMPOSITION_SORT, { count: rows.length });
-  const ordered = useStableTree(rows, COMPOSITION_SORT, sort.state);
+  // O preço ao vivo muda o valor de um ativo sem mover a linha (§ 2.10); a ordem vale entre irmãos.
+  const ordered = useStableOrder(rows, (node) => node.id, COMPOSITION_SORT, sort.state, { arrange: sortTree });
   return <DataTable caption="Composição da carteira: valor e fatia de cada item" columns={columns} rows={ordered} rowKey={(n) => n.id} sorting={sort} />;
 }
 

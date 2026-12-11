@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SortField, SortSpec } from "./sort";
+import { sortRows, type SortField, type SortSpec, type SortState } from "./sort";
 import { SORT_PREFIX } from "./sortStore";
 import { useServerSort, useSort, useStableOrder } from "./useSort";
 
@@ -251,6 +251,20 @@ describe("useStableOrder", () => {
     rows = [rows[0] as Row, rows[2] as Row];
     rerender();
     expect(keys(result.current)).toBe("ca");
+  });
+
+  it("usa o arranjo de quem chama (a árvore) e guarda a ordem dele enquanto o valor muda", () => {
+    let rows = start;
+    // Um arranjo próprio: a ordem pedida, com "a" sempre no fim (como o resto de um nível).
+    const arrange = (list: readonly Row[], spec: SortSpec<Row>, order: SortState) => {
+      const sorted = sortRows(list, spec, order);
+      return [...sorted.filter((row) => row.id !== "a"), ...sorted.filter((row) => row.id === "a")];
+    };
+    const { result, rerender } = renderHook(() => useStableOrder(rows, (row) => row.id, risk, { by: "weight", dir: "desc" }, { arrange }));
+    expect(keys(result.current)).toBe("cba");
+    rows = [{ ...start[0], weight: 9 } as Row, start[1] as Row, start[2] as Row];
+    rerender();
+    expect(keys(result.current)).toBe("cba");
   });
 
   it("o valor dado a quem não tinha, sem carregar, não move a linha", () => {

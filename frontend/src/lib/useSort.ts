@@ -223,6 +223,12 @@ export type StableOrderOptions<T> = {
    * o teto que a pessoa acabou de dar a quem não tinha não move a linha.
    */
   isLoading?: (row: T, by: string) => boolean;
+  /**
+   * Como pôr as linhas na ordem (padrão: `sortRows`, a lista inteira de uma
+   * vez). A árvore da Composição passa `sortTree`: a ordem vale entre irmãos
+   * e cada filho vem logo depois do pai.
+   */
+  arrange?: (rows: readonly T[], spec: SortSpec<T>, state: SortState) => T[];
 };
 
 /**
@@ -254,7 +260,8 @@ export function useStableOrder<T>(
   const waiting =
     field && effective && isLoading ? rows.filter((row) => isLoading(row, effective.by) && sortValue(field, row) === null).map(rowKey) : [];
 
-  const compute = (): Kept => ({ order, keySet, waiting, keys: sortRows(rows, spec, state).map(rowKey) });
+  const arrange = options.arrange ?? sortRows;
+  const compute = (): Kept => ({ order, keySet, waiting, keys: arrange(rows, spec, state).map(rowKey) });
   const [kept, setKept] = useState<Kept>(compute);
 
   const nowWaiting = new Set(waiting);
