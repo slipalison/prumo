@@ -23,7 +23,10 @@ fn pg_interval(duration: time::Duration) -> String {
     format!("{} seconds", duration.whole_seconds())
 }
 
-async fn lock(tx: &mut sqlx::Transaction<'_, Postgres>, key: &str) -> Result<(), StoreError> {
+pub(super) async fn lock(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    key: &str,
+) -> Result<(), StoreError> {
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
         .bind(format!("market:{key}"))
         .execute(&mut **tx)
@@ -843,7 +846,9 @@ impl Store {
         Ok(())
     }
 
-    /// Troca a tabela inteira, numa transação: quem lê no meio vê a velha.
+    /// Troca a tabela inteira, numa transação: quem lê no meio vê a velha. A
+    /// tarefa troca junto os retornos no período
+    /// (`replace_market_screen_and_returns`, `store::market_returns`).
     pub async fn replace_market_screen(
         &self,
         rows: &[ScreenRow],
@@ -852,67 +857,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, "screen").await?;
-        sqlx::query("delete from market_screen")
-            .execute(&mut *tx)
-            .await?;
-        for chunk in rows.chunks(200) {
-            let mut builder: QueryBuilder<Postgres> = QueryBuilder::new(format!(
-                "insert into market_screen ({SCREEN_COLUMNS}, computed_at) "
-            ));
-            builder.push_values(chunk, |mut b, row| {
-                let value = |i: Indicator| row.value(i);
-                let gaps: BTreeMap<&str, &str> = row
-                    .gaps
-                    .iter()
-                    .map(|(i, g)| (i.column(), g.as_str()))
-                    .collect();
-                b.push_bind(row.symbol.clone())
-                    .push_bind(row.kind.as_str())
-                    .push_bind(row.issuer.clone())
-                    .push_bind(row.isin.clone())
-                    .push_bind(row.name.clone())
-                    .push_bind(row.price)
-                    .push_bind(row.price_date)
-                    .push_bind(row.previous_close)
-                    .push_bind(row.liquidity)
-                    .push_bind(row.sessions)
-                    .push_bind(row.sector.clone())
-                    .push_bind(row.subsector.clone())
-                    .push_bind(row.segment.clone())
-                    .push_bind(value(Indicator::PriceToEarnings))
-                    .push_bind(value(Indicator::PriceToBook))
-                    .push_bind(value(Indicator::DividendYield))
-                    .push_bind(value(Indicator::Roe))
-                    .push_bind(value(Indicator::NetMargin))
-                    .push_bind(value(Indicator::EbitdaMargin))
-                    .push_bind(value(Indicator::NetDebtToEbitda))
-                    .push_bind(value(Indicator::NetDebtToEquity))
-                    .push_bind(value(Indicator::RevenueCagr))
-                    .push_bind(value(Indicator::EarningsCagr))
-                    .push_bind(value(Indicator::MarketCap))
-                    .push_bind(value(Indicator::Vacancy))
-                    .push_bind(value(Indicator::NetAssets))
-                    .push_bind(row.earnings_per_share)
-                    .push_bind(row.book_value_per_share)
-                    .push_bind(row.dividends_12m)
-                    .push_bind(row.judicial_recovery)
-                    .push_bind(sqlx::types::Json(
-                        serde_json::to_value(&gaps).unwrap_or_default(),
-                    ))
-                    .push_bind(now);
-            });
-            builder.build().execute(&mut *tx).await?;
-        }
-        sqlx::query(
-            "insert into market_screen_runs (id, computed_at, session, claimed_until)
-             values (true, $1, $2, null)
-             on conflict (id) do update set computed_at = excluded.computed_at,
-                session = excluded.session, claimed_until = null",
-        )
-        .bind(now)
-        .bind(session)
-        .execute(&mut *tx)
-        .await?;
+        write_market_screen(&mut tx, rows, session, now).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1242,4 +1187,76 @@ pub(super) async fn in_universe(
             .fetch_all(conn)
             .await?;
     Ok(rows.into_iter().map(|(symbol,)| symbol).collect())
+}
+
+/// Apaga e grava a tabela do Rastreador e a marca da rodada, dentro da
+/// transação de quem chama (que já segura a trava `screen`).
+pub(super) async fn write_market_screen(
+    conn: &mut PgConnection,
+    rows: &[ScreenRow],
+    session: Option<Date>,
+    now: OffsetDateTime,
+) -> Result<(), StoreError> {
+    sqlx::query("delete from market_screen")
+        .execute(&mut *conn)
+        .await?;
+    for chunk in rows.chunks(200) {
+        let mut builder: QueryBuilder<Postgres> = QueryBuilder::new(format!(
+            "insert into market_screen ({SCREEN_COLUMNS}, computed_at) "
+        ));
+        builder.push_values(chunk, |mut b, row| {
+            let value = |i: Indicator| row.value(i);
+            let gaps: BTreeMap<&str, &str> = row
+                .gaps
+                .iter()
+                .map(|(i, g)| (i.column(), g.as_str()))
+                .collect();
+            b.push_bind(row.symbol.clone())
+                .push_bind(row.kind.as_str())
+                .push_bind(row.issuer.clone())
+                .push_bind(row.isin.clone())
+                .push_bind(row.name.clone())
+                .push_bind(row.price)
+                .push_bind(row.price_date)
+                .push_bind(row.previous_close)
+                .push_bind(row.liquidity)
+                .push_bind(row.sessions)
+                .push_bind(row.sector.clone())
+                .push_bind(row.subsector.clone())
+                .push_bind(row.segment.clone())
+                .push_bind(value(Indicator::PriceToEarnings))
+                .push_bind(value(Indicator::PriceToBook))
+                .push_bind(value(Indicator::DividendYield))
+                .push_bind(value(Indicator::Roe))
+                .push_bind(value(Indicator::NetMargin))
+                .push_bind(value(Indicator::EbitdaMargin))
+                .push_bind(value(Indicator::NetDebtToEbitda))
+                .push_bind(value(Indicator::NetDebtToEquity))
+                .push_bind(value(Indicator::RevenueCagr))
+                .push_bind(value(Indicator::EarningsCagr))
+                .push_bind(value(Indicator::MarketCap))
+                .push_bind(value(Indicator::Vacancy))
+                .push_bind(value(Indicator::NetAssets))
+                .push_bind(row.earnings_per_share)
+                .push_bind(row.book_value_per_share)
+                .push_bind(row.dividends_12m)
+                .push_bind(row.judicial_recovery)
+                .push_bind(sqlx::types::Json(
+                    serde_json::to_value(&gaps).unwrap_or_default(),
+                ))
+                .push_bind(now);
+        });
+        builder.build().execute(&mut *conn).await?;
+    }
+    sqlx::query(
+        "insert into market_screen_runs (id, computed_at, session, claimed_until)
+         values (true, $1, $2, null)
+         on conflict (id) do update set computed_at = excluded.computed_at,
+            session = excluded.session, claimed_until = null",
+    )
+    .bind(now)
+    .bind(session)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }

@@ -1,6 +1,7 @@
 //! O retorno no período do Rastreador contra uma B3 falsa, índices falsos e um
 //! Postgres de verdade: os índices de referência completados no refazer da
-//! tabela e o preenchimento dos pregões antigos da COTAHIST.
+//! tabela, o preenchimento dos pregões antigos da COTAHIST, os proventos que
+//! acumulam e a troca dos retornos junto com a tabela.
 //!
 //! Companhias, fundos, tickers e números são inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -16,10 +17,12 @@ use common::market::cash as cash_of;
 use common::market::*;
 use common::*;
 use prumo::domain::income_auto::{CashAnnouncement, StockAnnouncement};
+use prumo::domain::returns::{AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
 use prumo::store::market::IssuerFacts;
+use prumo::store::market_returns::{MarketBenchmarkReturn, MarketReturn, ReturnsSnapshot};
 use prumo::store::Store;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -443,4 +446,152 @@ async fn the_dividends_accumulate_and_the_yield_still_looks_at_twelve_months() {
         .unwrap();
     let fake = rows.iter().find(|r| r.symbol == "FAKE11").unwrap();
     assert_eq!(fake.dividends_12m, Some(dec!(11.1)));
+}
+
+/// Um retorno de papel inventado, com um motivo no total.
+fn stored_return(symbol: &str, period: ReturnPeriod, total: Option<Decimal>) -> MarketReturn {
+    let window = period.window(date!(2026 - 11 - 30));
+    let mut gaps = std::collections::BTreeMap::new();
+    if total.is_none() {
+        gaps.insert(Measure::TotalReturn, Gap::NoDividendData);
+    }
+    MarketReturn {
+        symbol: symbol.into(),
+        isin: format!("BR{symbol}000"),
+        value: AssetReturn {
+            window,
+            base_price_date: Some(date!(2025 - 11 - 28)),
+            base_close: Some(dec!(30)),
+            price_date: Some(date!(2026 - 11 - 30)),
+            close: Some(dec!(33)),
+            split_factor: Some(dec!(1)),
+            dividends: total.map(|_| dec!(1.2)),
+            price_return: Some(dec!(0.1)),
+            total_return: total,
+            gaps,
+        },
+    }
+}
+
+fn stored_benchmark(code: IndexCode, value_as_of: Date) -> MarketBenchmarkReturn {
+    MarketBenchmarkReturn {
+        benchmark: code,
+        value: BenchmarkReturn {
+            window: ReturnPeriod::TwelveMonths.window(date!(2026 - 11 - 30)),
+            value_as_of: Some(value_as_of),
+            total_return: Some(dec!(0.08)),
+            gap: None,
+        },
+    }
+}
+
+/// A troca grava a tabela e os retornos juntos, lê de volta com os motivos,
+/// deixa o ano fechado guardado e diz quando um índice novo deixou os
+/// retornos para trás.
+#[tokio::test]
+async fn the_returns_are_swapped_with_the_screen_and_read_back() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    // Nada calculado ainda: atrás.
+    assert!(db.store.market_returns_behind().await.unwrap());
+    // Um ano fechado (ainda não calculado pela tarefa) fica na troca.
+    sqlx::query(
+        "insert into market_returns (symbol, isin, period, base_date, end_date, computed_at)
+         values ('FORT3', 'BRFORT3000', '2025', '2024-12-31', '2025-12-31', now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let snapshot = ReturnsSnapshot {
+        assets: vec![
+            stored_return("FORT3", ReturnPeriod::TwelveMonths, Some(dec!(0.14))),
+            stored_return("FORT3", ReturnPeriod::YearToDate, None),
+        ],
+        benchmarks: vec![
+            stored_benchmark(IndexCode::Ibov, date!(2026 - 11 - 27)),
+            stored_benchmark(IndexCode::Cdi, date!(2026 - 11 - 30)),
+        ],
+    };
+    db.store
+        .replace_market_screen_and_returns(&[], &snapshot, Some(date!(2026 - 11 - 30)), NOW)
+        .await
+        .unwrap();
+    let symbols = vec!["FORT3".to_owned(), "NADA3".to_owned()];
+    let twelve = db
+        .store
+        .market_returns(ReturnPeriod::TwelveMonths, &symbols)
+        .await
+        .unwrap();
+    assert_eq!(twelve.len(), 1);
+    assert_eq!(twelve["FORT3"], snapshot.assets[0]);
+    let ytd = db
+        .store
+        .market_returns(ReturnPeriod::YearToDate, &symbols)
+        .await
+        .unwrap();
+    assert_eq!(ytd["FORT3"], snapshot.assets[1]);
+    let gaps: serde_json::Value = sqlx::query_scalar(
+        "select gaps from market_returns where symbol = 'FORT3' and period = 'ytd'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        gaps,
+        serde_json::json!({ "total_return": "no_dividend_data" })
+    );
+    let benchmarks = db
+        .store
+        .market_benchmark_returns(ReturnPeriod::TwelveMonths)
+        .await
+        .unwrap();
+    assert_eq!(benchmarks.len(), 2);
+    assert!(benchmarks.contains(&snapshot.benchmarks[0]));
+    let run = db.store.market_screen_run().await.unwrap();
+    assert_eq!(run.session, Some(date!(2026 - 11 - 30)));
+
+    // A segunda troca apaga os retornos de ytd e 12m, nunca o ano fechado.
+    db.store
+        .replace_market_screen_and_returns(
+            &[],
+            &ReturnsSnapshot::default(),
+            Some(date!(2026 - 11 - 30)),
+            NOW,
+        )
+        .await
+        .unwrap();
+    let periods: Vec<String> = sqlx::query_scalar("select period from market_returns")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(periods, vec!["2025".to_owned()]);
+    db.store
+        .replace_market_screen_and_returns(&[], &snapshot, Some(date!(2026 - 11 - 30)), NOW)
+        .await
+        .unwrap();
+
+    // O índice guardado não é mais novo que o usado: em dia.
+    for sql in [
+        "insert into index_history (code, date, value) values ('ibov', '2026-11-27', 1000)",
+        "insert into index_history (code, date, value) values ('cdi', '2026-11-27', 0.05)",
+        // Depois do fim da janela não conta.
+        "insert into index_history (code, date, value) values ('ibov', '2026-12-01', 1010)",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    assert!(!db.store.market_returns_behind().await.unwrap());
+    // A taxa do CDI de 30/11 só rende depois do fim: em dia.
+    sqlx::query("insert into index_history (code, date, value) values ('cdi', '2026-11-30', 0.05)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!db.store.market_returns_behind().await.unwrap());
+    // O Ibovespa de 30/11 chegou: atrás.
+    sqlx::query(
+        "insert into index_history (code, date, value) values ('ibov', '2026-11-30', 1005)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(db.store.market_returns_behind().await.unwrap());
 }
