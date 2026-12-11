@@ -18,11 +18,13 @@
 //!    página lista (~12 meses), acumulados entre leituras. Uma pausa entre
 //!    pedidos, como nas outras buscas na B3.
 //! 3. **A tabela.** Refeita quando chega pregão novo, quando um emissor foi
-//!    lido, ou a cada 6 horas (os balanços da CVM mudam sem aviso), em lotes de
-//!    50 papéis (os fundamentos de cada lote são lidos do banco e soltos).
-//!    Antes de refazer, os índices de referência do retorno no período
-//!    ([`RETURN_INDEXES`]) e o CDI são completados até o pregão da tabela
-//!    (com as fontes de cotação ligadas; [`crate::index_sync`]).
+//!    lido, quando um índice guardado ficou mais novo que o do retorno no
+//!    período, ou a cada 6 horas (os balanços da CVM mudam sem aviso), em
+//!    lotes de 50 papéis (os fundamentos de cada lote são lidos do banco e
+//!    soltos). Antes de refazer, os índices de referência do retorno no
+//!    período ([`RETURN_INDEXES`]) e o CDI são completados até o pregão da
+//!    tabela (com as fontes de cotação ligadas; [`crate::index_sync`]). O
+//!    retorno no período ([`returns`]) é trocado na mesma transação da tabela.
 //!
 //! A renda por cota do universo (`market_income`) é de outra tarefa
 //! ([`income::IncomeTask`]), que refaz quando o dado que ela lê muda.
@@ -31,6 +33,7 @@
 
 pub mod b3;
 pub mod income;
+pub mod returns;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -229,7 +232,9 @@ pub fn issuer_due(state: Option<&IssuerState>, now: OffsetDateTime) -> bool {
 }
 
 /// Se a tabela do rastreador precisa ser refeita: a rodada mudou o que ela
-/// usa, há pregão mais novo que o dela, ou ela passou de [`SCREEN_MAX_AGE`].
+/// usa (ou um índice guardado ficou mais novo que o do retorno no período,
+/// `Store::market_returns_behind`), há pregão mais novo que o dela, ou ela
+/// passou de [`SCREEN_MAX_AGE`].
 pub fn screen_due(changed: bool, run: &ScreenRun, latest: Date, now: OffsetDateTime) -> bool {
     changed
         || run.session.is_none_or(|s| s < latest)
@@ -649,28 +654,36 @@ impl MarketService {
             return Ok(None);
         };
         let run = self.store.market_screen_run().await?;
-        if !screen_due(changed, &run, latest, now) {
+        let behind = self.store.market_returns_behind().await?;
+        if !screen_due(changed || behind, &run, latest, now) {
             return Ok(None);
         }
         let Some(fresh) = self.store.claim_market_screen(now, CLAIM_FOR).await? else {
             return Ok(None);
         };
         // A lida antes pode estar velha: outra réplica pode ter refeito a
-        // tabela e soltado a reserva nesse meio-tempo.
-        if !screen_due(changed, &fresh, latest, now) {
+        // tabela (e os retornos) e soltado a reserva nesse meio-tempo.
+        let behind = self.store.market_returns_behind().await?;
+        if !screen_due(changed || behind, &fresh, latest, now) {
             self.store.release_market_screen().await?;
             return Ok(None);
         }
         self.sync_indexes(latest, now).await;
-        let rows = match self.build_screen(&sessions, now).await {
-            Ok(rows) => rows,
+        let built = match self.build_screen(&sessions, now).await {
+            Ok(rows) => returns::build_returns(&self.store, &rows, latest)
+                .await
+                .map(|returns| (rows, returns)),
+            Err(error) => Err(error),
+        };
+        let (rows, returns) = match built {
+            Ok(built) => built,
             Err(error) => {
                 self.store.release_market_screen().await?;
                 return Err(error);
             }
         };
         self.store
-            .replace_market_screen(&rows, Some(latest), now)
+            .replace_market_screen_and_returns(&rows, &returns, Some(latest), now)
             .await?;
         Ok(Some(rows.len()))
     }

@@ -1,7 +1,7 @@
 //! O retorno no período do Rastreador contra uma B3 falsa, índices falsos e um
 //! Postgres de verdade: os índices de referência completados no refazer da
 //! tabela, o preenchimento dos pregões antigos da COTAHIST, os proventos que
-//! acumulam e a troca dos retornos junto com a tabela.
+//! acumulam e o retorno no período gravado no refazer da tabela.
 //!
 //! Companhias, fundos, tickers e números são inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use common::market::cash as cash_of;
 use common::market::*;
 use common::*;
-use prumo::domain::income_auto::{CashAnnouncement, StockAnnouncement};
+use prumo::domain::income_auto::{trading_session, CashAnnouncement, StockAnnouncement};
 use prumo::domain::returns::{AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::market::b3::{IssuerSource, SessionSource};
@@ -33,10 +33,11 @@ use time::{Date, OffsetDateTime, Weekday};
 const NOW: OffsetDateTime = datetime!(2026-11-30 23:30 UTC);
 
 /// Os índices em memória: um valor por dia útil (pontos crescendo devagar; o
-/// CDI a 0,05% ao dia). Guarda cada pedido.
+/// CDI a 0,05% ao dia), até `until` (a fonte atrasada). Guarda cada pedido.
 #[derive(Default)]
 struct FakeIndexes {
     requests: Mutex<Vec<(IndexCode, Date, Date)>>,
+    until: Option<Date>,
 }
 
 impl FakeIndexes {
@@ -52,6 +53,7 @@ impl HistoryProvider for FakeIndexes {
         let mut out = Series::new();
         let mut day = from;
         let mut level = dec!(1000);
+        let to = self.until.map_or(to, |until| to.min(until));
         while day <= to {
             if !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
                 let value = if code == IndexCode::Cdi {
@@ -594,4 +596,211 @@ async fn the_returns_are_swapped_with_the_screen_and_read_back() {
     .await
     .unwrap();
     assert!(db.store.market_returns_behind().await.unwrap());
+}
+
+/// Um ano de pregões (todo pregão do calendário desde o piso de 420 dias):
+/// a FORT3 a R$ 30,00 até 29/12/2025, R$ 35,00 até 26/11/2026, R$ 40,00 em
+/// 27/11 e R$ 42,00 em 30/11/2026, com R$ 1,50 de dividendo com data com
+/// 30/04/2026; o FAKE11 só negocia desde 02/03/2026.
+fn year_of_sessions() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
+    let (sessions, issuers) = sources();
+    {
+        let mut files = sessions.files.lock().unwrap();
+        let mut day = date!(2025 - 10 - 06);
+        while day <= date!(2026 - 11 - 30) {
+            if trading_session(day) {
+                let fort = match day {
+                    d if d < date!(2025 - 12 - 30) => 3000,
+                    d if d < date!(2026 - 11 - 27) => 3500,
+                    d if d < date!(2026 - 11 - 30) => 4000,
+                    _ => 4200,
+                };
+                let mut papers = vec![paper("FORT3", "BRFORTACNOR1", fort, 100_000_000)];
+                if day >= date!(2026 - 03 - 02) {
+                    papers.push(paper("FAKE11", "BRFAKECTF007", 10000, 50_000_000));
+                }
+                files.insert(day, Ok(session(day, &papers)));
+            }
+            day = day.next_day().unwrap();
+        }
+    }
+    issuers.facts.lock().unwrap().get_mut("FORT").unwrap().cash = vec![cash_of(
+        "FORT",
+        "BRFORTACNOR1",
+        date!(2026 - 04 - 30),
+        dec!(1.50),
+    )];
+    (sessions, issuers)
+}
+
+/// O refazer da tabela grava o retorno no período de cada papel e de cada
+/// índice, nos dois períodos, na mesma troca; o papel que estreou depois da
+/// data-base fica sem número, com o motivo.
+#[tokio::test]
+async fn the_screen_refresh_writes_the_returns_of_papers_and_indexes() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = year_of_sessions();
+    let indexes = Arc::new(FakeIndexes::default());
+    let report = service(&db.store, &sessions, &issuers, &indexes)
+        .with_backfill(400)
+        .round(NOW)
+        .await;
+    assert_eq!(report.screen_rows, Some(2), "{report:?}");
+    let symbols = vec!["FORT3".to_owned(), "FAKE11".to_owned()];
+
+    // 12 meses: de 28/11/2025 (30/11 é domingo) a 30/11/2026.
+    let twelve = db
+        .store
+        .market_returns(ReturnPeriod::TwelveMonths, &symbols)
+        .await
+        .unwrap();
+    let fort = &twelve["FORT3"].value;
+    assert_eq!(fort.window.base_date, date!(2025 - 11 - 30));
+    assert_eq!(fort.window.end_date, date!(2026 - 11 - 30));
+    assert_eq!(fort.base_price_date, Some(date!(2025 - 11 - 28)));
+    assert_eq!(fort.base_close, Some(dec!(30)));
+    assert_eq!(fort.price_date, Some(date!(2026 - 11 - 30)));
+    assert_eq!(fort.close, Some(dec!(42)));
+    assert_eq!(fort.split_factor, Some(dec!(1)));
+    assert_eq!(fort.dividends, Some(dec!(1.5)));
+    assert_eq!(fort.price_return, Some(dec!(0.4)));
+    // 30 → 35 em 30/12; na data ex (04/05) (35 + 1,50) ÷ 35; depois 40 ÷ 35 e
+    // 42 ÷ 40: 30 → 43,80.
+    assert_eq!(fort.total_return, Some(dec!(0.46)));
+    assert!(fort.gaps.is_empty(), "{:?}", fort.gaps);
+    let fake = &twelve["FAKE11"].value;
+    assert_eq!(fake.price_return, None);
+    assert_eq!(fake.total_return, None);
+    let gaps: serde_json::Value = sqlx::query_scalar(
+        "select gaps from market_returns where symbol = 'FAKE11' and period = '12m'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        gaps,
+        serde_json::json!({
+            "price_return": "listed_after_base_date",
+            "total_return": "listed_after_base_date",
+        })
+    );
+
+    // No ano: de 30/12/2025 (31/12 sem pregão).
+    let ytd = db
+        .store
+        .market_returns(ReturnPeriod::YearToDate, &symbols)
+        .await
+        .unwrap();
+    let fort = &ytd["FORT3"].value;
+    assert_eq!(fort.window.base_date, date!(2025 - 12 - 31));
+    assert_eq!(fort.base_price_date, Some(date!(2025 - 12 - 30)));
+    assert_eq!(fort.price_return, Some(dec!(0.2)));
+    // 35 → 43,80.
+    assert_eq!(fort.total_return, Some(dec!(0.25142857)));
+
+    // Os índices: o nível do fim sobre o da base (o falso sobe um ponto por
+    // dia útil desde 1.000 em 06/10/2025); o CDI a 0,05% ao dia de [base, fim).
+    let benchmarks = db
+        .store
+        .market_benchmark_returns(ReturnPeriod::TwelveMonths)
+        .await
+        .unwrap();
+    assert_eq!(benchmarks.len(), 6);
+    let of = |code: IndexCode| {
+        benchmarks
+            .iter()
+            .find(|b| b.benchmark == code)
+            .map(|b| b.value)
+            .unwrap()
+    };
+    let ibov = of(IndexCode::Ibov);
+    assert_eq!(ibov.total_return, Some(dec!(0.25120308)));
+    assert_eq!(ibov.value_as_of, Some(date!(2026 - 11 - 30)));
+    assert_eq!(ibov.gap, None);
+    for code in [
+        IndexCode::Ifix,
+        IndexCode::Smll,
+        IndexCode::Idiv,
+        IndexCode::Ibxx,
+    ] {
+        assert_eq!(of(code).total_return, Some(dec!(0.25120308)), "{code:?}");
+    }
+    let cdi = of(IndexCode::Cdi);
+    assert_eq!(cdi.total_return, Some(dec!(0.13936078)));
+    assert_eq!(cdi.value_as_of, Some(date!(2026 - 11 - 30)));
+    let ytd_benchmarks = db
+        .store
+        .market_benchmark_returns(ReturnPeriod::YearToDate)
+        .await
+        .unwrap();
+    let cdi = ytd_benchmarks
+        .iter()
+        .find(|b| b.benchmark == IndexCode::Cdi)
+        .unwrap();
+    assert_eq!(cdi.value.total_return, Some(dec!(0.12689959)));
+
+    // A troca é uma só: a tabela e os retornos têm o mesmo cálculo.
+    let stamps: Vec<OffsetDateTime> = sqlx::query_scalar(
+        "select distinct computed_at from market_screen
+         union select computed_at from market_returns
+         union select computed_at from market_benchmark_returns",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stamps.len(), 1, "{stamps:?}");
+}
+
+/// Índice que chega depois da tabela (a tarefa do Desempenho, a fonte
+/// atrasada) refaz a tabela na rodada seguinte, mesmo sem pregão novo; sem
+/// nada novo, a rodada não refaz.
+#[tokio::test]
+async fn a_newer_index_rebuilds_the_returns() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = year_of_sessions();
+    let indexes = Arc::new(FakeIndexes {
+        until: Some(date!(2026 - 11 - 27)),
+        ..FakeIndexes::default()
+    });
+    let first = service(&db.store, &sessions, &issuers, &indexes)
+        .with_backfill(400)
+        .round(NOW)
+        .await;
+    assert_eq!(first.screen_rows, Some(2), "{first:?}");
+    let ibov = |db: &Database| {
+        let store = db.store.clone();
+        async move {
+            store
+                .market_benchmark_returns(ReturnPeriod::TwelveMonths)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|b| b.benchmark == IndexCode::Ibov)
+                .unwrap()
+                .value
+        }
+    };
+    // O Ibovespa de 30/11 ainda não saiu: vale até 27/11.
+    assert_eq!(ibov(&db).await.value_as_of, Some(date!(2026 - 11 - 27)));
+
+    let quiet = service(&db.store, &sessions, &issuers, &indexes)
+        .round(NOW + time::Duration::hours(1))
+        .await;
+    assert_eq!(quiet.screen_rows, None, "{quiet:?}");
+
+    sqlx::query(
+        "insert into index_history (code, date, value) values ('ibov', '2026-11-30', 1300)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let rebuilt = service(&db.store, &sessions, &issuers, &indexes)
+        .round(NOW + time::Duration::hours(2))
+        .await;
+    assert_eq!(rebuilt.screen_rows, Some(2), "{rebuilt:?}");
+    let value = ibov(&db).await;
+    assert_eq!(value.value_as_of, Some(date!(2026 - 11 - 30)));
+    assert_eq!(value.total_return, Some(dec!(0.25120308)));
 }
