@@ -613,8 +613,11 @@ desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
   texto). O dourado nunca marca a coluna: dourado é a ação, não o estado da
   tabela. Empilhada no estreito, a coluna ativa só das telas largas aparece
   em cada linha, e o rótulo dela sobe um tom.
-- **Toque**: com ponteiro grosso, o `<select>` e o botão de sentido têm 44 px,
-  e a área de toque do cabeçalho cresce para cima sem cobrir o termo vizinho.
+- **Toque**: com ponteiro grosso, o `<select>` e o botão de sentido têm 44 px.
+  O cabeçalho que ordena ganha em cima o vão que falta para 44 px e a área de
+  toque cresce só até ali, dentro dele: não cobre a borda do "Ordenar por" de
+  cima, a primeira linha nem o termo da coluna vizinha (para o lado, só 4 px).
+  A linha de cabeçalho fica mais alta no toque; é o preço de acertar o alvo.
 - **Painel estreito** (contêiner até 560 px, inclusive a coluna de ~400 px do
   layout largo): "Ordenar por", o seletor esticado e o sentido numa linha só,
   com a frase curta ("↓ Maior"; o nome acessível tem a frase inteira). Quando

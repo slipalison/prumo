@@ -289,22 +289,29 @@
   font-weight: 500;
 }
 
-/* No toque, 44 × 44 pela margem invisível, só para fora do vão: mais para
-   cima (o espaço do cabeçalho) que para baixo (a primeira linha), e para o
-   lado contrário ao termo. Nunca cobre o termo nem o ⓘ. */
+/* No toque, 44 px de altura pela margem invisível, dentro do próprio
+   cabeçalho: ele ganha em cima o vão que falta para 44 px numa linha, e a
+   área cresce só até ali. Crescer para fora do cabeçalho cobria a borda de
+   baixo do "Ordenar por" e o alto da primeira linha. Para o lado, cresce no
+   sentido contrário ao termo; nunca cobre o termo nem o ⓘ. */
 @media (pointer: coarse) {
+  .sort-head:not(.is-static) {
+    padding-block-start: calc(var(--touch) - 1lh);
+  }
+
   .sort-head__button::after,
   .sort-head__arrow-button::after {
     content: "";
     position: absolute;
-    top: -16px;
+    top: calc(1lh - var(--touch));
     right: 0;
-    bottom: -4px;
+    bottom: 0;
     left: 0;
   }
 
+  /* Para o lado, só o que cabe no recheio da célula (6 px nas tabelas densas): 20 px cobriam o termo da coluna vizinha. */
   .sort-head__arrow-button:not(:has(+ .sort-head__info))::after {
-    right: -20px;
+    right: calc(var(--space-1) * -1);
   }
 }
 
