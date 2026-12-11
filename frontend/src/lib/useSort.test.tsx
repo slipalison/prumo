@@ -187,15 +187,33 @@ describe("useStableOrder", () => {
     expect(keys(result.current)).toBe("abc");
   });
 
-  it("reordena quando entra ou sai uma linha, e quando o valor chega pela primeira vez", () => {
+  it("reordena quando entra ou sai uma linha, e quando o valor chega à linha que carregava", () => {
     let rows = start;
-    const { result, rerender } = renderHook(() => useStableOrder(rows, (row) => row.id, risk, null));
+    let loading = true;
+    const { result, rerender } = renderHook(() =>
+      useStableOrder(rows, (row) => row.id, risk, null, { isLoading: (row, by) => by === "share" && loading && row.id === "c" }),
+    );
     expect(keys(result.current)).toBe("bac");
+    loading = false;
     rows = [start[0] as Row, start[1] as Row, { ...start[2], share: 50 } as Row];
     rerender();
     expect(keys(result.current)).toBe("cba");
     rows = [rows[0] as Row, rows[2] as Row];
     rerender();
     expect(keys(result.current)).toBe("ca");
+  });
+
+  it("o valor dado a quem não tinha, sem carregar, não move a linha", () => {
+    let rows = start;
+    const marked = renderHook(() => useStableOrder(rows, (row) => row.id, risk, null, { isLoading: () => false }));
+    // Sem `isLoading`, o mesmo: nenhuma linha espera.
+    const plain = renderHook(() => useStableOrder(rows, (row) => row.id, risk, null));
+    expect(keys(marked.result.current)).toBe("bac");
+    rows = [start[0] as Row, start[1] as Row, { ...start[2], share: 50 } as Row];
+    marked.rerender();
+    plain.rerender();
+    expect(keys(marked.result.current)).toBe("bac");
+    expect(keys(plain.result.current)).toBe("bac");
+    expect(marked.result.current[2]?.share).toBe(50);
   });
 });

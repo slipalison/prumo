@@ -596,6 +596,11 @@ desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
   abaixo sai do `sort.css`, nunca de uma cópia na tela.
   Na falha, o controle volta à ordem mostrada e aparece "Não deu para ordenar
   agora." com "Tentar de novo", em texto atenuado (não é erro de quem lê).
+- **Ordem estável**: `useStableOrder` guarda a ordem das chaves enquanto
+  os números mudam. Só a linha que a tela marca como carregando
+  (`isLoading`: "Para o prazo" no placar, "No dia" na Carteira) reordena
+  quando o valor chega; o valor que a pessoa dá a quem não tinha (o teto, na
+  linha) não move a linha.
 - **Coluna ativa**: só o cabeçalho e a seta mudam de tinta (texto atenuado →
   texto). O dourado nunca marca a coluna: dourado é a ação, não o estado da
   tabela. Empilhada no estreito, a coluna ativa só das telas largas aparece

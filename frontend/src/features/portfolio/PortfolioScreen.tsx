@@ -273,7 +273,8 @@ function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, on
   const headingId = `class-${summary.asset_class}`;
   const gap = summary.current_percent - summary.target_percent;
   // A classe fica no lugar dela (a distância da meta); a ordem vale dentro dela, e o preço ao vivo não move a linha.
-  const ordered = useStableOrder(assets, (asset) => asset.id, sort.spec, sort.state);
+  // Enquanto as referências do dia carregam, "No dia" espera: a ordem se refaz uma vez quando chegam.
+  const ordered = useStableOrder(assets, (asset) => asset.id, sort.spec, sort.state, { isLoading: (_, by) => by === "day" && dayState === "loading" });
   const list = useRef<HTMLUListElement>(null);
   useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.state)}#${ordered.map((asset) => asset.id).join(",")}`);
 

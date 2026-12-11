@@ -207,26 +207,44 @@ function keySetOf(keys: readonly string[]): string {
 
 type Kept = { order: string; keySet: string; waiting: readonly string[]; keys: readonly string[] };
 
+export type StableOrderOptions<T> = {
+  /**
+   * O valor do campo `by` desta linha ainda está a caminho (a consulta do
+   * prazo, as referências do dia). Só a linha assim marcada, e ainda sem o
+   * valor, faz a ordem se refazer quando ele chega. Sem isto, nenhuma espera:
+   * o teto que a pessoa acabou de dar a quem não tinha não move a linha.
+   */
+  isLoading?: (row: T, by: string) => boolean;
+};
+
 /**
  * As linhas na ordem, estável (§ 2.10 da spec). A ordem só é recalculada:
  * - quando a pessoa escolhe uma ordem;
  * - quando entra ou sai uma linha (filtro, ativo novo, troca de carteira);
  * - ao abrir a tela;
  * - quando o valor do campo que ordena chega pela primeira vez a uma linha
- *   que estava sem ele (carregando).
+ *   que estava carregando (`options.isLoading`).
  *
- * Nos outros casos (preço ao vivo, variação do dia, edição na linha) a ordem
- * das chaves fica e só o conteúdo de cada linha muda: linha que foge do
- * ponteiro durante o pregão é erro de clique garantido. `rows` chega na ordem
- * padrão (é ela que desempata).
+ * Nos outros casos (preço ao vivo, variação do dia, edição na linha, inclusive
+ * a que dá valor a quem não tinha) a ordem das chaves fica e só o conteúdo de
+ * cada linha muda: linha que foge do ponteiro durante o pregão é erro de
+ * clique garantido. `rows` chega na ordem padrão (é ela que desempata).
  */
-export function useStableOrder<T>(rows: readonly T[], rowKey: (row: T) => string, spec: SortSpec<T>, state: SortState): T[] {
+export function useStableOrder<T>(
+  rows: readonly T[],
+  rowKey: (row: T) => string,
+  spec: SortSpec<T>,
+  state: SortState,
+  options: StableOrderOptions<T> = {},
+): T[] {
   const effective = effectiveOrder(spec, state);
   const order = effective ? `${effective.by}:${effective.dir}` : "";
   const field = effective ? fieldOf(spec, effective.by) : undefined;
   const keys = rows.map(rowKey);
   const keySet = keySetOf(keys);
-  const waiting = field ? rows.filter((row) => sortValue(field, row) === null).map(rowKey) : [];
+  const { isLoading } = options;
+  const waiting =
+    field && effective && isLoading ? rows.filter((row) => isLoading(row, effective.by) && sortValue(field, row) === null).map(rowKey) : [];
 
   const compute = (): Kept => ({ order, keySet, waiting, keys: sortRows(rows, spec, state).map(rowKey) });
   const [kept, setKept] = useState<Kept>(compute);
