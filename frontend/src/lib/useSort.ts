@@ -191,14 +191,6 @@ export function withSpec<T>(control: SortControl<T>, spec: SortSpec<T>): SortCon
   return { ...control, spec, state, order: effectiveOrder(spec, state) };
 }
 
-/**
- * Grava a ordem de outra tabela, que não está na tela agora: o filtro guardado
- * do Rastreador que troca Ações por FIIs leva a ordem dele para a tabela nova.
- */
-export function rememberSort(id: string, state: SortState): void {
-  writeStoredSort(id, state);
-}
-
 /** O que o `useServerSort` lê da consulta (o resultado do `useQuery`, com `placeholderData: keepPreviousData`). */
 export type ServerSortQuery = { isSuccess: boolean; isError: boolean; isPlaceholderData: boolean };
 

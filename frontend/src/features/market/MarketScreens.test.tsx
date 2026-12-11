@@ -19,6 +19,20 @@ import { choiceOf, criteriaOf, EMPTY } from "./criteria";
 
 const lastCriteria = () => screenRequests.at(-1);
 
+/** Segura as respostas do rastreador até `release`; depois, a de sempre (o handler de baixo). */
+function holdScreen() {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.post("/api/v1/market/screen", async () => {
+      await gate;
+    }),
+  );
+  return { release };
+}
+
 /** As linhas da tabela do rastreador, pelo ticker. */
 async function tickers(): Promise<string[]> {
   const table = await screen.findByRole("table", { name: /Rastreador de/ });
@@ -149,6 +163,48 @@ describe("Rastreador", () => {
     const row = screen.getByRole("row", { name: /TIJO11/ });
     expect(within(row).getByText("0,72×")).toBeInTheDocument();
     expect(within(row).getByText("21,00%")).toBeInTheDocument();
+  });
+
+  it("troca para os FIIs e ordena antes de a lista chegar: a ordem vai no pedido dos FIIs e só fica lembrada quando a lista chega", async () => {
+    const { user } = renderApp("analise/rastreador");
+    await tickers();
+    const gate = holdScreen();
+    await user.click(screen.getByRole("button", { name: "FIIs" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), INDICATOR.price_to_book.long);
+    // A lista na tela ainda é a de antes: nada lembrado, nada anunciado.
+    expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.fiis")).toBeNull();
+    expect(screen.queryByText(/^Ordenado por/)).not.toBeInTheDocument();
+    gate.release();
+    await waitFor(() => expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.fiis")).toBe('{"by":"price_to_book","dir":"desc"}'));
+    expect(lastCriteria()).toMatchObject({ universe: "funds", sort: "price_to_book", direction: "desc" });
+    expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.acoes")).toBeNull();
+  });
+
+  it("o filtro guardado dos FIIs, aplicado em Ações, leva a ordem dele e só a lembra quando a lista dos FIIs chega", async () => {
+    const { user, client } = renderApp("analise/rastreador");
+    await tickers();
+    await user.click(screen.getByRole("button", { name: "FIIs" }));
+    await waitFor(async () => expect(await tickers()).toContain("TIJO11"));
+    const order = () => screen.getByRole("combobox", { name: "Ordenar por" });
+    await user.selectOptions(order(), INDICATOR.price_to_book.long);
+    await waitFor(() => expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.fiis")).not.toBeNull());
+    await user.type(screen.getByRole("textbox", { name: /Guardar os critérios de agora/ }), "Pelo P/VP");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    const picker = await screen.findByRole("combobox", { name: "Filtros guardados" });
+    await waitFor(() => expect(within(picker).getByRole("option", { name: /^Pelo P\/VP/ })).toBeInTheDocument());
+    // Os FIIs de volta ao padrão, e a tela em Ações.
+    await user.selectOptions(order(), "symbol");
+    await waitFor(() => expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.fiis")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Ações" }));
+    await waitFor(async () => expect(await tickers()).toContain("ALFA4"));
+    // A lista dos FIIs de antes já saiu da memória: a do filtro vai ao servidor.
+    client.removeQueries({ predicate: (query) => String(query.queryKey[2]).includes('"universe":"funds"') });
+    const gate = holdScreen();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filtros guardados" }), within(picker).getByRole("option", { name: /^Pelo P\/VP/ }));
+    expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.fiis")).toBeNull();
+    gate.release();
+    await waitFor(() => expect(window.localStorage.getItem("prumo.sort.v1.mercado.rastreador.fiis")).toBe('{"by":"price_to_book","dir":"desc"}'));
+    expect(lastCriteria()).toMatchObject({ universe: "funds", sort: "price_to_book", direction: "desc" });
   });
 
   it("guarda, aplica e apaga um filtro com nome", async () => {

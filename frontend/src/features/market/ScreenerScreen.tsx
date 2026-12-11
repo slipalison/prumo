@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useDeleteScreen, useSavedScreens, useSaveScreen, useScreen } from "../../api/market";
@@ -12,9 +12,9 @@ import { Term } from "../../components/Term";
 import { TermById } from "../../components/TermText";
 import { formatDay } from "../../lib/format";
 import { navigate } from "../../lib/route";
-import { orderParams, type SortField as OrderField, type SortSpec } from "../../lib/sort";
+import { orderParams, type SortField as OrderField, type SortSpec, type SortState } from "../../lib/sort";
 import { useTypingValue } from "../../lib/useDebouncedValue";
-import { rememberSort, useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
+import { useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
@@ -248,12 +248,12 @@ function screenSort(universe: Universe, key: string | undefined): Sort | null {
 }
 
 /**
- * Os critérios com a ordem da tabela: sempre os dois parâmetros. Critérios de
- * outra tabela (os de antes da troca Ações ↔ FIIs, ainda na espera) vão com a
- * ordem que trazem, para um indicador de FII não ir junto de ações.
+ * Os critérios com a ordem da tabela: sempre os dois parâmetros. A troca
+ * Ações ↔ FIIs não espera (só a digitação espera), então os critérios já são
+ * os da tabela da ordem.
  */
-function withOrder(base: Criteria, universe: Universe, sort: Sort | null, direction: "asc" | "desc" | undefined): Criteria {
-  return base.universe === universe && sort && direction ? { ...base, sort, direction } : base;
+function withOrder(base: Criteria, sort: Sort | null, direction: "asc" | "desc" | undefined): Criteria {
+  return sort && direction ? { ...base, sort, direction } : base;
 }
 
 type TableProps = {
@@ -379,15 +379,24 @@ export function ScreenerScreen() {
   // A ordem é lembrada por tabela e vai ao servidor na hora, sem a espera da digitação.
   const spec = screenSortSpec(universe);
   const requested = useSort(spec, { count: 0, server: true });
-  const order = orderParams(spec, requested.state);
+  // O filtro guardado da outra tabela traz a ordem dele: vai no pedido da tabela nova e só fica
+  // lembrada quando a lista dela chega (§ 6.5), pelo `set` logo depois da troca.
+  const [carried, setCarried] = useState<{ universe: Universe; order: SortState } | null>(null);
+  const carry = carried?.universe === universe ? carried : null;
+  const order = orderParams(spec, carry ? carry.order : requested.state);
   const orderBy = screenSort(universe, order?.sort);
   const orderDirection = order?.direction;
   const filters = useMemo(() => criteriaOf(universe, choice), [universe, choice]);
   const applied = useTypingValue(filters, typing, 350);
   // O que vai ao servidor (critérios com a espera da digitação) e o que se guarda (o que está nos campos agora).
-  const criteria = useMemo(() => withOrder(applied, universe, orderBy, orderDirection), [applied, universe, orderBy, orderDirection]);
+  const criteria = useMemo(() => withOrder(applied, orderBy, orderDirection), [applied, orderBy, orderDirection]);
   const screen = useScreen(criteria);
   useServerSort(requested, screen);
+  useEffect(() => {
+    if (!carry) return;
+    requested.set(carry.order);
+    setCarried(null);
+  }, [carry, requested]);
   // A ordem que falha não tira a lista da tela: no quadro da falha, antes de a ordem voltar, fica a última que chegou.
   const [lastData, setLastData] = useState(screen.data);
   if (screen.data && screen.data !== lastData) setLastData(screen.data);
@@ -474,13 +483,13 @@ export function ScreenerScreen() {
           <ScaleFilter choice={choice} onChange={(patch) => update(patch, true)} />
           <SavedBar
             universe={universe}
-            current={withOrder(filters, universe, orderBy, orderDirection)}
+            current={withOrder(filters, orderBy, orderDirection)}
             onApply={(saved) => {
               const next = choiceOf(saved.criteria);
-              // O filtro guardado traz a ordem dele, que passa a ser a lembrada da tabela.
+              // O filtro guardado traz a ordem dele, que passa a ser a lembrada da tabela quando a lista chega.
               const savedOrder = { by: next.sort, dir: next.direction };
               if (saved.criteria.universe === universe) sort.set(savedOrder);
-              else rememberSort(screenSortId(saved.criteria.universe), savedOrder.by === "symbol" && savedOrder.dir === "asc" ? null : savedOrder);
+              else setCarried({ universe: saved.criteria.universe, order: savedOrder });
               setUniverse(saved.criteria.universe);
               replace(next);
             }}
