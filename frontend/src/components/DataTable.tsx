@@ -1,10 +1,11 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "../lib/cx";
-import { ariaSortOf, orderKey, orderSentence, SORT_HEADERS_HINT } from "../lib/sort";
+import { ariaSortOf, orderKey } from "../lib/sort";
 import { useReorderGlide } from "../lib/useReorderGlide";
 import type { SortControl } from "../lib/useSort";
 import { IconAlert, IconCheck, IconClose, IconInfo } from "./icons";
 import { SortBar } from "./SortBar";
+import { SortCaption } from "./SortCaption";
 import { ColumnHead, SortHeader } from "./SortHeader";
 import { TermLabel } from "./Term";
 
@@ -162,10 +163,9 @@ export function DataTable<T>({
       className={cx("data-table", cozy && "data-table--cozy", stack && "data-table--stack", waiting && "is-refreshing", className)}
     >
       <table className="data-table__table" aria-busy={waiting || undefined}>
-        <caption className={showCaption ? "data-table__caption" : "sr-only"}>
+        <SortCaption sort={sorted} className={showCaption ? "data-table__caption" : "sr-only"}>
           {caption}
-          {sorted && <span className="sr-only">{` ${orderSentence(sorted.spec, sorted.state)} ${SORT_HEADERS_HINT}`}</span>}
-        </caption>
+        </SortCaption>
         <thead>
           <tr>
             {columns.map((column) => (

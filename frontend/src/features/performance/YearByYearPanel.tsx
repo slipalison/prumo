@@ -5,15 +5,16 @@ import { HowToRead } from "../../components/HowToRead";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
-import { orderKey, orderSentence, SORT_HEADERS_HINT, sortRows, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { direction } from "../../lib/story";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { ROLLING_HOW } from "./performanceHowTo";
 import { monthsTitle, rollingRange, rollingReading, rollingTitle } from "./performanceStory";
@@ -212,26 +213,20 @@ function YearTable({
       {/* A rolagem lateral (celular) é do próprio navegador: o contêiner rolável recebe foco pelo teclado. */}
       <div className="month-table__scroll">
         <table className="month-table year-table">
-          <caption className="sr-only">
-            {accumulated
-              ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
-              : "Rentabilidade da carteira em cada mês e no ano"}
-            {compare ? `, com o ${compare.label} nas mesmas janelas` : ""}
-            {sort.enabled && `. ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}
-          </caption>
+          <SortCaption sort={sort} className="sr-only">
+            {`${
+              accumulated ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês" : "Rentabilidade da carteira em cada mês e no ano"
+            }${compare ? `, com o ${compare.label} nas mesmas janelas` : ""}.`}
+          </SortCaption>
           <thead>
             <tr>
-              <th scope="col" aria-sort={ariaSortFor(sort, "year")}>
-                <SortHeader sort={sort} by="year" label="Ano" markTerms={false} />
-              </th>
+              <SortTh sort={sort} by="year" label="Ano" />
               {MONTH_ABBR.map((m, i) => (
                 <th key={m} scope="col">
                   <abbr title={MONTH_NAMES[i]}>{m}</abbr>
                 </th>
               ))}
-              <th scope="col" aria-sort={ariaSortFor(sort, "total")}>
-                <SortHeader sort={sort} by="total" label={totalLabel} markTerms={false} />
-              </th>
+              <SortTh sort={sort} by="total" label={totalLabel} />
             </tr>
           </thead>
           <tbody ref={body}>

@@ -7,16 +7,17 @@ import { HowToRead } from "../../components/HowToRead";
 import { IconCheck } from "../../components/icons";
 import { Panel } from "../../components/Layout";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { useToast } from "../../components/toastContext";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { joinNames } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { jumpTo } from "../../lib/jumpTo";
-import { orderKey, orderSentence, SORT_HEADERS_HINT } from "../../lib/sort";
+import { orderKey } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, type SortControl } from "../../lib/useSort";
+import { type SortControl } from "../../lib/useSort";
 import { boardClassesLine, boardOutsideLine } from "./basketStory";
 import { basketPageHref, contributeHref } from "./rulerStory";
 import { useColumns } from "./pathColumns";
@@ -90,36 +91,31 @@ export function PathsBoard({ data, sort, mix, onMix, objectiveName: name }: Read
       <ValueTimeStrip data={data} sort={sort} />
       <div className="paths-board__wrap">
         <table className="paths-table">
-          <caption className="sr-only">
-            Caminhos de aporte para {name}, lado a lado
-            {sort.enabled && ` ${orderSentence(sort.spec, sort.state)} ${SORT_HEADERS_HINT}`}
-          </caption>
+          <SortCaption sort={sort} className="sr-only">
+            {`Caminhos de aporte para ${name}, lado a lado`}
+          </SortCaption>
           <thead>
             <tr>
-              <th scope="col" aria-sort={ariaSortFor(sort, "path")}>
-                <SortHeader sort={sort} by="path" label="Caminho" markTerms={false} />
-              </th>
-              {columns.map((column) => (
-                <th key={column.key} scope="col" className="is-end" aria-sort={column.sort ? ariaSortFor(sort, column.key) : undefined}>
-                  {column.sort ? (
-                    <SortHeader
-                      sort={sort}
-                      by={column.key}
-                      label={column.label}
-                      name={typeof column.header === "string" ? undefined : column.header}
-                      markTerms={false}
-                      sub={column.pair ? "média · 12 meses" : undefined}
-                      align="end"
-                    />
-                  ) : (
-                    <>
-                      {column.header}
-                      {/* O espaço não se vê (a linha de baixo é bloco) e separa as palavras no nome da coluna. */}
-                      {column.pair && <>{" "}<span className="paths-table__pair">média · 12 meses</span></>}
-                    </>
-                  )}
-                </th>
-              ))}
+              <SortTh sort={sort} by="path" label="Caminho" />
+              {columns.map((column) =>
+                column.sort ? (
+                  <SortTh
+                    key={column.key}
+                    sort={sort}
+                    by={column.key}
+                    label={column.label}
+                    name={typeof column.header === "string" ? undefined : column.header}
+                    sub={column.pair ? "média · 12 meses" : undefined}
+                    align="end"
+                  />
+                ) : (
+                  <th key={column.key} scope="col" className="is-end">
+                    {column.header}
+                    {/* O espaço não se vê (a linha de baixo é bloco) e separa as palavras no nome da coluna. */}
+                    {column.pair && <>{" "}<span className="paths-table__pair">média · 12 meses</span></>}
+                  </th>
+                ),
+              )}
               <th scope="col" className="is-end">
                 No Aportar
               </th>

@@ -9,18 +9,19 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, parseDecimal } from "../../lib/format";
 import { signedMoney, type Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useSort, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { BenchmarkWindowsTable } from "../objectives/BenchmarkBand";
-import { SortTh } from "../objectives/SortTh";
 import { windowField } from "../objectives/windowSort";
 import {
   addMonths,
@@ -189,12 +190,6 @@ function DivergingRow({ objective, w, scale, money }: Readonly<{ objective: Benc
   );
 }
 
-/** A frase da ordem na legenda da tabela própria, como a `DataTable` escreve. */
-function OrderCaption<T>({ sort }: Readonly<{ sort: SortControl<T> }>) {
-  if (!sort.enabled) return null;
-  return <span className="sr-only">{` ${orderSentence(sort.spec, sort.state)} ${SORT_HEADERS_HINT}`}</span>;
-}
-
 /** A ordem da tabela da carteira-sombra (`estrategias.sombra`): padrão, da janela mais curta à mais longa. */
 function shadowSpec(objective: BenchmarkObjective): SortSpec<BenchmarkWindow> {
   return {
@@ -242,16 +237,15 @@ function ShadowPanel({ objective }: Readonly<{ objective: BenchmarkObjective }>)
           <SortBar sort={sort} />
           <div className="data-table data-table--stack benchmark-table__wrap">
             <table className="data-table__table benchmark-table">
-              <caption className="sr-only">
+              <SortCaption sort={sort} className="sr-only">
                 Patrimônio na base, carteira-sombra e patrimônio hoje, por janela
-                <OrderCaption sort={sort} />
-              </caption>
+              </SortCaption>
               <thead>
                 <tr>
                   <SortTh sort={sort} by="window" label="Janela" />
-                  <SortTh sort={sort} by="start" label="Patrimônio na base" end />
-                  <SortTh sort={sort} by="shadow" label="Carteira-sombra hoje" end />
-                  <SortTh sort={sort} by="market" label="Patrimônio hoje" end />
+                  <SortTh sort={sort} by="start" label="Patrimônio na base" align="end" />
+                  <SortTh sort={sort} by="shadow" label="Carteira-sombra hoje" align="end" />
+                  <SortTh sort={sort} by="market" label="Patrimônio hoje" align="end" />
                 </tr>
               </thead>
               <tbody ref={body}>
@@ -427,15 +421,14 @@ function CatchUpTable({ objective }: Readonly<{ objective: BenchmarkObjective }>
       <SortBar sort={sort} />
       <div className="data-table data-table--stack benchmark-table__wrap">
         <table className="data-table__table benchmark-table">
-          <caption className="data-table__caption">
+          <SortCaption sort={sort} className="data-table__caption">
             Retorno para empatar, por janela
-            <OrderCaption sort={sort} />
-          </caption>
+          </SortCaption>
           <thead>
             <tr>
               <SortTh sort={sort} by="window" label="Janela" />
               <SortTh sort={sort} by="from" label="Período até daqui a 12 meses" />
-              <SortTh sort={sort} by="catch_up" label="Precisa render nos próximos 12 meses" end />
+              <SortTh sort={sort} by="catch_up" label="Precisa render nos próximos 12 meses" align="end" />
             </tr>
           </thead>
           <tbody ref={body}>
@@ -557,18 +550,17 @@ function HistoryPanel({ objective, rows }: Readonly<{ objective: BenchmarkObject
         <SortBar sort={sort} />
         <div className="data-table data-table--stack benchmark-table__wrap">
           <table className="data-table__table benchmark-table history-table">
-            <caption className="sr-only">
-              Frequência histórica dos outros índices contra {objectiveTarget(objective)}
-              <OrderCaption sort={sort} />
-            </caption>
+            <SortCaption sort={sort} className="sr-only">
+              {`Frequência histórica dos outros índices contra ${objectiveTarget(objective)}`}
+            </SortCaption>
             <thead>
               <tr>
                 <SortTh sort={sort} by="label" label="Índice" />
                 <SortTh sort={sort} by="months" label="Janela" />
                 <SortTh sort={sort} by="since" label="Desde" />
-                <SortTh sort={sort} by="windows" label="Janelas" end />
-                <SortTh sort={sort} by="above" label="Acima do alvo" end />
-                <SortTh sort={sort} by="median" label="Excesso ao ano: mín · mediana · máx" end />
+                <SortTh sort={sort} by="windows" label="Janelas" align="end" />
+                <SortTh sort={sort} by="above" label="Acima do alvo" align="end" />
+                <SortTh sort={sort} by="median" label="Excesso ao ano: mín · mediana · máx" align="end" />
                 <th scope="col">Faixa</th>
               </tr>
             </thead>

@@ -6,16 +6,16 @@ import { HowToRead } from "../../components/HowToRead";
 import { IconAlert, IconInfo } from "../../components/icons";
 import { Panel } from "../../components/Layout";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { CLASS_META } from "../../lib/assetClasses";
-import { cx } from "../../lib/cx";
 import { formatDay, formatPercent } from "../../lib/format";
 import { formatMonth } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort, type SortControl } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 import { COPY } from "./strategyCopy";
 import { baseGap, buyPaths, markText, markTone, notPayingBuy, notPayingLine, yieldsTitle, yieldsYours } from "./strategyStory";
 
@@ -66,15 +66,6 @@ const YIELDS_SORT: SortSpec<StrategyBuy> = {
     },
   ],
 };
-
-/** O `<th>` que ordena da tabela. */
-function Th({ sort, by, label, end = false, className, sub }: Readonly<{ sort: SortControl<StrategyBuy>; by: string; label: string; end?: boolean; className?: string; sub?: string }>) {
-  return (
-    <th scope="col" className={cx(end && "is-end", className)} aria-sort={ariaSortFor(sort, by)}>
-      <SortHeader sort={sort} by={by} label={label} markTerms={false} align={end ? "end" : "start"} sub={sub} />
-    </th>
-  );
-}
 
 /** Ativo, classe, as cinco janelas, o traço, a média, o rendimento e as marcas. */
 const COLUMNS = 11;
@@ -181,22 +172,21 @@ export function YieldSources({ data }: Readonly<{ data: StrategiesResponse }>) {
           <SortBar sort={sort} />
           <div className="yield-sources__wrap">
             <table className="yield-table">
-              <caption className="sr-only">
+              <SortCaption sort={sort} className="sr-only">
                 De onde vem o rendimento de cada ativo, em R$ por cota, bruto
-                {sort.enabled && ` ${orderSentence(YIELDS_SORT, sort.state)} ${SORT_HEADERS_HINT}`}
-              </caption>
+              </SortCaption>
               <thead>
                 <tr>
-                  <Th sort={sort} by="symbol" label="Ativo" />
-                  <Th sort={sort} by="class" label="Classe" />
+                  <SortTh sort={sort} by="symbol" label="Ativo" />
+                  <SortTh sort={sort} by="class" label="Classe" />
                   {WINDOWS.map((w, i) => (
-                    <Th key={w} sort={sort} by={WINDOW_KEYS[i] ?? w} label={w} end className="yield-table__window" />
+                    <SortTh key={w} sort={sort} by={WINDOW_KEYS[i] ?? w} label={w} align="end" className="yield-table__window" />
                   ))}
                   <th scope="col" className="yield-table__spark">
                     <span className="sr-only">Traço das cinco janelas</span>
                   </th>
-                  <Th sort={sort} by="average" label="Média" end />
-                  <Th sort={sort} by="yield" label="Rendimento" end sub="média · 12 meses" />
+                  <SortTh sort={sort} by="average" label="Média" align="end" />
+                  <SortTh sort={sort} by="yield" label="Rendimento" align="end" sub="média · 12 meses" />
                   <th scope="col">Marcas</th>
                 </tr>
               </thead>

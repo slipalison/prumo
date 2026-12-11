@@ -1,12 +1,13 @@
 import { useRef } from "react";
 import type { IncomeYear } from "../../api/incomeTypes";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 
 type YearTableProps = {
   years: IncomeYear[];
@@ -46,23 +47,18 @@ export function YearTable({ years, caption }: Readonly<YearTableProps>) {
       <SortBar sort={sort} />
       <div className="income-table-wrap">
         <table className="income-table">
-          <caption className="sr-only">
+          <SortCaption sort={sort} className="sr-only">
             {caption}
-            {sort.enabled && ` ${orderSentence(YEARS_SORT, sort.state)} ${SORT_HEADERS_HINT}`}
-          </caption>
+          </SortCaption>
           <thead>
             <tr>
-              <th scope="col" aria-sort={ariaSortFor(sort, "year")}>
-                <SortHeader sort={sort} by="year" label="Ano" markTerms={false} />
-              </th>
+              <SortTh sort={sort} by="year" label="Ano" />
               {MONTH_SHORT.map((month) => (
                 <th key={month} scope="col">
                   {month}
                 </th>
               ))}
-              <th scope="col" aria-sort={ariaSortFor(sort, "total")}>
-                <SortHeader sort={sort} by="total" label="Total" markTerms={false} align="end" />
-              </th>
+              <SortTh sort={sort} by="total" label="Total" align="end" />
             </tr>
           </thead>
           <tbody ref={body}>

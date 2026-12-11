@@ -8,13 +8,15 @@ import { IconArrowRight, IconEdit, IconTrash, IconTrophy } from "../../component
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
 import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortField, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortField, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useSort } from "../../lib/useSort";
 import {
@@ -46,7 +48,6 @@ import {
 } from "./benchmarkStory";
 import { useFirstSight } from "./useFirstSight";
 import { bandAnchor } from "./scoreboardStory";
-import { SortTh } from "./SortTh";
 import { windowField } from "./windowSort";
 import "./benchmark.css";
 
@@ -241,22 +242,21 @@ export function BenchmarkWindowsTable({ objective }: Readonly<{ objective: Bench
       <SortBar sort={sort} />
       <div className="data-table data-table--stack benchmark-table__wrap">
         <table className="data-table__table benchmark-table">
-          <caption className="data-table__caption">
+          <SortCaption sort={sort} className="data-table__caption">
             As seis janelas
-            {sort.enabled && <span className="sr-only">{` ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}</span>}
-          </caption>
+          </SortCaption>
           <thead>
             <tr>
               <SortTh sort={sort} by="window" label="Janela" />
               <SortTh sort={sort} by="from" label="Período" />
-              <SortTh sort={sort} by="portfolio" label="Carteira" end />
-              <SortTh sort={sort} by="target" label={target} end />
-              {showIndex && <SortTh sort={sort} by="index" label={indexLabel(objective.index_code)} end />}
-              <SortTh sort={sort} by="excess" label="Excesso" end name={<Term id="excesso">Excesso</Term>} />
-              <SortTh sort={sort} by="excess_annual" label="Ao ano" end />
-              {cdi && <SortTh sort={sort} by="percent_of_index" label="% do CDI" end name={<Term id="percent-cdi">% do CDI</Term>} />}
+              <SortTh sort={sort} by="portfolio" label="Carteira" align="end" />
+              <SortTh sort={sort} by="target" label={target} align="end" />
+              {showIndex && <SortTh sort={sort} by="index" label={indexLabel(objective.index_code)} align="end" />}
+              <SortTh sort={sort} by="excess" label="Excesso" align="end" name={<Term id="excesso">Excesso</Term>} />
+              <SortTh sort={sort} by="excess_annual" label="Ao ano" align="end" />
+              {cdi && <SortTh sort={sort} by="percent_of_index" label="% do CDI" align="end" name={<Term id="percent-cdi">% do CDI</Term>} />}
               <SortTh sort={sort} by="verdict" label="Resultado" />
-              <SortTh sort={sort} by="shadow" label="Em reais" end />
+              <SortTh sort={sort} by="shadow" label="Em reais" align="end" />
             </tr>
           </thead>
           <tbody ref={body}>

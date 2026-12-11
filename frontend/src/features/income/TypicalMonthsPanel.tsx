@@ -6,15 +6,16 @@ import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { SortBar } from "../../components/SortBar";
-import { SortHeader } from "../../components/SortHeader";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { cx } from "../../lib/cx";
 import { staggerIndex } from "../../lib/motion";
 import { useCross } from "./useCross";
 import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortSpec } from "../../lib/sort";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
-import { ariaSortFor, useSort } from "../../lib/useSort";
+import { useSort } from "../../lib/useSort";
 import { isUsual, monthDetail, ratioText, typicalLevel, TYPICAL_LEVELS } from "../../lib/typicalMonths";
 import { TypicalMonthsNotes } from "./TypicalMonthsNotes";
 import { TermText } from "../../components/TermText";
@@ -83,15 +84,12 @@ export function TypicalMonthsPanel() {
         <div className="typical__wrap">
           <SortBar sort={sort} />
           <table className="typical__table" {...cross.table}>
-            <caption className="sr-only">
+            <SortCaption sort={sort} className="sr-only">
               {`${title}. Em quantos dos últimos 5 anos cada ativo teve data com em cada mês`}
-              {sort.enabled && ` ${orderSentence(TYPICAL_SORT, sort.state)} ${SORT_HEADERS_HINT}`}
-            </caption>
+            </SortCaption>
             <thead>
               <tr>
-                <th scope="col" aria-sort={ariaSortFor(sort, "symbol")}>
-                  <SortHeader sort={sort} by="symbol" label="Ativo" markTerms={false} />
-                </th>
+                <SortTh sort={sort} by="symbol" label="Ativo" />
                 {MONTH_SHORT.map((month, index) => (
                   <th key={month} scope="col" className={cross.mark(null, index)}>
                     {month}

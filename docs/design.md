@@ -583,7 +583,9 @@ por qualquer campo que está escrito na linha.
 
 As peças (`lib/sort.ts`, `lib/useSort.ts`, `lib/sortStore.ts`,
 `lib/useReorderGlide.ts`, `components/SortHeader.tsx`,
-`components/SortBar.tsx` e as props `sortBy`/`sorting` do `DataTable`):
+`components/SortBar.tsx`, as props `sortBy`/`sorting` do `DataTable` e, para
+tabela própria, `components/SortTh.tsx` e `components/SortCaption.tsx`, que
+desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
 
 - **Movimento**: ao trocar a ordem por gesto, as linhas deslizam da posição
   antiga à nova (FLIP, só `transform`, 200 ms, `EASE_IN_OUT`). Sem deslize
