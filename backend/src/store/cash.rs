@@ -25,7 +25,8 @@ use crate::domain::cash::{
 use crate::domain::ledger::{Entry, Kind};
 use crate::domain::portfolio::{PortfolioId, Scope};
 
-/// Quantos movimentos o detalhe do caixa mostra (os mais novos).
+/// Quantos movimentos o detalhe do caixa mostra (os mais novos, ou os
+/// primeiros na ordem pedida).
 pub const RECENT_SHOWN: usize = 30;
 
 /// O caixa do alcance: o saldo, de onde ele veio e os movimentos mais novos.
@@ -35,8 +36,9 @@ pub struct CashReport {
     /// antigo das carteiras).
     pub since: Date,
     pub state: CashState,
-    /// Do mais novo para o mais velho, até [`RECENT_SHOWN`], cada um com a
-    /// carteira dele.
+    /// Todos os movimentos desde `since`, do mais novo para o mais velho
+    /// (no mesmo dia, o que entra antes do que sai), cada um com a carteira
+    /// dele. Quem mostra corta em [`RECENT_SHOWN`], depois de ordenar.
     pub recent: Vec<(PortfolioId, Movement)>,
 }
 
@@ -194,15 +196,13 @@ async fn report(
         state,
         recent: movements.into_iter().map(|m| (portfolio, m)).collect(),
     };
-    sort_recent(&mut report.recent);
+    newest_first(&mut report.recent);
     Ok(report)
 }
 
-/// Mais novos primeiro; no mesmo dia, o que entra antes do que sai. Corta em
-/// [`RECENT_SHOWN`].
-fn sort_recent(recent: &mut Vec<(PortfolioId, Movement)>) {
+/// Mais novos primeiro; no mesmo dia, o que entra antes do que sai.
+fn newest_first(recent: &mut [(PortfolioId, Movement)]) {
     recent.sort_by_key(|(_, m)| (std::cmp::Reverse(m.date), u8::from(!m.kind.is_inflow())));
-    recent.truncate(RECENT_SHOWN);
 }
 
 /// "Todas": a soma dos caixas. Cada carteira refaz o próprio (o saldo de uma
@@ -222,7 +222,7 @@ fn sum(reports: Vec<CashReport>) -> Option<CashReport> {
         a.adjustment += b.adjustment;
         total.recent.extend(report.recent);
     }
-    sort_recent(&mut total.recent);
+    newest_first(&mut total.recent);
     Some(total)
 }
 

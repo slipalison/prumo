@@ -12,6 +12,7 @@ mod b3_import;
 mod benchmark_objectives;
 mod cash;
 mod compare;
+mod contributions;
 mod criteria;
 pub mod dto;
 mod fund_properties;
@@ -43,6 +44,7 @@ mod questionnaire;
 pub(crate) mod references;
 mod results;
 mod risk;
+mod sorting;
 mod strategy;
 mod study_list;
 pub(crate) mod tax;
@@ -383,7 +385,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         )
         .route(
             "/contributions",
-            get(handlers::contributions).post(handlers::record_contribution),
+            get(contributions::list).post(handlers::record_contribution),
         )
         .route("/analysis", get(analysis::analysis))
         .route(

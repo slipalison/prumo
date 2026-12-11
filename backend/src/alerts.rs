@@ -681,7 +681,8 @@ impl AlertService {
                     symbol: None,
                     status: None,
                     today,
-                    limit: 200,
+                    limit: Some(200),
+                    oldest_first: false,
                 },
             )
             .await?;

@@ -51,6 +51,7 @@ pub mod retro;
 pub mod risk;
 pub mod scoring;
 pub mod sector;
+pub mod sorting;
 pub mod strategy;
 pub mod tax;
 pub mod tax_book;

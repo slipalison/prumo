@@ -653,8 +653,13 @@ async fn refused(f: &Fixture, name: &str, arguments: Value) -> String {
     tool_text(&result)
 }
 
+/// A data de hoje no Brasil mais `offset` dias: a mesma régua do servidor
+/// (a data UTC já é amanhã das 21h às 24h de Brasília, e o lançamento de
+/// "hoje" seria recusado como futuro).
 fn day(offset: i64) -> String {
-    (time::OffsetDateTime::now_utc().date() + time::Duration::days(offset)).to_string()
+    (prumo::domain::income::today_in_brazil(time::OffsetDateTime::now_utc())
+        + time::Duration::days(offset))
+    .to_string()
 }
 
 /// Um ativo da carteira, pela tela.

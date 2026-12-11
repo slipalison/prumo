@@ -267,7 +267,10 @@ pub(super) async fn list_contributions(
     let (scope, chosen) = inputs::scope_of(ctx, &active, a.portfolio.as_deref()).await?;
     let names: HashMap<PortfolioId, String> =
         active.iter().map(|p| (p.id, p.name.clone())).collect();
-    let list = ctx.store.contributions(&scope).await?;
+    let list = ctx
+        .store
+        .contributions(&scope, Some(crate::store::CONTRIBUTIONS_SHOWN))
+        .await?;
     let contributions: Vec<Value> = list
         .iter()
         .take(limit)
@@ -378,7 +381,8 @@ pub(super) async fn get_income(
         symbol: symbol.clone(),
         status: None,
         today,
-        limit: INCOME_MAX + 1,
+        limit: Some(INCOME_MAX + 1),
+        oldest_first: false,
     };
     let mut events = ctx.store.income_events(&scope, &filter).await?;
     let truncated = events.len() > INCOME_MAX as usize;

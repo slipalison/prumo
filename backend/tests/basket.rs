@@ -666,7 +666,7 @@ async fn the_ruler_filters(app: &TestApp, whole: &Value) {
     let members = ruler("status=members").await;
     assert_eq!(members["matched"], 5);
     assert_eq!(symbols(&members["rows"])[..2], ["KNRI11", "AAAA11"]);
-    let excluded = ruler("status=excluded&order=symbol").await;
+    let excluded = ruler("status=excluded&sort=symbol").await;
     assert_eq!(symbols(&excluded["rows"]), ["EEEE11", "FFFF11", "GGGG11"]);
     // Um motivo; o texto no ticker ou no nome, sem diferenciar maiúscula.
     assert_eq!(
@@ -676,7 +676,7 @@ async fn the_ruler_filters(app: &TestApp, whole: &Value) {
     assert_eq!(symbols(&ruler("q=bBbB").await["rows"]), ["BBBB11"]);
     assert_eq!(symbols(&ruler("q=dddd%20fict").await["rows"]), ["DDDD11"]);
     // Pelo ticker.
-    let by_symbol = symbols(&ruler("order=symbol").await["rows"]);
+    let by_symbol = symbols(&ruler("sort=symbol").await["rows"]);
     let mut sorted = by_symbol.clone();
     sorted.sort();
     assert_eq!(by_symbol, sorted);
@@ -697,17 +697,112 @@ async fn the_ruler_filters(app: &TestApp, whole: &Value) {
         .map(|r| r["rank"].as_u64().unwrap())
         .collect();
     assert_eq!(ranks, [3, 4]);
-    // Valor fora da lista e parâmetro desconhecido: 422.
+    // Valor fora da lista e parâmetro desconhecido: 422. O `order` de antes
+    // saiu (virou `sort`).
     for query in [
         "answers=some",
         "reason=nope",
+        "order=rule",
         "order=adherence",
         "colour=red",
+        "sort=adherence&direction=up",
+        "direction=desc",
     ] {
         let uri = format!("/api/v1/strategies/candidates?class=br_reits&{query}");
         let reply = get(&app.router, &uri).await;
         assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
     }
+    let unknown = get(
+        &app.router,
+        "/api/v1/strategies/candidates?class=br_reits&sort=preco",
+    )
+    .await;
+    assert_eq!(
+        unknown.body["detail"], "Valor desconhecido em sort: preco.",
+        "{}",
+        unknown.text
+    );
+    the_ruler_sorts_before_the_page(app, whole).await;
+}
+
+/// `sort` e `direction` na régua: a ordem vale sobre a classe inteira, antes
+/// da página (a página 2 continua a 1); sem dado no fim nos dois sentidos; o
+/// empate fica na ordem da regra.
+async fn the_ruler_sorts_before_the_page(app: &TestApp, whole: &Value) {
+    let ruler = |query: String| {
+        let router = app.router.clone();
+        async move {
+            let uri = format!("/api/v1/strategies/candidates?class=br_reits&{query}");
+            let reply = get(&router, &uri).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply.body
+        }
+    };
+    let adherence = |r: &Value| r["criteria"]["adherence_percent"].as_f64();
+    let yield_of = |r: &Value| r["yield_percent"].as_f64();
+    // A régua inteira na ordem da regra (a padrão), reordenada de forma
+    // estável, com o vazio no fim: o que o servidor tem de devolver.
+    let expected = |value: &dyn Fn(&Value) -> Option<f64>, desc: bool| {
+        let mut rows = whole["rows"].as_array().unwrap().clone();
+        rows.sort_by(|a, b| match (value(a), value(b)) {
+            (Some(x), Some(y)) if desc => y.total_cmp(&x),
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        symbols(&Value::Array(rows))
+    };
+    for (direction, desc) in [("desc", true), ("asc", false)] {
+        let all = ruler(format!("sort=adherence&direction={direction}")).await;
+        assert_eq!(
+            symbols(&all["rows"]),
+            expected(&adherence, desc),
+            "{direction}"
+        );
+        // Página de 3: a 2 começa onde a 1 parou, sobre a classe inteira.
+        let first = ruler(format!("sort=adherence&direction={direction}&page_size=3")).await;
+        let second = ruler(format!(
+            "sort=adherence&direction={direction}&page_size=3&page=2"
+        ))
+        .await;
+        let pages: Vec<String> = symbols(&first["rows"])
+            .into_iter()
+            .chain(symbols(&second["rows"]))
+            .collect();
+        assert_eq!(pages, symbols(&all["rows"])[..6], "{direction}");
+        // Rendimento: quem não tem o número fica no fim nos dois sentidos.
+        let yields = ruler(format!("sort=yield&direction={direction}")).await;
+        assert_eq!(
+            symbols(&yields["rows"]),
+            expected(&yield_of, desc),
+            "{direction}"
+        );
+        let values: Vec<Option<f64>> = yields["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(yield_of)
+            .collect();
+        let first_empty = values.iter().position(Option::is_none).unwrap();
+        assert!(
+            values[first_empty..].iter().all(Option::is_none),
+            "{values:?}"
+        );
+        assert!(symbols(&yields["rows"])[first_empty..].contains(&"GGGG11".to_owned()));
+    }
+    // Sem `direction`, número abre do maior; a regra ao contrário é a padrão
+    // de trás para a frente.
+    let opened = ruler("sort=adherence".to_owned()).await;
+    assert_eq!(symbols(&opened["rows"]), expected(&adherence, true));
+    let mut reversed = symbols(&whole["rows"]);
+    reversed.reverse();
+    let backwards = ruler("sort=rule&direction=desc".to_owned()).await;
+    assert_eq!(symbols(&backwards["rows"]), reversed);
+    assert_eq!(
+        symbols(&ruler("sort=rule".to_owned()).await["rows"]),
+        symbols(&whole["rows"])
+    );
 }
 
 /// Ativo de fora nunca aparece em `items` do plano: só os membros que já

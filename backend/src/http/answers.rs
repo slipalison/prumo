@@ -16,6 +16,7 @@ use crate::answers::{b3_symbol, resolve_b3, resolve_us, sheet, Progress, Target}
 use crate::domain::answers::{Action, Origin, Tally};
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::auto_answers::Reason;
+use crate::domain::sorting::{lookup, Direction, KeyEntry};
 use crate::error::{ApiError, ApiResult};
 use crate::follows::{self, Follow};
 use crate::store::answers::{
@@ -29,6 +30,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/market/assets/{symbol}/answers", get(b3_answers))
         .route("/market/us/{symbol}/answers", get(us_answers))
+        .route("/market/assets/{symbol}/answers/events", get(b3_events))
+        .route("/market/us/{symbol}/answers/events", get(us_events))
         .route(
             "/market/assets/{symbol}/answers/{question_id}",
             put(put_b3_answer),
@@ -277,7 +280,12 @@ async fn answers_dto(state: &AppState, user: Uuid, t: &Target) -> ApiResult<Answ
     let latest = store
         .latest_mcp_batch(user, t.market, &t.symbol, since)
         .await?;
-    let (events, events_total) = store.answer_events(user, t.market, &t.symbol).await?;
+    // O questionário lê o valor de antes e o último lote daqui: sempre da
+    // mudança mais nova para a mais velha (a ordem escolhida pela pessoa é a
+    // do histórico, em `…/answers/events`).
+    let (events, events_total) = store
+        .answer_events(user, t.market, &t.symbol, Direction::Desc)
+        .await?;
     let (rules, yes, no, no_data) = s.calculable();
     let (min, max) = s.tally.full_range();
     let questions = s
@@ -354,6 +362,92 @@ async fn us_answers(
 ) -> ApiResult<Json<AnswersDto>> {
     let t = us_target(&state, user.id, &symbol, query.class).await?;
     Ok(Json(answers_dto(&state, user.id, &t).await?))
+}
+
+/// O histórico de respostas de um símbolo, na ordem pedida.
+#[derive(Debug, Serialize)]
+pub struct EventsDto {
+    /// Até 200, por data (`at`), no sentido pedido.
+    events: Vec<EventDto>,
+    /// Quantas mudanças há ao todo.
+    events_total: u32,
+}
+
+/// A única chave do histórico: a data, da mais nova primeiro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EventSort {
+    At,
+}
+
+const EVENT_KEYS: [KeyEntry<EventSort>; 1] = [("at", EventSort::At, Direction::Desc)];
+
+/// O sentido do histórico. `sort` pode faltar: a única chave é `at`, e
+/// `direction` sozinho basta.
+fn events_direction(sort: Option<&str>, direction: Option<&str>) -> ApiResult<Direction> {
+    let sort = sort.or(direction.map(|_| "at"));
+    Ok(
+        super::sorting::requested(sort, direction, |key| lookup(&EVENT_KEYS, key))?
+            .map_or(Direction::Desc, |order| order.direction),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventsQuery {
+    #[serde(default)]
+    sort: Option<String>,
+    #[serde(default)]
+    direction: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsEventsQuery {
+    class: Option<AssetClass>,
+    #[serde(default)]
+    sort: Option<String>,
+    #[serde(default)]
+    direction: Option<String>,
+}
+
+async fn events_dto(
+    state: &AppState,
+    user: Uuid,
+    t: &Target,
+    direction: Direction,
+) -> ApiResult<EventsDto> {
+    let (events, events_total) = state
+        .store
+        .answer_events(user, t.market, &t.symbol, direction)
+        .await?;
+    Ok(EventsDto {
+        events: events.into_iter().map(EventDto::from).collect(),
+        events_total,
+    })
+}
+
+/// `GET /market/assets/{symbol}/answers/events?direction=`.
+async fn b3_events(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(symbol): ApiPath<String>,
+    ApiQuery(query): ApiQuery<EventsQuery>,
+) -> ApiResult<Json<EventsDto>> {
+    let direction = events_direction(query.sort.as_deref(), query.direction.as_deref())?;
+    let t = b3_target(&state, user.id, &symbol).await?;
+    Ok(Json(events_dto(&state, user.id, &t, direction).await?))
+}
+
+/// `GET /market/us/{symbol}/answers/events?class=&direction=`.
+async fn us_events(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    ApiPath(symbol): ApiPath<String>,
+    ApiQuery(query): ApiQuery<UsEventsQuery>,
+) -> ApiResult<Json<EventsDto>> {
+    let direction = events_direction(query.sort.as_deref(), query.direction.as_deref())?;
+    let t = us_target(&state, user.id, &symbol, query.class).await?;
+    Ok(Json(events_dto(&state, user.id, &t, direction).await?))
 }
 
 // ----------------------------------------------------------------- escrita --
@@ -574,5 +668,18 @@ mod tests {
             None
         );
         assert_eq!(reason_of(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn the_history_reads_the_direction_alone() {
+        assert_eq!(events_direction(None, None), Ok(Direction::Desc));
+        assert_eq!(events_direction(None, Some("asc")), Ok(Direction::Asc));
+        assert_eq!(events_direction(Some("at"), None), Ok(Direction::Desc));
+        assert_eq!(
+            events_direction(Some("at"), Some("asc")),
+            Ok(Direction::Asc)
+        );
+        assert!(events_direction(Some("prompt"), None).is_err());
+        assert!(events_direction(None, Some("up")).is_err());
     }
 }

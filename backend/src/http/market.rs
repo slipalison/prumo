@@ -149,11 +149,29 @@ pub struct ScreenPageDto {
 
 #[derive(Debug, Deserialize)]
 pub struct ScreenRequest {
+    #[serde(deserialize_with = "criteria_in_first_direction")]
     pub criteria: Criteria,
     #[serde(default)]
     pub page: Option<u32>,
     #[serde(default)]
     pub page_size: Option<u32>,
+}
+
+/// Os critérios do `POST /market/screen`. Sem `direction`, a ordem pedida
+/// abre na primeira direção do tipo da chave (número, maior primeiro; texto,
+/// de A a Z), como o primeiro clique na tela. O filtro guardado e o
+/// assistente (MCP) leem `Criteria` direto e continuam com o `asc` de
+/// sempre: nada guardado muda de sentido.
+fn criteria_in_first_direction<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Criteria, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let named = value.get("direction").is_some();
+    let mut criteria: Criteria = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+    if let Some(sort) = criteria.sort.filter(|_| !named) {
+        criteria.direction = sort.first_direction();
+    }
+    Ok(criteria)
 }
 
 /// O que a pessoa segue e o que tem na carteira, para marcar as linhas.
@@ -734,4 +752,47 @@ pub async fn fundamentals(
             real_rate: state.store.real_rate().await?.map(RealRateDto::from),
         },
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::market::Indicator;
+
+    fn request(criteria: serde_json::Value) -> Criteria {
+        serde_json::from_value::<ScreenRequest>(serde_json::json!({ "criteria": criteria }))
+            .unwrap()
+            .criteria
+    }
+
+    #[test]
+    fn without_direction_the_key_opens_in_its_first_direction() {
+        let roe = request(serde_json::json!({ "universe": "stocks", "sort": "roe" }));
+        assert_eq!(roe.sort, Some(SortKey::Indicator(Indicator::Roe)));
+        assert_eq!(roe.direction, Direction::Desc);
+        let mine = request(serde_json::json!({ "universe": "funds", "sort": "criteria" }));
+        assert_eq!(mine.direction, Direction::Desc);
+        let name = request(serde_json::json!({ "universe": "stocks", "sort": "name" }));
+        assert_eq!(name.direction, Direction::Asc);
+        // Sem `sort`, o ticker de sempre, do A ao Z.
+        let plain = request(serde_json::json!({ "universe": "stocks" }));
+        assert_eq!((plain.sort, plain.direction), (None, Direction::Asc));
+    }
+
+    #[test]
+    fn the_named_direction_wins_and_saved_criteria_do_not_change() {
+        let asc = request(serde_json::json!({
+            "universe": "stocks", "sort": "roe", "direction": "asc"
+        }));
+        assert_eq!(asc.direction, Direction::Asc);
+        // O filtro guardado e o MCP leem `Criteria` direto: o `asc` de sempre.
+        let saved: Criteria =
+            serde_json::from_value(serde_json::json!({ "universe": "stocks", "sort": "roe" }))
+                .unwrap();
+        assert_eq!(saved.direction, Direction::Asc);
+        assert!(serde_json::from_value::<ScreenRequest>(serde_json::json!({
+            "criteria": { "universe": "stocks", "direction": "down" }
+        }))
+        .is_err());
+    }
 }
