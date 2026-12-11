@@ -346,6 +346,7 @@ impl ScreenLineDbRow {
 fn push_screen_source(
     builder: &mut QueryBuilder<Postgres>,
     period: ReturnPeriod,
+    window: Option<Window>,
     excess_over: Option<Decimal>,
 ) {
     builder.push(" from (select s.*, r.price_return, r.total_return, r.total_return - ");
@@ -359,6 +360,12 @@ fn push_screen_source(
          on r.symbol = s.symbol and r.period = ",
     );
     builder.push_bind(period.as_str());
+    // Só o retorno da janela da rodada: uma réplica da versão anterior refaz
+    // a tabela sem refazer os retornos (sem janela, nenhum).
+    builder.push(" and r.base_date = ");
+    builder.push_bind(window.map(|w| w.base_date));
+    builder.push(" and r.end_date = ");
+    builder.push_bind(window.map(|w| w.end_date));
     builder.push(") m");
 }
 
@@ -433,27 +440,7 @@ impl Store {
         to: Date,
         etfs: bool,
     ) -> Result<Sessions, StoreError> {
-        // O Ibovespa fechou no dia: o 404 é de um pregão que houve.
-        let rows: Vec<(Date, String, bool, i32, bool)> =
-            sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "select trade_date, status, {ETF_STORED}, absent_tries,
-                        exists (select 1 from index_history h
-                                 where h.code = 'ibov' and h.date = s.trade_date)
-                   from market_sessions s
-                  where trade_date >= $1 and trade_date <= $2"
-            )))
-            .bind(from)
-            .bind(to)
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(Sessions::new(rows.into_iter().map(
-            |(date, status, etf_stored, absent_tries, index_closed)| {
-                let read_whole = etf_stored || !etfs;
-                let status =
-                    SessionStatus::of_stored(&status, read_whole, absent_tries, index_closed);
-                (date, status)
-            },
-        )))
+        session_statuses(&mut *self.pool.acquire().await?, from, to, etfs).await
     }
 
     /// O estado dos pregões a partir de `from`.
@@ -986,15 +973,7 @@ impl Store {
     // ----------------------------------------------------------- tabela --
 
     pub async fn market_screen_run(&self) -> Result<ScreenRun, StoreError> {
-        let row: Option<(Option<OffsetDateTime>, Option<Date>)> =
-            sqlx::query_as("select computed_at, session from market_screen_runs")
-                .fetch_optional(&self.pool)
-                .await?;
-        let (computed_at, session) = row.unwrap_or((None, None));
-        Ok(ScreenRun {
-            computed_at,
-            session,
-        })
+        screen_run(&mut *self.pool.acquire().await?).await
     }
 
     /// Reserva o refazer da tabela e devolve a última vez que ela foi feita,
@@ -1046,109 +1025,12 @@ impl Store {
         Ok(())
     }
 
-    /// Uma página do rastreador: as linhas que passam nos critérios, na ordem
-    /// pedida (sem número vai para o fim), e o total. O retorno no período é
-    /// o do período dos critérios; `excess_over` é o retorno total do
-    /// benchmark que o `excess_return` desconta (com vários, o maior; `None`:
-    /// sem número, e o `excess_return` fica sem número também).
-    pub async fn market_screen_page(
-        &self,
-        criteria: &Criteria,
-        excess_over: Option<Decimal>,
-        limit: i64,
-        offset: i64,
-    ) -> Result<(i64, Vec<ScreenLine>), StoreError> {
-        let period = criteria.return_period();
-        let mut count: QueryBuilder<Postgres> = QueryBuilder::new("select count(*)");
-        push_screen_source(&mut count, period, excess_over);
-        push_criteria(&mut count, criteria);
-        let (total,): (i64,) = count.build_query_as().fetch_one(&self.pool).await?;
-
-        let mut select: QueryBuilder<Postgres> =
-            QueryBuilder::new(format!("select {SCREEN_COLUMNS}, {RETURN_COLUMNS}"));
-        push_screen_source(&mut select, period, excess_over);
-        push_criteria(&mut select, criteria);
-        let sort = criteria.sort.unwrap_or(SortKey::Field(SortField::Symbol));
-        let direction = match criteria.direction {
-            Direction::Asc => " asc",
-            Direction::Desc => " desc",
-        };
-        select
-            .push(" order by ")
-            .push(sort.column())
-            .push(direction)
-            .push(" nulls last, symbol asc limit ")
-            .push_bind(limit)
-            .push(" offset ")
-            .push_bind(offset);
-        let rows: Vec<ScreenLineDbRow> = select.build_query_as().fetch_all(&self.pool).await?;
-        let lines = rows
-            .into_iter()
-            .map(|r| r.into_line(period, excess_over))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok((total, lines))
-    }
-
-    /// Os setores e segmentos de uma tabela, com a contagem, e quantos papéis
-    /// dela ainda esperam o histórico para a valorização no `period`.
-    pub async fn market_screen_facets(
-        &self,
-        universe: Universe,
-        period: ReturnPeriod,
-    ) -> Result<Facets, StoreError> {
-        let kinds: Vec<String> = universe.kinds().iter().map(|k| (*k).to_owned()).collect();
-        let group = |column: &'static str| {
-            let kinds = kinds.clone();
-            async move {
-                // `column` é um de dois nomes fixos, nunca texto de fora.
-                let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                    "select {column}, count(*) from market_screen
-                      where kind = any($1) and {column} is not null
-                      group by {column} order by {column}"
-                )))
-                .bind(&kinds)
-                .fetch_all(&self.pool)
-                .await?;
-                Ok::<_, StoreError>(rows)
-            }
-        };
-        let sectors = group("sector").await?;
-        let segments = group("segment").await?;
-        let (total, returns_pending): (i64, i64) = sqlx::query_as(
-            "select count(*),
-                    count(*) filter (
-                      where r.price_return is null
-                        and coalesce(r.gaps ->> 'price_return', 'history_pending') = 'history_pending')
-               from market_screen s
-               left join market_returns r on r.symbol = s.symbol and r.period = $2
-              where s.kind = any($1)",
-        )
-        .bind(&kinds)
-        .bind(period.as_str())
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(Facets {
-            sectors,
-            segments,
-            total,
-            returns_pending,
-        })
-    }
-
     /// As linhas prontas dos símbolos dados.
     pub async fn market_screen_rows(
         &self,
         symbols: &[String],
     ) -> Result<HashMap<String, ScreenRow>, StoreError> {
-        let rows: Vec<ScreenDbRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select {SCREEN_COLUMNS} from market_screen where symbol = any($1)"
-        )))
-        .bind(symbols)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|r| r.into_row().map(|row| (row.symbol.clone(), row)))
-            .collect()
+        screen_rows(&mut *self.pool.acquire().await?, symbols).await
     }
 
     /// O tipo (ação, unit, FII) de cada símbolo dado que está na tabela do
@@ -1463,4 +1345,165 @@ pub(super) async fn write_market_screen(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+// ------------------------------------------------- leituras por conexão --
+//
+// As leituras do Rastreador numa conexão dada: a do pool (os métodos do
+// `Store`) ou a da leitura de uma vez só (`store::market_snapshot`).
+
+/// A última montagem da tabela.
+pub(super) async fn screen_run(conn: &mut PgConnection) -> Result<ScreenRun, StoreError> {
+    let row: Option<(Option<OffsetDateTime>, Option<Date>)> =
+        sqlx::query_as("select computed_at, session from market_screen_runs")
+            .fetch_optional(conn)
+            .await?;
+    let (computed_at, session) = row.unwrap_or((None, None));
+    Ok(ScreenRun {
+        computed_at,
+        session,
+    })
+}
+
+/// O estado dos pregões de `[from, to]` para a conta do retorno no período
+/// (`SessionStatus::of_stored`); `etfs`: a conta dos ETFs, que precisa deles
+/// guardados.
+pub(super) async fn session_statuses(
+    conn: &mut PgConnection,
+    from: Date,
+    to: Date,
+    etfs: bool,
+) -> Result<Sessions, StoreError> {
+    // O Ibovespa fechou no dia: o 404 é de um pregão que houve.
+    let rows: Vec<(Date, String, bool, i32, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select trade_date, status, {ETF_STORED}, absent_tries,
+                    exists (select 1 from index_history h
+                             where h.code = 'ibov' and h.date = s.trade_date)
+               from market_sessions s
+              where trade_date >= $1 and trade_date <= $2"
+    )))
+    .bind(from)
+    .bind(to)
+    .fetch_all(conn)
+    .await?;
+    Ok(Sessions::new(rows.into_iter().map(
+        |(date, status, etf_stored, absent_tries, index_closed)| {
+            let read_whole = etf_stored || !etfs;
+            let status = SessionStatus::of_stored(&status, read_whole, absent_tries, index_closed);
+            (date, status)
+        },
+    )))
+}
+
+/// As linhas prontas dos símbolos dados.
+pub(super) async fn screen_rows(
+    conn: &mut PgConnection,
+    symbols: &[String],
+) -> Result<HashMap<String, ScreenRow>, StoreError> {
+    let rows: Vec<ScreenDbRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select {SCREEN_COLUMNS} from market_screen where symbol = any($1)"
+    )))
+    .bind(symbols)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter()
+        .map(|r| r.into_row().map(|row| (row.symbol.clone(), row)))
+        .collect()
+}
+
+/// Uma página do rastreador: as linhas que passam nos critérios, na ordem
+/// pedida (sem número vai para o fim), e o total. O retorno no período é o do
+/// período dos critérios, só na janela `window` (a da rodada; `None`, sem
+/// rodada: nenhum); `excess_over` é o retorno total do benchmark que o
+/// `excess_return` desconta (com vários, o maior; `None`: sem número, e o
+/// `excess_return` fica sem número também).
+pub(super) async fn screen_page(
+    conn: &mut PgConnection,
+    criteria: &Criteria,
+    window: Option<Window>,
+    excess_over: Option<Decimal>,
+    limit: i64,
+    offset: i64,
+) -> Result<(i64, Vec<ScreenLine>), StoreError> {
+    let period = criteria.return_period();
+    let mut count: QueryBuilder<Postgres> = QueryBuilder::new("select count(*)");
+    push_screen_source(&mut count, period, window, excess_over);
+    push_criteria(&mut count, criteria);
+    let (total,): (i64,) = count.build_query_as().fetch_one(&mut *conn).await?;
+
+    let mut select: QueryBuilder<Postgres> =
+        QueryBuilder::new(format!("select {SCREEN_COLUMNS}, {RETURN_COLUMNS}"));
+    push_screen_source(&mut select, period, window, excess_over);
+    push_criteria(&mut select, criteria);
+    let sort = criteria.sort.unwrap_or(SortKey::Field(SortField::Symbol));
+    let direction = match criteria.direction {
+        Direction::Asc => " asc",
+        Direction::Desc => " desc",
+    };
+    select
+        .push(" order by ")
+        .push(sort.column())
+        .push(direction)
+        .push(" nulls last, symbol asc limit ")
+        .push_bind(limit)
+        .push(" offset ")
+        .push_bind(offset);
+    let rows: Vec<ScreenLineDbRow> = select.build_query_as().fetch_all(conn).await?;
+    rows.into_iter()
+        .map(|r| r.into_line(period, excess_over))
+        .collect::<Result<Vec<_>, _>>()
+        .map(|lines| (total, lines))
+}
+
+/// Os valores de `column` (`sector` ou `segment`, um de dois nomes fixos,
+/// nunca texto de fora) nas linhas dos tipos `kinds`, com a contagem.
+async fn facet_counts(
+    conn: &mut PgConnection,
+    column: &'static str,
+    kinds: &[String],
+) -> Result<Vec<(String, i64)>, StoreError> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select {column}, count(*) from market_screen
+          where kind = any($1) and {column} is not null
+          group by {column} order by {column}"
+    )))
+    .bind(kinds)
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Os setores e segmentos de uma tabela, com a contagem, e quantos papéis
+/// dela ainda esperam o histórico para a valorização no `period` (sem o
+/// retorno da janela `window`, a da rodada, conta como esperando).
+pub(super) async fn screen_facets(
+    conn: &mut PgConnection,
+    universe: Universe,
+    period: ReturnPeriod,
+    window: Option<Window>,
+) -> Result<Facets, StoreError> {
+    let kinds: Vec<String> = universe.kinds().iter().map(|k| (*k).to_owned()).collect();
+    let sectors = facet_counts(&mut *conn, "sector", &kinds).await?;
+    let segments = facet_counts(&mut *conn, "segment", &kinds).await?;
+    let (total, returns_pending): (i64, i64) = sqlx::query_as(
+        "select count(*),
+                count(*) filter (
+                  where r.price_return is null
+                    and coalesce(r.gaps ->> 'price_return', 'history_pending') = 'history_pending')
+           from market_screen s
+           left join market_returns r
+             on r.symbol = s.symbol and r.period = $2 and r.base_date = $3 and r.end_date = $4
+          where s.kind = any($1)",
+    )
+    .bind(&kinds)
+    .bind(period.as_str())
+    .bind(window.map(|w| w.base_date))
+    .bind(window.map(|w| w.end_date))
+    .fetch_one(conn)
+    .await?;
+    Ok(Facets {
+        sectors,
+        segments,
+        total,
+        returns_pending,
+    })
 }

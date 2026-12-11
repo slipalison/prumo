@@ -353,6 +353,51 @@ fn passes(criteria: &Criteria, m: &Measured) -> bool {
         && at_least(criteria.coverage_min, percent(m.score.coverage()))
 }
 
+/// A página pela régua da pessoa: da tabela inteira (`all`), as linhas que
+/// passam nos mínimos dela, na ordem da aderência quando ela pede, e o total
+/// das que passam.
+fn personal_page(
+    criteria: &Criteria,
+    all: Vec<ScreenLine>,
+    measured: &HashMap<String, Measured>,
+    offset: i64,
+    page_size: u32,
+) -> (i64, Vec<ScreenLine>) {
+    let mut kept: Vec<ScreenLine> = all
+        .into_iter()
+        .filter(|l| {
+            measured
+                .get(&l.row.symbol)
+                .is_some_and(|m| passes(criteria, m))
+        })
+        .collect();
+    if criteria.sort == Some(SortKey::Field(SortField::Criteria)) {
+        let adherence = |l: &ScreenLine| {
+            measured
+                .get(&l.row.symbol)
+                .and_then(|m| m.score.adherence())
+        };
+        kept.sort_by(|a, b| match (adherence(a), adherence(b)) {
+            (Some(x), Some(y)) => match criteria.direction {
+                Direction::Asc => x.cmp(&y),
+                Direction::Desc => y.cmp(&x),
+            }
+            .then_with(|| a.row.symbol.cmp(&b.row.symbol)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.row.symbol.cmp(&b.row.symbol),
+        });
+    }
+    let total = i64::try_from(kept.len()).unwrap_or(i64::MAX);
+    let start = usize::try_from(offset).unwrap_or(usize::MAX);
+    let lines: Vec<ScreenLine> = kept
+        .into_iter()
+        .skip(start)
+        .take(page_size as usize)
+        .collect();
+    (total, lines)
+}
+
 /// A tabela inteira de um tipo cabe aqui (o rastreador tem centenas).
 const WHOLE_TABLE: i64 = 5000;
 
@@ -378,6 +423,11 @@ pub async fn screen(
 /// Uma página do rastreador com os critérios conferidos (`Criteria::validate`):
 /// a de `POST /market/screen`, que o assistente também lê pelo MCP
 /// (`screen_assets`, com páginas menores). `page` começa em 1.
+///
+/// A rodada, os benchmarks, a página e as contagens vêm de uma leitura só
+/// (`Store::market_snapshot`): uma troca da tabela no meio não mistura dois
+/// pregões. A leitura fecha antes das marcas e das notas da pessoa (outra
+/// conexão do pool).
 pub(crate) async fn screen_page(
     store: &Store,
     user: Uuid,
@@ -386,65 +436,38 @@ pub(crate) async fn screen_page(
     page_size: u32,
 ) -> ApiResult<ScreenPageDto> {
     criteria_in.validate()?;
-    let run = store.market_screen_run().await?;
-    let returns = period_returns::screen_returns(store, criteria_in, run.session).await?;
     let offset = i64::from(page - 1) * i64::from(page_size);
-    let (followed, held) = marks(store, user).await?;
-    let (total, lines, measured) = if criteria_in.personal() {
-        // A régua é da pessoa: mede a tabela inteira (pelo ticker), filtra,
-        // ordena se ela pediu, e só então pagina.
-        let (_, all) = store
-            .market_screen_page(criteria_in, returns.excess_over, WHOLE_TABLE, 0)
-            .await?;
-        let measured = measured_rows(store, user, &all, &held).await?;
-        let mut kept: Vec<ScreenLine> = all
-            .into_iter()
-            .filter(|l| {
-                measured
-                    .get(&l.row.symbol)
-                    .is_some_and(|m| passes(criteria_in, m))
-            })
-            .collect();
-        if criteria_in.sort == Some(SortKey::Field(SortField::Criteria)) {
-            let adherence = |l: &ScreenLine| {
-                measured
-                    .get(&l.row.symbol)
-                    .and_then(|m| m.score.adherence())
-            };
-            kept.sort_by(|a, b| match (adherence(a), adherence(b)) {
-                (Some(x), Some(y)) => match criteria_in.direction {
-                    Direction::Asc => x.cmp(&y),
-                    Direction::Desc => y.cmp(&x),
-                }
-                .then_with(|| a.row.symbol.cmp(&b.row.symbol)),
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.row.symbol.cmp(&b.row.symbol),
-            });
-        }
-        let total = i64::try_from(kept.len()).unwrap_or(i64::MAX);
-        let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        let lines: Vec<ScreenLine> = kept
-            .into_iter()
-            .skip(start)
-            .take(page_size as usize)
-            .collect();
-        (total, lines, measured)
+    let personal = criteria_in.personal();
+    let mut market = store.market_snapshot().await?;
+    let run = market.screen_run().await?;
+    let returns = period_returns::screen_returns(&mut market, criteria_in, run.session).await?;
+    // A régua da pessoa mede a tabela inteira (pelo ticker), filtra, ordena
+    // se ela pediu, e só então pagina.
+    let (limit, from) = if personal {
+        (WHOLE_TABLE, 0)
     } else {
-        let (total, lines) = store
-            .market_screen_page(
-                criteria_in,
-                returns.excess_over,
-                i64::from(page_size),
-                offset,
-            )
-            .await?;
-        let measured = measured_rows(store, user, &lines, &held).await?;
-        (total, lines, measured)
+        (i64::from(page_size), offset)
     };
-    let facets = store
-        .market_screen_facets(criteria_in.universe, returns.period)
+    let (count, read) = market
+        .screen_page(
+            criteria_in,
+            returns.window,
+            returns.excess_over,
+            limit,
+            from,
+        )
         .await?;
+    let facets = market
+        .screen_facets(criteria_in.universe, returns.period, returns.window)
+        .await?;
+    market.finish().await?;
+    let (followed, held) = marks(store, user).await?;
+    let measured = measured_rows(store, user, &read, &held).await?;
+    let (total, lines) = if personal {
+        personal_page(criteria_in, read, &measured, offset, page_size)
+    } else {
+        (count, read)
+    };
     Ok(ScreenPageDto {
         as_of: run.session.map(day),
         computed_at: run.computed_at,

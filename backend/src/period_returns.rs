@@ -8,6 +8,9 @@
 //! - **Mesma janela.** O benchmark vale só com a janela do período no pregão
 //!   da tabela (a dos papéis): um retorno guardado com outra janela conta como
 //!   sem número.
+//! - **Uma leitura só.** Tudo vem da mesma fotografia do banco
+//!   (`Store::market_snapshot`) que leu a rodada: uma troca da tabela no meio
+//!   não faz a rodada de um pregão encontrar os benchmarks de outro.
 //! - **Sem lista vazia no lugar de erro.** O benchmark escolhido (`benchmark`
 //!   ou `beat`) sem número recusa o pedido com o código do motivo
 //!   (`benchmark_unknown`, `benchmark_without_return`,
@@ -32,7 +35,8 @@ use crate::domain::returns::{
 };
 use crate::error::{ApiError, ApiResult};
 use crate::store::market_returns::MarketReturn;
-use crate::store::{Store, StoreError};
+use crate::store::market_snapshot::MarketSnapshot;
+use crate::store::StoreError;
 
 /// Um benchmark com o retorno dele no período.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,12 +99,12 @@ impl ScreenReturns {
 
 /// Os retornos guardados dos índices no período, só os da janela `window`.
 async fn index_values(
-    store: &Store,
+    market: &mut MarketSnapshot,
     period: ReturnPeriod,
     window: Option<Window>,
 ) -> Result<HashMap<ReferenceIndex, BenchmarkReturn>, StoreError> {
-    Ok(store
-        .market_benchmark_returns(period)
+    Ok(market
+        .benchmark_returns(period)
         .await?
         .into_iter()
         .filter(|b| Some(b.value.window) == window)
@@ -147,21 +151,25 @@ fn asset_total(stored: Option<&MarketReturn>, window: Option<Window>) -> Result<
 /// A base efetiva comum da janela ([`Sessions::last_on_or_before`]).
 ///
 /// [`Sessions::last_on_or_before`]: crate::domain::returns::Sessions::last_on_or_before
-async fn base_session(store: &Store, window: Option<Window>) -> Result<Option<Date>, StoreError> {
+async fn base_session(
+    market: &mut MarketSnapshot,
+    window: Option<Window>,
+) -> Result<Option<Date>, StoreError> {
     let Some(window) = window else {
         return Ok(None);
     };
     let from = window.base_date - Duration::days(WALK_DAYS);
-    Ok(store
-        .market_session_statuses(from, window.base_date, false)
+    Ok(market
+        .session_statuses(from, window.base_date)
         .await?
         .last_on_or_before(window.base_date))
 }
 
 /// Resolve o benchmark do pedido do Rastreador no período dele, com a tabela
-/// do pregão `session`. Os critérios já passaram por `Criteria::validate`.
+/// do pregão `session` (lida na mesma fotografia, `market`). Os critérios já
+/// passaram por `Criteria::validate`.
 pub async fn screen_returns(
-    store: &Store,
+    market: &mut MarketSnapshot,
     criteria: &Criteria,
     session: Option<Date>,
 ) -> ApiResult<ScreenReturns> {
@@ -175,7 +183,7 @@ pub async fn screen_returns(
         vec![Benchmark::default_for(criteria.universe)]
     };
     let indexes = if wanted.iter().any(|b| matches!(b, Benchmark::Index(_))) {
-        index_values(store, period, window).await?
+        index_values(market, period, window).await?
     } else {
         HashMap::new()
     };
@@ -190,8 +198,8 @@ pub async fn screen_returns(
         (HashMap::new(), HashMap::new())
     } else {
         (
-            store.market_screen_rows(&symbols).await?,
-            store.market_returns(period, &symbols).await?,
+            market.screen_rows(&symbols).await?,
+            market.returns(period, &symbols).await?,
         )
     };
     // O ETF (fora da tabela, com linha de retorno) leva o nome da lista da B3.
@@ -199,7 +207,7 @@ pub async fn screen_returns(
         .iter()
         .any(|s| !names.contains_key(s) && assets.contains_key(s))
     {
-        store.b3_etf_listings().await?
+        market.etf_listings().await?
     } else {
         HashMap::new()
     };
@@ -272,7 +280,7 @@ pub async fn screen_returns(
     Ok(ScreenReturns {
         period,
         window,
-        base_session: base_session(store, window).await?,
+        base_session: base_session(market, window).await?,
         benchmarks,
         excess_over,
     })
@@ -291,10 +299,10 @@ pub struct AssetPeriodReturn {
 
 /// O retorno de um papel do universo nos dois períodos, cada um com o
 /// benchmark padrão da classe (o Ibovespa nas ações e units, o IFIX nos
-/// FIIs), com a tabela do pregão `session`. Sem número, o motivo; nunca
-/// recusa.
+/// FIIs), com a tabela do pregão `session` (lida na mesma fotografia,
+/// `market`). Sem número, o motivo; nunca recusa.
 pub async fn asset_returns(
-    store: &Store,
+    market: &mut MarketSnapshot,
     symbol: &str,
     universe: Universe,
     session: Option<Date>,
@@ -304,9 +312,9 @@ pub async fn asset_returns(
     let mut out = Vec::with_capacity(ReturnPeriod::ALL.len());
     for period in ReturnPeriod::ALL {
         let window = session.map(|s| period.window(s));
-        let indexes = index_values(store, period, window).await?;
-        let stored = store
-            .market_returns(period, &symbols)
+        let indexes = index_values(market, period, window).await?;
+        let stored = market
+            .returns(period, &symbols)
             .await?
             .remove(symbol)
             .map(|r| r.value)

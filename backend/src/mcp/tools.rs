@@ -693,11 +693,15 @@ async fn profile(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refus
 /// O retorno no período de um papel da tabela nos dois períodos, cada um
 /// contra o benchmark da classe (`period_returns::asset_returns`): os três
 /// números da tabela (com o motivo de cada um que falta), as datas e o
-/// benchmark.
+/// benchmark. A rodada e os retornos vêm de uma leitura só
+/// (`Store::market_snapshot`).
 async fn profile_returns(store: &Store, row: &ScreenRow) -> Result<Value, Refusal> {
-    let session = store.market_screen_run().await?.session;
+    let mut market = store.market_snapshot().await?;
+    let session = market.screen_run().await?.session;
     let periods =
-        period_returns::asset_returns(store, &row.symbol, row.kind.universe(), session).await?;
+        period_returns::asset_returns(&mut market, &row.symbol, row.kind.universe(), session)
+            .await?;
+    market.finish().await?;
     let mut out = serde_json::Map::new();
     for p in periods {
         let mut cells = row.clone();

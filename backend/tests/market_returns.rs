@@ -1459,6 +1459,95 @@ async fn the_class_benchmark_without_a_number_keeps_the_table() {
     assert_eq!(chosen.body["gap"], "history_pending");
 }
 
+/// Uma réplica da versão anterior refaz a tabela (a rodada vai para o pregão
+/// seguinte) sem refazer os retornos: a linha não leva o retorno da janela
+/// velha com o período da nova. Sem o da janela da rodada, conta como ainda
+/// não calculado, e a contagem dos que esperam diz isso.
+#[tokio::test]
+async fn returns_of_another_window_never_reach_the_rows() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update market_screen_runs set session = '2026-12-01'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let page = screen(&app, json!({ "universe": "stocks", "period": "12m" })).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(page.body["period"]["end_date"], "2026-12-01");
+    let fort = page.body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["symbol"] == "FORT3")
+        .unwrap();
+    assert_eq!(
+        fort["values"]["price_return"],
+        serde_json::Value::Null,
+        "{fort}"
+    );
+    assert_eq!(fort["gaps"]["price_return"], "history_pending");
+    assert_eq!(fort["return_dates"], serde_json::Value::Null);
+    assert_eq!(page.body["facets"]["returns_pending"], 7);
+}
+
+/// A tarefa troca a tabela e os retornos no meio de uma leitura do
+/// Rastreador: a leitura vê o banco de antes inteiro (a rodada e os
+/// benchmarks do mesmo pregão), nunca a rodada de um pregão com os
+/// benchmarks do outro (o falso `benchmark_unavailable` no escolhido).
+#[tokio::test]
+async fn a_swap_in_the_middle_of_a_read_does_not_mix_two_sessions() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = screener(&db.store, &dir).await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    // A troca segura os benchmarks enquanto grava o pregão seguinte.
+    let mut swap = pool.begin().await.unwrap();
+    for statement in [
+        "lock table market_benchmark_returns in access exclusive mode",
+        "update market_screen_runs set session = '2026-12-01'",
+        "update market_benchmark_returns set end_date = '2026-12-01'",
+    ] {
+        sqlx::query(statement).execute(&mut *swap).await.unwrap();
+    }
+    let router = app.router.clone();
+    let reading = tokio::spawn(async move {
+        post(
+            &router,
+            "/api/v1/market/screen",
+            json!({ "criteria": { "universe": "stocks", "benchmark": "IBOV" } }),
+        )
+        .await
+    });
+    // A leitura já leu a rodada e espera pelos benchmarks.
+    let mut waited = 0;
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "select count(*) from pg_stat_activity
+              where wait_event_type = 'Lock' and query like '%from market_benchmark_returns%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        waited += 1;
+        assert!(waited < 200, "a leitura não chegou aos benchmarks");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    swap.commit().await.unwrap();
+    let page = reading.await.unwrap();
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(page.body["period"]["end_date"], "2026-11-30");
+    assert_eq!(page.body["benchmarks"][0]["code"], "IBOV");
+    assert!(close(
+        number(&page.body["benchmarks"][0]["total_return"]),
+        0.20
+    ));
+}
+
 /// Banco sem rodada da tabela (antes da primeira montagem): não há janela,
 /// e o `period` vem `null` inteiro (o contrato), nunca um código com datas
 /// nulas que a tela leria como datas. O padrão da classe vem sem número.

@@ -125,7 +125,17 @@ continua valendo.
    lidos em lotes de 50 papéis pelo mesmo caminho da carteira
    (`Store::fundamentals_for_assets`) e soltos; o retorno no período
    ([abaixo](#retorno-no-período)), em lotes de 100 ISINs. A troca da tabela e
-   dos retornos é uma transação (quem lê no meio vê a velha).
+   dos retornos é uma transação (quem lê no meio vê a velha). Quem lê também
+   lê de uma vez: o Rastreador (`POST /market/screen`, `screen_assets`) e o
+   retorno do perfil do MCP leem a rodada, os retornos dos benchmarks, a
+   página e as contagens numa transação `repeatable read` só de leitura
+   (`Store::market_snapshot`), então uma troca no meio nunca faz a rodada de
+   um pregão encontrar os benchmarks de outro (o falso
+   `benchmark_unavailable`). E a linha só leva o retorno da janela da rodada
+   (o `join` com `market_returns` confere `base_date` e `end_date`): uma
+   réplica da versão anterior, que refaz a tabela sem refazer os retornos,
+   não mistura janelas; o retorno de outra janela conta como ainda não
+   calculado (`history_pending`).
 
 Duas réplicas: cada pregão, cada emissor e a tabela são reservados no banco
 (`claimed_until`, 30 minutos) e cada gravação é uma transação curta com

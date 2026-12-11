@@ -208,6 +208,48 @@ impl BenchmarkRow {
     }
 }
 
+/// Os retornos guardados de um período, por símbolo, numa conexão dada (a do
+/// pool ou a da leitura de uma vez só, `store::market_snapshot`).
+pub(super) async fn returns(
+    conn: &mut PgConnection,
+    period: ReturnPeriod,
+    symbols: &[String],
+) -> Result<HashMap<String, MarketReturn>, StoreError> {
+    let rows: Vec<ReturnRow> = sqlx::query_as(
+        "select symbol, isin, period, base_date, end_date, base_price_date, base_close,
+                price_date, close, split_factor, dividends, price_return, total_return, gaps
+         from market_returns where period = $1 and symbol = any($2)",
+    )
+    .bind(period.as_str())
+    .bind(symbols)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(ReturnRow::into_return)
+        .map(|r| (r.symbol.clone(), r))
+        .collect())
+}
+
+/// Os retornos guardados dos índices de referência num período, numa
+/// conexão dada.
+pub(super) async fn benchmark_returns(
+    conn: &mut PgConnection,
+    period: ReturnPeriod,
+) -> Result<Vec<MarketBenchmarkReturn>, StoreError> {
+    let rows: Vec<BenchmarkRow> = sqlx::query_as(
+        "select benchmark, period, base_date, end_date, value_as_of, total_return, gap
+         from market_benchmark_returns where period = $1 order by benchmark",
+    )
+    .bind(period.as_str())
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(BenchmarkRow::into_return)
+        .collect())
+}
+
 impl Store {
     /// Troca a tabela do Rastreador e os retornos no período numa transação
     /// só (o `replace_market_screen` com os retornos).
@@ -233,20 +275,7 @@ impl Store {
         period: ReturnPeriod,
         symbols: &[String],
     ) -> Result<HashMap<String, MarketReturn>, StoreError> {
-        let rows: Vec<ReturnRow> = sqlx::query_as(
-            "select symbol, isin, period, base_date, end_date, base_price_date, base_close,
-                    price_date, close, split_factor, dividends, price_return, total_return, gaps
-             from market_returns where period = $1 and symbol = any($2)",
-        )
-        .bind(period.as_str())
-        .bind(symbols)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(ReturnRow::into_return)
-            .map(|r| (r.symbol.clone(), r))
-            .collect())
+        returns(&mut *self.pool.acquire().await?, period, symbols).await
     }
 
     /// Os retornos guardados dos índices de referência num período.
@@ -254,17 +283,7 @@ impl Store {
         &self,
         period: ReturnPeriod,
     ) -> Result<Vec<MarketBenchmarkReturn>, StoreError> {
-        let rows: Vec<BenchmarkRow> = sqlx::query_as(
-            "select benchmark, period, base_date, end_date, value_as_of, total_return, gap
-             from market_benchmark_returns where period = $1 order by benchmark",
-        )
-        .bind(period.as_str())
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(BenchmarkRow::into_return)
-            .collect())
+        benchmark_returns(&mut *self.pool.acquire().await?, period).await
     }
 
     /// Os fechamentos de cada ISIN desde `from`, em ordem de data (`None`: só

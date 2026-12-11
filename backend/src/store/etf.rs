@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use rust_decimal::Decimal;
+use sqlx::PgConnection;
 use time::{Date, OffsetDateTime};
 
 use super::market::ETF_STORED;
@@ -40,6 +41,30 @@ pub struct EtfMarket {
     pub volume_30: Figure,
 }
 
+/// A lista de ETFs da B3 guardada ([`Store::b3_etf_listings`]) numa conexão
+/// dada (a do pool ou a da leitura de uma vez só, `store::market_snapshot`).
+pub(super) async fn etf_listings(
+    conn: &mut PgConnection,
+) -> Result<HashMap<String, B3EtfListing>, StoreError> {
+    let rows: Vec<(String, String, String)> =
+        sqlx::query_as("select acronym, kind, name from etf_b3_listing")
+            .fetch_all(conn)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(acronym, kind, fund_name)| {
+            (
+                acronym,
+                B3EtfListing {
+                    fixed_income: kind == EtfKind::FixedIncome.code(),
+                    crypto: kind == EtfKind::Crypto.code(),
+                    fund_name,
+                },
+            )
+        })
+        .collect())
+}
+
 /// O último pregão pode ter até isto de idade para a média valer.
 const STALE_DAYS: i64 = 10;
 
@@ -48,23 +73,7 @@ impl Store {
     /// dados de ETF (`etf_b3_listing`, `docs/dados-etf.md`), os três tipos da
     /// B3; a de renda fixa marca `fixed_income`.
     pub async fn b3_etf_listings(&self) -> Result<HashMap<String, B3EtfListing>, StoreError> {
-        let rows: Vec<(String, String, String)> =
-            sqlx::query_as("select acronym, kind, name from etf_b3_listing")
-                .fetch_all(&self.pool)
-                .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(acronym, kind, fund_name)| {
-                (
-                    acronym,
-                    B3EtfListing {
-                        fixed_income: kind == EtfKind::FixedIncome.code(),
-                        crypto: kind == EtfKind::Crypto.code(),
-                        fund_name,
-                    },
-                )
-            })
-            .collect())
+        etf_listings(&mut *self.pool.acquire().await?).await
     }
 
     /// O que o Yahoo disse dos papéis dos EUA dados.
