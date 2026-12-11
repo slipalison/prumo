@@ -54,17 +54,22 @@ const FRIENDLY: Partial<Record<string, string>> = {
   network: NETWORK,
 };
 
+/** Os membros de extensão do problema (RFC 9457 § 3.2) que a tela lê para montar a frase. */
+export type ProblemExtensions = { benchmark?: string; gap?: string };
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly detail: string | undefined;
+  readonly extensions: ProblemExtensions;
 
-  constructor(status: number, code: string, message: string, detail?: string) {
+  constructor(status: number, code: string, message: string, detail?: string, extensions: ProblemExtensions = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.extensions = extensions;
   }
 }
 
@@ -99,7 +104,10 @@ async function toApiError(response: Response): Promise<ApiError> {
   // vale mais que uma frase genérica.
   const fromProblem = [problem.title, problem.detail].filter(Boolean).join(" ");
   const message = FRIENDLY[code] ?? (fromProblem || INTERNAL);
-  return new ApiError(response.status, code, message, problem.detail);
+  const extensions: ProblemExtensions = {};
+  if (typeof problem.benchmark === "string") extensions.benchmark = problem.benchmark;
+  if (typeof problem.gap === "string") extensions.gap = problem.gap;
+  return new ApiError(response.status, code, message, problem.detail, extensions);
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {

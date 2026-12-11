@@ -520,4 +520,8 @@ export type Problem = {
   status?: number;
   detail?: string;
   code?: string;
+  /** Membro de extensão das recusas de referência do Rastreador: o código que falhou. */
+  benchmark?: string;
+  /** Membro de extensão: o motivo do sem número (`listed_after_base_date`...). */
+  gap?: string;
 };

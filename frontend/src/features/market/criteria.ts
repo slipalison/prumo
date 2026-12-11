@@ -1,6 +1,6 @@
 import type { Criteria, Indicator, SortField, Universe } from "../../api/marketTypes";
 import { parseDecimal } from "../../lib/format";
-import { fromCriterion, INDICATOR, INDICATORS, toCriterion } from "./marketText";
+import { fromCriterion, INDICATOR, SCREEN_INDICATORS, toCriterion } from "./marketText";
 
 /*
  * Os critérios do rastreador: o que está nos campos (texto, com vírgula) e o
@@ -52,7 +52,7 @@ function typed(value: number): string {
 /** Os critérios que vão ao servidor, a partir do que está nos campos. */
 export function criteriaOf(universe: Universe, choice: Choice): Criteria {
   const ranges: Criteria["ranges"] = {};
-  for (const indicator of INDICATORS[universe]) {
+  for (const indicator of SCREEN_INDICATORS[universe]) {
     const draft = choice.drafts[indicator];
     if (!draft) continue;
     const min = parseDecimal(draft.min);
@@ -63,7 +63,7 @@ export function criteriaOf(universe: Universe, choice: Choice): Criteria {
       ...(max === null ? {} : { max: toCriterion(indicator, max) }),
     };
   }
-  const applies = (indicator: Indicator) => INDICATORS[universe].includes(indicator);
+  const applies = (indicator: Indicator) => SCREEN_INDICATORS[universe].includes(indicator);
   return {
     universe,
     ranges,

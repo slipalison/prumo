@@ -28,7 +28,18 @@ export type Indicator =
   | "earnings_cagr"
   | "market_cap"
   | "vacancy"
-  | "net_assets";
+  | "net_assets"
+  | ReturnIndicator;
+
+/**
+ * O retorno no período (só no Rastreador, docs/api.md § Mercado): pelo preço,
+ * com os proventos reinvestidos e a diferença para a referência, em fração
+ * (0,04 = 4% ou 4 p.p.).
+ */
+export type ReturnIndicator = "price_return" | "total_return" | "excess_return";
+
+/** `ytd`: no ano (desde o último pregão do ano anterior); `12m`: em 12 meses. */
+export type ReturnPeriod = "ytd" | "12m";
 
 /** `adherence`: a coluna Seus critérios, só quando a pessoa toca no cabeçalho (nunca o padrão). */
 export type SortField = "symbol" | "name" | "sector" | "segment" | "criteria";
@@ -51,6 +62,12 @@ export type Criteria = {
   coverage_min?: number | null;
   sort?: Indicator | SortField | null;
   direction?: "asc" | "desc";
+  /** O período do retorno; sem ele, 12 meses. */
+  period?: ReturnPeriod;
+  /** Uma referência que não é a padrão da tabela (índice, CDI ou ticker); nunca junto de `beat`. */
+  benchmark?: string;
+  /** Duas a seis referências: o `excess_return` mede contra a maior delas. */
+  beat?: string[];
 };
 
 export type MarketRow = {
@@ -72,6 +89,10 @@ export type MarketRow = {
   in_portfolio: boolean;
   /** A régua da pessoa (Seus critérios); ausente em servidor de antes dela, `null` sem régua. */
   criteria?: RowCriteria | null;
+  /** Os pregões efetivos do retorno da linha (base e fim); `null` sem eles e fora do Rastreador. */
+  return_dates?: { base: string; end: string } | null;
+  /** O papel é uma das referências do pedido (fica na lista, com "· referência"). */
+  is_benchmark?: boolean;
 };
 
 export type Facet = { name: string; count: number };
@@ -83,7 +104,28 @@ export type ScreenPage = {
   page: number;
   page_size: number;
   rows: MarketRow[];
-  facets: { sectors: Facet[]; segments: Facet[]; universe: number };
+  /** `returns_pending`: papéis do universo (antes dos critérios) ainda à espera do histórico de pregões. */
+  facets: { sectors: Facet[]; segments: Facet[]; universe: number; returns_pending?: number };
+  /** A janela do retorno: a nominal e a base efetiva comum (`base_session`); `null` antes da primeira montagem. */
+  period?: ReturnWindow | null;
+  /** As referências do pedido, na ordem pedida (sem escolha, a padrão da tabela). */
+  benchmarks?: BenchmarkReturn[];
+};
+
+export type ReturnWindow = { code: ReturnPeriod; base_date: string; base_session: string | null; end_date: string };
+
+export type BenchmarkReturn = {
+  /** `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker. */
+  code: string;
+  label: string;
+  kind: "index" | "rate" | "asset";
+  /** Fração; `null` só na referência padrão sem número (com `gap`). */
+  total_return: number | null;
+  base_date: string | null;
+  end_date: string | null;
+  /** Até quando vai o dado (antes de `end_date` quando a fonte ainda não publicou o fim). */
+  value_as_of: string | null;
+  gap: string | null;
 };
 
 export type PriceNow = {
