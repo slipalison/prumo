@@ -129,6 +129,33 @@ pub fn sorted<T, V: Ord>(
     keyed.into_iter().map(|(_, row)| row).collect()
 }
 
+/// Como ler uma lista com teto que o banco já devolve numa ordem (a
+/// `natural`, a de sem `sort`): o corte que vai no SQL e a ordem que ainda
+/// falta aplicar em memória.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reading<K> {
+    /// `Some(teto)`: o banco corta (`LIMIT`) e devolve só o que a resposta
+    /// mostra. `None`: o banco devolve o conjunto inteiro do filtro, e o
+    /// corte vem depois de ordenar.
+    pub limit: Option<i64>,
+    /// A ordem a aplicar em memória antes do corte; `None`: a do banco basta.
+    pub order: Option<Order<K>>,
+}
+
+impl<K: PartialEq> Reading<K> {
+    /// Pedir a própria `natural`, ou não pedir nada, não muda a lista: a
+    /// ordenação é estável e a lista já vem nessa ordem, com o empate dela.
+    /// Então o corte fica no banco, sem ler o conjunto inteiro. Só outra ordem
+    /// lê o conjunto inteiro do filtro para ordenar antes de cortar.
+    pub fn of(requested: Option<Order<K>>, natural: Order<K>, shown: i64) -> Self {
+        let order = requested.filter(|order| *order != natural);
+        Self {
+            limit: order.is_none().then_some(shown),
+            order,
+        }
+    }
+}
+
 /// A posição de `value` numa ordem fixa (tipo de provento, tipo de
 /// movimento): fora da lista é vazio.
 pub fn rank<T: PartialEq>(order: &[T], value: &T) -> Option<usize> {
@@ -370,6 +397,46 @@ mod tests {
             texts(&["", "Zeta", "  ", "alfa"], Direction::Desc),
             ["Zeta", "alfa", "", "  "]
         );
+    }
+
+    #[test]
+    fn the_natural_order_reads_with_the_cut_in_the_database() {
+        let natural = Order {
+            key: Key::Value,
+            direction: Direction::Desc,
+        };
+        let cut_in_sql = Reading {
+            limit: Some(30),
+            order: None,
+        };
+        assert_eq!(Reading::of(None, natural, 30), cut_in_sql);
+        // Pedir por nome a ordem de sem `sort` dá a mesma lista: o corte
+        // continua no banco.
+        assert_eq!(Reading::of(Some(natural), natural, 30), cut_in_sql);
+        // Outra ordem (outra chave, ou a mesma no outro sentido) lê tudo e
+        // corta depois de ordenar.
+        for other in [
+            Order {
+                key: Key::Value,
+                direction: Direction::Asc,
+            },
+            Order {
+                key: Key::Name,
+                direction: Direction::Desc,
+            },
+        ] {
+            assert_eq!(
+                Reading::of(Some(other), natural, 30),
+                Reading {
+                    limit: None,
+                    order: Some(other)
+                }
+            );
+        }
+        // Estável: ordenar pela ordem que a lista já tem não muda nada,
+        // nem o empate.
+        let rows = vec![("a", 3), ("b", 2), ("c", 2), ("d", 1)];
+        assert_eq!(sorted(rows.clone(), Direction::Desc, |r| Some(r.1)), rows);
     }
 
     #[test]

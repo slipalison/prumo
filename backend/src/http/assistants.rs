@@ -15,7 +15,7 @@ use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::answers::Origin;
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::assistant_changes::{Blocked, ChangeAction, UndoSkip};
-use crate::domain::sorting::{lookup, rank, sorted, Direction, KeyEntry, Order, TextKey};
+use crate::domain::sorting::{lookup, rank, sorted, Direction, KeyEntry, Order, Reading, TextKey};
 use crate::error::{ApiError, ApiResult};
 use crate::mcp::changes;
 use crate::store::answers::BatchSummary;
@@ -255,28 +255,51 @@ const CHANGE_KEYS: [KeyEntry<ChangeSort>; 4] = [
     ("action", ChangeSort::Action, Direction::Asc),
 ];
 
-/// A ordem pedida para a lista da visão: cada visão tem as suas chaves, e a
-/// de outra visão é recusada.
+/// A ordem em que o banco devolve cada lista (a de sem `sort`, e a padrão
+/// da tela): do mais novo. Lotes `min(at) desc, batch_id`; acessos `at desc,
+/// id`; ações `at desc, id`.
+const NEWEST_BATCHES: Order<BatchSort> = Order {
+    key: BatchSort::At,
+    direction: Direction::Desc,
+};
+const NEWEST_ACCESSES: Order<AccessSort> = Order {
+    key: AccessSort::At,
+    direction: Direction::Desc,
+};
+const NEWEST_CHANGES: Order<ChangeSort> = Order {
+    key: ChangeSort::At,
+    direction: Direction::Desc,
+};
+
+/// Como ler a lista da visão: cada visão tem as suas chaves, e a de outra
+/// visão é recusada. Na ordem do banco (sem `sort`, ou `at` do mais novo), o
+/// teto sai do SQL; outra ordem lê o período inteiro e corta depois.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActivityOrder {
-    Answers(Option<Order<BatchSort>>),
-    Access(Option<Order<AccessSort>>),
-    Changes(Option<Order<ChangeSort>>),
+    Answers(Reading<BatchSort>),
+    Access(Reading<AccessSort>),
+    Changes(Reading<ChangeSort>),
 }
 
 impl ActivityOrder {
     fn of(query: &ActivityQuery) -> ApiResult<Self> {
         let (sort, direction) = (query.sort.as_deref(), query.direction.as_deref());
         Ok(match query.view {
-            View::Answers => Self::Answers(super::sorting::requested(sort, direction, |k| {
-                lookup(&BATCH_KEYS, k)
-            })?),
-            View::Access => Self::Access(super::sorting::requested(sort, direction, |k| {
-                lookup(&ACCESS_KEYS, k)
-            })?),
-            View::Changes => Self::Changes(super::sorting::requested(sort, direction, |k| {
-                lookup(&CHANGE_KEYS, k)
-            })?),
+            View::Answers => Self::Answers(Reading::of(
+                super::sorting::requested(sort, direction, |k| lookup(&BATCH_KEYS, k))?,
+                NEWEST_BATCHES,
+                BATCHES_SHOWN,
+            )),
+            View::Access => Self::Access(Reading::of(
+                super::sorting::requested(sort, direction, |k| lookup(&ACCESS_KEYS, k))?,
+                NEWEST_ACCESSES,
+                ACCESSES_SHOWN,
+            )),
+            View::Changes => Self::Changes(Reading::of(
+                super::sorting::requested(sort, direction, |k| lookup(&CHANGE_KEYS, k))?,
+                NEWEST_CHANGES,
+                CHANGES_SHOWN,
+            )),
         })
     }
 }
@@ -349,12 +372,6 @@ fn sorted_changes(list: Vec<AssistantChange>, order: Order<ChangeSort>) -> Vec<A
         ChangeSort::Symbol => sorted(list, direction, |c| TextKey::of(&c.symbol)),
         ChangeSort::Action => sorted(list, direction, |c| rank(&ACTION_ORDER, &c.action)),
     }
-}
-
-/// Até `shown`, na ordem pedida: sem ordem, o corte é do banco; com ordem, o
-/// conjunto inteiro do período é ordenado e só então cortado.
-fn limit_of<K>(order: Option<Order<K>>, shown: i64) -> Option<i64> {
-    order.is_none().then_some(shown)
 }
 
 fn cut<T>(mut list: Vec<T>, shown: i64) -> Vec<T> {
@@ -522,13 +539,10 @@ async fn batches(
     state: &AppState,
     user: Uuid,
     since: Option<OffsetDateTime>,
-    order: Option<Order<BatchSort>>,
+    reading: Reading<BatchSort>,
 ) -> ApiResult<Vec<ActivityBatchDto>> {
-    let mut summaries = state
-        .store
-        .mcp_batches(user, since, limit_of(order, BATCHES_SHOWN))
-        .await?;
-    if let Some(order) = order {
+    let mut summaries = state.store.mcp_batches(user, since, reading.limit).await?;
+    if let Some(order) = reading.order {
         summaries = cut(sorted_batches(summaries, order), BATCHES_SHOWN);
     }
     let ids: Vec<Uuid> = summaries.iter().map(|b| b.batch_id).collect();
@@ -571,25 +585,25 @@ async fn activity(
         changes: Vec::new(),
     };
     match order {
-        ActivityOrder::Answers(order) => {
-            dto.batches = batches(&state, user.id, since, order).await?;
+        ActivityOrder::Answers(reading) => {
+            dto.batches = batches(&state, user.id, since, reading).await?;
         }
-        ActivityOrder::Access(order) => {
+        ActivityOrder::Access(reading) => {
             let mut list = state
                 .store
-                .assistant_access_log(user.id, since, limit_of(order, ACCESSES_SHOWN))
+                .assistant_access_log(user.id, since, reading.limit)
                 .await?;
-            if let Some(order) = order {
+            if let Some(order) = reading.order {
                 list = cut(sorted_accesses(list, order), ACCESSES_SHOWN);
             }
             dto.accesses = list.into_iter().map(AccessEntryDto::from).collect();
         }
-        ActivityOrder::Changes(order) => {
+        ActivityOrder::Changes(reading) => {
             let mut list = state
                 .store
-                .assistant_changes(user.id, since, limit_of(order, CHANGES_SHOWN))
+                .assistant_changes(user.id, since, reading.limit)
                 .await?;
-            if let Some(order) = order {
+            if let Some(order) = reading.order {
                 list = cut(sorted_changes(list, order), CHANGES_SHOWN);
             }
             dto.changes = change_dtos(&state, user.id, &list).await?;
@@ -683,11 +697,27 @@ mod tests {
         ActivityOrder::of(&serde_json::from_str(query).unwrap())
     }
 
+    /// Outra ordem: o período inteiro, ordenado em memória antes do corte.
+    fn in_memory<K>(order: Order<K>) -> Reading<K> {
+        Reading {
+            limit: None,
+            order: Some(order),
+        }
+    }
+
+    /// A ordem do banco: o teto no SQL.
+    fn cut_in_sql<K>(shown: i64) -> Reading<K> {
+        Reading {
+            limit: Some(shown),
+            order: None,
+        }
+    }
+
     #[test]
     fn each_view_has_its_own_keys() {
         assert_eq!(
             order(r#"{"view":"access","sort":"outcome"}"#),
-            Ok(ActivityOrder::Access(Some(Order {
+            Ok(ActivityOrder::Access(in_memory(Order {
                 key: AccessSort::Outcome,
                 direction: Direction::Asc
             })))
@@ -696,23 +726,52 @@ mod tests {
         assert!(order(r#"{"sort":"action"}"#).is_err());
         assert_eq!(
             order(r#"{"sort":"count"}"#),
-            Ok(ActivityOrder::Answers(Some(Order {
+            Ok(ActivityOrder::Answers(in_memory(Order {
                 key: BatchSort::Count,
                 direction: Direction::Desc
             })))
         );
         assert_eq!(
             order(r#"{"view":"changes","sort":"at","direction":"asc"}"#),
-            Ok(ActivityOrder::Changes(Some(Order {
+            Ok(ActivityOrder::Changes(in_memory(Order {
                 key: ChangeSort::At,
                 direction: Direction::Asc
             })))
         );
         assert_eq!(
             order(r#"{"view":"changes"}"#),
-            Ok(ActivityOrder::Changes(None))
+            Ok(ActivityOrder::Changes(cut_in_sql(CHANGES_SHOWN)))
         );
         assert!(order(r#"{"direction":"asc"}"#).is_err());
+    }
+
+    #[test]
+    fn the_newest_first_of_each_view_keeps_the_cap_in_sql() {
+        for period in ["7d", "30d", "all"] {
+            for sort in [
+                String::new(),
+                r#","sort":"at""#.to_owned(),
+                r#","sort":"at","direction":"desc""#.to_owned(),
+            ] {
+                let query =
+                    |view: &str| format!(r#"{{"period":"{period}","view":"{view}"{sort}}}"#);
+                assert_eq!(
+                    order(&query("answers")),
+                    Ok(ActivityOrder::Answers(cut_in_sql(BATCHES_SHOWN))),
+                    "{period} {sort}"
+                );
+                assert_eq!(
+                    order(&query("access")),
+                    Ok(ActivityOrder::Access(cut_in_sql(ACCESSES_SHOWN))),
+                    "{period} {sort}"
+                );
+                assert_eq!(
+                    order(&query("changes")),
+                    Ok(ActivityOrder::Changes(cut_in_sql(CHANGES_SHOWN))),
+                    "{period} {sort}"
+                );
+            }
+        }
     }
 
     #[test]
