@@ -5,7 +5,7 @@ import { useReorderGlide } from "../lib/useReorderGlide";
 import type { SortControl } from "../lib/useSort";
 import { IconAlert, IconCheck, IconClose, IconInfo } from "./icons";
 import { SortBar } from "./SortBar";
-import { SortHeader } from "./SortHeader";
+import { HeadSub, SortHeader } from "./SortHeader";
 import { TermLabel } from "./Term";
 
 export type DataColumn<T> = {
@@ -191,7 +191,7 @@ export function DataTable<T>({
                   <>
                     {column.header ?? <TermLabel>{column.label}</TermLabel>}
                     {column.headerInfo}
-                    {column.headerSub && <span className="sort-head__sub">{column.headerSub}</span>}
+                    {column.headerSub && <HeadSub>{column.headerSub}</HeadSub>}
                   </>
                 )}
               </th>

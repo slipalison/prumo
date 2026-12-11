@@ -114,7 +114,8 @@ export function PathsBoard({ data, sort, mix, onMix, objectiveName: name }: Read
                   ) : (
                     <>
                       {column.header}
-                      {column.pair && <span className="paths-table__pair">média · 12 meses</span>}
+                      {/* O espaço não se vê (a linha de baixo é bloco) e separa as palavras no nome da coluna. */}
+                      {column.pair && <>{" "}<span className="paths-table__pair">média · 12 meses</span></>}
                     </>
                   )}
                 </th>

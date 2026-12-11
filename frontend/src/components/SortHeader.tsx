@@ -85,7 +85,22 @@ export function SortHeader<T>({ sort, by, label, name, markTerms = true, info, s
         {row}
         {info && <span className="sort-head__info">{info}</span>}
       </span>
-      {sub && <span className="sort-head__sub">{sub}</span>}
+      {sub && <HeadSub>{sub}</HeadSub>}
     </span>
+  );
+}
+
+/**
+ * A linha pequena embaixo do nome. O espaço antes dela não se vê (entre dois
+ * itens de uma caixa flexível, espaço sozinho não desenha), mas separa as
+ * palavras no texto da célula e no nome que o leitor de tela monta: "Renda a
+ * mais por mês média · 12 meses", não "mêsmédia".
+ */
+export function HeadSub({ children }: Readonly<{ children: ReactNode }>) {
+  return (
+    <>
+      {" "}
+      <span className="sort-head__sub">{children}</span>
+    </>
   );
 }
