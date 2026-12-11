@@ -4,10 +4,12 @@ import { isoMonthLabel } from "../../lib/dates";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { GAP_TEXT } from "../fundamentals/fundamentalsText";
 import { Missing } from "../fundamentals/Missing";
 import { MiniBars } from "./MiniBars";
-import { monthSeries, type SeriesMonth } from "./resultsText";
+import { FUNDS_SORT } from "./resultsSort";
+import { averageOf, monthSeries, type SeriesMonth } from "./resultsText";
 
 export type FundEntry = { assetId: string; symbol: string; fund: FundResults };
 
@@ -21,18 +23,13 @@ function yieldOf(month: SeriesMonth): string {
   return month.dividend_yield.gap ? `sem número, ${GAP_TEXT[month.dividend_yield.gap]}` : "sem número";
 }
 
-/** Média dos meses com número; `null` sem nenhum. */
-function average(values: Array<number | null>): number | null {
-  const known = values.filter((v): v is number => v !== null);
-  return known.length === 0 ? null : known.reduce((a, b) => a + b, 0) / known.length;
-}
-
 function columns(money: Money): DataColumn<FundEntry>[] {
   return [
     {
       key: "fund",
       label: "Fundo",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (row) => (
         <span className="results__who">
           <span className="results__symbol">{row.symbol}</span>
@@ -43,6 +40,7 @@ function columns(money: Money): DataColumn<FundEntry>[] {
     {
       key: "month",
       label: "Informe",
+      sortBy: "month",
       cell: (row) => {
         const last = row.fund.months.at(-1);
         return last ? isoMonthLabel(last.reference_date) : "sem informe";
@@ -52,6 +50,7 @@ function columns(money: Money): DataColumn<FundEntry>[] {
       key: "yield",
       label: "Rendimento do mês",
       align: "end",
+      sortBy: "yield",
       cell: (row) => {
         const last = row.fund.months.at(-1);
         if (!last) return <Missing gap="not_reported" />;
@@ -63,8 +62,9 @@ function columns(money: Money): DataColumn<FundEntry>[] {
       label: "Média do período",
       align: "end",
       wideOnly: true,
+      sortBy: "average",
       cell: (row) => {
-        const mean = average(row.fund.months.map((m) => m.dividend_yield.value));
+        const mean = averageOf(row.fund.months.map((m) => m.dividend_yield.value));
         return mean === null ? <Missing gap="not_reported" /> : yieldText(mean);
       },
     },
@@ -72,6 +72,7 @@ function columns(money: Money): DataColumn<FundEntry>[] {
       key: "nav",
       label: "Valor patrimonial por cota",
       align: "end",
+      sortBy: "nav",
       cell: (row) => {
         const last = row.fund.months.at(-1);
         if (!last) return <Missing gap="not_reported" />;
@@ -110,12 +111,15 @@ function columns(money: Money): DataColumn<FundEntry>[] {
  */
 export function FundMonths({ funds }: Readonly<{ funds: FundEntry[] }>) {
   const money = useMoney();
+  const sort = useSort(FUNDS_SORT, { count: funds.length });
+  const rows = useStableOrder(funds, (row) => row.assetId, FUNDS_SORT, sort.state);
   return (
     <DataTable
       caption="FIIs mês a mês, pelo informe mensal da CVM"
       columns={columns(money)}
-      rows={funds}
+      rows={rows}
       rowKey={(row) => row.assetId}
+      sorting={sort}
       className="results__funds"
     />
   );
