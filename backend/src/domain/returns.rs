@@ -444,10 +444,41 @@ fn base_close(
     }
 }
 
+/// O produto dos eventos em ações com data ex em `(after, until]` (quantas
+/// cotas uma cota de `after` vira em `until`; 1 sem evento).
+fn stock_factor(stock: &[StockAnnouncement], after: Date, until: Date) -> Decimal {
+    stock
+        .iter()
+        .filter(|e| {
+            let ex = ex_date_after(e.record_date);
+            ex > after && ex <= until
+        })
+        .filter_map(stock_multiplier)
+        .product()
+}
+
+/// Um valor do Yahoo (na cota do dia em que foi baixado: o Yahoo ajusta pelos
+/// eventos até ali) na cota do fim `end`: dividido pelos eventos com data ex
+/// entre o dia baixado e o fim; baixado depois do fim, multiplicado pelos
+/// eventos entre o fim e o dia baixado (que o Yahoo já descontou e a cota do
+/// fim ainda não viu).
+fn yahoo_on_end(
+    stock: &[StockAnnouncement],
+    fetched_on: Date,
+    end: Date,
+    amount: Decimal,
+) -> Decimal {
+    if fetched_on <= end {
+        amount / stock_factor(stock, fetched_on, end)
+    } else {
+        amount * stock_factor(stock, end, fetched_on)
+    }
+}
+
 /// Os proventos com data ex em `(base, end]`, por cota do fim, em ordem. Os
 /// da B3, divididos pelos eventos em ações com data com no mesmo dia ou depois
-/// ([`shares_after`]); antes do que a B3 cobre, os do Yahoo, divididos pelos
-/// eventos com data ex depois do dia em que foram baixados.
+/// ([`shares_after`]); antes do que a B3 cobre, os do Yahoo, levados da cota
+/// do dia em que foram baixados para a do fim ([`yahoo_on_end`]).
 fn dividends_in(
     input: &AssetInput<'_>,
     base: Date,
@@ -470,18 +501,14 @@ fn dividends_in(
     let covered_from = input.b3_since.map(ex_date_after);
     if covered_from.is_none_or(|from| ex_date_after(base) < from) {
         let yahoo = input.yahoo.ok_or(Gap::NoDividendData)?;
-        let later: Decimal = input
-            .stock
-            .iter()
-            .filter(|e| {
-                let ex = ex_date_after(e.record_date);
-                ex > yahoo.fetched_on && ex <= end
-            })
-            .filter_map(stock_multiplier)
-            .product();
         paid.extend(yahoo.events.iter().filter_map(|(ex, amount)| {
             let inside = *ex > base && *ex <= end && covered_from.is_none_or(|from| *ex < from);
-            inside.then(|| (*ex, amount / later))
+            inside.then(|| {
+                (
+                    *ex,
+                    yahoo_on_end(input.stock, yahoo.fetched_on, end, *amount),
+                )
+            })
         }));
     }
     paid.sort_by_key(|(ex, _)| *ex);

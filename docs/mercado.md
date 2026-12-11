@@ -344,8 +344,10 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
   que vier antes (`domain::returns::b3_coverage`, a mesma premissa do DY).
   Janela que começa antes disso usa o histórico do Yahoo (`dividend_cache`, o
   dos ativos da carteira) **só** para as datas ex anteriores à cobertura, com o
-  valor dividido pelos eventos em ações depois do dia em que foi baixado. Sem
-  ele, `no_dividend_data` no retorno total.
+  valor levado da cota do dia em que foi baixado (o Yahoo ajusta pelos eventos
+  até ali) para a do fim: dividido pelos eventos em ações com data ex entre o
+  dia baixado e o fim; baixado depois do fim, multiplicado pelos eventos entre
+  o fim e o dia baixado. Sem ele, `no_dividend_data` no retorno total.
 - **Arredondamento**: retornos com 8 casas (fração: 0,12 = 12%); fator e soma
   de proventos com 12.
 

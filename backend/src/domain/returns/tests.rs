@@ -495,6 +495,33 @@ fn the_yahoo_amounts_follow_the_splits_after_they_were_fetched() {
 }
 
 #[test]
+fn the_yahoo_amounts_fetched_after_the_end_undo_the_splits_after_the_end() {
+    // Baixado em 15/12/2026, depois do fim (10/12); desdobramento 1:2 com data
+    // com 11/12 (data ex 14/12, fora da janela): o Yahoo já dá o R$ 0,20 de
+    // janeiro como R$ 0,10, mas na cota do fim (antes do desdobramento) ele
+    // ainda é R$ 0,20.
+    let paper = trades(&[
+        (date!(2025 - 12 - 10), dec!(20)),
+        (date!(2026 - 01 - 15), dec!(20)),
+        (END, dec!(20)),
+    ]);
+    let split = [event("DESDOBRAMENTO", date!(2026 - 12 - 11), dec!(100))];
+    let events = [(date!(2026 - 01 - 15), dec!(0.10))];
+    let fetched_later = AssetInput {
+        b3_since: Some(date!(2026 - 03 - 01)),
+        yahoo: Some(YahooDividends {
+            fetched_on: date!(2026 - 12 - 15),
+            events: &events,
+        }),
+        ..input(&paper, &split, &[])
+    };
+    let out = asset_return(&fetched_later, twelve_months(), &all_read());
+    assert_eq!(out.split_factor, Some(dec!(1)));
+    assert_eq!(out.dividends, Some(dec!(0.2)));
+    assert_eq!(out.total_return, Some(dec!(0.01)));
+}
+
+#[test]
 fn the_b3_covers_the_year_before_each_read_or_its_oldest_record() {
     let read = date!(2026 - 11 - 28);
     assert_eq!(b3_coverage(None, read), date!(2025 - 11 - 28));
