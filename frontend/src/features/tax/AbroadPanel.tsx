@@ -12,6 +12,7 @@ import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { signedMoney, type Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { keyBySource } from "../../lib/rowKeys";
 import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useSort } from "../../lib/useSort";
@@ -223,6 +224,7 @@ export function AbroadPanel({ year }: Readonly<{ year: number }>) {
 function AbroadSkippedList({ skipped, money }: Readonly<{ skipped: AbroadSkipped[]; money: Money }>) {
   const sort = useSort(ABROAD_SKIPPED_SORT, { count: skipped.length });
   const rows = sortRows(skipped, ABROAD_SKIPPED_SORT, sort.state);
+  const keyOf = keyBySource(skipped, (s) => `${s.subject}-${s.reason}-${s.date ?? ""}`);
   const list = useRef<HTMLUListElement>(null);
   useReorderGlide(list, sort.enabled ? ABROAD_SKIPPED_SORT.id : "", orderKey(sort.state));
   return (
@@ -230,7 +232,7 @@ function AbroadSkippedList({ skipped, money }: Readonly<{ skipped: AbroadSkipped
       <SortBar sort={sort} />
       <ul ref={list} className="tax-facts" aria-label="Não calculado no exterior">
         {rows.map((s) => {
-          const key = `${s.subject}-${s.reason}-${s.date ?? ""}`;
+          const key = keyOf(s);
           return (
             <li key={key} data-key={key}>
               <strong>{s.subject}</strong>
@@ -281,7 +283,7 @@ function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: A
               caption={`Vendas no exterior em ${year}`}
               columns={realizationColumns(fmt, money)}
               rows={sortRows(report.realizations, REALIZATIONS_SORT, realizationSort.state)}
-              rowKey={(r) => `${r.symbol}-${r.date}-${r.quantity}`}
+              rowKey={keyBySource(report.realizations, (r) => `${r.symbol}-${r.kind}-${r.date}`)}
               sorting={realizationSort}
               empty={`Nenhuma venda nos EUA em ${year}.`}
             />
@@ -292,7 +294,7 @@ function AbroadBody({ report, fmt, money }: Readonly<{ report: TaxAbroad; fmt: A
               caption={`Proventos do exterior em ${year}`}
               columns={incomeColumns(fmt)}
               rows={sortRows(report.incomes, INCOMES_SORT, incomeSort.state)}
-              rowKey={(l) => `${l.symbol}-${l.pay_date}-${l.gross}`}
+              rowKey={keyBySource(report.incomes, (l) => `${l.symbol}-${l.income}-${l.pay_date}`)}
               sorting={incomeSort}
               empty={`Nenhum provento dos EUA em ${year}.`}
             />
