@@ -17,5 +17,7 @@ alter table market_sessions add column etf_rows integer check (etf_rows >= 0);
 -- os ETFs) volta para a releitura.
 update market_sessions s
    set etf_read = false
- where s.etf_read
-   and not exists (select 1 from etf_sessions e where e.trade_date = s.trade_date);
+  from (select trade_date from market_sessions where etf_read
+        except
+        select trade_date from etf_sessions) lost
+ where s.trade_date = lost.trade_date;

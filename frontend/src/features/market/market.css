@@ -215,22 +215,19 @@
   margin: 0;
 }
 
+/* Aqui as caixas vêm logo depois do nome (a ajuda da Contra vai por último,
+   embaixo da marca): os nomes cabem numa linha lado a lado, e as caixas e as
+   marcas ficam alinhadas. */
 .market-returns__ranges {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
   gap: var(--space-3) var(--space-4);
+  align-items: start;
 }
 
 .market-returns .market-range {
   padding: 0;
   background: none;
-}
-
-/* Aqui as caixas vêm logo depois do nome (a ajuda da Contra vai por último,
-   embaixo da marca): os nomes cabem numa linha lado a lado, e as caixas e as
-   marcas ficam alinhadas. */
-.market-returns__ranges {
-  align-items: start;
 }
 
 .market-returns .market-range__inputs {
@@ -584,10 +581,11 @@
    rolagem se mostra: a borda direita esmaece o que continua; depois de rolar,
    o Ativo preso ganha a sombra do que ficou para trás; e a barra de rolagem
    fica presa ao pé da janela enquanto a tabela está na tela (a do bloco some:
-   seriam duas). */
+   seriam duas). A sombra do Ativo preso é tingida pelo fundo de cada tema. */
 .wide-table {
   position: relative;
   min-width: 0;
+  --wide-shade: rgba(0, 0, 0, 0.45);
 }
 
 .wide-table .data-table[data-scrolls] {
@@ -600,11 +598,6 @@
 
 .wide-table[data-more-end] .data-table[data-scrolls] {
   mask-image: linear-gradient(to left, transparent, #000 var(--space-8));
-}
-
-/* A sombra do Ativo preso, tingida pelo fundo de cada tema. */
-.wide-table {
-  --wide-shade: rgba(0, 0, 0, 0.45);
 }
 
 [data-theme="light"] .wide-table {
