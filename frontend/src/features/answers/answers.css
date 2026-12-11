@@ -285,10 +285,15 @@
 }
 
 .answer-history__empty,
-.answer-history__more {
+.answer-history__cut {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+/* O recorte é o subtítulo do título: colado nele (proximidade), longe da lista. */
+.answer-history__title + .answer-history__cut {
+  margin-block-start: calc(-1 * var(--space-1));
 }
 
 .answer-history__batches {
@@ -296,6 +301,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* A lista nova (o outro sentido, outra ordem da atividade) a caminho: a de
+   agora fica, um tom abaixo, como a tabela (sort.css, `.data-table.is-refreshing`). */
+.answer-history__batches.is-refreshing {
+  opacity: 0.6;
 }
 
 .answer-history__batch {

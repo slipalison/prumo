@@ -22,7 +22,7 @@ describe("Imóveis do FII", () => {
     show();
     const region = await screen.findByRole("region", { name: REGION });
     expect(within(region).getByText(/Informe trimestral de 30\/09\/2026/)).toBeInTheDocument();
-    const table = within(region).getByRole("table", { name: "Imóveis de KNRI11" });
+    const table = within(region).getByRole("table", { name: /^Imóveis de KNRI11/ });
     const rows = within(table).getAllByRole("row");
     // Cabeçalho + os quatro imóveis, sem cortar nenhum.
     expect(rows).toHaveLength(5);
@@ -100,6 +100,57 @@ describe("Imóveis do FII", () => {
     expect(within(region).queryByRole("group", { name: "Ver os imóveis como" })).toBeNull();
     expect(region).toHaveTextContent("O fundo não informou a receita por imóvel neste informe.");
     expect(region).toHaveTextContent("Os endereços que o fundo declarou não dizem o estado.");
+  });
+
+  it("ordena por qualquer coluna e a linha continua a mesma: a chave é a posição na lista do servidor", async () => {
+    setFundProperties("KNRI11", sampleFundProperties());
+    const { user } = show();
+    const region = await screen.findByRole("region", { name: REGION });
+    const table = within(region).getByRole("table", { name: /^Imóveis de KNRI11/ });
+    const names = () => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector("strong")?.textContent);
+    const rowOf = (name: string) => within(table).getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr");
+    // Padrão (caso B): por tipo e pelo peso, sem coluna ativa.
+    expect(names()).toEqual(["Torre Alfa", "Galpão Beta", "Centro Gama", "Loja Delta"]);
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(0);
+    const torre = rowOf("Torre Alfa");
+    await user.click(within(table).getByRole("button", { name: "Imóvel" }));
+    expect(names()).toEqual(["Centro Gama", "Galpão Beta", "Loja Delta", "Torre Alfa"]);
+    // O mesmo elemento, em outro lugar: a linha não foi remontada com o conteúdo de outra.
+    expect(rowOf("Torre Alfa")).toBe(torre);
+    await user.click(within(table).getByRole("button", { name: "Área" }));
+    expect(names()).toEqual(["Galpão Beta", "Torre Alfa", "Centro Gama", "Loja Delta"]);
+    // O estado que o endereço não diz vai para o fim nos dois sentidos.
+    await user.click(within(table).getByRole("button", { name: "UF" }));
+    expect(names().at(-1)).toBe("Loja Delta");
+    await user.click(within(table).getByRole("button", { name: "UF" }));
+    expect(names().at(-1)).toBe("Loja Delta");
+    // O ⓘ da receita fica ao lado do botão de ordenar, nunca dentro.
+    expect(table.querySelectorAll("button button")).toHaveLength(0);
+    expect(within(table).getByRole("button", { name: "Sobre a parte da receita" })).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "% da receita" }));
+    expect(names()).toEqual(["Torre Alfa", "Galpão Beta", "Centro Gama", "Loja Delta"]);
+    expect(localStorage.getItem("prumo.sort.v1.ativo.imoveis")).toBe('{"by":"revenue","dir":"desc"}');
+  });
+
+  it("vacância: o imóvel que não é para renda vai para o fim, como a célula diz", async () => {
+    setFundProperties(
+      "KNRI11",
+      sampleFundProperties({
+        properties: [
+          sampleProperty({ kind: "land", name: "Terreno Um", vacancy: 0.9, delinquency: null, revenue_share: null }),
+          sampleProperty({ name: "Torre", vacancy: 0.05, revenue_share: 0.5 }),
+          sampleProperty({ name: "Galpão", vacancy: 0.2, revenue_share: 0.3 }),
+        ],
+        revenue: { value: 0.8, gap: null },
+      }),
+    );
+    const { user } = show();
+    const table = await screen.findByRole("table", { name: /^Imóveis de KNRI11/ });
+    const names = () => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector("strong")?.textContent);
+    await user.click(within(table).getByRole("button", { name: "Ordenar por Vacância" }));
+    expect(names()).toEqual(["Galpão", "Torre", "Terreno Um"]);
+    await user.click(within(table).getByRole("button", { name: "Ordenar por Vacância" }));
+    expect(names()).toEqual(["Torre", "Galpão", "Terreno Um"]);
   });
 
   it("mostra os outros tipos de imóvel com o tipo escrito e sem vacância", async () => {

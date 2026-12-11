@@ -12,9 +12,11 @@ import { Term } from "../../components/Term";
 import { moneyIn } from "../../lib/currency";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { QuestionnaireCell } from "../answers/QuestionnaireCell";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { assetPath } from "./marketText";
+import { STUDY_SORT } from "./studyListSort";
 import {
   addedText,
   answersDetail,
@@ -145,6 +147,7 @@ function studyColumns(money: Money, onRemove: (symbol: string) => void): DataCol
       key: "paper",
       label: "Papel",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (item) => (
         <span className="market-asset market-asset--icon">
           <AssetIcon symbol={item.symbol} name={item.name ?? item.symbol} assetClass={item.asset_class} size="sm" />
@@ -158,10 +161,11 @@ function studyColumns(money: Money, onRemove: (symbol: string) => void): DataCol
         </span>
       ),
     },
-    { key: "status", label: "Leitura", cell: (item) => <span className="study-status">{statusText(item.status)}</span> },
+    { key: "status", label: "Leitura", sortBy: "status", cell: (item) => <span className="study-status">{statusText(item.status)}</span> },
     {
       key: "answers",
       label: "Seus critérios",
+      sortBy: "answers_yes",
       cell: (item) => (
         <span className="study-cell">
           {item.answers && <span>{answersLine(item.answers)}</span>}
@@ -169,11 +173,12 @@ function studyColumns(money: Money, onRemove: (symbol: string) => void): DataCol
         </span>
       ),
     },
-    { key: "income", label: "Rendimento", cell: (item) => <StudyIncomeCell item={item} money={money} /> },
-    { key: "price", label: "Preço", align: "end", cell: (item) => <StudyPriceCell item={item} money={money} /> },
+    { key: "income", label: "Rendimento", sortBy: "yield", cell: (item) => <StudyIncomeCell item={item} money={money} /> },
+    { key: "price", label: "Preço", align: "end", sortBy: "price", cell: (item) => <StudyPriceCell item={item} money={money} /> },
     {
       key: "questionnaire",
       label: "Questionário",
+      sortBy: "questionnaire",
       cell: (item) => <QuestionnaireCell symbol={item.symbol} progress={item.questionnaire} inPortfolio={item.in_portfolio} />,
     },
     {
@@ -193,6 +198,8 @@ function StudyBody({ list }: Readonly<{ list: StudyList }>) {
   const money = useMoney();
   const remove = useStudyListRemove();
   const full = list.count >= list.limit;
+  const sort = useSort(STUDY_SORT, { count: list.items.length });
+  const rows = useStableOrder(list.items, (item) => item.symbol, STUDY_SORT, sort.state);
   return (
     <>
       <p className="study-summary">{studySummary(list)}</p>
@@ -211,8 +218,9 @@ function StudyBody({ list }: Readonly<{ list: StudyList }>) {
       <DataTable
         caption="Lista de estudo dos EUA"
         columns={studyColumns(money, (symbol) => remove.mutate(symbol))}
-        rows={list.items}
+        rows={rows}
         rowKey={(item) => item.symbol}
+        sorting={sort}
         cozy
         empty="Nenhum papel dos EUA na lista. Ponha pela busca acima ou pelo botão “Pôr na lista de estudo” da página do ativo dos EUA."
       />

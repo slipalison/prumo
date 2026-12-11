@@ -181,6 +181,27 @@ describe("Rastreador › Seus critérios", () => {
     expect(offending(pageTexts())).toEqual([]);
   });
 
+  it("De onde vem abre na ordem do questionário e ordena pela resposta, sem juízo no sentido", async () => {
+    const { user } = renderApp("mercado");
+    await screen.findByRole("table", { name: /Rastreador de/ });
+    await user.click(within(screen.getByRole("row", { name: /ALFA4/ })).getByRole("button", { name: /ALFA4/ }));
+    const sheet = await screen.findByRole("dialog", { name: /ALFA4: o que o dado público responde/ });
+    const list = await within(sheet).findByRole("list", { name: "As suas perguntas ligadas e o que o dado público responde" });
+    const answers = () => [...list.querySelectorAll(".criteria-item__answer")].map((node) => node.textContent);
+    // 6 sim, 1 não e 2 sem dado, na ordem do questionário.
+    const sixYes = Array.from({ length: 6 }, () => "Pelo dado: Sim");
+    expect(answers()).toEqual([...sixYes, "Pelo dado: Não", "Sem dado", "Sem dado"]);
+    const pick = within(sheet).getByRole("combobox", { name: "Ordenar por" });
+    expect(within(pick).getByRole("option", { name: "Padrão: na ordem do questionário" })).toBeInTheDocument();
+    await user.selectOptions(pick, "Resposta pelo dado");
+    expect(answers()).toEqual(["Pelo dado: Não", "Sem dado", "Sem dado", ...sixYes]);
+    await user.click(within(sheet).getByRole("button", { name: "Sentido: Não primeiro" }));
+    expect(answers()).toEqual([...sixYes, "Sem dado", "Sem dado", "Pelo dado: Não"]);
+    expect(within(sheet).getByRole("button", { name: "Sentido: Sim primeiro" })).toBeInTheDocument();
+    expect(localStorage.getItem("prumo.sort.v1.ativo.de-onde-vem")).toBe('{"by":"answer","dir":"desc"}');
+    expect(offending(pageTexts())).toEqual([]);
+  });
+
   it("filtra pela aderência e cobertura mínimas", async () => {
     const { user } = renderApp("mercado");
     await screen.findByRole("table", { name: /Rastreador de/ });

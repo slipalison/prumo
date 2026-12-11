@@ -8,7 +8,8 @@ import { Providers } from "../../app/Providers";
 import { createMoney } from "../../lib/money";
 import { renderApp, testClient } from "../../test/render";
 import { getDb } from "../../test/server";
-import { NOTE_CUSIP, treasuryAsset } from "../../test/usTreasuryHandlers";
+import { NOTE_CUSIP, sampleSecurity, treasuryAsset } from "../../test/usTreasuryHandlers";
+import { isoDay } from "../../lib/dates";
 import { RatioSource } from "./UsTreasurySection";
 
 const lastRequest = (method: string, path: string) =>
@@ -91,6 +92,29 @@ describe("Treasury americano", () => {
     expect(panel).toHaveTextContent("Sem a retenção de 30% nos EUA");
     // As siglas têm a explicação no lugar.
     expect(within(panel).getAllByRole("button", { name: "CUSIP" }).length).toBeGreaterThan(0);
+  });
+
+  it("os cupons abrem do pagamento mais próximo e o sentido inverte, lembrado", async () => {
+    getDb().assets.push(treasuryAsset());
+    const { user } = await openPortfolio();
+    const intl = screen.getByRole("region", { name: "Renda Fixa Internacional" });
+    await user.click(within(intl).getByRole("button", { name: /Treasury Note 4,5%/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Treasury Note 4,5% 15/06/2029" });
+    await user.click(within(within(dialog).getByRole("tablist")).getByRole("tab", { name: "Título" }));
+    const panel = within(dialog).getByRole("tabpanel", { name: "Título" });
+    await within(panel).findByRole("heading", { name: /^Rende/ });
+    const days = () => within(panel).getAllByRole("listitem").map((item) => item.querySelector("span")?.textContent);
+    // Os dois próximos cupons do título, do mais próximo.
+    const [first, second] = sampleSecurity().next_coupon_dates.slice(0, 2).toSorted().map((day) => isoDay(day, true));
+    expect(days()).toEqual([first, second]);
+    const pick = within(panel).getByRole("combobox", { name: "Ordenar por" });
+    expect(pick).toHaveValue("pay_date");
+    await user.click(within(panel).getByRole("button", { name: "Sentido: Mais próximo primeiro" }));
+    expect(days()).toEqual([second, first]);
+    expect(within(panel).getByRole("button", { name: "Sentido: Mais distante primeiro" })).toBeInTheDocument();
+    expect(localStorage.getItem("prumo.sort.v1.ativo.cupons")).toBe('{"by":"pay_date","dir":"desc"}');
+    // Nenhuma opção do "Ordenar por" leva valor.
+    expect(within(pick).getAllByRole("option").map((option) => option.textContent).join(" ")).not.toMatch(/\$/);
   });
 
   it("o index ratio calculado aparece discreto, com a sigla explicada; o oficial não ganha a linha", () => {

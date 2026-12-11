@@ -59,10 +59,10 @@ describe("F4: siglas explicadas no lugar, uma marca por bloco", () => {
 
   it("Referências de preço: Bazin, Graham e VP no cabeçalho de cada tabela", async () => {
     renderApp("analise/referencias");
-    const stocks = await screen.findByRole("table", { name: "Ações" });
+    const stocks = await screen.findByRole("table", { name: /^Ações/ });
     expect(within(stocks).getByRole("button", { name: "Bazin" })).toBeInTheDocument();
     expect(within(stocks).getByRole("button", { name: "Graham" })).toBeInTheDocument();
-    const funds = screen.getByRole("table", { name: "FIIs" });
+    const funds = screen.getByRole("table", { name: /^FIIs/ });
     expect(within(funds).getByRole("button", { name: "VP" })).toBeInTheDocument();
     expectOneMarkPerTerm(stocks);
   });

@@ -1,8 +1,9 @@
 import { http, HttpResponse } from "msw";
 import type { AnswerMarket, UndoTarget, UsAnswersClass } from "../api/answersTypes";
 import type { AssetClass } from "../api/types";
-import { answersView, answerWritesFail, clearAnswers, undoAnswers, writeAnswers, type AnswersContext } from "./answersFake";
+import { answerEventsFail, answerEventsView, answersView, answerWritesFail, clearAnswers, undoAnswers, writeAnswers, type AnswersContext } from "./answersFake";
 import { followSymbols, marketSymbolState } from "./marketHandlers";
+import { readSortQuery, sortProblem } from "./sortQuery";
 import { addStudyEntry, studyEntry } from "./studyListHandlers";
 
 /*
@@ -53,6 +54,17 @@ function routes(market: AnswerMarket, heldOf: HeldOf) {
     http.get(prefix, ({ params, request }) => {
       const ctx = contextOf(market, String(params.symbol), request, heldOf);
       return ctx ? HttpResponse.json(answersView(ctx)) : problem(404, "not_found", "nao encontrado");
+    }),
+    // O histórico só (R5): a única chave é `at`, e `direction` sozinho basta.
+    http.get(`${prefix}/events`, ({ params, request }) => {
+      const ctx = contextOf(market, String(params.symbol), request, heldOf);
+      if (!ctx) return problem(404, "not_found", "nao encontrado");
+      const query = new URL(request.url).searchParams;
+      if (query.get("sort") === null && query.get("direction") !== null) query.set("sort", "at");
+      const order = readSortQuery(query, { at: "desc" });
+      if (order && "error" in order) return sortProblem(order.error);
+      if (answerEventsFail()) return problem(500, "internal", "falso fora do ar");
+      return HttpResponse.json(answerEventsView(ctx, order?.direction ?? "desc"));
     }),
     http.post(`${prefix}/clear`, ({ params, request }) => {
       const ctx = contextOf(market, String(params.symbol), request, heldOf);

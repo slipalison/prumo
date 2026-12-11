@@ -12,6 +12,7 @@ import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
 import { copyText } from "../../lib/clipboard";
 import { cx } from "../../lib/cx";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { day } from "../answers/answersStory";
 import {
   ACCESS_SCOPE_OFF,
@@ -26,6 +27,7 @@ import {
   TURNED_OFF_NOW,
   UNKNOWN_CLIENT_NOTE,
 } from "./assistantsStory";
+import { CLIENTS_SORT } from "./assistantsSort";
 
 /*
  * O painel "Acesso" (designer.md § 3.3; design-engineer.md § 7.1): o estado em
@@ -64,13 +66,15 @@ function clientColumns(onBlock: (client: AssistantClient, blocked: boolean) => v
     {
       key: "name",
       label: "Assistente",
-      header: (
-        <span className="mcp-clients__head">
-          Assistente{" "}
+      // O nome ordena; o ⓘ vem depois, fora do botão (o espaço separa os dois quando a tabela não ordena).
+      headerInfo: (
+        <>
+          {" "}
           <InfoTip label="Sobre o nome do assistente">{CLIENT_NAME_INFO}</InfoTip>
-        </span>
+        </>
       ),
       rowHeader: true,
+      sortBy: "name",
       cell: (client) => (
         <span className="mcp-client">
           <span className="mcp-client__name">{clientName(client)}</span>
@@ -79,9 +83,9 @@ function clientColumns(onBlock: (client: AssistantClient, blocked: boolean) => v
         </span>
       ),
     },
-    { key: "first", label: "Primeira vez", cell: (client) => day(client.first_seen) },
-    { key: "last", label: "Último uso", cell: (client) => lastUseText(client.last_seen) },
-    { key: "answers", label: "Respostas", align: "end", cell: (client) => client.answers },
+    { key: "first", label: "Primeira vez", sortBy: "first_seen", cell: (client) => day(client.first_seen) },
+    { key: "last", label: "Último uso", sortBy: "last_seen", cell: (client) => lastUseText(client.last_seen) },
+    { key: "answers", label: "Respostas", align: "end", sortBy: "answers", cell: (client) => client.answers },
     {
       key: "action",
       label: "Ação",
@@ -153,6 +157,9 @@ export function AccessPanel({ settings }: Readonly<{ settings: AssistantsSetting
   const [turnedOff, setTurnedOff] = useState(false);
   const scopeId = useId();
   const [seen] = useState(() => new Set<string>());
+  // Bloquear relê a lista: a linha fica no lugar (a ordem só muda quando a pessoa escolhe).
+  const clientSort = useSort(CLIENTS_SORT, { count: settings.clients.length });
+  const clients = useStableOrder(settings.clients, (client) => client.id, CLIENTS_SORT, clientSort.state);
   const toggle = (on: boolean) =>
     access.mutate(on, {
       // Desligado, a linha de estado diz "Desligado agora" com o Desfazer, até sair da página (sem aviso com prazo).
@@ -182,8 +189,9 @@ export function AccessPanel({ settings }: Readonly<{ settings: AssistantsSetting
             <DataTable
               caption="Assistentes que já entraram"
               columns={clientColumns(onBlock, block.isPending)}
-              rows={settings.clients}
+              rows={clients}
               rowKey={(client) => client.id}
+              sorting={clientSort}
               cozy
               empty={NO_CLIENTS}
             />

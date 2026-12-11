@@ -3,6 +3,9 @@ import type { AssistantChange } from "../../api/assistantsTypes";
 import { TermText } from "../../components/TermText";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import type { SortControl } from "../../lib/useSort";
 import { dayTime, originLabel } from "../answers/answersStory";
 import { blockedText, changeHref, changeLine, undoneText } from "./changesStory";
 import { BlockedLine, UndoButton, UndoConfirm } from "./UndoChange";
@@ -37,7 +40,7 @@ function ChangeRow({ change, seen, busy, run }: Readonly<RowProps>) {
       rowRef.current?.focus();
     });
   return (
-    <li ref={rowRef} tabIndex={-1} className={cx("answer-history__batch", "mcp-change", change.undone && "is-undone")}>
+    <li ref={rowRef} tabIndex={-1} data-key={change.id} className={cx("answer-history__batch", "mcp-change", change.undone && "is-undone")}>
       <p className="answer-history__head">
         <span className="answer-history__when">{dayTime(change.at)}</span>
         <span className="auto-answer__tag">
@@ -71,16 +74,27 @@ function ChangeRow({ change, seen, busy, run }: Readonly<RowProps>) {
 }
 
 type ChangeListProps = {
+  /** Na ordem que o servidor mandou (a ordem escolhida, antes do teto de 100). */
   changes: readonly AssistantChange[];
+  sort: SortControl<AssistantChange>;
+  /** A lista nova ainda não chegou: a de agora fica, um tom abaixo. */
+  busy: boolean;
   seen: Set<string>;
   /** A frase do retorno, para a região viva do painel. */
   onResult: (text: string) => void;
 };
 
-export function ChangeList({ changes, seen, onResult }: Readonly<ChangeListProps>) {
+export function ChangeList({ changes, sort, busy: refreshing, seen, onResult }: Readonly<ChangeListProps>) {
   const { run, busy } = useChangeUndo((outcome) => onResult(outcome.text));
+  const list = useRef<HTMLOListElement>(null);
+  useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.displayed)}#${changes.map((change) => change.id).join(",")}`);
   return (
-    <ol className="answer-history__batches mcp-activity__batches" aria-label="Mudanças dos assistentes">
+    <ol
+      ref={list}
+      className={cx("answer-history__batches mcp-activity__batches", refreshing && "is-refreshing")}
+      aria-label="Mudanças dos assistentes"
+      aria-busy={refreshing || undefined}
+    >
       {changes.map((change) => (
         <ChangeRow key={change.id} change={change} seen={seen} busy={busy} run={run} />
       ))}

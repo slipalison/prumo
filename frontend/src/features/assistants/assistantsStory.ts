@@ -157,6 +157,52 @@ export function retentionText(days: number): string {
   return `Os acessos ficam guardados por ${days} dias; as respostas e as mudanças, para sempre.`;
 }
 
+/** Quantas linhas cada visão traz, no máximo: a ordem escolhe quais entram (o servidor ordena antes de cortar). */
+export const ACTIVITY_CAP: Record<ActivityView, number> = { answers: 100, changes: 100, access: 200 };
+
+const ACTIVITY_NOUN: Record<ActivityView, string> = { answers: "lotes", changes: "mudanças", access: "acessos" };
+
+/**
+ * O recorte da lista, pela ordem que está na tela (docs/design.md, "Ordenar
+ * tabelas e listas"): no teto, quais entraram ("Os 100 lotes mais recentes do
+ * período", "Os 200 primeiros, recusas e falhas antes"); abaixo dele, quantas
+ * e em que ordem ("12 mudanças, da mais nova para a mais velha"). Com menos de
+ * duas linhas não há ordem a dizer.
+ */
+export function activityCut(view: ActivityView, order: { by: string; dir: "asc" | "desc" }, shown: number): string | null {
+  if (shown < 2) return null;
+  const cap = ACTIVITY_CAP[view];
+  const atCap = shown >= cap;
+  const asc = order.dir === "asc";
+  const feminine = view === "changes";
+  const noun = ACTIVITY_NOUN[view];
+  const the = feminine ? "As" : "Os";
+  const firsts = feminine ? "primeiras" : "primeiros";
+  switch (order.by) {
+    case "client":
+    case "symbol": {
+      const what = order.by === "client" ? "pelo assistente" : "pelo ativo";
+      const az = asc ? "de A a Z" : "de Z a A";
+      return atCap ? `${the} ${cap} ${firsts} ${what}, ${az}` : `${shown} ${noun}, ${what}, ${az}`;
+    }
+    case "at": {
+      if (atCap) return `${the} ${cap} ${noun} ${asc ? (feminine ? "mais antigas" : "mais antigos") : "mais recentes"} do período`;
+      if (feminine) return `${shown} ${noun}, ${asc ? "da mais velha para a mais nova" : "da mais nova para a mais velha"}`;
+      return `${shown} ${noun}, ${asc ? "do mais velho para o mais novo" : "do mais novo para o mais velho"}`;
+    }
+    case "count":
+      return atCap ? `Os ${cap} ${asc ? "menores" : "maiores"} lotes do período` : `${shown} lotes, ${asc ? "do menor para o maior" : "do maior para o menor"}`;
+    case "action": {
+      const how = asc ? "pelo tipo de mudança" : "pelo tipo de mudança, ao contrário";
+      return atCap ? `As ${cap} primeiras ${how}` : `${shown} mudanças, ${how}`;
+    }
+    case "outcome":
+      return atCap ? `Os ${cap} primeiros, recusas e falhas ${asc ? "antes" : "por último"}` : `${shown} acessos, recusas e falhas ${asc ? "primeiro" : "por último"}`;
+    default:
+      return null;
+  }
+}
+
 /** O chip do período com a conta da visão: "7 dias · 14"; sem o dado ainda, só o período. */
 export function periodChip(period: ActivityPeriod, count: ActivityCount | null, view: ActivityView): string {
   return count === null ? PERIOD_LABEL[period] : `${PERIOD_LABEL[period]} · ${viewCount(count, view)}`;

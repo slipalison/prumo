@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import { useAssetCriteria } from "../../api/basket";
 import type { AssetCriteria, CriteriaCounts, CriteriaItem, CriteriaMarket, RowCriteria } from "../../api/basketTypes";
@@ -7,9 +7,14 @@ import { IconAlert, IconInfo } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Sheet } from "../../components/Sheet";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import "./criteriaScale.css";
 import { useMoney } from "../../lib/privacy";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { answerWord, evidenceDetail } from "../autoAnswers/autoAnswersStory";
+import { CRITERIA_SORT } from "./criteriaSort";
 import {
   adherenceText,
   answeredOf,
@@ -135,7 +140,7 @@ function ItemLine({ item, market }: ItemProps) {
 function Item({ item, market }: ItemProps) {
   const kind = tickKind(item.answer);
   return (
-    <li className={`criteria-item criteria-item--${kind}`}>
+    <li data-key={item.question_id} className={`criteria-item criteria-item--${kind}`}>
       <span className="criteria-item__answer">
         <span className={`ruler__tick ruler__tick--${kind}`} aria-hidden="true" />
         {item.answer === null ? "Sem dado" : `Pelo dado: ${answerWord(item.answer)}`}
@@ -157,13 +162,18 @@ function OutItem({ item, market }: ItemProps) {
 }
 
 /**
- * A lista "De onde vem", na ordem do questionário: cada pergunta ligada da
- * pessoa com a resposta e a evidência (número, período e fonte) e, no fim, as
- * que ficam fora da régua deste ativo.
+ * A lista "De onde vem", na ordem do questionário (ou na que a pessoa
+ * escolher): cada pergunta ligada da pessoa com a resposta e a evidência
+ * (número, período e fonte) e, no fim, as que ficam fora da régua deste
+ * ativo, que não entram na ordem.
  */
 export function CriteriaEvidence({ data }: Readonly<{ data: AssetCriteria }>) {
-  const inside = data.items.filter((i) => i.in_scale);
+  const inScale = data.items.filter((i) => i.in_scale);
   const outside = data.items.filter((i) => !i.in_scale);
+  const sort = useSort(CRITERIA_SORT, { count: inScale.length });
+  const inside = useStableOrder(inScale, (item) => item.question_id, CRITERIA_SORT, sort.state);
+  const list = useRef<HTMLOListElement>(null);
+  useReorderGlide(list, sort.enabled ? CRITERIA_SORT.id : "", `${orderKey(sort.state)}#${inside.map((item) => item.question_id).join(",")}`);
   const reading = readingText(data.reading);
   return (
     <div className="criteria-evidence">
@@ -173,11 +183,14 @@ export function CriteriaEvidence({ data }: Readonly<{ data: AssetCriteria }>) {
         </p>
       )}
       {inside.length > 0 && (
-        <ol className="criteria-items" aria-label="As suas perguntas ligadas e o que o dado público responde">
-          {inside.map((item) => (
-            <Item key={item.question_id} item={item} market={data.market} />
-          ))}
-        </ol>
+        <div className="criteria-evidence__inside">
+          <SortBar sort={sort} />
+          <ol ref={list} className="criteria-items" aria-label="As suas perguntas ligadas e o que o dado público responde">
+            {inside.map((item) => (
+              <Item key={item.question_id} item={item} market={data.market} />
+            ))}
+          </ol>
+        </div>
       )}
       {outside.length > 0 && (
         <section className="criteria-evidence__out" aria-label="Fora da régua deste ativo">

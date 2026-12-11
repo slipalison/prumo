@@ -109,9 +109,36 @@ describe("o desconto de holding", () => {
     expect(within(panel).getByText("Fora da conta")).toBeInTheDocument();
     expect(within(panel).getByText(new RegExp(STAKE_ISSUE_TEXT.quantity_not_declared.slice(0, 30)))).toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Composição" }));
-    const table = within(panel).getByRole("table", { name: "Composição das participações listadas" });
+    const table = within(panel).getByRole("table", { name: /^Composição das participações listadas/ });
     expect(within(table).getByText(/BFIC3/)).toBeInTheDocument();
     expect(within(table).getByText("90,0%")).toBeInTheDocument();
+  });
+
+  it("a composição abre pelo valor, como o servidor manda, e ordena pelo nome; Fora da conta ordena à parte", async () => {
+    setHoldingView("HOLD4", { symbol: "HOLD4", kind: "holding", holding: sampleHoldingDiscount(), reason: null });
+    const { user } = renderWithProviders(<HoldingDiscountSection symbol="HOLD4" />);
+    const panel = await screen.findByRole("region", { name: /A holding vale 20,0% menos/ });
+    // Fora da conta: na ordem do informe, com o seu "Ordenar por" ao lado do título.
+    const outside = () => [...panel.querySelectorAll(".holding-outside li strong")].map((node) => node.textContent);
+    expect(outside()).toEqual(["SANEAMENTO FICTICIO S.A.", "MINERADORA FICTICIA S.A."]);
+    const outsidePick = within(panel).getByRole("combobox", { name: "Ordenar por" });
+    expect(within(outsidePick).getByRole("option", { name: "Padrão: na ordem do informe" })).toBeInTheDocument();
+    await user.selectOptions(outsidePick, "Participação");
+    expect(outside()).toEqual(["MINERADORA FICTICIA S.A.", "SANEAMENTO FICTICIO S.A."]);
+    expect(localStorage.getItem("prumo.sort.v1.ativo.holding-fora")).toBe('{"by":"name","dir":"asc"}');
+    // A composição: Valor ativo ao abrir; o nome ordena de A a Z.
+    await user.click(within(panel).getByRole("button", { name: "Composição" }));
+    const table = within(panel).getByRole("table", { name: /^Composição das participações listadas/ });
+    const names = () => within(table).getAllByRole("rowheader").map((cell) => cell.textContent);
+    expect(names()).toEqual(["BANCO FICTICIO S.A.", "INDUSTRIA FICTICIA S.A."]);
+    expect(within(table).getByRole("columnheader", { name: /^Valor/ })).toHaveAttribute("aria-sort", "descending");
+    expect(within(table).queryByRole("button", { name: "Ações" })).not.toBeInTheDocument();
+    expect(within(table).queryByRole("button", { name: "Cotação" })).not.toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Participação" }));
+    expect(names()).toEqual(["BANCO FICTICIO S.A.", "INDUSTRIA FICTICIA S.A."]);
+    await user.click(within(table).getByRole("button", { name: "Participação" }));
+    expect(names()).toEqual(["INDUSTRIA FICTICIA S.A.", "BANCO FICTICIO S.A."]);
+    expect(localStorage.getItem("prumo.sort.v1.ativo.holding")).toBe('{"by":"name","dir":"desc"}');
   });
 
   it("com o olho fechado, sem R$ nem quantidade", async () => {

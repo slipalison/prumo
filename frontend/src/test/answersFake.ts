@@ -105,10 +105,12 @@ type State = {
   next: number;
   /** A escrita falha (o teste do "Não consegui gravar"). */
   failingWrites: boolean;
+  /** A leitura do histórico com ordem falha (o teste do "Não deu para ordenar agora."). */
+  failingEvents: boolean;
 };
 
 function fresh(): State {
-  return { study: new Map(), portfolio: new Map(), events: [], next: 1, failingWrites: false };
+  return { study: new Map(), portfolio: new Map(), events: [], next: 1, failingWrites: false, failingEvents: false };
 }
 
 let state = fresh();
@@ -123,6 +125,14 @@ export function failAnswerWrites(on: boolean): void {
 
 export function answerWritesFail(): boolean {
   return state.failingWrites;
+}
+
+export function failAnswerEvents(on: boolean): void {
+  state.failingEvents = on;
+}
+
+export function answerEventsFail(): boolean {
+  return state.failingEvents;
 }
 
 const keyOf = (market: AnswerMarket, symbol: string) => `${market}:${symbol}`;
@@ -393,6 +403,17 @@ export function answersView(ctx: AnswersContext, now: Date = new Date()): AssetA
     events_total: events.length,
     events: events.slice(0, 200),
   };
+}
+
+/**
+ * `GET …/answers/events?direction=`: o histórico só, por data, no sentido
+ * pedido (`e.at desc, e.id desc`, ou o contrário), até 200; `events_total`
+ * conta todas. Do mais velho primeiro, as 200 mais antigas.
+ */
+export function answerEventsView(ctx: Pick<AnswersContext, "market" | "symbol">, direction: "asc" | "desc"): { events: AnswerEvent[]; events_total: number } {
+  const newestFirst = eventsOf(ctx.market, ctx.symbol);
+  const events = direction === "asc" ? newestFirst.toReversed() : newestFirst;
+  return { events: events.slice(0, 200), events_total: events.length };
 }
 
 /** O andamento na linha de Seguidos e da lista de estudo (`null` na carteira). */

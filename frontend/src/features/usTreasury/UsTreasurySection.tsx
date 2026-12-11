@@ -1,13 +1,19 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useAssetTreasury } from "../../api/usTreasury";
-import type { AssetTreasury } from "../../api/usTreasuryTypes";
+import type { AssetTreasury, TreasuryCoupon } from "../../api/usTreasuryTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { StatStrip, type Stat } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { formatUSD } from "../../lib/format";
+import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder } from "../../lib/useSort";
+import { COUPONS_SORT } from "./couponsSort";
 import {
   couponText,
   KIND_HINT,
@@ -72,6 +78,31 @@ function rateStats(data: AssetTreasury): Stat[] {
   if (v.current_yield !== null) stats.push({ id: "current", label: "Current yield", value: rateText(v.current_yield), detail: "cupom ÷ preço limpo" });
   if (v.modified_duration !== null) stats.push({ id: "duration", label: "Duration", value: yearsText(v.modified_duration), detail: "modificada" });
   return stats;
+}
+
+/** Os cupons dos próximos 12 meses: do mais próximo, ou na ordem que a pessoa escolher. */
+function Coupons({ coupons, money, usd }: Readonly<{ coupons: TreasuryCoupon[]; money: Money; usd: (value: number) => string }>) {
+  const sort = useSort(COUPONS_SORT, { count: coupons.length });
+  const rows = useStableOrder(coupons, (coupon) => coupon.pay_date, COUPONS_SORT, sort.state);
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? COUPONS_SORT.id : "", `${orderKey(sort.state)}#${rows.map((coupon) => coupon.pay_date).join(",")}`);
+  return (
+    <>
+      <div className="ust-coupons__head">
+        <h4 className="ust-section__sub">Cupons dos próximos 12 meses</h4>
+        <SortBar sort={sort} />
+      </div>
+      <ul ref={list} className="ust-coupons">
+        {rows.map((coupon) => (
+          <li key={coupon.pay_date} data-key={coupon.pay_date}>
+            <span>{isoDay(coupon.pay_date, true)}</span>
+            <strong>{usd(coupon.total_usd)}</strong>
+            <span className="muted">{coupon.total_brl === null ? "sem câmbio" : money.brl(coupon.total_brl)}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 /**
@@ -145,16 +176,7 @@ export function UsTreasurySection({ assetId }: Readonly<{ assetId: string }>) {
 
       {data.coupons.length > 0 && (
         <>
-          <h4 className="ust-section__sub">Cupons dos próximos 12 meses</h4>
-          <ul className="ust-coupons">
-            {data.coupons.map((coupon) => (
-              <li key={coupon.pay_date}>
-                <span>{isoDay(coupon.pay_date, true)}</span>
-                <strong>{usd(coupon.total_usd)}</strong>
-                <span className="muted">{coupon.total_brl === null ? "sem câmbio" : money.brl(coupon.total_brl)}</span>
-              </li>
-            ))}
-          </ul>
+          <Coupons coupons={data.coupons} money={money} usd={usd} />
           <p className="field__hint">
             Sem a retenção de 30% nos EUA: juro de Treasury pago a não residente é isento (portfolio interest), com o formulário W-8BEN na
             corretora. Em reais pelo câmbio de hoje; a Renda e a Agenda mostram cada cupom.

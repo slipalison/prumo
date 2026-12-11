@@ -14,6 +14,7 @@ import { failMarket, followSymbols, screenRequests, setMarketUniverse } from "..
 import { INDICATOR } from "./marketText";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
+import { setStudyItems } from "../../test/studyListHandlers";
 import { choiceOf, criteriaOf, EMPTY } from "./criteria";
 
 const lastCriteria = () => screenRequests.at(-1);
@@ -189,6 +190,9 @@ describe("Rastreador", () => {
   });
 });
 
+/** O "Ordenar por" da tabela de seguidos (a lista de estudo dos EUA, na mesma tela, tem o dela). */
+const followsPick = (table: HTMLElement) => within(table.closest(".data-table-block") as HTMLElement).getByRole("combobox", { name: "Ordenar por" });
+
 describe("Seguidos", () => {
   it("mostra preço, dia, DY e P/L ou P/VP, e deixa de seguir", async () => {
     followSymbols(["FORT3", "FAKE11"]);
@@ -229,7 +233,7 @@ describe("Seguidos", () => {
     expect(within(table).getByRole("columnheader", { name: /^Preço/ })).toHaveAttribute("aria-sort", "descending");
     expect(price.querySelector(".sort-head__arrow")).toHaveAttribute("data-dir", "desc");
     expect(symbols()).toEqual(["FORT3", "DELT3", "ALFA4", "HOLD4", "RECU3"]);
-    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toHaveValue("price");
+    expect(followsPick(table)).toHaveValue("price");
     expect(screen.getByRole("button", { name: "Sentido: Maior primeiro" })).toBeInTheDocument();
     expect(screen.getByText("Ordenado por Preço, maior primeiro.")).toBeInTheDocument();
     expect(table.querySelector("caption")).toHaveTextContent(/Ordenada por Preço, maior primeiro\. Os cabeçalhos com botão ordenam\.$/);
@@ -244,7 +248,7 @@ describe("Seguidos", () => {
     expect(window.localStorage.getItem("prumo.sort.v1.mercado.seguidos")).toBe('{"by":"price","dir":"desc"}');
 
     // Ordenar não numera, não destaca a primeira e não julga.
-    const bar = screen.getByRole("combobox", { name: "Ordenar por" }).closest(".sort-bar");
+    const bar = followsPick(table).closest(".sort-bar");
     expect(bar?.textContent).not.toMatch(/melhor|pior|1º/i);
     expect(table.querySelector("tbody tr:first-child")?.className ?? "").not.toMatch(/first|top|highlight/);
   });
@@ -255,13 +259,15 @@ describe("Seguidos", () => {
     const table = await screen.findByRole("table", { name: /^Ativos seguidos/ });
     const liquidityCells = () => [...table.querySelectorAll("tbody td")].filter((cell) => cell.getAttribute("data-label") === "Liquidez");
     expect(liquidityCells().every((cell) => cell.classList.contains("is-wide-only"))).toBe(true);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), INDICATOR.liquidity.long);
+    await user.selectOptions(followsPick(table), INDICATOR.liquidity.long);
     expect(liquidityCells().length).toBeGreaterThan(0);
     expect(liquidityCells().every((cell) => !cell.classList.contains("is-wide-only") && cell.classList.contains("is-sorted"))).toBe(true);
   });
 
   it("com um ativo só, nada ordena: nem seta nem Ordenar por", async () => {
     followSymbols(["FORT3"]);
+    // A lista de estudo dos EUA, na mesma tela, tem o "Ordenar por" dela: vazia, a tela não tem nenhum.
+    setStudyItems([]);
     renderApp("analise/seguidos");
     const table = await screen.findByRole("table", { name: /^Ativos seguidos/ });
     expect(within(table).queryByRole("button", { name: "Preço" })).not.toBeInTheDocument();

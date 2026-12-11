@@ -21,7 +21,7 @@ import {
 
 /** A tabela da lista de estudo. */
 async function studyTable() {
-  return screen.findByRole("table", { name: "Lista de estudo dos EUA" });
+  return screen.findByRole("table", { name: /^Lista de estudo dos EUA/ });
 }
 
 function list(overrides: Partial<StudyList> = {}): StudyList {
@@ -159,7 +159,7 @@ describe("Seguidos › lista de estudo dos EUA", () => {
     expect(await screen.findByText("XMPL já estava na lista de estudo; a classe ficou REITs.")).toBeInTheDocument();
 
     await user.click(within(await studyTable()).getByRole("button", { name: "Tirar da lista XREIT" }));
-    await waitFor(() => expect(within(screen.getByRole("table", { name: "Lista de estudo dos EUA" })).queryByRole("row", { name: /XREIT/ })).toBeNull());
+    await waitFor(() => expect(within(screen.getByRole("table", { name: /^Lista de estudo dos EUA/ })).queryByRole("row", { name: /XREIT/ })).toBeNull());
   });
 
   it("o símbolo da B3 na busca não entra: a frase manda para Seguir", async () => {
@@ -174,6 +174,39 @@ describe("Seguidos › lista de estudo dos EUA", () => {
     failStudyList(true);
     renderApp("mercado/seguidos");
     expect(await screen.findByText(/Algo deu errado do nosso lado/)).toBeInTheDocument();
+  });
+});
+
+describe("Seguidos › lista de estudo dos EUA › ordenar", () => {
+  const papers = (table: HTMLElement) => within(table).getAllByRole("link", { name: /^X[A-Z]+$/ }).map((link) => link.textContent);
+
+  it("abre pelo papel; Leitura põe quem está em leitura antes, Preço compara em reais, e o 12 meses fica no Ordenar por", async () => {
+    const { user } = renderApp("mercado/seguidos");
+    const table = await studyTable();
+    const panel = screen.getByRole("region", { name: "4 papéis dos EUA na lista de estudo" });
+    expect(papers(table)).toEqual(["XETF", "XMPL", "XOFF", "XREIT"]);
+    expect(within(table).getByRole("columnheader", { name: /^Papel/ })).toHaveAttribute("aria-sort", "ascending");
+    await user.click(within(table).getByRole("button", { name: "Leitura" }));
+    expect(papers(table)).toEqual(["XREIT", "XOFF", "XETF", "XMPL"]);
+    await user.click(within(table).getByRole("button", { name: "Preço" }));
+    expect(papers(table)).toEqual(["XETF", "XMPL", "XREIT", "XOFF"]);
+    const pick = within(panel).getByRole("combobox", { name: "Ordenar por" });
+    expect(within(pick).getByRole("option", { name: "Rendimento, 12 meses" })).toBeInTheDocument();
+    expect(within(table).queryByRole("button", { name: "Rendimento, 12 meses" })).not.toBeInTheDocument();
+    // "Ação" (Tirar da lista) não ordena.
+    expect(within(table).queryByRole("button", { name: "Ação" })).not.toBeInTheDocument();
+    expect(localStorage.getItem("prumo.sort.v1.mercado.estudo")).toBe('{"by":"price","dir":"desc"}');
+    // A de Seguidos é outra ordem.
+    expect(localStorage.getItem("prumo.sort.v1.mercado.seguidos")).toBeNull();
+  });
+
+  it("sem régua (em leitura) vai para o fim por Seus critérios, nos dois sentidos", async () => {
+    const { user } = renderApp("mercado/seguidos");
+    const table = await studyTable();
+    await user.click(within(table).getByRole("button", { name: "Seus critérios" }));
+    expect(papers(table).at(-1)).toBe("XREIT");
+    await user.click(within(table).getByRole("button", { name: "Seus critérios" }));
+    expect(papers(table).at(-1)).toBe("XREIT");
   });
 });
 

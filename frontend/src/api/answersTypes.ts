@@ -125,6 +125,9 @@ export type AssetAnswers = {
   events: AnswerEvent[];
 };
 
+/** `GET …/answers/events?direction=`: o histórico só, por data, até 200; `events_total` conta todas. */
+export type AnswerEvents = { events: AnswerEvent[]; events_total: number };
+
 /** `PUT …/answers/{question_id}`. */
 export type AnswerWrite = { followed_now: boolean; event_id: string | null; batch_id: string | null };
 

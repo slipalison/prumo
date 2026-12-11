@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useClearAnswers } from "../../api/answers";
-import type { AnswerEvent, AnswersTarget, AssetAnswers, McpBatch } from "../../api/answersTypes";
+import type { AnswerEvent, AnswerEvents, AnswersTarget, AssetAnswers, McpBatch } from "../../api/answersTypes";
 import { errorMessage } from "../../api/client";
 import { HowToRead } from "../../components/HowToRead";
 import { IconAlert, IconInfo } from "../../components/icons";
@@ -149,6 +149,11 @@ export function BatchSlot({ data, flow, seen, blockedReason = null }: Readonly<B
   );
 }
 
+/** O histórico que veio com o questionário (do mais novo): o da rota própria parte dele. */
+function historyOf(data: AssetAnswers): AnswerEvents {
+  return { events: data.events, events_total: data.events_total };
+}
+
 /** A última mudança de cada pergunta, para o Desfazer da linha saber o que volta. */
 function beforeOf(events: readonly AnswerEvent[], eventId: string | null): boolean | null {
   if (!eventId) return null;
@@ -265,8 +270,8 @@ export function StudyAnswers({ data, target, onAdd }: Readonly<StudyProps>) {
       )}
       {filter === "missing" && shown.length === 0 && <p className="answer-follow-note">{NOTHING_MISSING}</p>}
       <AnswerHistory
-        events={data.events}
-        total={data.events_total}
+        target={target}
+        initial={historyOf(data)}
         busy={flow.busy}
         seen={seen}
         onUndoBatch={(batchId) => flow.undoBatch(batchId, (result) => undoneResultText(result.undone, result.skipped))}
@@ -307,8 +312,8 @@ export function PortfolioAnswers({ data, target }: Readonly<InsideProps>) {
         Abrir na aba Nota
       </a>
       <AnswerHistory
-        events={data.events}
-        total={data.events_total}
+        target={target}
+        initial={historyOf(data)}
         busy={flow.busy}
         seen={seen}
         flashBatch={fresh}

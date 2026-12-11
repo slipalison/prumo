@@ -1,16 +1,22 @@
+import { useRef } from "react";
 import { useHoldingDiscount } from "../../api/fundamentalsHistory";
 import type { CountedStake, HoldingDiscount } from "../../api/fundamentalsHistoryTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { isoDay } from "../../lib/dates";
 import { staggerIndex } from "../../lib/motion";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { DISCOUNT_GAP_TEXT, STAKE_ISSUE_TEXT, holdingTitle } from "./historyStory";
+import { HOLDING_OUTSIDE_SORT, HOLDING_SORT } from "./holdingSort";
 
 const VIEWS = ["bars", "table"] as const;
 type View = (typeof VIEWS)[number];
@@ -107,11 +113,12 @@ function ComparisonBars({ holding, money, title }: Readonly<{ holding: HoldingDi
 
 function CompositionTable({ holding, money }: Readonly<{ holding: HoldingDiscount; money: Money }>) {
   const columns: DataColumn<CountedStake>[] = [
-    { key: "name", label: "Participação", rowHeader: true, cell: (s) => s.name },
+    { key: "name", label: "Participação", rowHeader: true, sortBy: "name", cell: (s) => s.name },
     {
       key: "percent",
       label: "Participação contada",
       align: "end",
+      sortBy: "counted",
       cell: (s) =>
         s.declared_percent === null
           ? percent(s.counted_percent)
@@ -119,28 +126,38 @@ function CompositionTable({ holding, money }: Readonly<{ holding: HoldingDiscoun
     },
     { key: "shares", label: "Ações", align: "end", cell: (s) => sharesText(money, s) },
     { key: "price", label: "Cotação", align: "end", cell: (s) => priceText(money, s) },
-    { key: "value", label: "Valor", align: "end", cell: (s) => money.compact(s.value) },
-    { key: "weight", label: "Peso", align: "end", cell: (s) => percent(s.weight * 100) },
+    { key: "value", label: "Valor", align: "end", sortBy: "value", cell: (s) => money.compact(s.value) },
+    { key: "weight", label: "Peso", align: "end", sortBy: "weight", cell: (s) => percent(s.weight * 100) },
   ];
+  const sort = useSort(HOLDING_SORT, { count: holding.counted.length });
+  const rows = useStableOrder(holding.counted, (s) => s.investee_cnpj, HOLDING_SORT, sort.state);
   return (
     <DataTable
       caption="Composição das participações listadas"
       columns={columns}
-      rows={holding.counted}
+      rows={rows}
       rowKey={(s) => s.investee_cnpj}
+      sorting={sort}
       empty="Nenhuma participação listada entrou na conta."
     />
   );
 }
 
 function Outside({ holding }: Readonly<{ holding: HoldingDiscount }>) {
-  if (holding.outside.length === 0) return null;
+  const sort = useSort(HOLDING_OUTSIDE_SORT, { count: holding.outside.length });
+  const rows = useStableOrder(holding.outside, (o) => o.investee_cnpj, HOLDING_OUTSIDE_SORT, sort.state);
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? HOLDING_OUTSIDE_SORT.id : "", `${orderKey(sort.state)}#${rows.map((o) => o.investee_cnpj).join(",")}`);
+  if (rows.length === 0) return null;
   return (
     <div className="holding-outside">
-      <h4 className="holding-outside__title">Fora da conta</h4>
-      <ul>
-        {holding.outside.map((o) => (
-          <li key={o.investee_cnpj}>
+      <div className="holding-outside__head">
+        <h4 className="holding-outside__title">Fora da conta</h4>
+        <SortBar sort={sort} />
+      </div>
+      <ul ref={list}>
+        {rows.map((o) => (
+          <li key={o.investee_cnpj} data-key={o.investee_cnpj}>
             <strong>{o.name}</strong>
             {o.declared_percent === null ? "" : ` (${percent(o.declared_percent)} declarado)`}: {STAKE_ISSUE_TEXT[o.issue]}
           </li>
