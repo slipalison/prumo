@@ -313,8 +313,17 @@
   font-size: var(--text-sm);
 }
 
+/* O título e o "Ordenar por" na mesma linha; o controle quebra para baixo quando não cabe. */
+.holding-outside__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
 .holding-outside__title {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   color: var(--text-subtle);
   font-size: var(--text-xs);
   font-weight: 650;
