@@ -235,6 +235,12 @@
   gap: var(--space-5);
 }
 
+/* O "Ordenar por" encosta na lista que ele ordena (mais perto que os blocos entre si). */
+.criteria-evidence__inside {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .criteria-evidence__reading {
   display: flex;
   gap: var(--space-2);

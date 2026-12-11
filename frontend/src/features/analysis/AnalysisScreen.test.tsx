@@ -308,6 +308,25 @@ describe("tela Análise", () => {
     expect(document.body.textContent).not.toMatch(/Aguardando dados de fundamentos/);
   });
 
+  it("os pontos de atenção abrem pelo valor na carteira e ordenam pelo ativo, pela classe e por quantos pontos", async () => {
+    const { user } = await openAnalysis();
+    const attention = card("Pontos de atenção dos ativos");
+    const names = () => attention.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(names()).toEqual(["ITSA4", "BTLG11"]);
+    const pick = attention.getByRole("combobox", { name: "Ordenar por" });
+    expect(within(pick).getByRole("option", { name: "Padrão: do maior valor na carteira para o menor" })).toBeInTheDocument();
+    await user.selectOptions(pick, "Ativo");
+    expect(names()).toEqual(["BTLG11", "ITSA4"]);
+    await user.selectOptions(pick, "Classe");
+    expect(attention.getByRole("button", { name: "Sentido: Na ordem das classes" })).toBeInTheDocument();
+    expect(names()).toEqual(["ITSA4", "BTLG11"]);
+    await user.selectOptions(pick, "Pontos");
+    expect(names()).toEqual(["ITSA4", "BTLG11"]);
+    await user.click(attention.getByRole("button", { name: "Sentido: Maior primeiro" }));
+    expect(names()).toEqual(["BTLG11", "ITSA4"]);
+    expect(localStorage.getItem("prumo.sort.v1.analise.atencao")).toBe('{"by":"points","dir":"asc"}');
+  });
+
   it("os pontos de atenção dizem quando não há ponto e quando não há dado, sem fingir tudo certo", async () => {
     const base = defaultAnalysis();
     analysisState().analysis = { ...base, attention: { assessed: 3, without_data: 0, items: [] } };
