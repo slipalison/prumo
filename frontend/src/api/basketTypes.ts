@@ -196,8 +196,16 @@ export type RulerPayer = "all" | "paying";
 export type RulerHolding = "all" | "in" | "out";
 /** Situação: todos, só os membros da cesta, ou só os de fora da cesta. */
 export type RulerStatus = "all" | "members" | "excluded";
-/** A ordem: a da regra da cesta, ou a do ticker. */
-export type RulerOrder = "rule" | "symbol";
+/**
+ * A ordem da régua (`sort` e `direction` do `GET /strategies/candidates`,
+ * § 6.1 da spec de ordenar): `rule` (a da regra da cesta, a padrão),
+ * `symbol`, `no`, `adherence`, `full_score`, `yield`, `yield_12m` e
+ * `liquidity`. A tela sempre manda os dois, inclusive na ordem padrão.
+ */
+export type RulerSort = { sort: string; direction: "asc" | "desc" };
+
+/** A ordem padrão da régua: a da regra da cesta. */
+export const RULE_ORDER: RulerSort = { sort: "rule", direction: "asc" };
 
 /** Os filtros da régua (`GET /strategies/candidates`): combinam com E, no servidor. */
 export type RulerFilter = {
@@ -209,11 +217,10 @@ export type RulerFilter = {
   reason: string | null;
   /** Ticker ou nome, sem diferenciar maiúscula. */
   q: string;
-  order: RulerOrder;
 };
 
-/** Sem filtro nenhum: a régua inteira, na ordem da regra (o que o cliente antigo recebe). */
-export const OPEN_FILTER: RulerFilter = { answers: "all", payer: "all", holding: "all", status: "all", reason: null, q: "", order: "rule" };
+/** Sem filtro nenhum: a régua inteira (o que o cliente antigo recebe). */
+export const OPEN_FILTER: RulerFilter = { answers: "all", payer: "all", holding: "all", status: "all", reason: null, q: "" };
 
 /**
  * Um membro da cesta de fora da carteira (`study` do `POST /plans`): sem valor

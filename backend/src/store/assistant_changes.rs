@@ -538,12 +538,13 @@ async fn lock_change(
 }
 
 impl Store {
-    /// As ações desde `since` (todas com `None`), da mais nova.
+    /// As ações desde `since` (todas com `None`), da mais nova (`c.at desc,
+    /// c.id`), até `limit` (`None`: todas).
     pub async fn assistant_changes(
         &self,
         user: Uuid,
         since: Option<OffsetDateTime>,
-        limit: i64,
+        limit: Option<i64>,
     ) -> Result<Vec<AssistantChange>, StoreError> {
         let rows: Vec<ChangeRow> = sqlx::query_as(concat!(
             change_select!(),

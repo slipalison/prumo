@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useBenchmarkSheet } from "../../api/benchmarkQueries";
 import type { BenchmarkBreakEven, BenchmarkHistoryRow, BenchmarkObjective, BenchmarkWindow } from "../../api/benchmarkTypes";
@@ -8,14 +8,21 @@ import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent, parseDecimal } from "../../lib/format";
 import { signedMoney, type Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { BenchmarkWindowsTable } from "../objectives/BenchmarkBand";
+import { windowField } from "../objectives/windowSort";
 import {
   addMonths,
   BASE_TEXT,
@@ -183,9 +190,24 @@ function DivergingRow({ objective, w, scale, money }: Readonly<{ objective: Benc
   );
 }
 
+/** A ordem da tabela da carteira-sombra (`estrategias.sombra`): padrão, da janela mais curta à mais longa. */
+function shadowSpec(objective: BenchmarkObjective): SortSpec<BenchmarkWindow> {
+  return {
+    id: "estrategias.sombra",
+    defaultIs: { by: "window", dir: "asc" },
+    fields: [
+      windowField(objective),
+      { key: "start", label: "Patrimônio na base", kind: "number", value: (w) => w.shadow?.start_value ?? null },
+      { key: "shadow", label: "Carteira-sombra hoje", kind: "number", value: (w) => w.shadow?.value ?? null },
+      { key: "market", label: "Patrimônio hoje", kind: "number", value: (w) => w.shadow?.market_value ?? null },
+    ],
+  };
+}
+
 /** b. Em reais: a carteira contra a carteira-sombra, por janela. */
 function ShadowPanel({ objective }: Readonly<{ objective: BenchmarkObjective }>) {
   const money = useMoney();
+  const body = useRef<HTMLTableSectionElement>(null);
   const diffs = objective.windows.map((w) => Math.abs(w.shadow?.difference ?? 0));
   const scale = Math.max(0, ...diffs);
   const main = objective.windows.find((w) => w.window === objective.main_window);
@@ -194,7 +216,11 @@ function ShadowPanel({ objective }: Readonly<{ objective: BenchmarkObjective }>)
     s && !s.exhausted_on && !money.hidden
       ? `Os seus aportes, rendendo ${objectiveTarget(objective)}, somariam ${money.brl(s.value)} hoje; a carteira vale ${money.brl(s.market_value)}.`
       : undefined;
-  const rows = objective.windows.filter((w) => w.state === "scored" && w.shadow && !w.shadow.exhausted_on);
+  const scored = objective.windows.filter((w) => w.state === "scored" && w.shadow && !w.shadow.exhausted_on);
+  const spec = shadowSpec(objective);
+  const sort = useSort(spec, { count: scored.length });
+  const rows = sortRows(scored, spec, sort.state);
+  useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((w) => w.window).join(",")}`);
   return (
     <Panel
       title={shadowTitle(objective, money)}
@@ -207,43 +233,42 @@ function ShadowPanel({ objective }: Readonly<{ objective: BenchmarkObjective }>)
         ))}
       </ul>
       {rows.length > 0 && (
-        <div className="data-table data-table--stack benchmark-table__wrap">
-          <table className="data-table__table benchmark-table">
-            <caption className="sr-only">Patrimônio na base, carteira-sombra e patrimônio hoje, por janela</caption>
-            <thead>
-              <tr>
-                <th scope="col">Janela</th>
-                <th scope="col" className="is-end">
-                  Patrimônio na base
-                </th>
-                <th scope="col" className="is-end">
-                  Carteira-sombra hoje
-                </th>
-                <th scope="col" className="is-end">
-                  Patrimônio hoje
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((w) => (
-                <tr key={w.window} className={cx(w.window === objective.main_window && "is-marked")}>
-                  <th scope="row">
-                    {windowLabel(w.window)}
-                    {w.from && <span className="benchmark-table__asof"> desde {isoDay(w.from, true)}</span>}
-                  </th>
-                  <td className="is-end" data-label="Na base">
-                    {money.brl(w.shadow?.start_value ?? 0)}
-                  </td>
-                  <td className="is-end" data-label="Sombra hoje">
-                    {money.brl(w.shadow?.value ?? 0)}
-                  </td>
-                  <td className="is-end" data-label="Patrimônio hoje">
-                    {money.brl(w.shadow?.market_value ?? 0)}
-                  </td>
+        <div className="data-table-block">
+          <SortBar sort={sort} />
+          <div className="data-table data-table--stack benchmark-table__wrap">
+            <table className="data-table__table benchmark-table">
+              <SortCaption sort={sort}>
+                Patrimônio na base, carteira-sombra e patrimônio hoje, por janela
+              </SortCaption>
+              <thead>
+                <tr>
+                  <SortTh sort={sort} by="window" label="Janela" />
+                  <SortTh sort={sort} by="start" label="Patrimônio na base" align="end" />
+                  <SortTh sort={sort} by="shadow" label="Carteira-sombra hoje" align="end" />
+                  <SortTh sort={sort} by="market" label="Patrimônio hoje" align="end" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody ref={body}>
+                {rows.map((w) => (
+                  <tr key={w.window} data-key={w.window} className={cx(w.window === objective.main_window && "is-marked")}>
+                    <th scope="row">
+                      {windowLabel(w.window)}
+                      {w.from && <span className="benchmark-table__asof"> desde {isoDay(w.from, true)}</span>}
+                    </th>
+                    <td className="is-end" data-label="Na base">
+                      {money.brl(w.shadow?.start_value ?? 0)}
+                    </td>
+                    <td className="is-end" data-label="Sombra hoje">
+                      {money.brl(w.shadow?.value ?? 0)}
+                    </td>
+                    <td className="is-end" data-label="Patrimônio hoje">
+                      {money.brl(w.shadow?.market_value ?? 0)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       <HowToRead
@@ -321,12 +346,28 @@ function RateField({ cdi12m, ofCdi, onChange }: Readonly<RateFieldProps>) {
   );
 }
 
+/** A janela tem conta para frente: a linha de números (a outra é a frase do motivo). */
+const withCatchUp = (w: BenchmarkWindow) => w.state === "scored" && w.catch_up_12m_percent !== null && w.from !== null && w.to !== null;
+
+/** A ordem do retorno para empatar (`estrategias.empatar`): padrão, da janela mais curta à mais longa. */
+function catchUpSpec(objective: BenchmarkObjective): SortSpec<BenchmarkWindow> {
+  return {
+    id: "estrategias.empatar",
+    defaultIs: { by: "window", dir: "asc" },
+    fields: [
+      windowField(objective),
+      { key: "from", label: "Período até daqui a 12 meses", kind: "date", first: "asc", value: (w) => (withCatchUp(w) ? w.from : null) },
+      { key: "catch_up", label: "Precisa render nos próximos 12 meses", kind: "number", value: (w) => (withCatchUp(w) ? w.catch_up_12m_percent : null) },
+    ],
+  };
+}
+
 /** A linha de retorno para empatar de uma janela. */
 function CatchUpRow({ objective, w }: Readonly<{ objective: BenchmarkObjective; w: BenchmarkWindow }>) {
   const label = <th scope="row">{windowLabel(w.window)}</th>;
   if (w.state !== "scored" || w.catch_up_12m_percent === null || !w.from || !w.to) {
     return (
-      <tr>
+      <tr data-key={w.window}>
         {label}
         <td colSpan={2} className="benchmark-table__state">
           {w.state === "scored" ? "Sem conta para frente nesta janela." : rowStateText(objective, w)}
@@ -335,7 +376,7 @@ function CatchUpRow({ objective, w }: Readonly<{ objective: BenchmarkObjective; 
     );
   }
   return (
-    <tr className={cx(w.window === objective.main_window && "is-marked")}>
+    <tr className={cx(w.window === objective.main_window && "is-marked")} data-key={w.window}>
       {label}
       <td data-label="Período">
         {isoDay(w.from, true)} a {isoDay(addMonths(w.to, 12), true)}
@@ -368,6 +409,39 @@ function StackBar({ b }: Readonly<{ b: BenchmarkBreakEven }>) {
 
 type ForwardProps = { objective: BenchmarkObjective; breakEven: BenchmarkBreakEven; cdi12m: number | null; ofCdi: number | null; onRate: (ofCdi: number | null) => void; surveyDate: string | null };
 
+/** O retorno para empatar por janela (CDI e IPCA): qualquer coluna ordena; a janela sem conta vai para o fim. */
+function CatchUpTable({ objective }: Readonly<{ objective: BenchmarkObjective }>) {
+  const body = useRef<HTMLTableSectionElement>(null);
+  const spec = catchUpSpec(objective);
+  const sort = useSort(spec, { count: objective.windows.length });
+  const rows = sortRows(objective.windows, spec, sort.state);
+  useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((w) => w.window).join(",")}`);
+  return (
+    <div className="data-table-block">
+      <SortBar sort={sort} />
+      <div className="data-table data-table--stack benchmark-table__wrap">
+        <table className="data-table__table benchmark-table">
+          <SortCaption sort={sort} visible className="data-table__caption">
+            Retorno para empatar, por janela
+          </SortCaption>
+          <thead>
+            <tr>
+              <SortTh sort={sort} by="window" label="Janela" />
+              <SortTh sort={sort} by="from" label="Período até daqui a 12 meses" />
+              <SortTh sort={sort} by="catch_up" label="Precisa render nos próximos 12 meses" align="end" />
+            </tr>
+          </thead>
+          <tbody ref={body}>
+            {rows.map((w) => (
+              <CatchUpRow key={w.window} objective={objective} w={w} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 /** c. Daqui para frente: a taxa da Renda Fixa, a conta de empate e o retorno para empatar por janela. */
 function ForwardPanel({ objective, breakEven, cdi12m, ofCdi, onRate, surveyDate }: Readonly<ForwardProps>) {
   const gap = breakEvenGap(objective, breakEven);
@@ -385,27 +459,7 @@ function ForwardPanel({ objective, breakEven, cdi12m, ofCdi, onRate, surveyDate 
       <p className="benchmark-band__forward">{breakEvenText(objective, breakEven, cdi12m)}</p>
       {equation && <p className="benchmark-equation">{equation}</p>}
       {!gap && <StackBar b={breakEven} />}
-      {hasCatchUp && (
-        <div className="data-table data-table--stack benchmark-table__wrap">
-          <table className="data-table__table benchmark-table">
-            <caption className="data-table__caption">Retorno para empatar, por janela</caption>
-            <thead>
-              <tr>
-                <th scope="col">Janela</th>
-                <th scope="col">Período até daqui a 12 meses</th>
-                <th scope="col" className="is-end">
-                  Precisa render nos próximos 12 meses
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {objective.windows.map((w) => (
-                <CatchUpRow key={w.window} objective={objective} w={w} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {hasCatchUp && <CatchUpTable objective={objective} />}
       <HowToRead
         yours={!gap && rest !== null ? `De cada R$ 100,00 fora da Renda Fixa, a conta pede R$ ${formatPercent(100 + rest, 2).replace("%", "")} daqui a 12 meses.` : undefined}
         measures="Quanto o resto (tudo fora da classe Renda Fixa, Treasuries incluídos) teria de render para a carteira igualar a régua em 12 meses."
@@ -428,14 +482,52 @@ function RangeGlyph({ row, min, max }: Readonly<{ row: BenchmarkHistoryRow; min:
   );
 }
 
-/** d. Os índices no passado: a frequência histórica, em ordem fixa (nunca pelo "acima"). */
+/** A linha tem janela inteira: sem ela (a frase do motivo), os números são nulos e vão para o fim. */
+const historyValue = (pick: (row: BenchmarkHistoryRow) => number | null) => (row: BenchmarkHistoryRow) => (historyGap(row) ? null : pick(row));
+
+/**
+ * A ordem da frequência histórica (`estrategias.frequencia`). Agrupar (por
+ * índice ou por janela) é estrutura e fica; a ordem vale dentro de cada grupo.
+ * O padrão é a ordem do grupo, a fixa de hoje.
+ */
+const HISTORY_SORT: SortSpec<BenchmarkHistoryRow> = {
+  id: "estrategias.frequencia",
+  defaultLabel: "na ordem do grupo",
+  fields: [
+    { key: "label", label: "Índice", kind: "text", value: (row) => row.label },
+    { key: "months", label: "Janela", kind: "number", first: "asc", value: (row) => row.months },
+    { key: "since", label: "Desde", kind: "date", value: (row) => row.since },
+    { key: "windows", label: "Janelas", kind: "number", value: historyValue((row) => row.windows) },
+    { key: "above", label: "Acima do alvo", kind: "number", value: historyValue((row) => row.above) },
+    { key: "median", label: "Excesso ao ano (mediana)", kind: "number", value: historyValue((row) => row.median_percent) },
+  ],
+};
+
+const historyKey = (row: BenchmarkHistoryRow) => `${row.other}-${row.months}`;
+
+/** As linhas em grupos seguidos (o índice, ou a janela), cada grupo na ordem escolhida. */
+function inGroups(rows: readonly BenchmarkHistoryRow[], groupOf: (row: BenchmarkHistoryRow) => string, sort: SortControl<BenchmarkHistoryRow>): BenchmarkHistoryRow[] {
+  const groups: BenchmarkHistoryRow[][] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last && groupOf(last[0] as BenchmarkHistoryRow) === groupOf(row)) last.push(row);
+    else groups.push([row]);
+  }
+  return groups.flatMap((group) => sortRows(group, HISTORY_SORT, sort.state));
+}
+
+/** d. Os índices no passado: a frequência histórica, em grupos fixos; dentro de cada um, a ordem escolhida. */
 function HistoryPanel({ objective, rows }: Readonly<{ objective: BenchmarkObjective; rows: readonly BenchmarkHistoryRow[] }>) {
   const [view, setView] = useViewChoice<HistoryView>("strategies.benchmark.history", HISTORY_VIEWS, "index");
-  const ordered = view === "index" ? rows : [...rows].sort((a, b) => a.months - b.months);
+  const body = useRef<HTMLTableSectionElement>(null);
+  const sort = useSort(HISTORY_SORT, { count: rows.length });
+  const grouped = view === "index" ? rows : [...rows].sort((a, b) => a.months - b.months);
   const values = rows.flatMap((r) => [r.min_percent, r.max_percent]).filter((v): v is number => v !== null);
   const min = Math.min(0, ...values);
   const max = Math.max(0, ...values);
   const groupOf = (row: BenchmarkHistoryRow) => (view === "index" ? row.other : String(row.months));
+  const ordered = inGroups(grouped, groupOf, sort);
+  useReorderGlide(body, sort.enabled ? HISTORY_SORT.id : "", `${view}#${orderKey(sort.state)}#${ordered.map(historyKey).join(",")}`);
   return (
     <Panel
       title={historyTitle(objective, rows)}
@@ -454,60 +546,59 @@ function HistoryPanel({ objective, rows }: Readonly<{ objective: BenchmarkObject
       }
     >
       <p className="benchmark-fact">Fato sobre índices, não sobre ativos nem sobre a sua carteira. O que aconteceu nessas janelas não diz o que vai acontecer.</p>
-      <div className="data-table data-table--stack benchmark-table__wrap">
-        <table className="data-table__table benchmark-table history-table">
-          <caption className="sr-only">Frequência histórica dos outros índices contra {objectiveTarget(objective)}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Índice</th>
-              <th scope="col">Janela</th>
-              <th scope="col">Desde</th>
-              <th scope="col" className="is-end">
-                Janelas
-              </th>
-              <th scope="col" className="is-end">
-                Acima do alvo
-              </th>
-              <th scope="col" className="is-end">
-                Excesso ao ano: mín · mediana · máx
-              </th>
-              <th scope="col">Faixa</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ordered.map((row, i) => {
-              const gap = historyGap(row);
-              const start = i > 0 && groupOf(ordered[i - 1] as BenchmarkHistoryRow) !== groupOf(row);
-              return (
-                <tr key={`${row.other}-${row.months}`} className={cx(start && "is-group-start")}>
-                  <th scope="row">{row.label}</th>
-                  <td data-label="Janela">{row.months} meses</td>
-                  <td data-label="Desde">{row.since ? isoDay(row.since, true) : "—"}</td>
-                  {gap ? (
-                    <td colSpan={4} className="benchmark-table__state">
-                      {gap}
-                    </td>
-                  ) : (
-                    <>
-                      <td className="is-end" data-label="Janelas">
-                        {row.windows}
+      <div className="data-table-block">
+        <SortBar sort={sort} />
+        <div className="data-table data-table--stack benchmark-table__wrap">
+          <table className="data-table__table benchmark-table history-table">
+            <SortCaption sort={sort}>
+              {`Frequência histórica dos outros índices contra ${objectiveTarget(objective)}`}
+            </SortCaption>
+            <thead>
+              <tr>
+                <SortTh sort={sort} by="label" label="Índice" />
+                <SortTh sort={sort} by="months" label="Janela" />
+                <SortTh sort={sort} by="since" label="Desde" />
+                <SortTh sort={sort} by="windows" label="Janelas" align="end" />
+                <SortTh sort={sort} by="above" label="Acima do alvo" align="end" />
+                <SortTh sort={sort} by="median" label="Excesso ao ano: mín · mediana · máx" align="end" />
+                <th scope="col">Faixa</th>
+              </tr>
+            </thead>
+            <tbody ref={body}>
+              {ordered.map((row, i) => {
+                const gap = historyGap(row);
+                const start = i > 0 && groupOf(ordered[i - 1] as BenchmarkHistoryRow) !== groupOf(row);
+                return (
+                  <tr key={historyKey(row)} data-key={historyKey(row)} className={cx(start && "is-group-start")}>
+                    <th scope="row">{row.label}</th>
+                    <td data-label="Janela">{row.months} meses</td>
+                    <td data-label="Desde">{row.since ? isoDay(row.since, true) : "—"}</td>
+                    {gap ? (
+                      <td colSpan={4} className="benchmark-table__state">
+                        {gap}
                       </td>
-                      <td className="is-end" data-label="Acima do alvo">
-                        {historyAbove(row)}
-                      </td>
-                      <td className="is-end" data-label="Mín · mediana · máx">
-                        {historySpread(row)}
-                      </td>
-                      <td data-label="Faixa">
-                        <RangeGlyph row={row} min={min} max={max} />
-                      </td>
-                    </>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    ) : (
+                      <>
+                        <td className="is-end" data-label="Janelas">
+                          {row.windows}
+                        </td>
+                        <td className="is-end" data-label="Acima do alvo">
+                          {historyAbove(row)}
+                        </td>
+                        <td className="is-end" data-label="Mín · mediana · máx">
+                          {historySpread(row)}
+                        </td>
+                        <td data-label="Faixa">
+                          <RangeGlyph row={row} min={min} max={max} />
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
       <HowToRead
         yours={historyYours(objective, rows) ?? undefined}

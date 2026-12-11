@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { MagicNumberInputs, News, NewsItem } from "../api/newsTypes";
+import { readSortQuery, sortedBy, unknownField, validationProblem, type SortKeys } from "./sortQuery";
 
 /*
  * O servidor falso das notícias e do número mágico do FII. Manchetes e valores
@@ -27,9 +28,47 @@ export function sampleNewsItems(): NewsItem[] {
   ];
 }
 
-export function newsOf(symbol: string | null): News {
-  const items = sampleNewsItems().filter((n) => symbol === null || n.symbols.includes(symbol));
-  return { days: 30, updated: new Date(Date.now() - 3 * HOUR_MS).toISOString(), items };
+/** As chaves de `GET /news` e a primeira direção de cada uma. */
+const NEWS_SORT_KEYS: SortKeys = { published_at: "desc", title: "asc", outlet: "asc" };
+
+/** Os campos de `NewsQuery` (o servidor recusa outro: `deny_unknown_fields`). */
+const NEWS_FIELDS = ["symbol", "days", "limit", "sort", "direction"];
+
+/** O que o servidor manda para estas manchetes: a contagem da janela inteira, e só então o corte. */
+export function newsResponse(all: readonly NewsItem[], symbol: string | null, url?: URL, limit = 100): News {
+  const items = all.filter((n) => symbol === null || n.symbols.includes(symbol));
+  const counts = new Map<string, number>();
+  for (const item of items) for (const s of item.symbols) counts.set(s, (counts.get(s) ?? 0) + 1);
+  // Sem `sort` e no empate: da mais nova para a mais velha.
+  const newest = [...items].sort((a, b) => b.published_at.localeCompare(a.published_at));
+  const order = url ? readSortQuery(url.searchParams, NEWS_SORT_KEYS) : null;
+  const valueOf = (item: NewsItem, sort: string) => (sort === "title" ? item.title : sort === "outlet" ? item.outlet : item.published_at);
+  // Veículo sem nome fica no fim, nos dois sentidos.
+  const ordered = order === null || "error" in order ? newest : sortedBy(newest, order.direction, (item) => valueOf(item, order.sort));
+  return {
+    days: 30,
+    updated: new Date(Date.now() - 3 * HOUR_MS).toISOString(),
+    items: ordered.slice(0, limit),
+    total: items.length,
+    by_symbol: [...counts].map(([key, count]) => ({ symbol: key, count })),
+  };
+}
+
+/**
+ * O `GET /news` do servidor (docs/api.md): recusa parâmetro desconhecido,
+ * valida a ordem (como `domain::sorting`, com a mensagem dele), filtra pelo
+ * ticker, conta a janela, ordena (`published_at`, `title`, `outlet`; veículo
+ * sem nome no fim) e corta nas 100.
+ */
+export function newsHandler(all: () => readonly NewsItem[] = sampleNewsItems) {
+  return http.get("/api/v1/news", ({ request }) => {
+    const url = new URL(request.url);
+    const unknown = unknownField(url.searchParams, NEWS_FIELDS);
+    if (unknown !== null) return validationProblem(unknown);
+    const order = readSortQuery(url.searchParams, NEWS_SORT_KEYS);
+    if (order !== null && "error" in order) return validationProblem(order.error);
+    return HttpResponse.json(newsResponse(all(), url.searchParams.get("symbol"), url));
+  });
 }
 
 const MAGIC: Record<string, Omit<MagicNumberInputs, "symbol">> = {
@@ -40,10 +79,7 @@ const MAGIC: Record<string, Omit<MagicNumberInputs, "symbol">> = {
 };
 
 export const newsHandlers = [
-  http.get("/api/v1/news", ({ request }) => {
-    const symbol = new URL(request.url).searchParams.get("symbol");
-    return HttpResponse.json(newsOf(symbol));
-  }),
+  newsHandler(),
   http.get("/api/v1/fii/magic-number", ({ request }) => {
     const symbol = new URL(request.url).searchParams.get("symbol") ?? "";
     const known = MAGIC[symbol];

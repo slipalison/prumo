@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { RULER_PAGE_SIZE, SEARCH_DEBOUNCE_MS, useBasketMembers, useBasketRuler, useBasketSettings, useSaveBasketSettings } from "../../api/basket";
-import type { BasketSettings, Candidate, CandidatesPage, RulerFilter } from "../../api/basketTypes";
+import { RULE_ORDER, type BasketSettings, type Candidate, type CandidatesPage, type RulerFilter } from "../../api/basketTypes";
 import { errorMessage } from "../../api/client";
 import { useObjectives } from "../../api/objectivesQueries";
 import type { Objective } from "../../api/objectivesTypes";
@@ -19,8 +19,10 @@ import { useToast } from "../../components/toastContext";
 import { listedName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { hashQuery, navigate } from "../../lib/route";
+import { orderParams } from "../../lib/sort";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
+import { useServerSort, useSort, withCount, type ServerSortQuery } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { CriteriaSheet, type CriteriaTarget } from "../market/CriteriaParts";
@@ -29,6 +31,7 @@ import { BasketRule } from "./BasketRule";
 import { BASKET_CLASSES, basketClassTitle, basketYours, membersLine } from "./basketStory";
 import { classCountLabel, effectiveFilter, parseShares, rulerSummary, strategiesHref } from "./rulerStory";
 import { RulerFilterBar, RulerReasons, RulerStatusLine } from "./RulerFilters";
+import { RULER_SORT } from "./rulerSort";
 import { RulerPager, RulerTable } from "./RulerTable";
 import { defaultShares, pathClassName, STUDY_LABEL } from "./strategyStory";
 import { useRulerFilter } from "./useRulerFilter";
@@ -334,6 +337,9 @@ type RulerProps = {
   onOpen: (row: Candidate) => void;
 };
 
+/** Sem classe para medir não há consulta: a ordem pedida fica parada. */
+const IDLE_QUERY: ServerSortQuery = { isSuccess: false, isError: false, isPlaceholderData: false };
+
 /** "A régua inteira": o seletor de classe com contagem, os filtros, a tabela de 50 e a paginação. */
 function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }: Readonly<RulerProps>) {
   const money = useMoney();
@@ -345,10 +351,16 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
   const settled: RulerFilter = { ...state.filter, q };
   const [remembered, chooseClass] = useViewChoice<AssetClass>("cesta.classe", BASKET_CLASSES, "br_stocks");
   const active = classes.includes(remembered) ? remembered : (classes[0] ?? remembered);
-  const queries = useBasketRuler(classes, objectiveId, effectiveFilter(settled), { active, page: state.page }, draft, enabled);
+  // A ordem pedida vai já na consulta (seta e "Ordenar por" mudam no clique); a lista de antes fica até a nova chegar.
+  // Cada gesto da ordem volta à primeira página (§ 6.1): o pedido vai já com a página 1.
+  const requested = useSort(RULER_SORT, { count: 0, server: true, onGesture: () => state.setPage(1) });
+  const order = orderParams(RULER_SORT, requested.state) ?? RULE_ORDER;
+  const queries = useBasketRuler(classes, objectiveId, effectiveFilter(settled), order, { active, page: state.page }, draft, enabled);
   const index = classes.indexOf(active);
   const query = queries[index];
   const page = query?.data;
+  useServerSort(requested, query ?? IDLE_QUERY);
+  const sort = withCount(requested, page?.total ?? 0);
   const pick = (assetClass: AssetClass) => {
     chooseClass(assetClass);
     state.clear();
@@ -391,7 +403,7 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
           {EMPTY_STUDY_LIST} <a href="#/mercado/seguidos">Mercado › Seguidos</a>.
         </p>
       )}
-      <RulerFilterBar page={page} state={state} income={income} />
+      <RulerFilterBar page={page} state={state} income={income} sort={sort} />
       <RulerStatusLine page={page} state={state} />
       <RulerReasons page={page} state={state} />
       {anyOutside && (
@@ -411,7 +423,7 @@ function Ruler({ objectiveId, classes, members, income, draft, enabled, onOpen }
       {page && (
         <>
           <div ref={tableTop} className="ruler-table-top">
-            <RulerTable page={page} filter={settled} onOpen={onOpen} />
+            <RulerTable page={page} filter={settled} sort={sort} onOpen={onOpen} />
           </div>
           <RulerPager page={page.page} pageSize={RULER_PAGE_SIZE} matched={page.matched} onPage={goTo} />
         </>

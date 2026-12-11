@@ -127,6 +127,9 @@ export async function request<T>(method: string, path: string, body?: unknown, s
   return (await response.json()) as T;
 }
 
+/** A ordem de uma lista que o servidor ordena antes do corte: a chave do campo e o sentido. */
+export type ListOrder = { sort: string; direction: "asc" | "desc" };
+
 /** O plano como o servidor o manda: `study` na forma do contrato da H-back. */
 type ServerPlan = Omit<Plan, "study"> & { study?: WireStudy[] };
 
@@ -155,6 +158,9 @@ export const api = {
   },
   contribute: (body: ContributionRequest) => request<Contribution>("POST", scoped("/contributions"), body),
   contributions: () => request<Contribution[]>("GET", scoped("/contributions")),
+  /** O histórico de aportes na ordem pedida, ordenado no servidor antes do teto de 200 (`sort` + `direction`). */
+  contributionHistory: (order: ListOrder) =>
+    request<Contribution[]>("GET", `${scoped("/contributions")}?${new URLSearchParams(order).toString()}`),
   searchSymbols: (query: string, signal?: AbortSignal) =>
     request<SymbolSuggestion[]>("GET", `/symbols?query=${encodeURIComponent(query)}`, undefined, signal),
   refreshQuotes: () => request<QuotesRefreshResult>("POST", "/quotes/refresh"),

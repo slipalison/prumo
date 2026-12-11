@@ -34,6 +34,7 @@ use crate::domain::income_auto::parse_ticker;
 use crate::domain::market::Kind;
 use crate::domain::portfolio::Scope;
 use crate::domain::questionnaire::{class_questionnaire, OffClass, Questionnaire};
+use crate::domain::sorting::{lookup, sorted, Direction, KeyEntry, Order, TextKey};
 use crate::domain::strategy::basket::{
     Excluded, Placement, Settings, Skipped, Status, BASKET_SIZE_RANGE, MAX_PER_SEGMENT_RANGE,
 };
@@ -293,8 +294,8 @@ pub struct CandidateDto {
     /// `sec_disabled`, `no_sec_data`); ausente quando está pronta.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reading: Option<StudyStatus>,
-    /// A posição na ordem da regra da classe inteira (`order=rule`):
-    /// [`ClassBasket::rule_positions`].
+    /// A posição na ordem da regra da classe inteira (a ordem padrão e o
+    /// desempate de toda `sort`): [`ClassBasket::rule_positions`].
     #[serde(skip)]
     pub rule_position: usize,
 }
@@ -380,9 +381,10 @@ pub struct CandidatesDto {
     pub incomplete: bool,
     pub page: usize,
     pub page_size: usize,
-    /// Os filtrados, em `order` (`rule`: os membros pela posição, depois os
-    /// elegíveis que sobraram, os pulados e os de fora, cada grupo pela ordem
-    /// fixa da caminhada; `symbol`: pelo ticker), na página pedida.
+    /// Os filtrados, na ordem pedida (`sort` e `direction`; sem `sort`, a da
+    /// regra: os membros pela posição, depois os elegíveis que sobraram, os
+    /// pulados e os de fora, cada grupo pela ordem fixa da caminhada), na
+    /// página pedida.
     pub rows: Vec<CandidateDto>,
 }
 
@@ -536,11 +538,44 @@ enum StatusFilter {
     Excluded,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Order {
-    #[default]
+/// Por onde a régua ordena (`sort`), antes da página.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CandidateSort {
+    /// A ordem da regra da cesta (`rule_position`): a padrão.
     Rule,
     Symbol,
+    /// Os "Não" da régua.
+    No,
+    Adherence,
+    /// A nota completa na carteira; fora dela, o teto do intervalo possível.
+    FullScore,
+    Yield,
+    Yield12m,
+    Liquidity,
+}
+
+/// As chaves de `sort` e a primeira direção de cada uma (número, maior
+/// primeiro; texto e a regra, do começo).
+const CANDIDATE_KEYS: [KeyEntry<CandidateSort>; 8] = [
+    ("rule", CandidateSort::Rule, Direction::Asc),
+    ("symbol", CandidateSort::Symbol, Direction::Asc),
+    ("no", CandidateSort::No, Direction::Desc),
+    ("adherence", CandidateSort::Adherence, Direction::Desc),
+    ("full_score", CandidateSort::FullScore, Direction::Desc),
+    ("yield", CandidateSort::Yield, Direction::Desc),
+    ("yield_12m", CandidateSort::Yield12m, Direction::Desc),
+    ("liquidity", CandidateSort::Liquidity, Direction::Desc),
+];
+
+/// A "Nota possível" da linha: a nota completa de quem está na carteira; de
+/// quem está fora, o teto do intervalo (o mesmo número da tela).
+fn possible_score(row: &CandidateDto) -> Option<i32> {
+    let criteria = row.criteria.as_ref()?;
+    if row.in_portfolio {
+        criteria.full_score
+    } else {
+        criteria.full_score_range.map(|range| range.max)
+    }
 }
 
 /// Os filtros da régua (`docs/api.md`): combinados com E, em memória, sobre a
@@ -554,7 +589,8 @@ struct CandidateFilter {
     reason: Option<&'static str>,
     /// Em minúsculas; contém no ticker ou no nome.
     q: Option<String>,
-    order: Order,
+    /// `None`: a ordem da regra.
+    sort: Option<Order<CandidateSort>>,
 }
 
 /// Um valor entre os aceitos do parâmetro `key`.
@@ -596,10 +632,6 @@ impl CandidateFilter {
             }
             "reason" => self.reason = Some(Self::reason(value)?),
             "q" => self.q = Some(value.trim().to_lowercase()).filter(|q| !q.is_empty()),
-            "order" => {
-                let options = [("rule", Order::Rule), ("symbol", Order::Symbol)];
-                self.order = choice(key, value, &options)?;
-            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -645,20 +677,34 @@ impl CandidateFilter {
         }
     }
 
-    /// Filtra e ordena as linhas da classe (antes da página).
+    /// Filtra e ordena as linhas da classe (antes da página): a ordem vale
+    /// sobre todos os filtrados, não só sobre a página.
     fn apply(&self, rows: Vec<CandidateDto>) -> Vec<CandidateDto> {
         let mut kept: Vec<CandidateDto> = rows
             .into_iter()
             .filter(|r| self.keeps(&RowFacts::of(r)))
             .collect();
-        match self.order {
-            // A ordem da regra da cesta: os membros pela posição na caminhada,
-            // depois os elegíveis que sobraram, os pulados e os de fora, cada
-            // grupo pela ordem fixa (`basket::order`).
-            Order::Rule => kept.sort_by_key(|r| r.rule_position),
-            Order::Symbol => kept.sort_by(|a, b| a.symbol.cmp(&b.symbol)),
+        // A ordem da regra da cesta: os membros pela posição na caminhada,
+        // depois os elegíveis que sobraram, os pulados e os de fora, cada
+        // grupo pela ordem fixa (`basket::order`). É a padrão e o desempate
+        // de toda `sort` (a ordenação é estável; sem dado vai para o fim).
+        kept.sort_by_key(|r| r.rule_position);
+        let Some(order) = self.sort else {
+            return kept;
+        };
+        let direction = order.direction;
+        match order.key {
+            CandidateSort::Rule => sorted(kept, direction, |r| Some(r.rule_position)),
+            CandidateSort::Symbol => sorted(kept, direction, |r| TextKey::of(&r.symbol)),
+            CandidateSort::No => sorted(kept, direction, |r| r.criteria.as_ref().map(|c| c.no)),
+            CandidateSort::Adherence => sorted(kept, direction, |r| {
+                r.criteria.as_ref().and_then(|c| c.adherence_percent)
+            }),
+            CandidateSort::FullScore => sorted(kept, direction, possible_score),
+            CandidateSort::Yield => sorted(kept, direction, |r| r.income.yield_percent),
+            CandidateSort::Yield12m => sorted(kept, direction, |r| r.income.yield_12m_percent),
+            CandidateSort::Liquidity => sorted(kept, direction, |r| r.liquidity),
         }
-        kept
     }
 }
 
@@ -738,6 +784,7 @@ impl CandidatesQuery {
 
 fn parse_candidates(raw: Option<&str>) -> ApiResult<CandidatesQuery> {
     let mut q = CandidatesQuery::default();
+    let (mut sort, mut direction) = (None, None);
     for pair in raw.unwrap_or("").split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let value = percent_decode(value);
@@ -763,6 +810,8 @@ fn parse_candidates(raw: Option<&str>) -> ApiResult<CandidatesQuery> {
             "basket_size" => q.basket_size = Some(value),
             "min_liquidity" => q.min_liquidity = Some(value),
             "max_per_segment" => q.max_per_segment = Some(value),
+            "sort" => sort = Some(value),
+            "direction" => direction = Some(value),
             other => {
                 if !q.filter.set(other, &value)? {
                     return Err(ApiError::validation(format!(
@@ -772,6 +821,9 @@ fn parse_candidates(raw: Option<&str>) -> ApiResult<CandidatesQuery> {
             }
         }
     }
+    q.filter.sort = super::sorting::requested(sort.as_deref(), direction.as_deref(), |key| {
+        lookup(&CANDIDATE_KEYS, key)
+    })?;
     Ok(q)
 }
 
@@ -1138,7 +1190,6 @@ mod tests {
         assert_eq!(q.class, Some(AssetClass::BrReits));
         assert_eq!((q.page, q.page_size), (Some(2), Some(50)));
         assert!(parse_candidates(Some("class=ouro")).is_err());
-        assert!(parse_candidates(Some("sort=adherence")).is_err());
         assert!(parse_candidates(Some("objective_id=x")).is_err());
     }
 
@@ -1163,7 +1214,7 @@ mod tests {
     fn each_filter_reads_its_own_values() {
         assert_eq!(filter(""), CandidateFilter::default());
         let f = filter(
-            "answers=without_no&payer=paying&holding=out&status=members&reason=low_liquidity&q=%20KnRi%20&order=symbol",
+            "answers=without_no&payer=paying&holding=out&status=members&reason=low_liquidity&q=%20KnRi%20&direction=desc&sort=symbol",
         );
         assert_eq!(f.answers, Answers::WithoutNo);
         assert_eq!(f.payer, PayerFilter::Paying);
@@ -1171,7 +1222,13 @@ mod tests {
         assert_eq!(f.status, StatusFilter::Members);
         assert_eq!(f.reason, Some("low_liquidity"));
         assert_eq!(f.q.as_deref(), Some("knri"));
-        assert_eq!(f.order, Order::Symbol);
+        assert_eq!(
+            f.sort,
+            Some(Order {
+                key: CandidateSort::Symbol,
+                direction: Direction::Desc
+            })
+        );
         assert_eq!(filter("q=").q, None);
         assert_eq!(filter("holding=in&status=excluded").holding, Holding::In);
         for bad in [
@@ -1180,8 +1237,11 @@ mod tests {
             "holding=both",
             "status=skipped",
             "reason=nope",
-            "order=adherence",
-            "sort=symbol",
+            "order=rule",
+            "order=symbol",
+            "sort=preco",
+            "sort=symbol&direction=up",
+            "direction=asc",
         ] {
             assert!(parse_candidates(Some(bad)).is_err(), "{bad}");
         }

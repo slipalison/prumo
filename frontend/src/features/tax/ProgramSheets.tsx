@@ -1,16 +1,20 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { errorMessage } from "../../api/client";
 import type { AbroadAsset, TaxAbroad } from "../../api/taxAbroadTypes";
 import type { Irpf, IrpfProgram, ProgramAsset, ProgramDarf, ProgramMonth } from "../../api/taxTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { InfoTip } from "../../components/InfoTip";
+import { SortBar } from "../../components/SortBar";
 import { useToast } from "../../components/toastContext";
 import { isoDay } from "../../lib/dates";
 import { formatDay } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { DoubtTip } from "./DoubtTip";
 import {
   assetFields,
@@ -36,6 +40,68 @@ import { ABROAD_FIRST_YEAR, useTaxAbroad } from "./useTax";
 
 /** Leva o texto para a área de transferência e diz o que foi (nunca o valor). */
 type CopyFn = (text: string, what: string) => Promise<boolean>;
+
+type DarfRow = { month: number; darf: ProgramDarf };
+
+/*
+ * As ordens das fichas (docs/design.md, "Ordenar tabelas e listas"). O CSV, a
+ * impressão e o "Copiar" seguem a ordem do programa da Receita; a ordem
+ * escolhida é a da tela.
+ */
+
+/** Bens e Direitos, ficha a ficha (`impostos.fichas.bens`): o padrão é o do servidor, pelo símbolo. */
+const ASSET_CARDS_SORT: SortSpec<ProgramAsset> = {
+  id: "impostos.fichas.bens",
+  defaultIs: { by: "symbol", dir: "asc" },
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (asset) => asset.symbol },
+    { key: "sheet", label: "Grupo e código", kind: "text", value: (asset) => `${asset.group} ${asset.code}` },
+    // Vendido no ano não tem situação em 31/12: vai para o fim.
+    { key: "current", label: "Situação em 31/12", kind: "number", value: (asset) => asset.current?.total_cost ?? null },
+  ],
+};
+
+/** Rendimentos, ficha a ficha (`impostos.fichas.rendimentos`): as duas folhas ficam, e a ordem vale dentro de cada uma. */
+const INCOME_CARDS_SORT: SortSpec<IncomeRow> = {
+  id: "impostos.fichas.rendimentos",
+  defaultLabel: "pela ordem dos códigos da Receita",
+  fields: [
+    { key: "code", label: "Código", kind: "text", value: (row) => row.code },
+    { key: "name", label: "Fonte pagadora", kind: "text", value: (row) => row.name },
+    { key: "value", label: "Valor", kind: "number", value: (row) => row.value },
+  ],
+};
+
+/** Bens no exterior, ficha a ficha (`impostos.fichas.exterior`): pelo símbolo, que é o padrão daqui para a frente. */
+const ABROAD_CARDS_SORT: SortSpec<AbroadAsset> = {
+  id: "impostos.fichas.exterior",
+  defaultIs: { by: "symbol", dir: "asc" },
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (asset) => asset.symbol },
+    { key: "current", label: "Situação em 31/12", kind: "number", value: (asset) => asset.current.cost },
+    { key: "result", label: "Rendimento ou perda", kind: "number", value: (asset) => asset.result },
+  ],
+};
+
+/** Os DARFs do ano (`impostos.darfs`): o padrão é o período, de janeiro a dezembro. */
+const DARFS_SORT: SortSpec<DarfRow> = {
+  id: "impostos.darfs",
+  defaultIs: { by: "period", dir: "asc" },
+  fields: [
+    { key: "period", label: "Período de apuração", kind: "ordinal", value: ({ month }) => month },
+    { key: "code", label: "Código", kind: "text", value: ({ darf }) => darf.code },
+    { key: "due", label: "Vencimento", kind: "date", when: "future", value: ({ darf }) => darf.due_date },
+    { key: "amount", label: "Valor", kind: "number", value: ({ darf }) => darf.amount },
+    { key: "paid", label: "Pago", kind: "status", rank: ["unpaid", "paid"], value: ({ darf }) => (darf.paid ? "paid" : "unpaid") },
+  ],
+};
+
+/** A grade de cartões de uma ficha: o deslize quando a ordem muda (os cartões levam `data-key`). */
+function useCardGlide(id: string, enabled: boolean, order: string) {
+  const grid = useRef<HTMLDivElement>(null);
+  useReorderGlide(grid, enabled ? id : "", order);
+  return grid;
+}
 
 /**
  * Uma lista de campos de ficha: o rótulo do programa, o valor (mascarado com
@@ -91,7 +157,7 @@ function SheetHeader({
 
 function AssetCard({ asset, year, fmt, onCopy, index }: Readonly<{ asset: ProgramAsset; year: number; fmt: Formatters; onCopy: CopyFn; index: number }>) {
   return (
-    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Bem: ${asset.symbol}`}>
+    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Bem: ${asset.symbol}`} data-key={asset.symbol}>
       <header className="tax-fill-card__head">
         <AssetIcon symbol={asset.symbol} assetClass={asset.instrument === "crypto" ? "crypto" : null} size="sm" />
         <strong>{asset.symbol}</strong>
@@ -108,9 +174,16 @@ function incomeContext(row: IncomeRow): string {
   return `código ${row.code}${who}`;
 }
 
+const incomeCardKey = (row: IncomeRow) => `${row.code}-${row.cnpj ?? row.symbols.join(",")}`;
+
 function IncomeCard({ row, fmt, onCopy, index }: Readonly<{ row: IncomeRow; fmt: Formatters; onCopy: CopyFn; index: number }>) {
   return (
-    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Rendimento: código ${row.code}, ${row.name ?? (row.symbols.join(", ") || "suas vendas")}`}>
+    <article
+      className="tax-fill-card m-enter"
+      style={staggerIndex(index)}
+      aria-label={`Rendimento: código ${row.code}, ${row.name ?? (row.symbols.join(", ") || "suas vendas")}`}
+      data-key={incomeCardKey(row)}
+    >
       <header className="tax-fill-card__head">
         <strong>Código {row.code}</strong>
         <span className="tax-payers">{row.symbols.length > 0 ? row.symbols.join(", ") : "lucro das suas vendas"}</span>
@@ -208,17 +281,16 @@ function paidField(amount: number, fmt: Formatters): Field {
   return { label: "Imposto pago (DARF 6015)", shown: fmt.brl(amount), copy: fieldAmount(amount), nowrap: true };
 }
 
-type DarfRow = { month: number; darf: ProgramDarf };
-
 function darfColumns(money: Money, year: number): DataColumn<DarfRow>[] {
   return [
-    { key: "period", label: "Período de apuração", rowHeader: true, cell: ({ month }) => `${monthName(month)} de ${year}` },
-    { key: "code", label: "Código", cell: ({ darf }) => darf.code },
-    { key: "due", label: "Vencimento", cell: ({ darf }) => isoDay(darf.due_date, true) },
-    { key: "amount", label: "Valor", align: "end", cell: ({ darf }) => money.brl(darf.amount) },
+    { key: "period", label: "Período de apuração", rowHeader: true, sortBy: "period", cell: ({ month }) => `${monthName(month)} de ${year}` },
+    { key: "code", label: "Código", sortBy: "code", cell: ({ darf }) => darf.code },
+    { key: "due", label: "Vencimento", sortBy: "due", cell: ({ darf }) => isoDay(darf.due_date, true) },
+    { key: "amount", label: "Valor", align: "end", sortBy: "amount", cell: ({ darf }) => money.brl(darf.amount) },
     {
       key: "paid",
       label: "Pago",
+      sortBy: "paid",
       cell: ({ darf }) =>
         darf.paid ? (
           <>
@@ -247,6 +319,11 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
   const rows = incomeRows(irpf.exempt_income, irpf.exclusive_income);
   const months = program.months.filter((m) => m.has_entries);
   const darfs: DarfRow[] = program.months.flatMap((m) => m.darfs.map((darf) => ({ month: m.month, darf })));
+  const assetSort = useSort(ASSET_CARDS_SORT, { count: program.assets.length });
+  const incomeSort = useSort(INCOME_CARDS_SORT, { count: rows.length });
+  const darfSort = useSort(DARFS_SORT, { count: darfs.length });
+  const assetGrid = useCardGlide(ASSET_CARDS_SORT.id, assetSort.enabled, orderKey(assetSort.state));
+  const assets = sortRows(program.assets, ASSET_CARDS_SORT, assetSort.state);
 
   const copy: CopyFn = async (text, what) => {
     try {
@@ -321,11 +398,14 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
         {program.assets.length === 0 ? (
           <p className="tax-facts">Nenhuma posição em 31/12/{year - 1} nem em 31/12/{year} dentro do IR do Prumo.</p>
         ) : (
-          <div className="tax-fill-grid">
-            {program.assets.map((asset, index) => (
-              <AssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={copy} index={index} />
-            ))}
-          </div>
+          <>
+            <SortBar sort={assetSort} />
+            <div ref={assetGrid} className="tax-fill-grid">
+              {assets.map((asset, index) => (
+                <AssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={copy} index={index} />
+              ))}
+            </div>
+          </>
         )}
       </section>
 
@@ -336,22 +416,24 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
         {rows.length === 0 ? (
           <p className="tax-facts">Nenhum rendimento neste ano.</p>
         ) : (
-          (["isentos", "exclusiva"] as const).map((sheet) => {
-            const ofSheet = rows.filter((row) => row.sheet === sheet);
-            if (ofSheet.length === 0) return null;
-            return (
-              <div key={sheet} className="tax-block">
-                <h4 className="tax-fill-block__title">
-                  {sheet === "isentos" ? "Rendimentos Isentos e Não Tributáveis" : "Rendimentos Sujeitos à Tributação Exclusiva"}
-                </h4>
-                <div className="tax-fill-grid">
-                  {ofSheet.map((row, index) => (
-                    <IncomeCard key={`${row.code}-${row.cnpj ?? row.symbols.join(",")}`} row={row} fmt={fmt} onCopy={copy} index={index} />
-                  ))}
-                </div>
-              </div>
-            );
-          })
+          <>
+            <SortBar sort={incomeSort} />
+            {(["isentos", "exclusiva"] as const).map((sheet) => (
+              <IncomeSheet
+                key={sheet}
+                sheet={sheet}
+                rows={sortRows(
+                  rows.filter((row) => row.sheet === sheet),
+                  INCOME_CARDS_SORT,
+                  incomeSort.state,
+                )}
+                enabled={incomeSort.enabled}
+                order={orderKey(incomeSort.state)}
+                fmt={fmt}
+                onCopy={copy}
+              />
+            ))}
+          </>
         )}
       </section>
 
@@ -381,8 +463,9 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
         <DataTable
           caption="DARFs do ano"
           columns={darfColumns(money, year)}
-          rows={darfs}
+          rows={sortRows(darfs, DARFS_SORT, darfSort.state)}
           rowKey={({ month, darf }) => `${month}-${darf.code}`}
+          sorting={darfSort}
           empty={`Nenhum DARF a pagar em ${year}.`}
         />
         <p className="field__hint">“Pago” é a marca que você pôs na tabela dos meses; o comprovante do banco é o que vale.</p>
@@ -393,9 +476,34 @@ export function ProgramSheets({ irpf, program }: Readonly<{ irpf: Irpf; program:
   );
 }
 
+/** Uma folha de rendimentos (isentos ou exclusiva), com os cartões na ordem escolhida. */
+function IncomeSheet({
+  sheet,
+  rows,
+  enabled,
+  order,
+  fmt,
+  onCopy,
+}: Readonly<{ sheet: IncomeRow["sheet"]; rows: IncomeRow[]; enabled: boolean; order: string; fmt: Formatters; onCopy: CopyFn }>) {
+  const grid = useCardGlide(INCOME_CARDS_SORT.id, enabled, order);
+  if (rows.length === 0) return null;
+  return (
+    <div className="tax-block">
+      <h4 className="tax-fill-block__title">
+        {sheet === "isentos" ? "Rendimentos Isentos e Não Tributáveis" : "Rendimentos Sujeitos à Tributação Exclusiva"}
+      </h4>
+      <div ref={grid} className="tax-fill-grid">
+        {rows.map((row, index) => (
+          <IncomeCard key={incomeCardKey(row)} row={row} fmt={fmt} onCopy={onCopy} index={index} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function AbroadAssetCard({ asset, year, fmt, onCopy, index }: Readonly<{ asset: AbroadAsset; year: number; fmt: AbroadFormatters; onCopy: CopyFn; index: number }>) {
   return (
-    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Bem no exterior: ${asset.symbol}`}>
+    <article className="tax-fill-card m-enter" style={staggerIndex(index)} aria-label={`Bem no exterior: ${asset.symbol}`} data-key={asset.symbol}>
       <header className="tax-fill-card__head">
         <AssetIcon symbol={asset.symbol} assetClass={asset.kind === "reit" ? "us_reits" : "intl_stocks"} size="sm" />
         <strong>{asset.symbol}</strong>
@@ -422,6 +530,8 @@ function AbroadSheets({ year, onCopy, onDownload }: Readonly<{ year: number; onC
   const abroad = useTaxAbroad(year);
   const fmt = abroadFormatters(money);
   const report: TaxAbroad | undefined = abroad.data;
+  const sort = useSort(ABROAD_CARDS_SORT, { count: report?.assets.length ?? 0 });
+  const grid = useCardGlide(ABROAD_CARDS_SORT.id, sort.enabled, orderKey(sort.state));
   return (
     <>
       <section className="tax-block" aria-label="Bens e Direitos no exterior">
@@ -436,11 +546,14 @@ function AbroadSheets({ year, onCopy, onDownload }: Readonly<{ year: number; onC
         )}
         {report && report.assets.length === 0 && <p className="tax-facts">Nenhum bem nos EUA em 31/12/{year - 1} nem em 31/12/{year}.</p>}
         {report && report.assets.length > 0 && (
-          <div className="tax-fill-grid">
-            {report.assets.map((asset, index) => (
-              <AbroadAssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={onCopy} index={index} />
-            ))}
-          </div>
+          <>
+            <SortBar sort={sort} />
+            <div ref={grid} className="tax-fill-grid">
+              {sortRows(report.assets, ABROAD_CARDS_SORT, sort.state).map((asset, index) => (
+                <AbroadAssetCard key={asset.symbol} asset={asset} year={year} fmt={fmt} onCopy={onCopy} index={index} />
+              ))}
+            </div>
+          </>
         )}
       </section>
 

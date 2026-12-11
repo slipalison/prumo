@@ -508,6 +508,22 @@ async fn a_round_builds_the_screen_and_the_screener_follows_the_criteria() {
     let by_pl = json!({"criteria": {"universe": "stocks", "sort": "price_to_earnings", "direction": "desc"}});
     let sorted = post(&app.router, "/api/v1/market/screen", by_pl).await;
     assert_eq!(sorted.body["rows"][1]["symbol"], "FRAC3");
+    // Sem `direction`, a primeira direção do tipo: número do maior, texto
+    // de A a Z (o filtro salvo e o MCP leem o critério como sempre).
+    for (sort, first) in [
+        ("price", "desc"),
+        ("dividend_yield", "desc"),
+        ("criteria", "desc"),
+        ("symbol", "asc"),
+        ("name", "asc"),
+    ] {
+        let open = json!({"criteria": {"universe": "stocks", "sort": sort}});
+        let named = json!({"criteria": {"universe": "stocks", "sort": sort, "direction": first}});
+        let opened = post(&app.router, "/api/v1/market/screen", open).await;
+        assert_eq!(opened.status, StatusCode::OK, "{sort}: {}", opened.text);
+        let explicit = post(&app.router, "/api/v1/market/screen", named).await;
+        assert_eq!(opened.text, explicit.text, "{sort}");
+    }
     // Critério que não existe na tabela, ou faixa invertida: recusado.
     let wrong = json!({"criteria": {"universe": "funds", "ranges": {"roe": {"min": 0.1}}}});
     assert_eq!(

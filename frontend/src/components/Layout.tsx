@@ -1,4 +1,4 @@
-import { useId, type HTMLAttributes, type ReactNode } from "react";
+import { useId, type HTMLAttributes, type ReactNode, type RefObject } from "react";
 import { cx } from "../lib/cx";
 import { GlassCard } from "./GlassCard";
 import { InfoTip } from "./InfoTip";
@@ -70,6 +70,8 @@ export type GridLayout = "auto" | 2 | 3 | 4 | "main-aside" | "aside-main";
 
 type GridProps = HTMLAttributes<HTMLElement> & {
   as?: "div" | "section" | "ul" | "ol";
+  /** A grade em si (o deslize de uma lista que reordena mede os filhos dela). */
+  ref?: RefObject<HTMLElement | null>;
   /**
    * - `2`, `3`, `4`: colunas iguais; uma coluna até 640 px de conteúdo, duas
    *   até 1000 px, depois o número pedido.
@@ -84,9 +86,15 @@ type GridProps = HTMLAttributes<HTMLElement> & {
 };
 
 /** Grade responsiva pela largura do conteúdo (container query), não da janela. */
-export function Grid({ as: Tag = "div", cols = 2, minWidth, alignStart = false, className, style, children, ...rest }: GridProps) {
+export function Grid({ as: Tag = "div", cols = 2, minWidth, alignStart = false, className, style, children, ref, ...rest }: GridProps) {
   return (
     <Tag
+      ref={
+        ref &&
+        ((node: HTMLElement | null) => {
+          ref.current = node;
+        })
+      }
       className={cx("grid", `grid--${cols}`, alignStart && "grid--start", className)}
       style={minWidth ? { ...style, ["--grid-min" as string]: minWidth } : style}
       {...rest}

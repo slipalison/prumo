@@ -33,12 +33,18 @@ export type IncomeEvent = {
   external_ref: string | null;
 };
 
+/** As chaves de ordem de `GET /income` (docs/api.md): o servidor ordena antes de cortar no `limit`. */
+export const INCOME_SORT_KEYS = ["pay_date", "name", "kind", "status", "value"] as const;
+export type IncomeSortKey = (typeof INCOME_SORT_KEYS)[number];
+
 export type IncomeFilters = {
   from?: string;
   to?: string;
   status?: IncomeStatus;
   asset?: string;
   limit?: number;
+  sort?: IncomeSortKey;
+  direction?: "asc" | "desc";
 };
 
 export type CreateIncomeRequest = {

@@ -214,6 +214,17 @@ export function historyTitle(total: number): string {
 
 export const NO_HISTORY = "Nenhuma resposta sua ainda.";
 
+/**
+ * O recorte do histórico, pela ordem na tela: com mais mudanças do que as que
+ * vieram, quais entraram ("As 200 mudanças mais recentes, de 312"); com todas,
+ * quantas e em que ordem ("12 mudanças, da mais nova para a mais velha").
+ */
+export function historyCut(dir: "asc" | "desc", shown: number, total: number): string | null {
+  if (shown < 2) return null;
+  if (total > shown) return `As ${shown} mudanças ${dir === "asc" ? "mais antigas" : "mais recentes"}, de ${total}`;
+  return `${shown} mudanças, ${dir === "asc" ? "da mais velha para a mais nova" : "da mais nova para a mais velha"}`;
+}
+
 /** A pergunta de uma mudança, entre aspas; apagada em Critérios, "(pergunta apagada)". */
 export function eventPrompt(event: Pick<AnswerEvent, "prompt">): string {
   return event.prompt === null ? "(pergunta apagada)" : `“${event.prompt}”`;
@@ -261,6 +272,11 @@ export function clearConfirmText(symbol: string, count: number): string {
 /** A coluna "Questionário" de Seguidos e da lista de estudo: "12 de 20". */
 export function progressMain(progress: QuestionnaireProgress): string {
   return `${progress.answered} de ${progress.total}`;
+}
+
+/** O andamento como número que ordena (a coluna "Questionário"): a fração respondida; sem questionário, nenhum. */
+export function answeredShare(progress: QuestionnaireProgress | null | undefined): number | null {
+  return progress && progress.total > 0 ? progress.answered / progress.total : null;
 }
 
 /** Embaixo, a última resposta: "via MCP 09/12", "na tela 08/12" ou "nenhuma resposta". */

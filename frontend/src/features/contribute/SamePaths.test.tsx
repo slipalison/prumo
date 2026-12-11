@@ -31,7 +31,7 @@ async function calculate(amount = "600000") {
   return rendered;
 }
 
-const panel = () => screen.findByRole("table", { name: "Caminhos para o mesmo valor" });
+const panel = () => screen.findByRole("table", { name: /^Caminhos para o mesmo valor/ });
 /** As linhas do corpo da tabela (a primeira é a do cabeçalho). */
 const bodyRows = (table: HTMLElement) => within(table).getAllByRole("row").slice(1);
 /** O botão que escolhe o caminho, pelo nome. */
@@ -50,7 +50,8 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
       "Renda a mais por mês média · 12 meses",
       "Meta da carteira depois",
     ]);
-    const buttons = within(table).getAllByRole("button");
+    // Os botões das linhas (os do cabeçalho ordenam).
+    const buttons = bodyRows(table).flatMap((row) => within(row).getAllByRole("button"));
     expect(buttons[0]).toHaveAccessibleName("Pela meta da carteira");
     expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
     expect(buttons.slice(1).every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
@@ -139,7 +140,7 @@ describe("Aportar: o mesmo valor em cada caminho", () => {
     await calculate();
     await waitFor(() => expect(calls).toBe(1));
     expect(screen.getByRole("heading", { name: /O plano: 4 ativos/ })).toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "Caminhos para o mesmo valor" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: /^Caminhos para o mesmo valor/ })).not.toBeInTheDocument();
     // O lugar da tabela não deixa vão: o invólucro vazio some pelo CSS.
     expect(document.querySelector(".plan-compare")?.childElementCount ?? 0).toBe(0);
   });
@@ -178,8 +179,8 @@ describe("Aportar: Valor e Tempo de cada caminho na tabela (revisão do designer
       "Investido",
       "Renda a mais por mês média · 12 meses",
       "Meta da carteira depois",
-      "Capital para a metaà vista, pela previsão dos ativos",
-      "Chega pelo recebidoaportando R$ 1.500,00 por mês",
+      "Capital para a meta à vista, pela previsão dos ativos",
+      "Chega pelo recebido aportando R$ 1.500,00 por mês",
     ]);
     // Pela meta da carteira: o capital do quadro e a duração pelo recebido, com a data dele e a da previsão, com o nome.
     const balanced = board.strategies.find((e) => e.id === "balanced")?.headline;

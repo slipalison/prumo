@@ -1,10 +1,10 @@
 import type { BenchmarkObjective, BenchmarkWindow } from "../../api/benchmarkTypes";
-import type { NeedResponse, Objective, Projection } from "../../api/objectivesTypes";
+import type { NeedResponse, Objective, Projection, Required } from "../../api/objectivesTypes";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { formatMonth, shortDate, targetText } from "../../lib/objectives";
 import { benchmarkSummary, indexLabel, mainWindow, objectiveTarget, verdictWord, windowLabel, windowPhrase } from "./benchmarkStory";
-import { deadlineRelation, forecastAhead, pageSummary, receivedPercent, requiredValue } from "./needStory";
+import { deadlineRelation, forecastAhead, monthNumber, pageSummary, receivedPercent, requiredValue } from "./needStory";
 
 /*
  * O placar de Objetivos (frente C, 2026-12-09): uma linha por objetivo em
@@ -22,7 +22,7 @@ import { deadlineRelation, forecastAhead, pageSummary, receivedPercent, required
  * disso, "Quando chega" mostra a previsão com o nome (revisão do designer, I9).
  */
 export const SCOREBOARD_SUBTITLE =
-  "Uma linha por objetivo em andamento. Na renda, quanto falta e o andamento saem do recebido; quando chega mostra a previsão, com o nome, até o recebido ter data. Tocar no nome leva até a faixa dele.";
+  "Uma linha por objetivo em andamento. Na renda, quanto falta e o andamento saem do recebido; quando chega mostra a previsão, com o nome, até o recebido ter data. Tocar no nome leva até a faixa dele; as faixas abaixo seguem a ordem do placar.";
 
 /** Uma célula do placar: o número e, embaixo, a base dele. */
 export type ScoreCell = { figure: string; note: string | null };
@@ -102,23 +102,83 @@ export function scoreWhen(objective: Objective): ScoreCell {
   return { figure: "Espera o recebido", note: "a previsão dos ativos de hoje já cobre a meta" };
 }
 
+/**
+ * Os meses de hoje até a data que "Quando chega" escreve, o número que ordena
+ * a coluna (a pessoa confere lendo a data): já chegou vale 0; a data do base,
+ * ou na renda a do recebido quando a previsão já cobre a meta; sem data
+ * ("não chega", "Espera o recebido"), nada, e vai para o fim.
+ */
+export function whenMonths(objective: Objective, today: string): number | null {
+  const months = (month: string | null | undefined) => {
+    const at = monthNumber(month);
+    const now = monthNumber(today);
+    return at === null || now === null ? null : Math.max(at - now, 0);
+  };
+  if (forecastAhead(objective)) return months(objective.received_eta?.month ?? objective.received_eta?.month_12m);
+  const projection = objective.scenarios?.base.today ?? objective.projection;
+  if (projection.state === "reached") return 0;
+  return projection.state === "eta" ? months(projection.month) : null;
+}
+
 /** O estado da conta do prazo, como a faixa a pede (a mesma consulta, sem prazo "só para ver"). */
 export type NeedState = { data: NeedResponse | undefined; failed: boolean };
 
+/** O que a conta do prazo deu, antes do texto: o aporte do base, ou por que não há número. */
+type DeadlineFigure =
+  | { kind: "no_deadline" }
+  | { kind: "covered" }
+  | { kind: "failed" }
+  | { kind: "loading" }
+  | { kind: "passed" }
+  | { kind: "no_count" }
+  | { kind: "required"; required: Required };
+
+function deadlineFigure(objective: Objective, need: NeedState): DeadlineFigure {
+  if (!objective.target_date) return { kind: "no_deadline" };
+  if (forecastAhead(objective)) return { kind: "covered" };
+  if (need.failed) return { kind: "failed" };
+  if (!need.data) return { kind: "loading" };
+  if (need.data.deadline_passed) return { kind: "passed" };
+  const required = need.data.required_contribution?.base.today;
+  return required ? { kind: "required", required } : { kind: "no_count" };
+}
+
 /** Para o prazo: o aporte por mês do cenário base, em reais de hoje, até o prazo guardado. */
 export function scoreDeadline(objective: Objective, need: NeedState, money: Money): ScoreCell {
-  const saved = objective.target_date;
-  if (!saved) return { figure: "sem prazo", note: null };
+  const saved = objective.target_date ?? "";
   const until = `até ${formatMonth(saved)}`;
-  if (forecastAhead(objective)) return { figure: "sem aporte novo", note: `${until}: a previsão já cobre a meta; falta o recebido` };
-  if (need.failed) return { figure: "sem conta", note: "a conta do prazo não respondeu" };
-  if (!need.data) return { figure: "calculando…", note: until };
-  if (need.data.deadline_passed) return { figure: "o prazo passou", note: `era ${formatMonth(saved)}` };
-  const required = need.data.required_contribution?.base.today;
-  if (!required) return { figure: "sem conta", note: until };
-  const value = requiredValue(required, money);
-  const perMonth = required.amount !== null && required.amount > 0;
-  return { figure: perMonth ? `${value} por mês` : value, note: `${until}, cenário base` };
+  const figure = deadlineFigure(objective, need);
+  switch (figure.kind) {
+    case "no_deadline":
+      return { figure: "sem prazo", note: null };
+    case "covered":
+      return { figure: "sem aporte novo", note: `${until}: a previsão já cobre a meta; falta o recebido` };
+    case "failed":
+      return { figure: "sem conta", note: "a conta do prazo não respondeu" };
+    case "loading":
+      return { figure: "calculando…", note: until };
+    case "passed":
+      return { figure: "o prazo passou", note: `era ${formatMonth(saved)}` };
+    case "no_count":
+      return { figure: "sem conta", note: until };
+    case "required": {
+      const value = requiredValue(figure.required, money);
+      const perMonth = figure.required.amount !== null && figure.required.amount > 0;
+      return { figure: perMonth ? `${value} por mês` : value, note: `${until}, cenário base` };
+    }
+  }
+}
+
+/**
+ * O número que ordena "Para o prazo", da mesma conta da célula: o aporte por
+ * mês; "sem aporte novo" vale zero; sem prazo, sem conta, calculando ou prazo
+ * que passou não têm número e vão para o fim.
+ */
+export function deadlineAmount(objective: Objective, need: NeedState): number | null {
+  const figure = deadlineFigure(objective, need);
+  if (figure.kind === "covered") return 0;
+  if (figure.kind !== "required" || figure.required.amount === null) return null;
+  return Math.max(figure.required.amount, 0);
 }
 
 /** As colunas de um objetivo "ganhar de um índice": objetivo de estado, sem data nem meta em reais. */

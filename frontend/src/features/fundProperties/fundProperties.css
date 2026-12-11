@@ -42,12 +42,6 @@
   overflow-wrap: anywhere;
 }
 
-.fund-properties__head {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
 /* A tabela de imóveis tem números tabulares e fica compacta: o nome ocupa o
    que sobra, os números só o que precisam. */
 .fund-properties__table td,

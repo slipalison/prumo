@@ -10,7 +10,7 @@ import { NOT_APPLICABLE_TEXT } from "../fundamentals/fundamentalsText";
 
 /** A linha da tabela do trimestre mais novo de um ativo. */
 async function row(symbol: string) {
-  const table = await screen.findByRole("table", { name: "O trimestre mais novo de cada empresa da carteira" });
+  const table = await screen.findByRole("table", { name: /^O trimestre mais novo de cada empresa da carteira/ });
   const header = within(table).getByRole("rowheader", { name: new RegExp(symbol) });
   return header.closest("tr") as HTMLElement;
 }
@@ -190,7 +190,7 @@ describe("Resultados trimestrais", () => {
     renderApp("analise/resultados");
     const panel = await screen.findByRole("region", { name: "FIIs mês a mês" });
     expect(within(panel).getByRole("rowheader", { name: /KNRI11/ }).closest("tr")).toHaveTextContent("sem informe");
-    expect(screen.queryByRole("table", { name: "O trimestre mais novo de cada empresa da carteira" })).toBeNull();
+    expect(screen.queryByRole("table", { name: /^O trimestre mais novo de cada empresa da carteira/ })).toBeNull();
     // Quem ficou de fora está à vista, com o motivo: nada de recolher.
     const leftOut = screen.getByRole("region", { name: "1 ativo sem resultados" });
     expect(leftOut.closest("details")).toBeNull();
@@ -225,5 +225,85 @@ describe("Resultados de uma empresa dos EUA", () => {
     expect(cell(us, "Lucro líquido")).toHaveTextContent("US$");
     const br = await row("INDU3");
     expect(cell(br, "Lucro líquido")).toHaveTextContent("R$");
+  });
+});
+
+describe("Resultados trimestrais › ordenar", () => {
+  /** A empresa com o lucro de cada trimestre multiplicado (para ordenar pelo lucro sem mexer no resto). */
+  const scaled = (factor: number, overrides: Parameters<typeof sampleCompany>[0] = {}) => {
+    const base = sampleCompany(overrides);
+    return {
+      ...base,
+      quarters: base.quarters.map((q) => ({ ...q, net_income: { ...q.net_income, value: q.net_income.value === null ? null : q.net_income.value * factor } })),
+    };
+  };
+
+  it("abre pelo peso; Lucro líquido ordena dentro de cada moeda, reais primeiro, e os oito trimestres seguem a tabela", async () => {
+    setResults([
+      companyAsset("a-indu", "INDU3", 0.5, scaled(1)),
+      companyAsset("a-xmpl", "XMPL", 0.3, scaled(100, { name: "EXEMPLO CORP", currency: "USD" })),
+      companyAsset("a-mega", "MEGA3", 0.2, scaled(3, { name: "MEGA FICTICIA S.A." })),
+    ]);
+    const { user } = renderApp("analise/resultados");
+    const table = await screen.findByRole("table", { name: /^O trimestre mais novo de cada empresa da carteira/ });
+    const panel = table.closest("section") as HTMLElement;
+    const companies = () => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector(".results__symbol")?.textContent);
+    const cards = () => [...document.querySelectorAll(".results-series__card .results__symbol")].map((node) => node.textContent);
+    expect(companies()).toEqual(["INDU3", "XMPL", "MEGA3"]);
+    expect(cards()).toEqual(["INDU3", "XMPL", "MEGA3"]);
+    const pick = within(panel).getByRole("combobox", { name: "Ordenar por" });
+    expect(within(pick).getByRole("option", { name: "Padrão: do maior peso na carteira para o menor" })).toBeInTheDocument();
+    // Só no "Ordenar por": a variação contra o trimestre anterior (o número de baixo da célula).
+    expect(within(pick).getByRole("option", { name: "Variação do lucro, trimestre anterior" })).toBeInTheDocument();
+    await user.selectOptions(pick, "Lucro líquido");
+    // O lucro em dólar é o maior número, mas não se compara com real: fica no grupo dele, depois.
+    expect(companies()).toEqual(["MEGA3", "INDU3", "XMPL"]);
+    expect(cards()).toEqual(["MEGA3", "INDU3", "XMPL"]);
+    await user.click(within(panel).getByRole("button", { name: "Sentido: Maior primeiro" }));
+    expect(companies()).toEqual(["INDU3", "MEGA3", "XMPL"]);
+    expect(cards()).toEqual(["INDU3", "MEGA3", "XMPL"]);
+    // Os cartões não têm controle próprio.
+    expect(screen.getAllByRole("combobox", { name: "Ordenar por" })).toHaveLength(1);
+    expect(localStorage.getItem("prumo.sort.v1.resultados.empresas")).toBe('{"by":"profit","dir":"asc"}');
+  });
+
+  it("margem que não se aplica vai para o fim, como a célula", async () => {
+    setResults([
+      companyAsset("a-bank", "BANC4", 0.6, sampleCompany({ name: "BANCO FICTICIO S.A.", template: "bank" })),
+      companyAsset("a-indu", "INDU3", 0.4, sampleCompany()),
+    ]);
+    const { user } = renderApp("analise/resultados");
+    const table = await screen.findByRole("table", { name: /^O trimestre mais novo de cada empresa da carteira/ });
+    const panel = table.closest("section") as HTMLElement;
+    const companies = () => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector(".results__symbol")?.textContent);
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Margem líquida");
+    expect(companies()).toEqual(["INDU3", "BANC4"]);
+    await user.click(within(panel).getByRole("button", { name: "Sentido: Maior primeiro" }));
+    expect(companies()).toEqual(["INDU3", "BANC4"]);
+  });
+
+  it("FIIs pelo valor patrimonial e os sem resultados pelo ativo, cada um com a sua ordem", async () => {
+    const months = (nav: number) => sampleFund().months.map((m) => ({ ...m, nav_per_share: { value: nav, gap: null } }));
+    setResults([
+      fundAsset("a-knri", "KNRI11", 0.6, sampleFund({ months: months(99) })),
+      fundAsset("a-hglg", "HGLG11", 0.4, sampleFund({ name: "OUTRO FUNDO FICTICIO FII", months: months(161) })),
+      { asset_id: "x", symbol: "ETFX11", weight: 0, kind: "unsupported", company: null, fund: null, reason: "no_cvm_code" },
+      { asset_id: "y", symbol: "BOND11", weight: 0, kind: "unsupported", company: null, fund: null, reason: "exchange_traded_product" },
+    ]);
+    const { user } = renderApp("analise/resultados");
+    const panel = await screen.findByRole("region", { name: "FIIs mês a mês" });
+    const funds = () => within(panel).getAllByRole("rowheader").map((cell) => cell.querySelector(".results__symbol")?.textContent);
+    expect(funds()).toEqual(["KNRI11", "HGLG11"]);
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Valor patrimonial por cota");
+    expect(funds()).toEqual(["HGLG11", "KNRI11"]);
+    const leftOut = screen.getByRole("region", { name: "2 ativos sem resultados" });
+    const symbols = () => within(leftOut).getAllByRole("listitem").map((item) => item.querySelector("strong")?.textContent);
+    expect(symbols()).toEqual(["ETFX11", "BOND11"]);
+    const pick = within(leftOut).getByRole("combobox", { name: "Ordenar por" });
+    expect(within(pick).getByRole("option", { name: "Padrão: na ordem da Carteira" })).toBeInTheDocument();
+    await user.selectOptions(pick, "Ativo");
+    expect(symbols()).toEqual(["BOND11", "ETFX11"]);
+    expect(localStorage.getItem("prumo.sort.v1.resultados.sem-resultados")).toBe('{"by":"symbol","dir":"asc"}');
+    expect(localStorage.getItem("prumo.sort.v1.resultados.fiis")).toBe('{"by":"nav","dir":"desc"}');
   });
 });

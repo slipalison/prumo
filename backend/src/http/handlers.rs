@@ -759,14 +759,6 @@ pub async fn record_contribution(
     ))
 }
 
-pub async fn contributions(
-    State(state): State<AppState>,
-    scope: Scope,
-) -> ApiResult<Json<Vec<ContributionDto>>> {
-    let list = state.store.contributions(&scope).await?;
-    Ok(Json(list.iter().map(ContributionDto::from).collect()))
-}
-
 pub async fn symbols(
     State(state): State<AppState>,
     _user: CurrentUser,

@@ -66,7 +66,7 @@ function upcoming(): IncomeEvent[] {
 }
 
 /** Os lançados recentes: um por pagador, do mais novo para o mais velho. */
-export function demoIncomeEvents(): IncomeEvent[] {
+function demoIncomeEvents(): IncomeEvent[] {
   return CODES.slice(0, 20).map((label, index) =>
     sampleEvent({
       id: `e-demo-${index}`,
@@ -79,6 +79,11 @@ export function demoIncomeEvents(): IncomeEvent[] {
       net: round2((TOTALS[index] ?? 0) / 12),
     }),
   );
+}
+
+/** O livro inteiro da demonstração: os lançados e os a receber (o mesmo `GET /income` serve as duas listas). */
+export function demoIncomeLedger(): IncomeEvent[] {
+  return [...upcoming(), ...demoIncomeEvents()];
 }
 
 export function demoIncomeSummary(): IncomeSummary {

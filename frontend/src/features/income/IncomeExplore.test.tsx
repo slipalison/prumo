@@ -1,10 +1,10 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { IncomeSummary } from "../../api/incomeTypes";
 import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { estimateAsset, estimateOf, knownYield, sampleEvent, sampleSummary } from "../../test/incomeHandlers";
+import { estimateAsset, estimateOf, knownYield, sampleEvent, sampleSummary, serveIncomeEvents } from "../../test/incomeHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -48,10 +48,9 @@ function exploreSummary(): IncomeSummary {
 /** "Quem pagou", aberto na visão pedida (a rosca é a alternativa, a um clique no cabeçalho). */
 async function openIncome(hidden = false, view: "Barras" | "Rosca" = "Rosca") {
   if (hidden) window.localStorage.setItem(HIDE_VALUES_KEY, "1");
-  server.use(
-    http.get("/api/v1/income/summary", () => HttpResponse.json(exploreSummary())),
-    http.get("/api/v1/income", () => HttpResponse.json([])),
-  );
+  const summary = exploreSummary();
+  // Os próximos pagamentos vêm do livro (`GET /income?status=upcoming`), que filtra pelo pagador.
+  server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)), serveIncomeEvents(summary.upcoming));
   const rendered = renderApp("renda");
   const panel = await screen.findByRole("region", { name: /pagou/ });
   if (view === "Rosca") await rendered.user.click(within(panel).getByRole("button", { name: "Rosca" }));
@@ -98,7 +97,7 @@ describe("Quem pagou: as visões", () => {
     expect(namesIn(panel)).toEqual(["PAG6", "PAG7", "PAG8"]);
     await user.click(pickOf(panel, "PAG7"));
     expect(rowOf(panel, "PAG7")).toHaveClass("is-selected");
-    expect(within(screen.getByRole("region", { name: "Próximos pagamentos" })).getAllByRole("listitem")).toHaveLength(1);
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Próximos pagamentos" })).getAllByRole("listitem")).toHaveLength(1));
   });
 });
 
@@ -183,43 +182,45 @@ describe("Quem pagou: o nome e o valor ao ponteiro e ao foco", () => {
 
 describe("Quem pagou: filtrar os pagamentos por pagador", () => {
   const upcoming = () => screen.getByRole("region", { name: "Próximos pagamentos" });
+  /** A lista que o servidor manda para o filtro de agora (o pedido de outro pagador leva um instante). */
+  const listed = (count: number) => waitFor(() => expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(count));
 
   it("escolher um pagador filtra Próximos pagamentos, destaca e limpa de três jeitos", async () => {
     const { user, panel } = await openIncome();
-    expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(3);
+    await listed(3);
 
     await user.click(pickOf(panel, "PAG1"));
     expect(rowOf(panel, "PAG1")).toHaveClass("is-selected");
     expect(pickOf(panel, "PAG1")).toHaveAttribute("aria-pressed", "true");
-    const list = within(upcoming()).getAllByRole("listitem");
-    expect(list).toHaveLength(1);
-    expect(list[0]).toHaveTextContent("PAG1");
+    await listed(1);
+    expect(within(upcoming()).getAllByRole("listitem")[0]).toHaveTextContent("PAG1");
     // O selo diz quem filtra, nos dois painéis, e limpa.
     expect(within(panel).getByRole("button", { name: "Limpar o filtro por PAG1" })).toBeInTheDocument();
     await user.click(within(upcoming()).getByRole("button", { name: "Limpar o filtro por PAG1" }));
-    expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(3);
+    await listed(3);
     expect(screen.queryByRole("button", { name: /Limpar o filtro/ })).not.toBeInTheDocument();
 
     // Clicar de novo no mesmo pagador desliga; pela fatia também liga.
     await user.click(arcOf("a-0"));
-    expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(1);
+    await listed(1);
     expect(arcOf("a-0")).toHaveAttribute("aria-pressed", "true");
     await user.click(arcOf("a-0"));
-    expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(3);
+    await listed(3);
   });
 
   it("pagador sem pagamento a receber diz isso, e o filtro de quem está em Outros some ao voltar", async () => {
     const { user, panel } = await openIncome();
+    await listed(3);
     await user.click(pickOf(panel, "PAG3"));
-    expect(within(upcoming()).getByText("Nenhum pagamento a receber de PAG3 lançado.")).toBeInTheDocument();
+    expect(await within(upcoming()).findByText("Nenhum pagamento a receber de PAG3 lançado.")).toBeInTheDocument();
 
     await user.click(pickOf(panel, "Outros"));
     await user.click(pickOf(panel, "PAG7"));
-    expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(1);
+    await listed(1);
     expect(within(upcoming()).getAllByRole("listitem")[0]).toHaveTextContent("PAG7");
     await user.click(within(panel).getByRole("button", { name: /Voltar/ }));
     expect(screen.queryByRole("button", { name: /Limpar o filtro/ })).not.toBeInTheDocument();
-    expect(within(upcoming()).getAllByRole("listitem")).toHaveLength(3);
+    await listed(3);
   });
 });
 

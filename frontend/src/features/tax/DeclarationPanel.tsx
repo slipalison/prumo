@@ -9,6 +9,8 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import { sortRows, type SortSpec } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { CopyButton } from "../../components/CopyButton";
 import { DoubtTip } from "./DoubtTip";
@@ -24,6 +26,20 @@ type DeclarationView = "sheets" | "summary";
 const VIEWS = ["sheets", "summary"] as const;
 /** A visão lembrada da declaração (`useViewChoice`, chave `<tela>.<painel>`). */
 export const DECLARATION_VIEW_KEY = "impostos.declaracao";
+
+/** Bens e Direitos no resumo (`impostos.bens`): o padrão é o do servidor, pelo símbolo. */
+const ASSETS_SORT: SortSpec<IrpfAsset> = {
+  id: "impostos.bens",
+  defaultIs: { by: "symbol", dir: "asc" },
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (asset) => asset.symbol },
+    // "03 01" antes de "03 02" e de "08 01": a comparação numérica lê os números do grupo e do código.
+    { key: "sheet", label: "Ficha", kind: "text", value: (asset) => `${asset.group} ${asset.code}` },
+    { key: "quantity", label: "Quantidade", kind: "number", value: (asset) => asset.quantity },
+    { key: "cost", label: "Situação em 31/12", kind: "number", value: (asset) => asset.total_cost },
+    { key: "average", label: "Preço médio", kind: "number", value: (asset) => asset.average_price },
+  ],
+};
 
 function assetText(asset: IrpfAsset, quantity: string, cost: string, average: string): string {
   return `${asset.symbol} (${INSTRUMENT_LABEL[asset.instrument]}): ${quantity} unidades. Grupo ${asset.group}, código ${asset.code}. Situação em 31/12: ${cost} (custo de aquisição, preço médio ${average}).`;
@@ -126,6 +142,7 @@ function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<boolea
       key: "asset",
       label: "Ativo",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (asset) => (
         <span className="tax-asset">
           <AssetIcon symbol={asset.symbol} assetClass={asset.instrument === "crypto" ? "crypto" : null} size="sm" />
@@ -136,6 +153,7 @@ function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<boolea
     {
       key: "sheet",
       label: "Ficha",
+      sortBy: "sheet",
       cell: (asset) => (
         <span className="tax-sheet">
           Grupo {asset.group} · Código {asset.code} · {irpfLabel(asset.group, asset.code, asset.label)}
@@ -146,10 +164,11 @@ function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<boolea
       key: "quantity",
       label: "Quantidade",
       align: "end",
+      sortBy: "quantity",
       cell: (asset) => `${money.quantity(asset.quantity, asset.instrument === "crypto")} unidades`,
     },
-    { key: "cost", label: "Situação em 31/12", align: "end", cell: (asset) => money.brl(asset.total_cost) },
-    { key: "average", label: "Preço médio", align: "end", wideOnly: true, cell: (asset) => money.brl(asset.average_price) },
+    { key: "cost", label: "Situação em 31/12", align: "end", sortBy: "cost", cell: (asset) => money.brl(asset.total_cost) },
+    { key: "average", label: "Preço médio", align: "end", wideOnly: true, sortBy: "average", cell: (asset) => money.brl(asset.average_price) },
     {
       key: "copy",
       label: "Copiar",
@@ -166,6 +185,7 @@ function assetColumns(money: Money, onCopy: (asset: IrpfAsset) => Promise<boolea
 function AssetsTable({ assets }: Readonly<{ assets: IrpfAsset[] }>) {
   const money = useMoney();
   const toast = useToast();
+  const sort = useSort(ASSETS_SORT, { count: assets.length });
 
   const copy = async (asset: IrpfAsset): Promise<boolean> => {
     // O que vai para a área de transferência é o valor de verdade: copiar é
@@ -190,8 +210,9 @@ function AssetsTable({ assets }: Readonly<{ assets: IrpfAsset[] }>) {
     <DataTable
       caption="Bens e Direitos"
       columns={assetColumns(money, copy)}
-      rows={assets}
+      rows={sortRows(assets, ASSETS_SORT, sort.state)}
       rowKey={(asset) => asset.symbol}
+      sorting={sort}
       empty="Nenhuma posição em 31/12 dentro do IR do Prumo."
     />
   );

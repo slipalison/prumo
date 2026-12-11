@@ -11,6 +11,25 @@
 
 /* ---------------- Busca ---------------- */
 
+/*
+ * A busca e o "Ordenar por" numa linha: a busca ocupa o que sobra, a ordem
+ * encosta no fim. Em tela estreita a ordem desce para baixo da busca.
+ */
+.feature-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.feature-tools > .feature-search {
+  flex: 1 1 320px;
+}
+
+.feature-tools__sort {
+  margin-inline-start: auto;
+}
+
 .feature-search {
   position: relative;
   display: flex;
@@ -439,6 +458,13 @@
   font-size: var(--text-sm);
   font-weight: 500;
   letter-spacing: 0;
+}
+
+/* O assunto, na lista corrida: a mesma linha apagada do "onde fica" das funções. */
+.glossary-entry__subject {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
 }
 
 .glossary-entry__text {

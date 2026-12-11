@@ -114,7 +114,13 @@ pub struct IncomeFilter {
     pub symbol: Option<String>,
     pub status: Option<IncomeStatus>,
     pub today: Date,
-    pub limit: i64,
+    /// `None`: todos os que passam no filtro (quem ordena por outra chave
+    /// corta depois de ordenar).
+    pub limit: Option<i64>,
+    /// Do pagamento mais velho para o mais novo (`pay_date, created_at, id`),
+    /// a ordem do "A receber"; senão, do mais novo (`pay_date desc,
+    /// created_at desc, id`).
+    pub oldest_first: bool,
 }
 
 #[derive(FromRow)]
@@ -139,6 +145,29 @@ struct IncomeRow {
 macro_rules! income_columns {
     () => {
         "id, portfolio_id, asset_id, symbol, display_name, kind, ex_date, pay_date, amount_per_unit, quantity, gross, withholding, net, source, external_ref"
+    };
+}
+
+/// A consulta de [`Store::income_events`] numa das duas ordens (texto fixo:
+/// nada do pedido entra no SQL).
+macro_rules! income_events_sql {
+    ($order:literal) => {
+        concat!(
+            "select ",
+            income_columns!(),
+            " from income_events
+              where portfolio_id = any($1)
+                and ($2::date is null or pay_date >= $2)
+                and ($3::date is null or pay_date <= $3)
+                and ($4::uuid is null or asset_id = $4)
+                and ($5::text is null
+                     or ($5 = 'received' and pay_date <= $6)
+                     or ($5 = 'upcoming' and pay_date > $6))
+                and ($8::text is null or upper(symbol) = $8)
+              order by ",
+            $order,
+            " limit $7"
+        )
     };
 }
 
@@ -175,37 +204,29 @@ pub struct CachedDividends {
 }
 
 impl Store {
-    /// Os proventos do alcance, do pagamento mais novo para o mais velho.
+    /// Os proventos do alcance que passam no filtro, na ordem dele
+    /// ([`IncomeFilter::oldest_first`]), até `limit`.
     pub async fn income_events(
         &self,
         scope: &Scope,
         filter: &IncomeFilter,
     ) -> Result<Vec<IncomeEvent>, StoreError> {
-        let rows: Vec<IncomeRow> = sqlx::query_as(concat!(
-            "select ",
-            income_columns!(),
-            " from income_events
-              where portfolio_id = any($1)
-                and ($2::date is null or pay_date >= $2)
-                and ($3::date is null or pay_date <= $3)
-                and ($4::uuid is null or asset_id = $4)
-                and ($5::text is null
-                     or ($5 = 'received' and pay_date <= $6)
-                     or ($5 = 'upcoming' and pay_date > $6))
-                and ($8::text is null or upper(symbol) = $8)
-              order by pay_date desc, created_at desc, id
-              limit $7"
-        ))
-        .bind(scope.ids())
-        .bind(filter.from)
-        .bind(filter.to)
-        .bind(filter.asset)
-        .bind(filter.status.map(IncomeStatus::as_str))
-        .bind(filter.today)
-        .bind(filter.limit)
-        .bind(filter.symbol.as_deref())
-        .fetch_all(&self.pool)
-        .await?;
+        let sql = if filter.oldest_first {
+            income_events_sql!("pay_date, created_at, id")
+        } else {
+            income_events_sql!("pay_date desc, created_at desc, id")
+        };
+        let rows: Vec<IncomeRow> = sqlx::query_as(sql)
+            .bind(scope.ids())
+            .bind(filter.from)
+            .bind(filter.to)
+            .bind(filter.asset)
+            .bind(filter.status.map(IncomeStatus::as_str))
+            .bind(filter.today)
+            .bind(filter.limit)
+            .bind(filter.symbol.as_deref())
+            .fetch_all(&self.pool)
+            .await?;
         Ok(rows
             .into_iter()
             .map(IncomeEvent::try_from)

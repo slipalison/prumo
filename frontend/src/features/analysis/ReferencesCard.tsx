@@ -30,10 +30,12 @@ import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { useMoney } from "../../lib/privacy";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import type { Figure } from "../../api/fundamentalsTypes";
 import { FundMarketGrid } from "../fundamentals/FundIndicators";
 import { CeilingPicker } from "../ceiling/CeilingPicker";
 import { methodTip } from "../ceiling/methodTip";
+import { FUND_REFERENCES_SORT, STOCK_REFERENCES_SORT } from "./referencesSort";
 
 type Item = StockReference | FundReference;
 
@@ -94,6 +96,7 @@ function assetColumn(group: string): DataColumn<Item> {
     key: "asset",
     label: group,
     rowHeader: true,
+    sortBy: "label",
     cell: (item) => (
       <span className="reference__asset">
         <AssetIcon size="sm" assetClass={item.asset_class} {...iconSubjectOfLabel(item.label)} />
@@ -116,6 +119,7 @@ function fundAssetColumn(opened: ReadonlySet<string>, onToggle: (item: FundRefer
     key: "asset",
     label: "FIIs",
     rowHeader: true,
+    sortBy: "label",
     cell: (item) => {
       const name = (
         <>
@@ -156,12 +160,14 @@ function tailColumns(onChoose: ((item: Item) => void) | null): DataColumn<Item>[
       key: "mine",
       label: "Seu teto",
       align: "end",
+      sortBy: "ceiling",
       cell: (item) => <CeilingCell ceiling={item.ceiling} label={item.label} />,
     },
     {
       key: "today",
       label: "Hoje",
       align: "end",
+      sortBy: "price",
       cell: (item) => <TodayCell price={item.unit_price} />,
     },
     {
@@ -195,12 +201,13 @@ function stockColumns(references: References, money: Money, onChoose: ((item: It
     methodTip(item, method, references.market, references.bazin_yield, money);
   return [
     assetColumn("Ações"),
-    { key: "bazin", label: "Bazin", align: "end", cell: (item) => <RefCell found={item.bazin} name={`Bazin de ${item.label}`} tip={tip(item, "bazin")} /> },
-    { key: "graham", label: "Graham", align: "end", cell: (item) => <RefCell found={item.graham} name={`Graham de ${item.label}`} tip={null} /> },
+    { key: "bazin", label: "Bazin", align: "end", sortBy: "bazin", cell: (item) => <RefCell found={item.bazin} name={`Bazin de ${item.label}`} tip={tip(item, "bazin")} /> },
+    { key: "graham", label: "Graham", align: "end", sortBy: "graham", cell: (item) => <RefCell found={item.graham} name={`Graham de ${item.label}`} tip={null} /> },
     {
       key: "both",
       label: "Pelas duas",
       align: "end",
+      sortBy: "combined",
       cell: (item) =>
         item.combined.value === null ? (
           <Missing why="sem nenhuma das duas" />
@@ -226,14 +233,16 @@ function fundColumns(
     {
       key: "type",
       label: "Tipo",
+      sortBy: "fund_type",
       cell: (item) =>
         item.fund_type ? FUND_TYPE_LABEL[item.fund_type] : <span className="references__muted">Sem tipo</span>,
     },
-    { key: "nav", label: "VP", align: "end", cell: (item) => <RefCell found={item.nav} name={`VP de ${item.label}`} tip={tip(item, "nav")} /> },
+    { key: "nav", label: "VP", align: "end", sortBy: "nav", cell: (item) => <RefCell found={item.nav} name={`VP de ${item.label}`} tip={tip(item, "nav")} /> },
     {
       key: "yield",
       label: "Rendimento",
       align: "end",
+      sortBy: "yield",
       cell: (item) => (
         <RefCell found={item.fund_yield} name={`Rendimento de ${item.label}`} tip={tip(item, "fund_yield")} />
       ),
@@ -242,6 +251,7 @@ function fundColumns(
       key: "both",
       label: "Pelas duas",
       align: "end",
+      sortBy: "combined",
       cell: (item) =>
         item.combined.value === null ? (
           <Missing why="sem nenhuma das duas" />
@@ -293,6 +303,13 @@ export function ReferencesCard({ references, reading }: Readonly<{ references: R
   // Os FIIs com a linha de indicadores aberta (fechada por padrão: a altura
   // da Análise não cresce, docs/layout.md § 7.6).
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  // Cada tabela ordena por si e lembra a sua ordem. O padrão é a do servidor (a da Carteira);
+  // mudar o teto na linha não move a linha, nem dar teto a quem não tinha (nada aqui carrega
+  // aos poucos: a ordem fica até a pessoa escolher de novo).
+  const stockSort = useSort(STOCK_REFERENCES_SORT, { count: references.stocks.length });
+  const stocks = useStableOrder(references.stocks, (item) => item.asset_id, STOCK_REFERENCES_SORT, stockSort.state);
+  const fundSort = useSort(FUND_REFERENCES_SORT, { count: references.funds.length });
+  const funds = useStableOrder(references.funds, (item) => item.asset_id, FUND_REFERENCES_SORT, fundSort.state);
 
   const choose = (item: Item) => {
     setChoosing({ item, draft: draftOf(item.ceiling, item.unit_price ?? 0) });
@@ -382,8 +399,9 @@ export function ReferencesCard({ references, reading }: Readonly<{ references: R
               className="references__table"
               cozy
               columns={stockColumns(references, money, readOnly ? null : choose)}
-              rows={references.stocks}
+              rows={stocks}
               rowKey={(item) => item.asset_id}
+              sorting={stockSort}
             />
           )}
           {references.funds.length > 0 && (
@@ -392,8 +410,9 @@ export function ReferencesCard({ references, reading }: Readonly<{ references: R
               className="references__table references__table--funds"
               cozy
               columns={fundColumns(references, money, readOnly ? null : choose, expanded, toggle)}
-              rows={references.funds}
+              rows={funds}
               rowKey={(item) => item.asset_id}
+              sorting={fundSort}
               detail={fundDetail}
               detailId={detailIdOf}
             />

@@ -42,13 +42,13 @@ describe("Exterior: Lei 14.754", () => {
     expect(within(summary).getByRole("row", { name: /Dedução do imposto pago no exterior/ })).toHaveTextContent(/R\$\s97,50/);
     expect(within(summary).getByRole("row", { name: /Imposto devido/ })).toHaveTextContent(/R\$\s282,75/);
 
-    const sales = within(panel).getByRole("table", { name: "Vendas no exterior em 2025" });
+    const sales = within(panel).getByRole("table", { name: /^Vendas no exterior em 2025/ });
     expect(sales).toHaveTextContent("Venda em 15/09/2025");
     expect(sales).toHaveTextContent(/US\$\s1\.200,00/);
     expect(sales).toHaveTextContent("venda 5,5000");
     expect(sales).toHaveTextContent(/\+R\$\s1\.600,00/);
 
-    const incomes = within(panel).getByRole("table", { name: "Proventos do exterior em 2025" });
+    const incomes = within(panel).getByRole("table", { name: /^Proventos do exterior em 2025/ });
     expect(incomes).toHaveTextContent("Dividendo em 14/06/2025");
     expect(incomes).toHaveTextContent("PTAX de 13/06/2025, dia sem cotação");
     expect(incomes).toHaveTextContent("Distribuição de REIT em 14/11/2025");
@@ -77,7 +77,7 @@ describe("Exterior: Lei 14.754", () => {
     expect(within(summary).getByRole("row", { name: /Imposto devido/ })).toHaveTextContent("Pendente");
     expect(within(summary).getByRole("row", { name: /Dedução do imposto pago no exterior/ })).toHaveTextContent("Pendente");
     expect(within(panel).getByRole("button", { name: "Ponto a confirmar com contador: dedução com perda no ano" })).toBeInTheDocument();
-    expect(within(panel).getByRole("table", { name: "Vendas no exterior em 2026" })).toHaveTextContent(/−R\$\s1\.030,00/);
+    expect(within(panel).getByRole("table", { name: /^Vendas no exterior em 2026/ })).toHaveTextContent(/−R\$\s1\.030,00/);
   });
 
   it("ficha a ficha: Bens e Direitos no exterior com o país 249 e o quadro Aplicação Financeira, e o Copiar leva o valor", async () => {

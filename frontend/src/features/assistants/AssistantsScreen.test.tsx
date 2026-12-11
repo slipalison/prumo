@@ -75,7 +75,7 @@ describe("Assistentes de IA: o acesso", () => {
     setAssistantClients([assistantClient(), assistantClient({ id: "unknown", name: null, answers: 0 })]);
     const { user, access } = await open();
     expect(screen.getByText(/2 assistentes já entraram \(Claude e assistente via MCP\)/)).toBeInTheDocument();
-    const table = within(access).getByRole("table", { name: "Assistentes que já entraram" });
+    const table = within(access).getByRole("table", { name: /^Assistentes que já entraram/ });
     expect(within(table).getByText(/Junta os assistentes que não se identificam/)).toBeInTheDocument();
     await user.click(within(table).getByRole("button", { name: "Bloquear Claude" }));
     expect(await within(table).findByRole("button", { name: "Desbloquear Claude" })).toBeInTheDocument();

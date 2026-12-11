@@ -1,14 +1,20 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { TermText } from "../../components/TermText";
 import type { BenchmarkCode, Performance, PerformanceYear } from "../../api/performanceTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
+import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay, MONTH_ABBR, MONTH_NAMES, monthLabel } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
 import { direction } from "../../lib/story";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice, VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
 import { ROLLING_HOW } from "./performanceHowTo";
 import { monthsTitle, rollingRange, rollingReading, rollingTitle } from "./performanceStory";
@@ -23,10 +29,12 @@ const YEAR_VIEW = "desempenho.ano-a-ano";
 /** Onde essa escolha fica guardada neste navegador. */
 export const YEAR_VIEW_KEY = VIEW_CHOICE_PREFIX + YEAR_VIEW;
 
-const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
-  { id: "year", label: "Ano" },
-  { id: "accumulated", label: "Acumulado" },
-  { id: "rolling", label: "12 meses móveis" },
+// Os nomes levam "(visão)": "Ano" e "Acumulado" são também os cabeçalhos que ordenam a tabela, e
+// "12 meses móveis" é o termo do subtítulo. O botão do cabeçalho fica com o nome da coluna (§ 2.9).
+const MODES: ReadonlyArray<{ id: Mode; label: string; name: string }> = [
+  { id: "year", label: "Ano", name: "Ano (visão)" },
+  { id: "accumulated", label: "Acumulado", name: "Acumulado (visão)" },
+  { id: "rolling", label: "12 meses móveis", name: "12 meses móveis (visão)" },
 ];
 
 const TABLE_INFO =
@@ -149,6 +157,28 @@ function monthStats(perf: Performance): Stat[] {
 
 type Compare = { code: BenchmarkCode; label: string } | null;
 
+/**
+ * A ordem dos anos (docs/design.md, "Ordenar tabelas e listas"): por padrão,
+ * do mais novo para o mais velho; ou pelo total do ano (No ano ou Acumulado,
+ * conforme a visão). Os meses não ordenam. A linha do índice anda com a da
+ * carteira: o par é uma unidade.
+ */
+function yearSortSpec(accumulated: boolean): SortSpec<PerformanceYear> {
+  return {
+    id: "desempenho.ano-a-ano",
+    defaultIs: { by: "year", dir: "desc" },
+    fields: [
+      { key: "year", label: "Ano", kind: "ordinal", first: "desc", phrases: ["Do mais velho ao mais novo", "Do mais novo ao mais velho"], value: (row) => row.year },
+      {
+        key: "total",
+        label: accumulated ? "Acumulado" : "No ano",
+        kind: "number",
+        value: (row) => (accumulated ? row.accumulated_percent : row.return_percent),
+      },
+    ],
+  };
+}
+
 /** Mês a mês com duas casas; o acumulado, maior, com uma (cabe sem rolar de lado no iPad). */
 function Cell({ value, digits }: Readonly<{ value: number | null | undefined; digits: number }>) {
   if (value === null || value === undefined) {
@@ -162,6 +192,15 @@ function Cell({ value, digits }: Readonly<{ value: number | null | undefined; di
   return <td className={`is-${direction(value)}`}>{formatSignedPercent(value, digits)}</td>;
 }
 
+/** A legenda da tabela do ano a ano: o que cada célula mede e, com a comparação, o índice nas mesmas janelas. */
+function yearTableCaption(accumulated: boolean, compare: Compare): string {
+  const measured = accumulated
+    ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
+    : "Rentabilidade da carteira em cada mês e no ano";
+  const index = compare ? `, com o ${compare.label} nas mesmas janelas` : "";
+  return `${measured}${index}.`;
+}
+
 function YearTable({
   perf,
   mode,
@@ -172,30 +211,33 @@ function YearTable({
   const index = compare && newest ? newest.benchmarks[compare.code] : undefined;
   const lastDay = perf.window?.to;
   const lagging = compare && index?.as_of && lastDay && index.as_of < lastDay ? index.as_of : null;
+  const spec = yearSortSpec(accumulated);
+  const sort = useSort(spec, { count: perf.years.length });
+  // A entrada na ordem padrão (do mais novo para o mais velho): é ela que desempata.
+  const rows = sortRows([...perf.years].reverse(), spec, sort.state);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((row) => row.year).join(",")}`);
+  const totalLabel = accumulated ? "Acumulado" : "No ano";
   return (
     <>
+      <SortBar sort={sort} className="year-table__sort" />
       {/* A rolagem lateral (celular) é do próprio navegador: o contêiner rolável recebe foco pelo teclado. */}
       <div className="month-table__scroll">
         <table className="month-table year-table">
-          <caption className="sr-only">
-            {accumulated
-              ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
-              : "Rentabilidade da carteira em cada mês e no ano"}
-            {compare ? `, com o ${compare.label} nas mesmas janelas` : ""}
-          </caption>
+          <SortCaption sort={sort}>{yearTableCaption(accumulated, compare)}</SortCaption>
           <thead>
             <tr>
-              <th scope="col">Ano</th>
+              <SortTh sort={sort} by="year" label="Ano" />
               {MONTH_ABBR.map((m, i) => (
                 <th key={m} scope="col">
                   <abbr title={MONTH_NAMES[i]}>{m}</abbr>
                 </th>
               ))}
-              <th scope="col">{accumulated ? "Acumulado" : "No ano"}</th>
+              <SortTh sort={sort} by="total" label={totalLabel} />
             </tr>
           </thead>
-          <tbody>
-            {[...perf.years].reverse().map((row) => (
+          <tbody ref={body}>
+            {rows.map((row) => (
               <YearRows key={row.year} row={row} accumulated={accumulated} compare={compare} />
             ))}
           </tbody>
@@ -221,7 +263,7 @@ function YearRows({
   const digits = accumulated ? 1 : 2;
   return (
     <>
-      <tr className={cx(compare && "year-table__portfolio")}>
+      <tr data-key={String(row.year)} className={cx(compare && "year-table__portfolio")}>
         <th scope="row">{row.year}</th>
         {/* As colunas são os doze meses, fixos: o mês é a chave. */}
         {months.map((value, i) => (
@@ -230,7 +272,7 @@ function YearRows({
         <td className={cx("month-table__total", `is-${direction(total)}`)}>{formatSignedPercent(total, digits)}</td>
       </tr>
       {compare && (
-        <tr className="year-table__index">
+        <tr data-key={`${row.year}:index`} className="year-table__index">
           <th scope="row">
             <span className="sr-only">{row.year}, </span>
             {compare.label}

@@ -8,6 +8,8 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
 import { navigate } from "../../lib/route";
+import type { SortSpec } from "../../lib/sort";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { holdingShare } from "./portfoliosText";
 import "./portfolios.css";
 
@@ -25,6 +27,26 @@ function quantityOf(asset: Asset, holding: AssetPortfolioPart, money: Money): st
 }
 
 /**
+ * A ordem da quebra por carteira (docs/design.md, "Ordenar tabelas e listas"):
+ * por padrão, a das carteiras (a do seletor do topo). A quantidade de renda
+ * fixa por valor não existe ("—") e vai para o fim.
+ */
+function holdingsSortSpec(asset: Asset | null, nameOf: (h: AssetPortfolioPart) => string, total: number): SortSpec<AssetPortfolioPart> {
+  const byValue = asset !== null && unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury) === "value";
+  return {
+    id: "carteira.por-carteira",
+    defaultLabel: "na ordem das carteiras",
+    fields: [
+      { key: "portfolio", label: "Carteira", kind: "text", value: nameOf },
+      { key: "quantity", label: "Quantidade", kind: "number", value: (h) => (byValue ? null : h.quantity) },
+      { key: "value", label: "Valor", kind: "number", value: (h) => h.current_value },
+      { key: "share", label: "Fatia", kind: "number", value: (h) => holdingShare(h, total) },
+      { key: "average", label: "Preço médio", kind: "number", value: (h) => h.average_price },
+    ],
+  };
+}
+
+/**
  * Em "Todas", tocar num ativo abre a quebra por carteira: quanto de cada
  * carteira, o valor, a fatia e o preço médio de lá. Editar fica na carteira
  * (cada uma tem o seu livro): "Abrir em…" troca para ela.
@@ -36,6 +58,10 @@ export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) 
   const label = (h: AssetPortfolioPart) => nameOf(h.portfolio_id) ?? "Outra carteira";
   const holdings = asset?.portfolios ?? [];
   const total = asset?.current_value ?? 0;
+  const spec = holdingsSortSpec(asset, label, total);
+  const sort = useSort(spec, { count: holdings.length });
+  // O preço ao vivo muda o valor e a fatia no lugar, sem mover a linha.
+  const rows = useStableOrder(holdings, (h) => h.portfolio_id, spec, sort.state);
 
   const open = (holding: AssetPortfolioPart) => {
     onClose();
@@ -44,14 +70,15 @@ export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) 
   };
 
   const columns: DataColumn<AssetPortfolioPart>[] = [
-    { key: "portfolio", label: "Carteira", rowHeader: true, cell: (h) => label(h) },
-    { key: "quantity", label: "Quantidade", align: "end", cell: (h) => (asset ? quantityOf(asset, h, money) : "") },
-    { key: "value", label: "Valor", align: "end", cell: (h) => money.brl(h.current_value) },
-    { key: "share", label: "Fatia", align: "end", cell: (h) => formatPercent(holdingShare(h, total)) },
+    { key: "portfolio", label: "Carteira", rowHeader: true, sortBy: "portfolio", cell: (h) => label(h) },
+    { key: "quantity", label: "Quantidade", align: "end", sortBy: "quantity", cell: (h) => (asset ? quantityOf(asset, h, money) : "") },
+    { key: "value", label: "Valor", align: "end", sortBy: "value", cell: (h) => money.brl(h.current_value) },
+    { key: "share", label: "Fatia", align: "end", sortBy: "share", cell: (h) => formatPercent(holdingShare(h, total)) },
     {
       key: "average",
       label: "Preço médio",
       align: "end",
+      sortBy: "average",
       cell: (h) => (h.average_price === null ? "—" : money.brl(h.average_price)),
     },
     {
@@ -79,8 +106,9 @@ export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) 
           <DataTable
             caption={`${assetName(asset)} por carteira`}
             columns={columns}
-            rows={holdings}
+            rows={rows}
             rowKey={(h) => h.portfolio_id}
+            sorting={sort}
             cozy
             empty="O servidor não mandou a quebra por carteira."
           />

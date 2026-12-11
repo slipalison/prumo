@@ -4,6 +4,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
 import "./styles/layout.css";
+import "./styles/sort.css";
 import "./styles/navigation.css";
 import "./styles/glossary.css";
 import "./styles/chart.css";

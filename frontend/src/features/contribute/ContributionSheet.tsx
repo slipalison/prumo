@@ -11,7 +11,10 @@ import { plural } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { assetName } from "../../lib/rating";
 import { purchaseLine } from "../../lib/planText";
+import { sortRows } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { contributionBody, markValue, markedItems, type Marks } from "./marks";
+import { PLAN_SORT } from "./planSort";
 
 type ContributionSheetProps = {
   open: boolean;
@@ -32,6 +35,7 @@ type ContributionSheetProps = {
  * "Registrar N comprados": a última conferência antes de gravar. Lista só os
  * ativos marcados, com o que foi comprado e o total; quem ficou de fora não
  * entra. A quantidade e o preço se corrigem nos cartões (Editar), não aqui.
+ * Os marcados vêm na ordem dos cartões do plano, sem controle próprio.
  */
 export function ContributionSheet({ open, plan, marks, cashIncluded, strategy, strategyLine, onClose, onRegistered }: Readonly<ContributionSheetProps>) {
   return (
@@ -56,7 +60,9 @@ function ContributionForm({ plan, marks, cashIncluded, strategy, strategyLine, o
   const buttonRef = useRef<HTMLDivElement>(null);
 
   const body = { ...contributionBody(plan, marks, cashIncluded), ...(strategy ? { strategy } : {}) };
-  const chosen = markedItems(plan, marks);
+  // A mesma ordem dos cartões do plano (o mesmo `id` de ordem): a lista segue a de lá.
+  const order = useSort(PLAN_SORT, { count: plan.items.length });
+  const chosen = sortRows(markedItems(plan, marks), PLAN_SORT, order.state);
   const left = plan.items.length - chosen.length;
 
   const register = () => {

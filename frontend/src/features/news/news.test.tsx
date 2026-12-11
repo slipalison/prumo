@@ -65,14 +65,14 @@ describe("Agenda › Notícias dos seus ativos", () => {
   });
 
   it("sem notícia guardada, diz como a fonte funciona", async () => {
-    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [] })));
+    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [], total: 0, by_symbol: [] })));
     await openNews();
     expect(await screen.findByRole("region", { name: "Nenhuma notícia dos seus ativos nos últimos 30 dias" })).toBeInTheDocument();
     expect(screen.getByText(/conferida a cada 6 horas/)).toBeInTheDocument();
   });
 
   it("sem ativo da B3 na carteira, diz onde cadastrar", async () => {
-    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [] })));
+    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [], total: 0, by_symbol: [] })));
     renderWithProviders(<NewsPanel portfolio={toPortfolio([], defaultGoals(), defaultChecklists())} />);
     expect(await screen.findByText(/Você ainda não tem ativos da B3 na carteira/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Carteira" })).toHaveAttribute("href", "#/carteira");
@@ -136,7 +136,7 @@ describe("NewsSection (a seção da folha do ativo)", () => {
   });
 
   it("ticker sem notícia diz que não há", async () => {
-    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [] })));
+    server.use(http.get("/api/v1/news", () => HttpResponse.json({ days: 30, updated: null, items: [], total: 0, by_symbol: [] })));
     renderWithProviders(<NewsSection symbol="WEGE3" />);
     expect(await screen.findByText("Nenhuma notícia de WEGE3 nos últimos 30 dias")).toBeInTheDocument();
   });

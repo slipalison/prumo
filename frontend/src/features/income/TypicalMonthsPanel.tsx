@@ -1,14 +1,21 @@
+import { useRef } from "react";
 import { errorMessage } from "../../api/client";
 import { useTypicalMonths } from "../../api/typicalMonths";
 import type { TypicalAsset } from "../../api/typicalMonthsTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { cx } from "../../lib/cx";
 import { staggerIndex } from "../../lib/motion";
 import { useCross } from "./useCross";
 import { MONTH_SHORT } from "../../lib/dates";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { isUsual, monthDetail, ratioText, typicalLevel, TYPICAL_LEVELS } from "../../lib/typicalMonths";
 import { TypicalMonthsNotes } from "./TypicalMonthsNotes";
 import { TermText } from "../../components/TermText";
@@ -20,6 +27,17 @@ function byRegularity(assets: readonly TypicalAsset[]): TypicalAsset[] {
   const usual = (asset: TypicalAsset) => asset.months.filter(isUsual).length;
   return [...assets].sort((a, b) => usual(b) - usual(a) || a.symbol.localeCompare(b.symbol));
 }
+
+/**
+ * A ordem das linhas: o padrão é quem paga em mais meses primeiro; a outra, o
+ * ativo de A a Z. Os meses são o eixo e não ordenam; o total ("Costumam
+ * pagar") fica sempre no fim.
+ */
+const TYPICAL_SORT: SortSpec<TypicalAsset> = {
+  id: "renda.meses-tipicos",
+  defaultLabel: "quem paga em mais meses primeiro",
+  fields: [{ key: "symbol", label: "Ativo", kind: "text", value: (asset) => asset.symbol }],
+};
 
 const INFO = (
   <>
@@ -42,6 +60,11 @@ export function TypicalMonthsPanel() {
   const query = useTypicalMonths();
   const money = useMoney();
   const cross = useCross();
+  const listed = query.data ? withHistory(query.data.assets) : [];
+  const sort = useSort(TYPICAL_SORT, { count: listed.length });
+  const ok = sortRows(byRegularity(listed), TYPICAL_SORT, sort.state);
+  const body = useRef<HTMLTableSectionElement>(null);
+  useReorderGlide(body, sort.enabled ? TYPICAL_SORT.id : "", `${orderKey(sort.state)}#${ok.map((asset) => asset.symbol).join(",")}`);
   if (query.isPending) return <Skeleton height={180} radius={22} />;
   if (query.isError) {
     return (
@@ -52,7 +75,6 @@ export function TypicalMonthsPanel() {
   }
   const assets = query.data.assets;
   if (assets.length === 0) return null;
-  const ok = byRegularity(withHistory(assets));
   const counts = usualCounts(assets);
   const title = calendarTitle(assets);
 
@@ -60,11 +82,14 @@ export function TypicalMonthsPanel() {
     <Panel title={title} subtitle={<TermText text={CALENDAR_SUBTITLE} marks={[{ word: "data com", id: "data-com" }]} />} info={INFO} infoLabel="Como ler o calendário típico" className="typical">
       {ok.length > 0 && (
         <div className="typical__wrap">
+          <SortBar sort={sort} />
           <table className="typical__table" {...cross.table}>
-            <caption className="sr-only">{`${title}. Em quantos dos últimos 5 anos cada ativo teve data com em cada mês`}</caption>
+            <SortCaption sort={sort}>
+              {`${title}. Em quantos dos últimos 5 anos cada ativo teve data com em cada mês`}
+            </SortCaption>
             <thead>
               <tr>
-                <th scope="col">Ativo</th>
+                <SortTh sort={sort} by="symbol" label="Ativo" />
                 {MONTH_SHORT.map((month, index) => (
                   <th key={month} scope="col" className={cross.mark(null, index)}>
                     {month}
@@ -72,9 +97,9 @@ export function TypicalMonthsPanel() {
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={body}>
               {ok.map((asset) => (
-                <tr key={asset.symbol}>
+                <tr key={asset.symbol} data-key={asset.symbol}>
                   <th scope="row" className={cross.mark(asset.symbol, null)}>
                     {asset.symbol}
                   </th>

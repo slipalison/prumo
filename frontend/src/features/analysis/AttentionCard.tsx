@@ -1,10 +1,16 @@
+import { useRef } from "react";
 import type { Attention } from "../../api/analysisTypes";
 import { AssetIcon } from "../../components/AssetIcon";
 import { IconAlert } from "../../components/icons";
 import { Panel } from "../../components/Layout";
+import { SortBar } from "../../components/SortBar";
 import { pointText } from "../../lib/analysisText";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { plural } from "../../lib/format";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder } from "../../lib/useSort";
+import { ATTENTION_SORT } from "./attentionSort";
 
 /** Sem ponto de atenção: nenhum nos ativos avaliados, ou ainda sem dado para avaliar. */
 function NoAttention({ assessed }: Readonly<{ assessed: number }>) {
@@ -30,7 +36,11 @@ function NoAttention({ assessed }: Readonly<{ assessed: number }>) {
  * nada. Sem dado de fundamentos, diz isso em vez de "tudo certo".
  */
 export function AttentionCard({ attention }: Readonly<{ attention: Attention }>) {
-  const { assessed, without_data: without, items } = attention;
+  const { assessed, without_data: without } = attention;
+  const sort = useSort(ATTENTION_SORT, { count: attention.items.length });
+  const items = useStableOrder(attention.items, (item) => item.asset_id, ATTENTION_SORT, sort.state);
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? ATTENTION_SORT.id : "", `${orderKey(sort.state)}#${items.map((item) => item.asset_id).join(",")}`);
 
   return (
     <Panel
@@ -39,24 +49,27 @@ export function AttentionCard({ attention }: Readonly<{ attention: Attention }>)
       info="Fatos dos balanços da CVM e dos seus proventos, ativo por ativo. Os indicadores de cada ativo estão na folha dele, em Fundamentos."
     >
       {items.length > 0 ? (
-        <ul className="attention-list" aria-label="Ativos com pontos de atenção">
-          {items.map((item) => (
-            <li key={item.asset_id} className="attention">
-              <div className="attention__head">
-                <AssetIcon size="sm" assetClass={item.asset_class} {...iconSubjectOfLabel(item.label)} />
-                <h3 className="attention__name">{item.label}</h3>
-              </div>
-              <ul className="attention__points" aria-label={`Pontos de atenção de ${item.label}`}>
-                {item.points.map((point) => (
-                  <li key={point.kind} className="attention__point">
-                    <IconAlert width={14} height={14} className="attention__icon" />
-                    <span>{pointText(point)}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
+        <div className="attention-card__body">
+          <SortBar sort={sort} />
+          <ul ref={list} className="attention-list" aria-label="Ativos com pontos de atenção">
+            {items.map((item) => (
+              <li key={item.asset_id} data-key={item.asset_id} className="attention">
+                <div className="attention__head">
+                  <AssetIcon size="sm" assetClass={item.asset_class} {...iconSubjectOfLabel(item.label)} />
+                  <h3 className="attention__name">{item.label}</h3>
+                </div>
+                <ul className="attention__points" aria-label={`Pontos de atenção de ${item.label}`}>
+                  {item.points.map((point) => (
+                    <li key={point.kind} className="attention__point">
+                      <IconAlert width={14} height={14} className="attention__icon" />
+                      <span>{pointText(point)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <NoAttention assessed={assessed} />
       )}

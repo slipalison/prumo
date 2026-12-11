@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useYieldOnCost } from "../../api/incomeQueries";
 import { useDeleteTransaction, useTransactions } from "../../api/ledger";
@@ -8,6 +8,7 @@ import { IconArrowRight, IconEdit, IconPlus, IconTrash } from "../../components/
 import { InfoTip } from "../../components/InfoTip";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { useToast } from "../../components/toastContext";
 import { nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { formatBRL, formatSignedPercent, plural } from "../../lib/format";
@@ -15,7 +16,10 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { yieldText } from "../../lib/yieldOnCost";
 import { signedMoney } from "../../lib/money";
-import { formatTradeDate, isTransfer, kindLabel, quantityDelta } from "./kinds";
+import { orderKey, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder } from "../../lib/useSort";
+import { formatTradeDate, isTransfer, KIND_ORDER, kindLabel, quantityDelta } from "./kinds";
 import { useOtherPortfolios } from "../../app/portfolioScope";
 import { TransferForm } from "../portfolios/TransferForm";
 import { TransactionForm } from "./TransactionForm";
@@ -27,11 +31,17 @@ function inCurrency(money: Money, value: number, currency: string): string {
   return `${currency} ${value.toLocaleString("pt-BR", { maximumFractionDigits: 8 })}`;
 }
 
-/** Renda fixa por valor: o aplicado (saldo inicial, compra, resgate) ou o que entrou e saiu, com sinal. */
-function valueDetail(t: Transaction, delta: number, money: Money): string {
-  const amount =
-    t.kind === "opening" || t.kind === "buy" || t.kind === "redemption" ? money.brl(t.quantity) : signedMoney(money, delta);
-  return t.kind === "opening" && t.unit_price === null ? `${amount} · custo desconhecido` : amount;
+/** Renda fixa por valor, o número que a linha escreve: o aplicado (saldo inicial, compra, resgate) ou o que entrou e saiu, com sinal. */
+function valueAmount(t: Transaction): { amount: number; signed: boolean } {
+  if (t.kind === "opening" || t.kind === "buy" || t.kind === "redemption") return { amount: t.quantity, signed: false };
+  return { amount: quantityDelta(t), signed: true };
+}
+
+/** Renda fixa por valor: o valor de `valueAmount`, com sinal quando é o que entrou e saiu. */
+function valueDetail(t: Transaction, money: Money): string {
+  const { amount, signed } = valueAmount(t);
+  const text = signed ? signedMoney(money, amount) : money.brl(amount);
+  return t.kind === "opening" && t.unit_price === null ? `${text} · custo desconhecido` : text;
 }
 
 /** A quantidade com o nome da unidade: "10 cotas", "0,5 BTC". */
@@ -57,8 +67,8 @@ function shiftText(units: string, delta: number, hidden: boolean): string {
  * a linha diz só o tipo e a data. O câmbio é cotação pública, não patrimônio.
  */
 function detail(t: Transaction, asset: Asset, unit: UnitKind, money: Money): string {
+  if (unit === "value") return valueDetail(t, money);
   const delta = quantityDelta(t);
-  if (unit === "value") return valueDetail(t, delta, money);
   const units = unitsText(t, asset, unit, money);
   const parts: string[] = [];
   if (t.kind === "adjustment" || t.kind === "split" || t.kind === "reverse_split") {
@@ -78,6 +88,29 @@ const SOURCE_TAG: Partial<Record<Transaction["source"], string>> = {
   b3_import: "da B3",
   migration: "de antes do livro",
 };
+
+/**
+ * A ordem dos lançamentos (docs/design.md, "Ordenar tabelas e listas"): por
+ * padrão, do mais recente para o mais antigo, como o livro chega. O livro do
+ * ativo vem inteiro (o teto de 5.000 é por ativo), então ordena aqui. Só o que
+ * a linha escreve: em renda fixa por valor, o valor no lugar da quantidade e
+ * nenhum preço.
+ */
+function ledgerSortSpec(valueBased: boolean): SortSpec<Transaction> {
+  return {
+    id: "ativo.lancamentos",
+    defaultIs: { by: "trade_date", dir: "desc" },
+    fields: [
+      { key: "trade_date", label: "Data", kind: "date", when: "past", value: (t) => t.trade_date },
+      { key: "kind", label: "Tipo", kind: "ordinal", rank: KIND_ORDER, value: (t) => t.kind },
+      // O tamanho do número que a linha escreve (a mesma conta da célula): na renda fixa por valor, a amortização escreve zero.
+      { key: "quantity", label: valueBased ? "Valor" : "Quantidade", kind: "number", value: (t) => Math.abs(valueBased ? valueAmount(t).amount : t.quantity) },
+      ...(valueBased
+        ? []
+        : [{ key: "unit_price", label: "Preço", kind: "number" as const, value: (t: Transaction) => t.unit_price, currency: (t: Transaction) => t.currency }]),
+    ],
+  };
+}
 
 type TransactionsSectionProps = { asset: Asset };
 
@@ -101,6 +134,13 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
   const money = useMoney();
   const unit = unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury);
   const valueBased = unit === "value";
+  const spec = ledgerSortSpec(valueBased);
+  const transactions = list.data ?? [];
+  const sort = useSort(spec, { count: transactions.length });
+  // Editar um lançamento (a data, a quantidade) não o move: a ordem só muda quando a pessoa escolhe ou o livro ganha ou perde uma linha.
+  const ordered = useStableOrder(transactions, (t) => t.id, spec, sort.state);
+  const listRef = useRef<HTMLOListElement>(null);
+  useReorderGlide(listRef, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${ordered.map((t) => t.id).join(",")}`);
 
   const unknownOpening = list.data?.find((t) => t.kind === "opening" && t.unit_price === null);
   const costMissing = asset.cost_basis === null && asset.quantity > 0;
@@ -208,20 +248,21 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
       {list.data?.length === 0 && (
         <p className="field__hint">Nenhum lançamento ainda.</p>
       )}
+      {list.data && list.data.length > 0 && <SortBar sort={sort} className="ledger__sort" />}
       {list.data && list.data.length > 0 && (
-        <ol className="ledger__list">
-          {list.data.map((t) => {
+        <ol ref={listRef} className="ledger__list">
+          {ordered.map((t) => {
             const label = kindLabel(t.kind, unit);
             const date = formatTradeDate(t.trade_date);
             if (editing === t.id) {
               return (
-                <li key={t.id}>
+                <li key={t.id} data-key={t.id}>
                   <TransactionForm asset={asset} initial={t} focusPrice={focusPrice} onDone={close} />
                 </li>
               );
             }
             return (
-              <li key={t.id} className="ledger-row">
+              <li key={t.id} data-key={t.id} className="ledger-row">
                 <div className="ledger-row__main">
                   <span className="ledger-row__kind">
                     {label}

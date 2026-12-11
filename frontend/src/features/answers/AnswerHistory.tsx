@@ -1,19 +1,41 @@
-import { useId } from "react";
-import type { AnswerEvent } from "../../api/answersTypes";
+import { useId, useRef, useState } from "react";
+import { useAnswerEvents } from "../../api/answers";
+import type { AnswerEvent, AnswerEvents, AnswersTarget } from "../../api/answersTypes";
+import { errorMessage } from "../../api/client";
+import { SortBar } from "../../components/SortBar";
 import { TermText } from "../../components/TermText";
 import { cx } from "../../lib/cx";
-import { answersCount, answerValueWord, batchActionLabel, dayTime, eventOriginLabel, eventPrompt, groupByBatch, historyTitle, NO_HISTORY } from "./answersStory";
+import { effectiveOrder, orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useServerSort, useSort, withCount } from "../../lib/useSort";
+import {
+  answersCount,
+  answerValueWord,
+  batchActionLabel,
+  dayTime,
+  eventOriginLabel,
+  eventPrompt,
+  groupByBatch,
+  historyCut,
+  historyTitle,
+  NO_HISTORY,
+} from "./answersStory";
+import { HISTORY_SORT } from "./historySort";
 
 /*
  * "Mudanças nas suas respostas · N" (designer.md D2.10; design-engineer.md §
- * 6.4): aberto, da mais nova para a mais velha, agrupado por lote. Cada lote
- * diz quando, de onde e quantas, com o Desfazer (ou o Refazer de um lote de
- * desfeito) encostado à direita; cada mudança, "Pergunta": antes → depois.
+ * 6.4): aberto, agrupado por lote, da mais nova para a mais velha ou ao
+ * contrário ("Ordenar por data", ordenado no servidor antes do teto de 200).
+ * Cada lote diz quando, de onde e quantas, com o Desfazer (ou o Refazer de um
+ * lote de desfeito) encostado à direita; cada mudança, "Pergunta": antes →
+ * depois. O subtítulo diz o recorte que a ordem escolheu.
  */
 
 type HistoryProps = {
-  events: readonly AnswerEvent[];
-  total: number;
+  /** O ativo do histórico (a rota `…/answers/events`). */
+  target: AnswersTarget;
+  /** O histórico que veio com o questionário (do mais novo): é a lista no sentido padrão. */
+  initial: AnswerEvents;
   /** Desfaz um lote inteiro (várias mudanças de uma vez). */
   onUndoBatch: (batchId: string) => void;
   /** Desfaz uma mudança só (o servidor recusa se ela já mudou de novo). */
@@ -46,7 +68,7 @@ function Batch({ events, onUndoBatch, onUndoEvent, busy, seen, flash }: Readonly
     else onUndoBatch(first.batch_id);
   };
   return (
-    <li className={cx("answer-history__batch", allUndone && "is-undone", flash && "is-flash")}>
+    <li data-key={first.batch_id} className={cx("answer-history__batch", allUndone && "is-undone", flash && "is-flash")}>
       <p className="answer-history__head">
         <span className="answer-history__when">{dayTime(first.at)}</span>
         <span className="auto-answer__tag">
@@ -70,17 +92,47 @@ function Batch({ events, onUndoBatch, onUndoEvent, busy, seen, flash }: Readonly
   );
 }
 
-export function AnswerHistory({ events, total, onUndoBatch, onUndoEvent, busy, flashBatch = null, seen }: Readonly<HistoryProps>) {
+/** O que o `useServerSort` lê quando a lista é a do questionário: já está na tela. */
+const ARRIVED = { isSuccess: true, isError: false, isPlaceholderData: false } as const;
+
+export function AnswerHistory({ target, initial, onUndoBatch, onUndoEvent, busy, flashBatch = null, seen }: Readonly<HistoryProps>) {
   const titleId = useId();
+  const requested = useSort(HISTORY_SORT, { count: 0, server: true });
+  const direction = effectiveOrder(HISTORY_SORT, requested.state)?.dir ?? "desc";
+  // No sentido padrão a lista é a que veio com o questionário (já chegou); no outro, a da rota própria.
+  const fromQuestionnaire = direction === "desc";
+  const fetched = useAnswerEvents(target, direction, !fromQuestionnaire);
+  useServerSort(requested, fromQuestionnaire ? ARRIVED : fetched);
+  const current = fromQuestionnaire ? initial : fetched.data;
+  // A ordem que falha não tira a lista: fica a última que esteve na tela.
+  const [last, setLast] = useState(current);
+  if (current && current !== last) setLast(current);
+  const data = current ?? (requested.pending ? last : undefined);
+  const total = data?.events_total ?? initial.events_total;
+  const sort = withCount(requested, total);
+  const shownDir = effectiveOrder(HISTORY_SORT, requested.displayed)?.dir ?? "desc";
+  const cut = data ? historyCut(shownDir, data.events.length, data.events_total) : null;
+  const groups = data ? groupByBatch(data.events) : [];
+  const list = useRef<HTMLOListElement>(null);
+  useReorderGlide(list, sort.enabled ? HISTORY_SORT.id : "", `${orderKey(requested.displayed)}#${groups.map((g) => g.batchId).join(",")}`);
+  // O outro sentido a caminho: a lista de agora fica, um tom abaixo.
+  const refreshing = requested.pending;
   return (
     <section className="answer-history" aria-labelledby={titleId}>
       <h3 id={titleId} className="answer-history__title">
         {historyTitle(total)}
       </h3>
-      {events.length === 0 && <p className="answer-history__empty">{NO_HISTORY}</p>}
-      {events.length > 0 && (
-        <ol className="answer-history__batches">
-          {groupByBatch(events).map((group) => (
+      {cut && <p className="answer-history__cut">{cut}</p>}
+      <SortBar sort={sort} />
+      {fetched.isError && !requested.pending && !data && (
+        <p className="form-error" role="alert">
+          Não consegui ler o histórico agora. {errorMessage(fetched.error)}
+        </p>
+      )}
+      {data?.events.length === 0 && <p className="answer-history__empty">{NO_HISTORY}</p>}
+      {groups.length > 0 && (
+        <ol ref={list} className="answer-history__batches sort-list" aria-busy={refreshing || undefined}>
+          {groups.map((group) => (
             <Batch
               key={group.batchId}
               events={group.events}
@@ -93,7 +145,6 @@ export function AnswerHistory({ events, total, onUndoBatch, onUndoEvent, busy, f
           ))}
         </ol>
       )}
-      {total > events.length && <p className="answer-history__more">As {events.length} mudanças mais novas, de {total}.</p>}
     </section>
   );
 }

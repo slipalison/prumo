@@ -246,6 +246,255 @@ async fn income_contract() {
     income_goal_crud_and_progress(&env, &dir).await;
     plan_shows_the_income_it_adds(&env, &dir).await;
     store_keeps_one_event_per_external_ref(&env).await;
+    the_list_sorts_before_the_limit(&env, &dir).await;
+    the_default_order_of_each_list_is_the_whole_list_sorted(&env, &dir).await;
+}
+
+/// Os ids de uma lista de proventos, na ordem da resposta.
+fn ids_of(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap_or_else(|| panic!("nao e lista: {list}"))
+        .iter()
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn symbols_of(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["symbol"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Um provento manual de 10 cotas, pago daqui a `days` dias (negativo: já
+/// pago).
+fn manual_income(days: i64, symbol: &str, kind: IncomeKind, per_unit: Decimal) -> NewIncomeEvent {
+    let pay_date = today().saturating_add(Duration::days(days));
+    NewIncomeEvent {
+        asset_id: None,
+        symbol: Some(symbol.into()),
+        display_name: format!("Pagador {symbol}"),
+        kind,
+        ex_date: None,
+        pay_date,
+        amount_per_unit: per_unit,
+        quantity: dec!(10),
+        amounts: prumo::domain::income::amounts(
+            prumo::domain::income::Origin::Brazil,
+            kind,
+            pay_date,
+            per_unit,
+            dec!(10),
+            None,
+        )
+        .unwrap(),
+        source: IncomeSource::Manual,
+        external_ref: None,
+    }
+}
+
+/// `GET /income` com `sort` e `direction` (docs/api.md, "Ordenar no
+/// servidor"): a ordem vale sobre o conjunto inteiro do filtro e o `limit`
+/// corta depois; o empate fica na ordem de sem `sort`; o que a rota não
+/// conhece é 422.
+async fn the_list_sorts_before_the_limit(env: &Env, dir: &tempfile_dir::Dir) {
+    let email = "renda-ordem@prumo.test";
+    let me = person(env, email, dir);
+    let user = env.store.ensure_user(email).await.unwrap();
+    let insert = manual_income;
+    // 30 rendimentos recebidos nos últimos 30 dias, com valores repetidos
+    // (o empate), um muito antigo maior que todos, e dois a receber.
+    let mut news = vec![insert(-400, "AAAA11", IncomeKind::ReitIncome, dec!(99.9))];
+    for i in 0..30 {
+        news.push(insert(
+            -(i + 1),
+            "FUND11",
+            IncomeKind::ReitIncome,
+            Decimal::from(10 + i % 5) / dec!(10),
+        ));
+    }
+    news.push(insert(5, "BBBB3", IncomeKind::Dividend, dec!(0.7)));
+    news.push(insert(40, "CCCC3", IncomeKind::Dividend, dec!(0.8)));
+    for new in &news {
+        env.store
+            .insert_income_event(user, PortfolioId(user), new)
+            .await
+            .unwrap();
+    }
+    let list = |query: &'static str| {
+        let router = me.router.clone();
+        async move {
+            let reply = get(&router, &format!("/api/v1/income?{query}")).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply
+        }
+    };
+    let all = list("limit=1000").await.body;
+    assert_eq!(all.as_array().unwrap().len(), 33);
+    let net = |e: &Value| money(&e["net"]);
+    // A ordem esperada: a de sem `sort`, reordenada de forma estável.
+    let expected = |cmp: &dyn Fn(&Value, &Value) -> std::cmp::Ordering, take: usize| {
+        let mut rows: Vec<Value> = all.as_array().unwrap().clone();
+        rows.sort_by(|a, b| cmp(a, b));
+        ids_of(&Value::Array(rows.into_iter().take(take).collect()))
+    };
+
+    // Sem `sort`, como sempre: os 30 mais recentes, e o antigo maior fica de
+    // fora. É o mesmo texto de `sort=pay_date&direction=desc`.
+    let plain = list("limit=30").await;
+    assert!(!symbols_of(&plain.body).contains(&"AAAA11".to_owned()));
+    assert_eq!(
+        plain.text,
+        list("limit=30&sort=pay_date&direction=desc").await.text
+    );
+
+    // Por valor, do maior: os 30 maiores de todos (o antigo vem primeiro).
+    let top = list("limit=30&sort=value").await.body;
+    assert_eq!(top[0]["symbol"], "AAAA11", "{top}");
+    assert_eq!(ids_of(&top), expected(&|a, b| net(b).cmp(&net(a)), 30));
+    // Do menor: com o corte depois da ordem, o maior não entra.
+    let bottom = list("limit=30&sort=value&direction=asc").await.body;
+    assert!(!symbols_of(&bottom).contains(&"AAAA11".to_owned()));
+    assert_eq!(ids_of(&bottom), expected(&|a, b| net(a).cmp(&net(b)), 30));
+
+    // A data é passada na lista inteira e futura no "A receber".
+    let upcoming = list("status=upcoming&limit=20&sort=pay_date").await.body;
+    assert_eq!(symbols_of(&upcoming), ["BBBB3", "CCCC3"]);
+    let far_first = list("status=upcoming&limit=20&sort=pay_date&direction=desc").await;
+    assert_eq!(symbols_of(&far_first.body), ["CCCC3", "BBBB3"]);
+    assert_eq!(
+        symbols_of(&list("limit=1&sort=pay_date").await.body),
+        ["CCCC3"]
+    );
+    let nearest = list("status=upcoming&limit=1&sort=pay_date").await.body;
+    assert_eq!(symbols_of(&nearest), ["BBBB3"]);
+
+    // Tipo na ordem fixa (Dividendo antes de Rendimento) e situação (a
+    // receber antes), com o empate na ordem de sem `sort`.
+    let default_ids = ids_of(&all);
+    let kinds = list("limit=1000&sort=kind").await.body;
+    assert_eq!(symbols_of(&kinds)[..3], ["CCCC3", "BBBB3", "FUND11"]);
+    assert_eq!(ids_of(&kinds)[2..], default_ids[2..]);
+    let kinds_desc = list("limit=1000&sort=kind&direction=desc").await.body;
+    assert_eq!(symbols_of(&kinds_desc)[31..], ["CCCC3", "BBBB3"]);
+    let status = list("limit=1000&sort=status").await.body;
+    assert_eq!(ids_of(&status), default_ids);
+    let status_desc = list("limit=1000&sort=status&direction=desc").await.body;
+    assert_eq!(symbols_of(&status_desc)[31..], ["CCCC3", "BBBB3"]);
+    assert_eq!(ids_of(&status_desc)[..31], default_ids[2..]);
+    // Pelo ativo, de A a Z; de Z a A, o empate de FUND11 na ordem de hoje.
+    let names = list("limit=3&sort=name").await.body;
+    assert_eq!(symbols_of(&names), ["AAAA11", "BBBB3", "CCCC3"]);
+    let names_desc = list("limit=30&sort=name&direction=desc").await.body;
+    assert_eq!(ids_of(&names_desc), default_ids[2..32]);
+
+    // O que a rota não conhece: 422, sem ignorar calado.
+    for (query, detail) in [
+        ("sort=preco", "Valor desconhecido em sort: preco."),
+        (
+            "sort=value&direction=up",
+            "Valor desconhecido em direction: up.",
+        ),
+        ("direction=asc", "direction vai junto com sort."),
+    ] {
+        let reply = get(&me.router, &format!("/api/v1/income?{query}")).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(reply.body["code"], "validation_failed");
+        assert_eq!(reply.body["detail"], detail, "{query}");
+    }
+    let order = get(&me.router, "/api/v1/income?order=value").await;
+    assert_eq!(order.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A ordem padrão de cada lista da Renda, que a tela sempre pede por nome
+/// ("Proventos lançados": data, do mais novo; "Próximos pagamentos": data, do
+/// mais próximo), sai com o `limit` no banco. A resposta é byte a byte a de
+/// ordenar o filtro inteiro e cortar depois, inclusive no empate de data (a
+/// ordem de criação). A referência é uma chave em que todos empatam
+/// (`status` dentro de um só `status`): ela lê o filtro inteiro e o deixa na
+/// ordem do empate.
+async fn the_default_order_of_each_list_is_the_whole_list_sorted(
+    env: &Env,
+    dir: &tempfile_dir::Dir,
+) {
+    let email = "renda-ordem-padrao@prumo.test";
+    let me = person(env, email, dir);
+    let user = env.store.ensure_user(email).await.unwrap();
+    // Dois recebidos e dois a receber no mesmo dia (criados nesta ordem), e
+    // um de cada lado num dia só dele.
+    for (days, symbol) in [
+        (-2, "QQRA3"),
+        (-2, "QQRB3"),
+        (-1, "QQRC3"),
+        (5, "QQFA3"),
+        (5, "QQFB3"),
+        (40, "QQFC3"),
+    ] {
+        env.store
+            .insert_income_event(
+                user,
+                PortfolioId(user),
+                &manual_income(days, symbol, IncomeKind::Dividend, dec!(0.5)),
+            )
+            .await
+            .unwrap();
+    }
+    let list = |query: String| {
+        let router = me.router.clone();
+        async move {
+            let reply = get(&router, &format!("/api/v1/income?{query}")).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply
+        }
+    };
+
+    // "Próximos pagamentos": do mais próximo, no empate o criado antes.
+    let upcoming = list("status=upcoming&limit=20&sort=pay_date".into()).await;
+    assert_eq!(symbols_of(&upcoming.body), ["QQFA3", "QQFB3", "QQFC3"]);
+    for limit in [1, 2, 3, 20] {
+        let sorted = list(format!("status=upcoming&limit={limit}&sort=pay_date")).await;
+        assert_eq!(
+            sorted.text,
+            list(format!(
+                "status=upcoming&limit={limit}&sort=pay_date&direction=asc"
+            ))
+            .await
+            .text,
+            "{limit}"
+        );
+        assert_eq!(
+            sorted.text,
+            list(format!("status=upcoming&limit={limit}&sort=status"))
+                .await
+                .text,
+            "{limit}"
+        );
+    }
+
+    // "Proventos lançados": do mais novo, no empate o criado depois.
+    let received = list("status=received&limit=30&sort=pay_date".into()).await;
+    assert_eq!(symbols_of(&received.body), ["QQRC3", "QQRB3", "QQRA3"]);
+    for limit in [1, 2, 3, 30] {
+        let plain = list(format!("status=received&limit={limit}")).await;
+        for query in [
+            format!("status=received&limit={limit}&sort=pay_date"),
+            format!("status=received&limit={limit}&sort=pay_date&direction=desc"),
+            format!("status=received&limit={limit}&sort=status"),
+        ] {
+            assert_eq!(list(query.clone()).await.text, plain.text, "{query}");
+        }
+    }
+    // A lista inteira, sem filtro: o mesmo texto de sem `sort`.
+    for limit in [1, 4, 30] {
+        assert_eq!(
+            list(format!("limit={limit}&sort=pay_date&direction=desc"))
+                .await
+                .text,
+            list(format!("limit={limit}")).await.text,
+            "{limit}"
+        );
+    }
 }
 
 async fn manual_events_are_calculated_filtered_and_owned(env: &Env, dir: &tempfile_dir::Dir) {

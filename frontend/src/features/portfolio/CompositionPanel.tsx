@@ -13,7 +13,9 @@ import { staggerIndex } from "../../lib/motion";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useWidth } from "../../lib/useElementSize";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
+import { COMPOSITION_SORT, sortTree } from "./compositionSort";
 import { compositionTitle } from "./portfolioStory";
 import { Sankey } from "./Sankey";
 import { useNarrow } from "./useNarrow";
@@ -99,12 +101,24 @@ const MIN_DIAGRAM_WIDTH = 600;
 /** As colunas da tabela da composição, com os valores pelos formatadores que respeitam o olho fechado. */
 function compositionColumns(money: Money, headings: string[]): Array<DataColumn<CompositionNode>> {
   return [
-    { key: "label", label: "Item", rowHeader: true, cell: (n) => <span className={cx("composition-item", `composition-item--${n.column}`)}>{n.label}</span> },
+    { key: "label", label: "Item", rowHeader: true, sortBy: "label", cell: (n) => <span className={cx("composition-item", `composition-item--${n.column}`)}>{n.label}</span> },
     { key: "level", label: "Nível", cell: (n) => headings[n.column] ?? "" },
     { key: "class", label: "Classe", wideOnly: true, cell: (n) => (n.assetClass ? CLASS_META[n.assetClass].label : "") },
-    { key: "value", label: "Valor", align: "end", cell: (n) => money.brl(n.value) },
-    { key: "percent", label: "Da carteira", align: "end", cell: (n) => formatPercent(n.percent) },
+    { key: "value", label: "Valor", align: "end", sortBy: "value", cell: (n) => money.brl(n.value) },
+    { key: "percent", label: "Da carteira", align: "end", sortBy: "percent", cell: (n) => formatPercent(n.percent) },
   ];
+}
+
+/**
+ * A tabela da composição: a árvore classe › setor › ativo, com a ordem entre
+ * irmãos (o recuo fica) e "Outros" e "Sem …" no fim de cada nível. Só monta na
+ * visão "Tabela", e o "Ordenar por" vem com ela.
+ */
+function CompositionTable({ rows, columns }: Readonly<{ rows: CompositionNode[]; columns: Array<DataColumn<CompositionNode>> }>) {
+  const sort = useSort(COMPOSITION_SORT, { count: rows.length });
+  // O preço ao vivo muda o valor de um ativo sem mover a linha (§ 2.10); a ordem vale entre irmãos.
+  const ordered = useStableOrder(rows, (node) => node.id, COMPOSITION_SORT, sort.state, { arrange: sortTree });
+  return <DataTable caption="Composição da carteira: valor e fatia de cada item" columns={columns} rows={ordered} rowKey={(n) => n.id} sorting={sort} />;
 }
 
 /**
@@ -169,7 +183,7 @@ export function CompositionPanel({ assets }: Readonly<{ assets: Asset[] }>) {
             )}
             {view === "bars" && <StackedBars nodes={full.nodes} headings={full.headings} />}
             {view === "table" && (
-              <DataTable caption="Composição da carteira: valor e fatia de cada item" columns={columns} rows={rows} rowKey={(n) => n.id} />
+              <CompositionTable rows={rows} columns={columns} />
             )}
           </ViewSwap>
         )}

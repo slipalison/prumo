@@ -4,6 +4,8 @@ import { offending } from "../../test/bannedWords";
 import {
   ACCESS_SCOPE_OFF,
   ACCESS_SCOPE_ON,
+  ACTIVITY_CAP,
+  activityCut,
   activityTitle,
   assistantsSummary,
   CAN_CHANGE,
@@ -21,6 +23,7 @@ import {
   retentionText,
   serverOffSteps,
   toolText,
+  unfilteredRows,
   viewOption,
 } from "./assistantsStory";
 import { CLIENT_GUIDES, fillUrl } from "./clientGuides";
@@ -45,7 +48,7 @@ describe("o resumo do topo", () => {
     expect(assistantsSummary(settings({ server: { enabled: false, url: null, missing: ["X"] } }), null)).toBe("O acesso por assistentes está desligado neste servidor.");
     expect(assistantsSummary(settings({ access: { enabled: false, since: null } }), null)).toBe("Nenhum assistente pode entrar agora: o acesso está desligado.");
     expect(assistantsSummary(settings(), null)).toBe("O acesso está ligado; nenhum assistente entrou ainda.");
-    expect(assistantsSummary(settings({ clients: [client("oauth:a", "Claude")] }), { answers: 0, assets: 0, accesses: 2, changes: 0 })).toBe(
+    expect(assistantsSummary(settings({ clients: [client("oauth:a", "Claude")] }), { answers: 0, assets: 0, accesses: 2, changes: 0, batches: 0 })).toBe(
       "1 assistente já entrou (Claude); nenhuma resposta nem mudança via MCP nos últimos 7 dias.",
     );
     expect(
@@ -54,13 +57,14 @@ describe("o resumo do topo", () => {
         assets: 3,
         accesses: 30,
         changes: 0,
+        batches: 0,
       }),
     ).toBe("3 assistentes já entraram (Claude, ChatGPT e assistente via MCP); 14 respostas via MCP nos últimos 7 dias.");
   });
 
   it("conta respostas e mudanças dos últimos 7 dias, só as partes que existem, no singular e no plural", () => {
     const two = settings({ clients: [client("oauth:a", "Claude"), client("oauth:b", "ChatGPT")] });
-    const week = (answers: number, changes: number) => ({ answers, assets: 1, accesses: 9, changes });
+    const week = (answers: number, changes: number) => ({ answers, assets: 1, accesses: 9, changes, batches: 0 });
     const head = "2 assistentes já entraram (Claude e ChatGPT); ";
     expect(assistantsSummary(two, week(0, 0))).toBe(`${head}nenhuma resposta nem mudança via MCP nos últimos 7 dias.`);
     expect(assistantsSummary(two, week(5, 0))).toBe(`${head}5 respostas via MCP nos últimos 7 dias.`);
@@ -91,17 +95,17 @@ describe("o resumo do topo", () => {
 });
 
 describe("a atividade", () => {
-  const count = { answers: 14, assets: 3, accesses: 52, changes: 11 };
+  const count = { answers: 14, assets: 3, accesses: 52, changes: 11, batches: 0 };
 
   it("o título conclui pela visão escolhida, e o vazio diz o período", () => {
     expect(activityTitle(count, "7d", "answers")).toBe("14 respostas via MCP nos últimos 7 dias, em 3 ativos");
     expect(activityTitle(count, "30d", "access")).toBe("52 acessos de assistentes nos últimos 30 dias");
-    expect(activityTitle({ answers: 0, assets: 0, accesses: 0, changes: 0 }, "all", "answers")).toBe("Nenhuma resposta via MCP desde o começo");
-    expect(activityTitle({ answers: 1, assets: 1, accesses: 1, changes: 1 }, "7d", "access")).toBe("1 acesso de assistentes nos últimos 7 dias");
+    expect(activityTitle({ answers: 0, assets: 0, accesses: 0, changes: 0, batches: 0 }, "all", "answers")).toBe("Nenhuma resposta via MCP desde o começo");
+    expect(activityTitle({ answers: 1, assets: 1, accesses: 1, changes: 1, batches: 0 }, "7d", "access")).toBe("1 acesso de assistentes nos últimos 7 dias");
   });
 
   it("a visão Mudanças: título por período, no singular e no plural", () => {
-    const none = { answers: 3, assets: 1, accesses: 5, changes: 0 };
+    const none = { answers: 3, assets: 1, accesses: 5, changes: 0, batches: 0 };
     expect(activityTitle(none, "7d", "changes")).toBe("Nenhuma mudança via MCP nos últimos 7 dias");
     expect(activityTitle(none, "30d", "changes")).toBe("Nenhuma mudança via MCP nos últimos 30 dias");
     expect(activityTitle(none, "all", "changes")).toBe("Nenhuma mudança via MCP desde o começo");
@@ -237,5 +241,59 @@ describe("como conectar", () => {
       }
     }
     expect(fillUrl("url = {url}", null)).toBe("url = <endereço do servidor>");
+  });
+});
+
+describe("o recorte de cada visão da atividade, pela ordem", () => {
+  it("no teto, diz quais entraram; abaixo, quantas e em que ordem", () => {
+    expect(activityCut("answers", { by: "at", dir: "desc" }, 100)).toBe("Os 100 lotes mais recentes do período");
+    expect(activityCut("answers", { by: "at", dir: "asc" }, 100)).toBe("Os 100 lotes mais antigos do período");
+    expect(activityCut("answers", { by: "at", dir: "desc" }, 12)).toBe("12 lotes, do mais novo para o mais velho");
+    expect(activityCut("answers", { by: "at", dir: "asc" }, 12)).toBe("12 lotes, do mais velho para o mais novo");
+    expect(activityCut("answers", { by: "count", dir: "desc" }, 100)).toBe("Os 100 maiores lotes do período");
+    expect(activityCut("answers", { by: "count", dir: "asc" }, 100)).toBe("Os 100 menores lotes do período");
+    expect(activityCut("answers", { by: "count", dir: "desc" }, 3)).toBe("3 lotes, do maior para o menor");
+    expect(activityCut("answers", { by: "client", dir: "asc" }, 100)).toBe("Os 100 primeiros pelo assistente, de A a Z");
+    expect(activityCut("answers", { by: "symbol", dir: "desc" }, 4)).toBe("4 lotes, pelo ativo, de Z a A");
+  });
+
+  it("mudanças no feminino, com o tipo de mudança", () => {
+    expect(activityCut("changes", { by: "at", dir: "desc" }, 100)).toBe("As 100 mudanças mais recentes do período");
+    expect(activityCut("changes", { by: "at", dir: "asc" }, 100)).toBe("As 100 mudanças mais antigas do período");
+    expect(activityCut("changes", { by: "at", dir: "desc" }, 7)).toBe("7 mudanças, da mais nova para a mais velha");
+    expect(activityCut("changes", { by: "action", dir: "asc" }, 100)).toBe("As 100 primeiras pelo tipo de mudança");
+    expect(activityCut("changes", { by: "action", dir: "desc" }, 7)).toBe("7 mudanças, pelo tipo de mudança, ao contrário");
+    expect(activityCut("changes", { by: "client", dir: "asc" }, 100)).toBe("As 100 primeiras pelo assistente, de A a Z");
+  });
+
+  it("acessos com teto de 200, e as recusas e falhas antes ou por último", () => {
+    expect(ACTIVITY_CAP).toEqual({ answers: 100, changes: 100, access: 200 });
+    expect(activityCut("access", { by: "at", dir: "desc" }, 200)).toBe("Os 200 acessos mais recentes do período");
+    expect(activityCut("access", { by: "outcome", dir: "asc" }, 200)).toBe("Os 200 primeiros, recusas e falhas antes");
+    expect(activityCut("access", { by: "outcome", dir: "desc" }, 200)).toBe("Os 200 primeiros, recusas e falhas por último");
+    expect(activityCut("access", { by: "outcome", dir: "asc" }, 9)).toBe("9 acessos, recusas e falhas primeiro");
+    expect(activityCut("access", { by: "symbol", dir: "asc" }, 9)).toBe("9 acessos, pelo ativo, de A a Z");
+  });
+
+  it("com menos de duas linhas não há ordem a dizer, e nada recomenda", () => {
+    expect(activityCut("access", { by: "at", dir: "desc" }, 1)).toBeNull();
+    expect(activityCut("access", { by: "at", dir: "desc" }, 0)).toBeNull();
+    const all = (["answers", "changes", "access"] as const).flatMap((view) =>
+      ["at", "client", "symbol", "count", "action", "outcome"].flatMap((by) =>
+        (["asc", "desc"] as const).flatMap((dir) => [activityCut(view, { by, dir }, 5), activityCut(view, { by, dir }, 200)]),
+      ),
+    );
+    expect(offending(all.filter((text): text is string => text !== null))).toEqual([]);
+  });
+});
+
+describe("quantas linhas a visão tem sem o filtro do período (o Ordenar por conta essa)", () => {
+  const all = { answers: 5, assets: 1, accesses: 2, changes: 3, batches: 4 };
+
+  it("cada visão conta as próprias linhas em todo o período, sem o teto da lista", () => {
+    expect(unfilteredRows(all, "access")).toBe(2);
+    expect(unfilteredRows(all, "changes")).toBe(3);
+    // Respostas: a lista é de lotes; cinco respostas em quatro lotes são quatro linhas.
+    expect(unfilteredRows(all, "answers")).toBe(4);
   });
 });

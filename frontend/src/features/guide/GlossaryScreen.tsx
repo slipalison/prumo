@@ -3,11 +3,16 @@ import { HowToRead, HowToReadToggle } from "../../components/HowToRead";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { IconSearch } from "../../components/icons";
 import { Reveal } from "../../components/Reveal";
+import { SortBar } from "../../components/SortBar";
 import { Term } from "../../components/Term";
 import { plural } from "../../lib/format";
-import { GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
+import { GLOSSARY, GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
 import { hashQuery, useHash } from "../../lib/route";
+import { orderKey, sortRows } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { groupAnchor, useGroupJump } from "./groupJump";
+import { glossarySortSpec } from "./guideSort";
 import { GuideIndex } from "./GuideIndex";
 import { Highlight } from "./highlight";
 import "./guide.css";
@@ -15,9 +20,20 @@ import "./guide.css";
 /** A âncora de um termo na página. */
 const anchorOf = (id: string) => `termo-${id}`;
 
-function Entry({ entry, focused, query = "" }: Readonly<{ entry: GlossaryEntry; focused: boolean; query?: string }>) {
+/** O nome do assunto de um termo, para a lista corrida (sem os títulos dos grupos). */
+const subjectOf = (entry: GlossaryEntry) => GLOSSARY_GROUPS.find((group) => group.id === entry.group)?.label ?? "";
+
+type EntryProps = {
+  entry: GlossaryEntry;
+  focused: boolean;
+  query?: string;
+  /** Na lista corrida (a busca, ou pelo termo), o assunto que o título do grupo dizia. */
+  showSubject?: boolean;
+};
+
+function Entry({ entry, focused, query = "", showSubject = false }: Readonly<EntryProps>) {
   return (
-    <div id={anchorOf(entry.id)} className="glossary-entry" data-focused={focused ? "" : undefined} tabIndex={-1}>
+    <div id={anchorOf(entry.id)} className="glossary-entry" data-key={entry.id} data-focused={focused ? "" : undefined} tabIndex={-1}>
       <dt className="glossary-entry__term">
         <Highlight text={entry.term} query={query} />
         {entry.name && (
@@ -27,6 +43,7 @@ function Entry({ entry, focused, query = "" }: Readonly<{ entry: GlossaryEntry; 
           </span>
         )}
       </dt>
+      {showSubject && <dd className="glossary-entry__subject">{subjectOf(entry)}</dd>}
       <dd className="glossary-entry__text">
         <Highlight text={entry.what} query={query} />
       </dd>
@@ -35,6 +52,27 @@ function Entry({ entry, focused, query = "" }: Readonly<{ entry: GlossaryEntry; 
         <Highlight text={entry.how} query={query} />
       </dd>
     </div>
+  );
+}
+
+type EntryRowsProps = {
+  entries: readonly GlossaryEntry[];
+  wanted: string | null;
+  query?: string;
+  /** A ordem da lista na tela, para o deslize ao reordenar. */
+  order: string;
+};
+
+/** Os termos numa lista corrida (a busca, ou todos pelo termo): cada um diz o assunto. */
+function EntryRows({ entries, wanted, query = "", order }: Readonly<EntryRowsProps>) {
+  const list = useRef<HTMLDListElement>(null);
+  useReorderGlide(list, "tudo.glossario", `${order}#${entries.map((entry) => entry.id).join(",")}`);
+  return (
+    <dl ref={list} className="glossary-list">
+      {entries.map((entry) => (
+        <Entry key={entry.id} entry={entry} focused={entry.id === wanted} query={query} showSubject />
+      ))}
+    </dl>
   );
 }
 
@@ -80,6 +118,11 @@ export function GlossaryScreen() {
   const list = useRef<HTMLDivElement>(null);
   const found = searchGlossary(query);
   const searching = query.trim() !== "";
+  // Com busca, o padrão é a ordem da busca; pelo termo, de A a Z, os assuntos se desfazem numa lista só.
+  const spec = glossarySortSpec(searching);
+  // Conta o glossário inteiro, não o que a busca achou: o controle não pisca enquanto a pessoa digita.
+  const sort = useSort(spec, { count: GLOSSARY.length });
+  const flat = searching || sort.state !== null;
   useGroupJump();
 
   // O termo pedido no endereço vem à vista e recebe o foco (o leitor de tela lê a definição).
@@ -96,39 +139,36 @@ export function GlossaryScreen() {
         title="Glossário"
         summary="Toda sigla e todo termo que aparece nas telas: o que é e como ler. Nenhum deles diz o que fazer com o dinheiro."
       />
-      <div className="feature-search">
-        <label className="sr-only" htmlFor={fieldId}>
-          Buscar termo
-        </label>
-        <IconSearch className="feature-search__icon" width={18} height={18} />
-        <input
-          id={fieldId}
-          type="search"
-          className="feature-search__input"
-          placeholder="Buscar termo: DY, a.a., correlação…"
-          autoComplete="off"
-          value={query}
-          aria-describedby={countId}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+      <div className="feature-tools">
+        <div className="feature-search">
+          <label className="sr-only" htmlFor={fieldId}>
+            Buscar termo
+          </label>
+          <IconSearch className="feature-search__icon" width={18} height={18} />
+          <input
+            id={fieldId}
+            type="search"
+            className="feature-search__input"
+            placeholder="Buscar termo: DY, a.a., correlação…"
+            autoComplete="off"
+            value={query}
+            aria-describedby={countId}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        <SortBar sort={sort} className="feature-tools__sort" />
       </div>
       <output id={countId} className="sr-only">
         {searching ? `${found.length} ${plural(found.length, ["termo", "termos"])}.` : ""}
       </output>
-      {!searching && <GuideIndex label="Grupos do glossário" path="tudo/glossario" groups={[...GLOSSARY_GROUPS, HOW_GROUP]} />}
+      {!flat && <GuideIndex label="Grupos do glossário" path="tudo/glossario" groups={[...GLOSSARY_GROUPS, HOW_GROUP]} />}
 
       <div ref={list} className="glossary">
         {searching && found.length === 0 && (
           <p className="feature-results__empty">Nenhum termo com “{query.trim()}”. Se a palavra aparece numa tela e falta aqui, é um defeito do glossário.</p>
         )}
-        {searching && found.length > 0 && (
-          <dl className="glossary-list">
-            {found.map((entry) => (
-              <Entry key={entry.id} entry={entry} focused={false} query={query} />
-            ))}
-          </dl>
-        )}
-        {!searching &&
+        {flat && found.length > 0 && <EntryRows entries={sortRows(found, spec, sort.state)} wanted={searching ? null : wanted} query={query} order={orderKey(sort.state)} />}
+        {!flat &&
           GLOSSARY_GROUPS.map((group, position) => (
             <Reveal as="section" key={group.id} index={position} className="glossary-group" aria-labelledby={groupAnchor(group.id)}>
               <h2 id={groupAnchor(group.id)} className="glossary-group__title" tabIndex={-1}>

@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useDayReferences } from "../../api/panel";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { ClassBar } from "../../components/ClassBar";
@@ -10,6 +11,8 @@ import { Grid, Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { PriceFlash } from "../../components/PriceFlash";
 import { ScoreBadge } from "../../components/ScoreBadge";
+import { SortBar } from "../../components/SortBar";
+import { SortHeader } from "../../components/SortHeader";
 import { Term } from "../../components/Term";
 import { acceptsB3Listing, CLASS_META, classColor, isUsTreasury, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
@@ -17,10 +20,14 @@ import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
 import { listItem } from "../../lib/motion";
+import { dayMovers } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
 import { hashQuery } from "../../lib/route";
 import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder, type SortControl } from "../../lib/useSort";
 import "../ledger/ledger.css";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { AutoChangesNotice } from "../autoAnswers/AutoChangesNotice";
@@ -29,9 +36,11 @@ import { countingAutomatics } from "../autoAnswers/autoAnswersStory";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { HoldingsSheet } from "../portfolios/HoldingsSheet";
 import { AddAssetSheet } from "./AddAssetSheet";
+import { assetSortSpec, dayReadings, type DayReading } from "./assetSort";
 import { ASSET_TAB_LABEL, parseAssetTab, type AssetTab } from "./assetTabs";
 import { ClassGoalPanel } from "./ClassGoalPanel";
 import { ContributionHistory } from "./ContributionHistory";
+import { DayChange } from "./DayChange";
 import { EditAssetSheet } from "./EditAssetSheet";
 import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./portfolioStory";
 import { PortfolioStrip } from "./PortfolioStrip";
@@ -94,6 +103,14 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const [wantedTab, setWantedTab] = useState<AssetTab | null>(() => parseAssetTab(address.get("aba")));
   const [holdingsOf, setHoldingsOf] = useState<Asset | null>(null);
   const [justCreated, setJustCreated] = useState<Asset | null>(null);
+
+  // O dia de cada ativo, calculado uma vez: o mesmo número em "Altas e baixas de hoje" e na coluna "No dia".
+  const references = useDayReferences();
+  const movers = useMemo(() => dayMovers(portfolio.assets, references.data?.assets ?? []), [portfolio.assets, references.data]);
+  const days = useMemo(() => (references.isSuccess ? dayReadings(portfolio.assets, movers) : undefined), [references.isSuccess, portfolio.assets, movers]);
+  const dayState = dayStateOf(references);
+  // Uma ordem para todas as classes: o "Ordenar por" fica acima da primeira, e o cabeçalho de qualquer uma muda a mesma.
+  const sort = useSort(assetSortSpec({ assets: portfolio.assets, withIdeal: !all, days }), { count: portfolio.assets.length });
 
   const editing =
     portfolio.assets.find((a) => a.id === editingId) ?? (justCreated?.id === editingId ? justCreated : null);
@@ -160,12 +177,16 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         </div>
 
         <div className="portfolio__classes">
+          <SortBar sort={sort} className="portfolio__sort" />
           {shown.map((summary, index) => (
             <ClassSection
               key={summary.asset_class}
               index={index}
               summary={summary}
               assets={portfolio.assets.filter((a) => a.asset_class === summary.asset_class)}
+              sort={sort}
+              days={days}
+              dayState={dayState}
               onEdit={(asset) => (all ? setHoldingsOf(asset) : openAsset(asset))}
               onAdd={all ? undefined : () => openAdd(summary.asset_class)}
             />
@@ -193,7 +214,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 
         <div className="portfolio__aside">
           {/* O dia (altas e baixas) muda de um pregão para o outro; o histórico de aportes, aberto, vem depois. */}
-          <TodayPanel assets={portfolio.assets} />
+          <TodayPanel movers={movers} ready={references.isSuccess} />
           <ContributionHistory />
         </div>
       </Grid>
@@ -228,19 +249,40 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   );
 }
 
+/** As referências do dia: carregando (célula vazia, com a largura guardada), com erro ("—" em todas) ou prontas. */
+type DayState = "loading" | "error" | "ready";
+
+/** O estado das referências do dia, pela consulta delas. */
+function dayStateOf(query: { isPending: boolean; isError: boolean }): DayState {
+  if (query.isPending) return "loading";
+  return query.isError ? "error" : "ready";
+}
+
+/** O que a célula "No dia" recebe: a leitura do ativo, ou o estado das referências. */
+type DayCellState = DayReading | Exclude<DayState, "ready"> | undefined;
+
 type ClassSectionProps = {
   index: number;
   summary: ClassSummary;
   assets: Asset[];
+  /** A ordem única da lista (`carteira.ativos`): vale dentro de cada classe. */
+  sort: SortControl<Asset>;
+  days: ReadonlyMap<string, DayReading> | undefined;
+  dayState: DayState;
   onEdit: (asset: Asset) => void;
   /** Sem ele ("Todas"), a classe não tem meta nem botão de adicionar. */
   onAdd?: () => void;
 };
 
-function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassSectionProps>) {
+function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, onAdd }: Readonly<ClassSectionProps>) {
   const meta = CLASS_META[summary.asset_class];
   const headingId = `class-${summary.asset_class}`;
   const gap = summary.current_percent - summary.target_percent;
+  // A classe fica no lugar dela (a distância da meta); a ordem vale dentro dela, e o preço ao vivo não move a linha.
+  // Enquanto as referências do dia carregam, "No dia" espera: a ordem se refaz uma vez quando chegam.
+  const ordered = useStableOrder(assets, (asset) => asset.id, sort.spec, sort.state, { isLoading: (_, by) => by === "day" && dayState === "loading" });
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? sort.spec.id : "", `${orderKey(sort.state)}#${ordered.map((asset) => asset.id).join(",")}`);
 
   return (
     // A entrada de lista do app: sobe 6 px em cascata, com teto (do nono painel em diante, juntos).
@@ -283,11 +325,17 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
           </div>
         ) : (
           <>
-            <AssetListHead withIdeal={onAdd !== undefined} />
-            <ul className="asset-list">
-              {assets.map((asset) => (
-                <li key={asset.id}>
-                  <AssetRow asset={asset} classAssets={assets} withIdeal={onAdd !== undefined} onClick={() => onEdit(asset)} />
+            <AssetListHead withIdeal={onAdd !== undefined} sort={sort} />
+            <ul className="asset-list" ref={list}>
+              {ordered.map((asset) => (
+                <li key={asset.id} data-key={asset.id}>
+                  <AssetRow
+                    asset={asset}
+                    classAssets={assets}
+                    withIdeal={onAdd !== undefined}
+                    day={dayState === "ready" ? days?.get(asset.id) : dayState}
+                    onClick={() => onEdit(asset)}
+                  />
                 </li>
               ))}
             </ul>
@@ -300,32 +348,91 @@ function ClassSection({ index, summary, assets, onEdit, onAdd }: Readonly<ClassS
 
 /**
  * O cabeçalho das colunas da lista de ativos, uma vez por classe: é onde as
- * siglas da linha (PM, ideal, nota) ganham a explicação, em vez de uma marca em
- * cada linha. No painel estreito as colunas empilham e o cabeçalho vira uma
- * linha só de rótulos (portfolio.css).
+ * siglas da linha (PM, ideal, nota, no dia) ganham a explicação, em vez de uma
+ * marca em cada linha, e onde se ordena (a mesma ordem em todas as classes).
+ * Não é tabela, então sem `aria-sort`: a ordem está escrita no "Ordenar por".
+ * No painel estreito as colunas empilham e o cabeçalho vira uma linha só de
+ * rótulos (portfolio.css).
  */
-function AssetListHead({ withIdeal }: Readonly<{ withIdeal: boolean }>) {
+function AssetListHead({ withIdeal, sort }: Readonly<{ withIdeal: boolean; sort: SortControl<Asset> }>) {
   return (
     <div className="asset-list__head">
-      <span className="asset-list__label asset-list__label--id">Ativo</span>
-      <span className="asset-list__label asset-list__label--qty">
-        Quantidade · preço · <Term id="pm">PM</Term>
-      </span>
-      <span className="asset-list__label asset-list__label--value">Valor</span>
-      <span className="asset-list__label asset-list__label--return">Rentabilidade</span>
-      <span className="asset-list__label asset-list__label--ideal">
-        Fatia da classe
-        {withIdeal && (
+      <SortHeader sort={sort} by="name" label="Ativo" markTerms={false} className="asset-list__label asset-list__label--id" />
+      <SortHeader
+        sort={sort}
+        by="quantity"
+        label="Quantidade"
+        name={
           <>
-            {" · "}
-            <Term id="ideal">ideal</Term>
+            Quantidade · preço · <Term id="pm">PM</Term>
           </>
-        )}
-      </span>
-      <span className="asset-list__label asset-list__label--score">
-        <Term id="nota">Nota</Term>
-      </span>
+        }
+        className="asset-list__label asset-list__label--qty"
+      />
+      <SortHeader sort={sort} by="value" label="Valor" markTerms={false} align="end" className="asset-list__label asset-list__label--value" />
+      <SortHeader
+        sort={sort}
+        by="day"
+        label="No dia"
+        name={<Term id="no-dia" align="end">No dia</Term>}
+        align="end"
+        className="asset-list__label asset-list__label--day"
+      />
+      <SortHeader
+        sort={sort}
+        by="return"
+        label="Rentabilidade"
+        markTerms={false}
+        align="end"
+        className="asset-list__label asset-list__label--return"
+      />
+      <SortHeader
+        sort={sort}
+        by="share"
+        label="Fatia da classe"
+        markTerms={false}
+        name={
+          withIdeal ? (
+            <>
+              Fatia da classe · <Term id="ideal">ideal</Term>
+            </>
+          ) : undefined
+        }
+        className="asset-list__label asset-list__label--ideal"
+      />
+      <SortHeader
+        sort={sort}
+        by="score"
+        label="Nota"
+        name={<Term id="nota" align="end">Nota</Term>}
+        align="end"
+        className="asset-list__label asset-list__label--score"
+      />
     </div>
+  );
+}
+
+/**
+ * A variação do dia na linha: a mesma de "Altas e baixas" (seta, sentido e
+ * percentual), "—" sem dado (com o motivo para o leitor de tela) e vazia, com a
+ * largura guardada, enquanto as referências carregam. No estreito ela fica sob
+ * o valor, com "hoje" no lugar do rótulo da coluna.
+ */
+function DayCell({ day }: Readonly<{ day: DayCellState }>) {
+  if (day === "loading" || day === undefined) return <span className="asset-row__day" />;
+  if (day === "error" || day.percent === null) {
+    return (
+      <span className="asset-row__day is-empty">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{day === "error" ? "sem variação do dia" : day.reason}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="asset-row__day">
+      <DayChange percent={day.percent} />
+      <span className="asset-row__day-word"> hoje</span>
+    </span>
   );
 }
 
@@ -351,7 +458,7 @@ function subtitleOf(asset: Asset, quantityLine: string): string {
 
 /**
  * Uma linha por ativo, no desenho de uma tabela: ativo, quantidade · preço ·
- * PM, valor, rentabilidade, fatia da classe × ideal e nota. A linha inteira é
+ * PM, valor, no dia, rentabilidade, fatia da classe × ideal e nota. A linha inteira é
  * um botão que abre a folha; no celular as mesmas peças empilham em duas ou
  * três linhas (container query do painel, ver `portfolio.css`).
  */
@@ -360,10 +467,12 @@ type AssetRowProps = {
   classAssets: Asset[];
   /** `false` em "Todas": o ideal vem da meta e das notas de cada carteira, e a soma não tem meta. */
   withIdeal: boolean;
+  /** A variação do dia (coluna "No dia"), ou o estado das referências do dia. */
+  day: DayCellState;
   onClick: () => void;
 };
 
-function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowProps>) {
+function AssetRow({ asset, classAssets, withIdeal, day, onClick }: Readonly<AssetRowProps>) {
   const money = useMoney();
   const ideal = readIdeal(asset, classAssets);
   const unit = unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury);
@@ -415,6 +524,7 @@ function AssetRow({ asset, classAssets, withIdeal, onClick }: Readonly<AssetRowP
       <span className="asset-row__value">
         <PriceFlash value={asset.current_value}>{money.brl(asset.current_value)}</PriceFlash>
       </span>
+      <DayCell day={day} />
       <span className="asset-row__return-cell">{asset.return_percent !== null && <ReturnMark percent={asset.return_percent} />}</span>
       {withIdeal && ideal.counts ? (
         <IdealLine reading={ideal} ceiling={ceilingBlockOf(asset)} />

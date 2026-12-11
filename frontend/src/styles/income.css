@@ -192,7 +192,8 @@
 }
 
 /* Com duas colunas, a lista ocupa a altura que o mês a mês dá ao painel e rola
-   por dentro (posição absoluta: a lista não conta na altura da linha). */
+   por dentro (posição absoluta: a lista não conta na altura da linha). O
+   "Ordenar por" fica em cima, fora da rolagem. */
 @container page (min-width: 1000px) {
   .income-side > .income-upcoming {
     flex: 1;
@@ -200,8 +201,13 @@
   }
 
   .income-upcoming > .panel__body {
+    flex: 1;
+  }
+
+  .income-upcoming__list {
     position: relative;
     flex: 1;
+    min-height: 8rem;
   }
 
   .income-upcoming .income-scroll {
@@ -466,6 +472,14 @@
 
 /* --- Ano por mês (uma vista do histórico) --- */
 
+/* O "Ordenar por" logo acima da tabela, à vista também quando o cabeçalho some. */
+.income-table-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .income-table-wrap {
   overflow-x: auto;
   border-radius: var(--r-sm);
@@ -649,6 +663,16 @@
   .payers__back {
     min-height: var(--touch);
   }
+}
+
+/* A tabela com o "Ordenar por" em cima, fora da rolagem (fica à vista). */
+.payers__list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
 }
 
 /* A altura da tabela é a mesma com 7 pagadores e dentro de "Outros" com 19: a

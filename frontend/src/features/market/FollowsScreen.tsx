@@ -3,7 +3,7 @@ import type { AssetClass } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useFollows, useFollowToggle } from "../../api/market";
-import type { Follow } from "../../api/marketTypes";
+import type { Follow, MarketAsset } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
 import { Page, PageHeader, Panel } from "../../components/Layout";
@@ -13,7 +13,10 @@ import { isoDay } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import type { SortSpec } from "../../lib/sort";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { QuestionnaireCell } from "../answers/QuestionnaireCell";
+import { answeredShare } from "../answers/answersStory";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
@@ -22,7 +25,7 @@ import { assetPath, INDICATOR, KIND_LABEL, opensMarketPage } from "./marketText"
 import "./market.css";
 
 /** A variação do dia com o sentido escrito: "▲ 1,20% acima do fechamento de 27/11". */
-export function DayChange({ follow }: Readonly<{ follow: Follow }>) {
+export function FollowDayChange({ follow }: Readonly<{ follow: Follow }>) {
   const now = follow.asset?.now;
   if (now?.day_change == null) return <span title="sem fechamento anterior">—</span>;
   const reference = now.previous_date ? `do fechamento de ${isoDay(now.previous_date)}` : "do fechamento anterior";
@@ -71,11 +74,40 @@ function FollowSearch() {
   );
 }
 
+/** O múltiplo da coluna "P/L ou P/VP": P/VP no FII, P/L na ação. */
+function ratioIndicator(asset: MarketAsset): "price_to_book" | "price_to_earnings" {
+  return asset.kind === "fund" ? "price_to_book" : "price_to_earnings";
+}
+
 /** A classe do seguido, pelo tipo da linha do mercado; fora da tabela, o palpite pelo ticker. */
 function followClass(f: Follow): AssetClass | undefined {
   if (!f.asset) return undefined;
   return f.asset.kind === "fund" ? "br_reits" : "br_stocks";
 }
+
+/**
+ * A ordem dos seguidos (`mercado.seguidos`): padrão pelo ticker, como o
+ * servidor manda. "P/L ou P/VP" ordena pelo número escrito na célula (os dois
+ * múltiplos juntos, porque a célula também mistura).
+ */
+const FOLLOW_SORT: SortSpec<Follow> = {
+  id: "mercado.seguidos",
+  defaultIs: { by: "symbol", dir: "asc" },
+  fields: [
+    { key: "symbol", label: "Ativo", kind: "text", value: (f) => f.symbol },
+    { key: "price", label: "Preço", kind: "number", value: (f) => f.asset?.now.price },
+    { key: "day", label: "No dia", kind: "number", value: (f) => f.asset?.now.day_change },
+    { key: "dy", label: INDICATOR.dividend_yield.long, kind: "number", value: (f) => f.asset?.values.dividend_yield },
+    {
+      key: "ratio",
+      label: "P/L ou P/VP",
+      kind: "number",
+      value: (f) => (f.asset ? f.asset.values[ratioIndicator(f.asset)] : null),
+    },
+    { key: "liquidity", label: INDICATOR.liquidity.long, kind: "number", value: (f) => f.asset?.values.liquidity },
+    { key: "questionnaire", label: "Questionário", kind: "number", value: (f) => answeredShare(f.questionnaire) },
+  ],
+};
 
 /** As colunas da tabela de seguidos; `onUnfollow` deixa de seguir o ativo da linha. */
 function followColumns(money: Money, onUnfollow: (symbol: string) => void): DataColumn<Follow>[] {
@@ -84,6 +116,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       key: "asset",
       label: "Ativo",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (f) => (
         <span className="market-asset market-asset--icon">
           <AssetIcon symbol={f.symbol} name={f.asset?.name ?? f.symbol} assetClass={followClass(f)} size="sm" />
@@ -101,6 +134,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       key: "price",
       label: "Preço",
       align: "end",
+      sortBy: "price",
       cell: (f) =>
         f.asset ? (
           <span className="market-price">
@@ -112,20 +146,22 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
           "—"
         ),
     },
-    { key: "day", label: "No dia", align: "end", cell: (f) => <DayChange follow={f} /> },
+    { key: "day", label: "No dia", align: "end", cell: (f) => <FollowDayChange follow={f} />, sortBy: "day" },
     {
       key: "dy",
       label: INDICATOR.dividend_yield.label,
       align: "end",
+      sortBy: "dy",
       cell: (f) => (f.asset ? <IndicatorValue row={f.asset} indicator="dividend_yield" /> : "—"),
     },
     {
       key: "ratio",
       label: "P/L ou P/VP",
       align: "end",
+      sortBy: "ratio",
       cell: (f) => {
         if (!f.asset) return "—";
-        const indicator = f.asset.kind === "fund" ? "price_to_book" : "price_to_earnings";
+        const indicator = ratioIndicator(f.asset);
         return (
           <span>
             <span className="market-ratio-label">{INDICATOR[indicator].label} </span>
@@ -139,11 +175,13 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       label: "Liquidez",
       align: "end",
       wideOnly: true,
+      sortBy: "liquidity",
       cell: (f) => (f.asset ? <IndicatorValue row={f.asset} indicator="liquidity" /> : "—"),
     },
     {
       key: "questionnaire",
       label: "Questionário",
+      sortBy: "questionnaire",
       cell: (f) => <QuestionnaireCell symbol={f.symbol} progress={f.questionnaire} inPortfolio={f.asset?.in_portfolio === true} />,
     },
     {
@@ -170,6 +208,8 @@ export function FollowsScreen() {
   const toggle = useFollowToggle();
   const money = useMoney();
   const list = follows.data?.follows ?? [];
+  const sort = useSort(FOLLOW_SORT, { count: list.length });
+  const rows = useStableOrder(list, (f) => f.symbol, FOLLOW_SORT, sort.state);
 
   return (
     <Page className="market">
@@ -196,8 +236,9 @@ export function FollowsScreen() {
           <DataTable
             caption="Ativos seguidos"
             columns={followColumns(money, (symbol) => toggle.mutate({ symbol, follow: false }))}
-            rows={list}
+            rows={rows}
             rowKey={(f) => f.symbol}
+            sorting={sort}
             cozy
             empty="Nenhum ativo seguido. Busque acima, ou siga pela página de um ativo ou pelo rastreador."
           />

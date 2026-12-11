@@ -70,6 +70,19 @@
   overflow-wrap: anywhere;
 }
 
+/* O subtítulo dos cupons e o "Ordenar por" na mesma linha; o controle quebra para baixo quando não cabe. */
+.ust-coupons__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.ust-coupons__head .ust-section__sub {
+  margin: 0;
+}
+
 .ust-coupons {
   display: flex;
   flex-direction: column;

@@ -4,12 +4,14 @@ import type {
   IncomeEstimate,
   IncomeEstimateAsset,
   IncomeEvent,
+  IncomeKind,
   IncomeMonth,
   IncomeSummary,
   PortfolioYield,
   YieldOnCost,
   YieldReport,
 } from "../api/incomeTypes";
+import { rankOf, readSortQuery, sortedBy, unknownField, validationProblem, type SortKeys } from "./sortQuery";
 
 /** Os 12 meses que terminam em novembro de 2026, todos zerados. */
 export function emptyMonths(): IncomeMonth[] {
@@ -220,6 +222,73 @@ export function sampleCash(): Cash {
   };
 }
 
+/** A ordem do tipo no servidor: a A–Z dos nomes (Amortização, Dividendo, JCP, Juros (cupom), Outro, Rendimento). */
+const KIND_ORDER: readonly IncomeKind[] = ["amortization", "dividend", "jcp", "interest", "other", "reit_income"];
+
+/** A situação na ordem "pede atenção primeiro": a receber, depois recebido. */
+const STATUS_ORDER: readonly IncomeEvent["status"][] = ["upcoming", "received"];
+
+/** Os campos de `IncomeQuery` (o servidor recusa outro: `deny_unknown_fields`). */
+const INCOME_FIELDS = ["from", "to", "status", "asset", "limit", "sort", "direction"];
+
+/** A primeira direção de cada chave; a data é futura no "A receber" (mais próxima primeiro). */
+function incomeKeys(upcoming: boolean): SortKeys {
+  return { pay_date: upcoming ? "asc" : "desc", name: "asc", kind: "asc", status: "asc", value: "desc" };
+}
+
+/** O campo de ordem de um provento, como o servidor compara; tipo fora da ordem fixa é sem dado (vai para o fim). */
+function sortValueOf(event: IncomeEvent, key: string): number | string | null {
+  if (key === "name") return event.symbol ?? event.display_name;
+  if (key === "kind") return rankOf(KIND_ORDER, event.kind);
+  if (key === "status") return rankOf(STATUS_ORDER, event.status);
+  if (key === "value") return event.net;
+  return event.pay_date;
+}
+
+/**
+ * O `GET /income` do servidor (docs/api.md, a rota com teto): recusa
+ * parâmetro desconhecido, valida a ordem (como `domain::sorting`), filtra
+ * (`from`, `to`, `status`, `asset`), ordena **antes** de cortar no `limit`.
+ * Sem `sort` e no empate, a ordem do banco: `pay_date desc, created_at desc,
+ * id`; no "A receber", `pay_date, created_at, id`. O cadastro (`created_at`)
+ * é a ordem de `events`: o último foi cadastrado por último.
+ */
+export function incomeListResponse(events: readonly IncomeEvent[], url: URL) {
+  const params = url.searchParams;
+  const unknown = unknownField(params, INCOME_FIELDS);
+  if (unknown !== null) return validationProblem(unknown);
+  const status = params.get("status");
+  const upcoming = status === "upcoming";
+  const order = readSortQuery(params, incomeKeys(upcoming));
+  if (order !== null && "error" in order) return validationProblem(order.error);
+  const asset = params.get("asset");
+  const from = params.get("from");
+  const to = params.get("to");
+  const limit = Number(params.get("limit") ?? "1000");
+  const sign = upcoming ? 1 : -1;
+  const kept = events
+    .map((event, created) => ({ event, created }))
+    .filter(
+      ({ event: e }) =>
+        (status === null || e.status === status) &&
+        (asset === null || e.asset_id === asset) &&
+        (from === null || e.pay_date >= from) &&
+        (to === null || e.pay_date <= to),
+    )
+    .sort(
+      (a, b) =>
+        sign * a.event.pay_date.localeCompare(b.event.pay_date) || sign * (a.created - b.created) || a.event.id.localeCompare(b.event.id),
+    )
+    .map(({ event }) => event);
+  const ordered = order === null ? kept : sortedBy(kept, order.direction, (e) => sortValueOf(e, order.sort));
+  return HttpResponse.json(ordered.slice(0, limit));
+}
+
+/** O livro de proventos do servidor falso: `GET /income` com estes proventos, filtrados, ordenados e cortados. */
+export function serveIncomeEvents(events: readonly IncomeEvent[]) {
+  return http.get("/api/v1/income", ({ request }) => incomeListResponse(events, new URL(request.url)));
+}
+
 /**
  * O padrão da renda nos testes das outras telas: livro vazio, nada de caixa.
  * Os testes da tela Renda trocam por `server.use(...)` o que precisam.
@@ -228,5 +297,5 @@ export const incomeHandlers = [
   http.get("/api/v1/income/summary", () => HttpResponse.json(emptySummary())),
   http.get("/api/v1/income/yield-on-cost", () => HttpResponse.json(emptyYieldReport())),
   http.get("/api/v1/cash", () => HttpResponse.json(emptyCash())),
-  http.get("/api/v1/income", () => HttpResponse.json([])),
+  serveIncomeEvents([]),
 ];

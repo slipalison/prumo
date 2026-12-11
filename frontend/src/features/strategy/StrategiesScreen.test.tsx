@@ -1,13 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Objective } from "../../api/objectivesTypes";
 import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { CANDIDATE_SEEDS, DEFAULT_SETTINGS, basketMembersOf } from "../../test/basketFake";
-import { exampleModel, reachedModel, type FakeModel } from "../../test/strategyFake";
-import { deadlineHandler, fakeStrategies, withDeadlines } from "../../test/strategyHandlers";
-import { STUDY_LABEL } from "./strategyStory";
+import { buildStrategies, exampleModel, reachedModel, type FakeModel } from "../../test/strategyFake";
+import { deadlineHandler, fakeStrategies, parseMix, withDeadlines } from "../../test/strategyHandlers";
+import { toServer } from "../../test/strategyWire";
+import { pathName, STUDY_LABEL } from "./strategyStory";
 
 const income = () => sampleIncomeObjective({ id: "g-1" });
 
@@ -46,7 +48,7 @@ describe("Planejar › Estratégias com a meta prevista e ainda não recebida", 
     expect(pair).toHaveTextContent(/Nenhum capital a mais/);
     expect(pair).toHaveTextContent(/Iguais nos 4 caminhos: a previsão dos ativos de hoje já cobre a meta/);
     expect(pair).toHaveTextContent("Fora da conta deste objetivo: Direcionado a Criptomoedas e Direcionado a Renda Fixa (a classe não paga proventos).");
-    expect(screen.queryByRole("table", { name: "Valor e Tempo de cada caminho" })).toBeNull();
+    expect(screen.queryByRole("table", { name: /^Valor e Tempo de cada caminho/ })).toBeNull();
     // O caminho que mexe menos de 0,05 p.p. diz o lado e o tamanho.
     const balanced = await pathRow("Pela meta da carteira");
     expect(balanced).toHaveTextContent(/(afasta|aproxima) 0,0\d p\.p\./);
@@ -167,10 +169,115 @@ describe("Planejar › Estratégias", () => {
     const { user } = await openStrategies([income()], [exampleModel()]);
     const table = await screen.findByRole("table", { name: /lado a lado/ });
     expect(table.querySelectorAll("button button")).toHaveLength(0);
+    // Na ordem padrão nenhuma coluna leva `aria-sort` (nem `none`).
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(0);
+    expect(table.querySelector("caption")).toHaveTextContent("Na ordem padrão: na ordem fixa dos caminhos. Os cabeçalhos com botão ordenam.");
+    // Número abre do maior; o segundo clique inverte, e não há terceiro estado.
+    await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
+    expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "descending");
     await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
     expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "ascending");
     await user.click(within(table).getByRole("button", { name: "Ordenar por Aporte de volta no fim" }));
     expect(within(table).getByRole("columnheader", { name: /Aporte de volta/ })).toHaveAttribute("aria-sort", "descending");
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.caminhos")).toBe('{"by":"back","dir":"desc"}');
+  });
+
+  it("uma ordem para o quadro e a faixa de Valor e Tempo, e o padrão volta pelo Ordenar por", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const board = await screen.findByRole("table", { name: /lado a lado/ });
+    const strip = await screen.findByRole("table", { name: /^Valor e Tempo de cada caminho/ });
+    const names = (table: HTMLElement) => within(table).getAllByRole("rowheader").map((cell) => cell.querySelector(".paths-table__title, .vt-row__title")?.textContent);
+    const before = names(board);
+    // O "Ordenar por" dos caminhos (a página tem outros, um por tabela).
+    const panel = board.closest<HTMLElement>(".panel");
+    if (!panel) throw new Error("o quadro saiu do painel");
+    expect(names(strip)).toEqual(before);
+    // Pelo Ordenar por: o Caminho, de A a Z, vale para as duas tabelas.
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Caminho");
+    const sorted = [...before].sort((a, b) => (a ?? "").localeCompare(b ?? "", "pt-BR"));
+    expect(names(board)).toEqual(sorted);
+    expect(names(strip)).toEqual(sorted);
+    expect(within(panel).getByRole("button", { name: "Sentido: De A a Z" })).toBeInTheDocument();
+    expect(within(strip).getByRole("columnheader", { name: /^Caminho/ })).toHaveAttribute("aria-sort", "ascending");
+    // Os pequenos múltiplos seguem a mesma ordem; no Mês a mês, "Hoje" fica fixo no começo.
+    const multiples = [...document.querySelectorAll(".goal-multiple__title")].map((title) => title.firstChild?.textContent);
+    expect(multiples).toEqual(sorted);
+    const strips = [...document.querySelectorAll(".months-strip__title")].map((title) => title.textContent ?? "");
+    if (strips.length > 0) expect(strips[0]).toMatch(/^Hoje: /);
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Padrão: na ordem fixa dos caminhos");
+    expect(names(board)).toEqual(before);
+    expect(within(panel).queryByRole("button", { name: /^Sentido:/ })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.caminhos")).toBeNull();
+  });
+
+  it("trocar o prazo refaz a conta e a ordem: o quadro, a faixa e os pequenos múltiplos seguem o que o Ordenar por diz", async () => {
+    window.localStorage.setItem("prumo.sort.v1.estrategias.caminhos", '{"by":"required","dir":"asc"}');
+    const model = exampleModel();
+    await openStrategies([income()], [model]);
+    const board = await screen.findByRole("table", { name: /lado a lado/ });
+    const names = () => within(board).getAllByRole("rowheader").map((cell) => cell.querySelector(".paths-table__title")?.textContent ?? "");
+    await waitFor(() => expect(within(board).getAllByRole("rowheader").length).toBeGreaterThan(2));
+    // Com o prazo mais longo, quem pedia menos por mês passa a pedir mais: a ordem pelo aporte vira.
+    let served: string[] = [];
+    server.use(
+      http.get("/api/v1/objectives/:id/strategies", ({ request }) => {
+        const url = new URL(request.url);
+        const data = buildStrategies(model, { deadline: url.searchParams.get("deadline"), mix: parseMix(url.searchParams.get("mix")), basket: parseMix(url.searchParams.get("basket")) });
+        const priced = data.strategies.filter((e) => e.required_note !== null && (e.required_contribution ?? 0) > 0);
+        const amounts = priced.map((e) => e.required_contribution ?? 0).sort((a, b) => b - a);
+        const ranked = [...priced].sort((a, b) => (a.required_contribution ?? 0) - (b.required_contribution ?? 0));
+        ranked.forEach((entry, index) => {
+          entry.required_contribution = amounts[index] ?? null;
+        });
+        served = [...priced].sort((a, b) => (a.required_contribution ?? 0) - (b.required_contribution ?? 0)).map((e) => pathName(e.params));
+        return HttpResponse.json(toServer(data));
+      }),
+    );
+    const before = names();
+    const panel = board.closest<HTMLElement>(".panel");
+    if (!panel) throw new Error("o quadro saiu do painel");
+    expect(within(panel).getByRole("button", { name: "Sentido: Menor primeiro" })).toBeInTheDocument();
+
+    const field = await screen.findByLabelText("Prazo");
+    await waitFor(() => expect(field).toHaveValue("2028-12"));
+    fireEvent.change(field, { target: { value: "2030-06" } });
+    await waitFor(() => expect(served.length).toBeGreaterThan(1));
+    // A ordem nova é a do aporte recalculado, do menor para o maior, como o controle diz.
+    await waitFor(() => expect(names().filter((name) => served.includes(name))).toEqual(served));
+    expect(names()).not.toEqual(before);
+    expect(within(panel).getByRole("button", { name: "Sentido: Menor primeiro" })).toBeInTheDocument();
+    // Quem segue o quadro segue a ordem nova.
+    const multiples = [...document.querySelectorAll(".goal-multiple__title")].map((title) => title.firstChild?.textContent);
+    expect(multiples).toEqual(names());
+    const stripNames = within(await strip()).getAllByRole("rowheader").map((cell) => cell.querySelector(".vt-row__title")?.textContent ?? "");
+    expect(stripNames).toEqual(names());
+  });
+
+  it("E se as premissas forem outras: da menor taxa para a maior; o capital ordena, e as linhas com nome vão junto", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const table = await screen.findByRole("table", { name: /^E se o rendimento for outro/ });
+    const rates = () =>
+      within(table)
+        .getAllByRole("rowheader")
+        .map((cell) => Number((cell.textContent ?? "").split("%")[0]?.replace(",", ".")));
+    expect(table).toHaveAccessibleName(/Ordenada por Rendimento do dinheiro novo, menor primeiro\. Os cabeçalhos com botão ordenam\.$/);
+    expect(rates()).toEqual([...rates()].sort((a, b) => a - b));
+    const named = table.querySelectorAll(".sensitivity-table__name").length;
+    expect(named).toBeGreaterThan(0);
+
+    const capital = within(table).getByRole("button", { name: "Capital à vista para a meta" });
+    await user.click(capital);
+    await user.click(capital);
+    // Menos capital pede quem rende mais: do menor capital para o maior é a taxa ao contrário.
+    expect(rates()).toEqual([...rates()].sort((a, b) => b - a));
+    expect(table.querySelectorAll(".sensitivity-table__name")).toHaveLength(named);
+    expect(within(table).getByRole("columnheader", { name: "Capital à vista para a meta" })).toHaveAttribute("aria-sort", "ascending");
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.e-se")).toBe('{"by":"capital","dir":"asc"}');
+    // Nenhuma opção do "Ordenar por" leva R$: a data entra pelo nome.
+    const select = table.closest(".data-table-block")?.querySelector("select");
+    expect([...(select?.options ?? [])].map((option) => option.textContent)).toContain("Chega com o aporte de hoje");
+    expect([...(select?.options ?? [])].some((option) => /R\$/.test(option.textContent ?? ""))).toBe(false);
   });
 
   it("sem prazo: o aporte por mês espera um mês no campo", async () => {
@@ -234,7 +341,7 @@ describe("Planejar › Estratégias", () => {
 
 /** A faixa de Valor e Tempo e a linha de um caminho nela. */
 async function strip() {
-  return screen.findByRole("table", { name: "Valor e Tempo de cada caminho" });
+  return screen.findByRole("table", { name: /^Valor e Tempo de cada caminho/ });
 }
 
 function stripRow(table: HTMLElement, name: string): HTMLElement {
@@ -271,7 +378,7 @@ describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-
     const pair = await screen.findByRole("region", { name: "Valor e Tempo, iguais em todos os caminhos" });
     expect(pair).toHaveTextContent(/Falta investirR\$\s900\.000,00/);
     expect(pair).toHaveTextContent(/^.*Iguais nos 5 caminhos: a conta usa a rentabilidade das suas premissas \(5,10% ao ano acima da inflação\), não a dos ativos\./);
-    expect(screen.queryByRole("table", { name: "Valor e Tempo de cada caminho" })).toBeNull();
+    expect(screen.queryByRole("table", { name: /^Valor e Tempo de cada caminho/ })).toBeNull();
   });
 
   it("valor numa classe: cada caminho pede um capital, nunca \"em qualquer caminho\"", async () => {
@@ -305,6 +412,58 @@ describe("Planejar › Estratégias › Valor e Tempo (decisão do dono 1, 2026-
     const button = within(await pathRow("Direcionado a FIIs")).getByRole("button", { name: "Escolher para o Aportar: Direcionado a FIIs" });
     expect(button).toHaveClass("btn--ghost");
     expect(button).not.toHaveClass("btn--soft");
+  });
+});
+
+describe("Planejar › Estratégias › De onde vem o rendimento: ordenar (inventário 45)", () => {
+  const symbolsOf = (table: HTMLElement) => [...table.querySelectorAll("tbody:not(.yield-table__group) .yield-table__symbol")].map((cell) => cell.textContent ?? "");
+  const tableAndPanel = async () => {
+    const table = await screen.findByRole("table", { name: /^De onde vem o rendimento de cada ativo/ });
+    return { table, panel: within(table.closest(".panel") as HTMLElement) };
+  };
+
+  it("abre por classe; qualquer coluna de dado ordena, e a diferença entre as bases é campo do Ordenar por, sem o seletor antigo", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const { table, panel } = await tableAndPanel();
+    expect(panel.queryByRole("button", { name: "Pela diferença entre as bases" })).toBeNull();
+    const pick = panel.getByRole("combobox", { name: "Ordenar por" });
+    expect(pick).toHaveDisplayValue("Classe (padrão)");
+    const options = within(pick).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(expect.arrayContaining(["Rendimento, média", "Rendimento, 12 meses", "Diferença entre as bases", "12 meses", "49–60"]));
+    expect(options.some((o) => o?.includes("R$"))).toBe(false);
+
+    await user.click(within(table).getByRole("button", { name: "Ativo" }));
+    const symbols = symbolsOf(table);
+    expect(symbols).toEqual([...symbols].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })));
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.rendimento")).toBe('{"by":"symbol","dir":"asc"}');
+
+    await user.selectOptions(pick, "Diferença entre as bases");
+    expect(panel.getByRole("button", { name: /^Sentido: Maior primeiro/ })).toBeInTheDocument();
+    expect(table).toHaveAccessibleName(/Ordenada por Diferença entre as bases, maior primeiro\./);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.rendimento")).toBe('{"by":"base_gap","dir":"desc"}');
+  });
+
+  it("a escolha antiga \"Pela diferença entre as bases\" abre como a ordem nova, e a chave antiga sai", async () => {
+    window.localStorage.setItem("prumo.view.estrategias.rendimento", "gap");
+    await openStrategies([income()], [exampleModel()]);
+    const { panel } = await tableAndPanel();
+    expect(panel.getByRole("combobox", { name: "Ordenar por" })).toHaveDisplayValue("Diferença entre as bases");
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.rendimento")).toBe('{"by":"base_gap","dir":"desc"}');
+    expect(window.localStorage.getItem("prumo.view.estrategias.rendimento")).toBeNull();
+  });
+
+  it("o grupo dos que não pagam continua no fim, com a mesma ordem dentro dele", async () => {
+    const { user } = await openStrategies([income()], [exampleModel()]);
+    const { table } = await tableAndPanel();
+    await user.click(within(table).getByRole("button", { name: "Ativo" }));
+    await user.click(within(table).getByRole("button", { name: "Ativo" }));
+    const group = within(table).getByRole("rowheader", { name: /^Não paga proventos/ });
+    await user.click(within(group).getByRole("button", { name: "ver" }));
+    const bodies = table.querySelectorAll("tbody");
+    expect(bodies[bodies.length - 1]).toHaveClass("yield-table__group");
+    expect(within(bodies[bodies.length - 1] as HTMLElement).getByRole("rowheader", { name: /^XPTO3/ })).toBeInTheDocument();
+    const symbols = symbolsOf(table);
+    expect(symbols).toEqual([...symbols].sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true })));
   });
 });
 

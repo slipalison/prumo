@@ -285,10 +285,15 @@
 }
 
 .answer-history__empty,
-.answer-history__more {
+.answer-history__cut {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+/* O recorte é o subtítulo do título: colado nele (proximidade), longe da lista. */
+.answer-history__title + .answer-history__cut {
+  margin-block-start: calc(-1 * var(--space-1));
 }
 
 .answer-history__batches {

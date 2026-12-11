@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { failAnswerWrites } from "../../test/answersFake";
+import { failAnswerEvents, failAnswerWrites } from "../../test/answersFake";
 import { simulateMcpAnswers } from "../../test/answersHandlers";
 import { offending, pageTexts } from "../../test/bannedWords";
 import { followSymbols } from "../../test/marketHandlers";
@@ -269,5 +269,60 @@ describe("Aba Nota › lote do assistente", () => {
     expect(await within(dialog).findAllByText(/^As 2 respostas de .* foram desfeitas\.$/)).not.toHaveLength(0);
     await waitFor(() => expect(pressed(r3)).toEqual(["Sim"]));
     expect(getDb().assets.find((a) => a.id === "a-knri")?.answers).toMatchObject({ r3: true, r4: true });
+  });
+});
+
+describe("Seus critérios › ordenar o histórico", () => {
+  const eventsAsked = () => getDb().requests.filter((r) => r.path.includes("/answers/events"));
+
+  it("abre da mais nova sem pedir nada; Mais antigo primeiro pede ao servidor, diz o recorte e lembra", async () => {
+    followSymbols(["FORT3"]);
+    simulateMcpAnswers(FORT3, [{ questionId: "q-s5", answer: true }], "Claude", new Date(Date.now() - 7200_000).toISOString());
+    simulateMcpAnswers(FORT3, [{ questionId: "q-s6", answer: false }], "ChatGPT", new Date(Date.now() - 3600_000).toISOString());
+    const { section, user } = await openSection("mercado/ativo/FORT3");
+    const history = within(section).getByRole("region", { name: /^Mudanças nas suas respostas · 2$/ });
+    const origins = () => within(history).getAllByText(/^via MCP · (Claude|ChatGPT)$/).map((node) => node.textContent);
+    // A primeira leitura veio com o questionário: a mais nova primeiro, sem rota própria.
+    expect(origins()).toEqual(["via MCP · ChatGPT", "via MCP · Claude"]);
+    expect(within(history).getByText("2 mudanças, da mais nova para a mais velha")).toBeInTheDocument();
+    expect(within(history).getByText("Ordenar por data")).toBeInTheDocument();
+    expect(eventsAsked()).toHaveLength(0);
+    await user.click(within(history).getByRole("button", { name: "Sentido: Mais recente primeiro" }));
+    await waitFor(() => expect(origins()).toEqual(["via MCP · Claude", "via MCP · ChatGPT"]));
+    expect(eventsAsked().at(-1)?.path).toBe("/api/v1/market/assets/FORT3/answers/events?direction=asc");
+    expect(within(history).getByText("2 mudanças, da mais velha para a mais nova")).toBeInTheDocument();
+    expect(localStorage.getItem("prumo.sort.v1.ativo.respostas-historico")).toBe('{"by":"at","dir":"asc"}');
+    // As perguntas não mudam de lugar: a ordem é só do histórico.
+    expect(within(section).getAllByRole("group", { name: /^Pergunta fictícia \d\?$/ })[0]).toHaveAccessibleName("Pergunta fictícia 1?");
+  });
+
+  it("o servidor falha: o histórico fica, o sentido volta e Tentar de novo aplica", async () => {
+    followSymbols(["FORT3"]);
+    simulateMcpAnswers(FORT3, [{ questionId: "q-s5", answer: true }], "Claude", new Date(Date.now() - 7200_000).toISOString());
+    simulateMcpAnswers(FORT3, [{ questionId: "q-s6", answer: false }], "ChatGPT", new Date(Date.now() - 3600_000).toISOString());
+    failAnswerEvents(true);
+    const { section, user } = await openSection("mercado/ativo/FORT3");
+    const history = within(section).getByRole("region", { name: /^Mudanças nas suas respostas · 2$/ });
+    await user.click(within(history).getByRole("button", { name: "Sentido: Mais recente primeiro" }));
+    expect(await within(history).findByText("Não deu para ordenar agora.")).toBeInTheDocument();
+    expect(within(history).getByRole("button", { name: "Sentido: Mais recente primeiro" })).toBeInTheDocument();
+    expect(within(history).getAllByText(/^via MCP · /).map((node) => node.textContent)).toEqual(["via MCP · ChatGPT", "via MCP · Claude"]);
+    expect(localStorage.getItem("prumo.sort.v1.ativo.respostas-historico")).toBeNull();
+    failAnswerEvents(false);
+    await user.click(within(history).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(history).findByRole("button", { name: "Sentido: Mais antigo primeiro" })).toBeInTheDocument();
+  });
+
+  it("EUA: a rota leva a classe e o sentido", async () => {
+    const US = { market: "us", symbol: "XMPL", assetClass: "intl_stocks", followed: true, held: false, assetId: null } as const;
+    setStudyItems([]);
+    simulateMcpAnswers(US, [{ questionId: "q-s1", answer: true }], "Claude", new Date(Date.now() - 7200_000).toISOString());
+    simulateMcpAnswers(US, [{ questionId: "q-s2", answer: true }], "Claude", new Date(Date.now() - 3600_000).toISOString());
+    const status = await fetch("/api/v1/market/us/XMPL/answers/events?class=intl_stocks&direction=asc");
+    expect(status.status).toBe(200);
+    const body = (await status.json()) as { events: { question_id: string }[]; events_total: number };
+    expect(body.events.map((event) => event.question_id)).toEqual(["q-s1", "q-s2"]);
+    expect(body.events_total).toBe(2);
+    expect((await fetch("/api/v1/market/us/XMPL/answers/events?class=intl_stocks&sort=when")).status).toBe(422);
   });
 });

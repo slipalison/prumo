@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { errorMessage } from "../../api/client";
 import { useResults } from "../../api/results";
 import type { FundamentalsGap } from "../../api/fundamentalsTypes";
@@ -10,12 +10,16 @@ import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { Term } from "../../components/Term";
 import { isoDay } from "../../lib/dates";
 import { formatDay, formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { moneyIn } from "../../lib/currency";
 import { useMoney } from "../../lib/privacy";
+import { orderKey } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, useStableOrder } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { Missing } from "../fundamentals/Missing";
 import { NOT_APPLICABLE_TEXT, UNSUPPORTED_TEXT, notApplicableReason } from "../fundamentals/fundamentalsText";
@@ -23,6 +27,7 @@ import { ChangeTag } from "./ChangeTag";
 import { FundMonths, type FundEntry } from "./FundMonths";
 import { MiniBars } from "./MiniBars";
 import { ResultsBubbles, type CompanyEntry } from "./ResultsBubbles";
+import { COMPANIES_SORT, UNSUPPORTED_SORT } from "./resultsSort";
 import { bubblesReading, growthSubtitle, growthTitle, recordSubtitle, recordTitle, resultsSummary } from "./resultsStory";
 import { pointsText, quarterLabel, quarterShort, TOP_LINE_LABEL, type BubbleMode } from "./resultsText";
 import "./results.css";
@@ -83,6 +88,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
       key: "company",
       label: "Empresa",
       rowHeader: true,
+      sortBy: "symbol",
       cell: (row) => (
         <span className="results__who">
           <span className="results__symbol">{row.symbol}</span>
@@ -93,6 +99,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
     {
       key: "quarter",
       label: "Trimestre",
+      sortBy: "quarter",
       cell: (row) => {
         const latest = latestOf(row);
         if (!latest) return <span className="results__note">sem ITR nem DFP lidos</span>;
@@ -109,22 +116,22 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
     {
       key: "top",
       label: "Receita",
-      header: (
-        <span className="results__th">
-          Receita
-          <InfoTip label="O que é a receita aqui" align="end">
-            Receita líquida do trimestre. Em banco, o resultado bruto da intermediação financeira; em seguradora, o
-            resultado bruto de seguros: a receita deles não se compara com a de indústria.
-          </InfoTip>
-        </span>
+      // O ⓘ fica ao lado do botão de ordenar (um botão não vai dentro do outro).
+      headerInfo: (
+        <InfoTip label="O que é a receita aqui" align="end">
+          Receita líquida do trimestre. Em banco, o resultado bruto da intermediação financeira; em seguradora, o
+          resultado bruto de seguros: a receita deles não se compara com a de indústria.
+        </InfoTip>
       ),
       align: "end",
+      sortBy: "revenue",
       cell: (row) => <TopLineValue entry={row} money={money} />,
     },
     {
       key: "top-change",
       label: "Variação da receita",
       align: "end",
+      sortBy: "revenue_yoy",
       cell: (row) => (
         <span className="results__changes">
           <ChangeTag change={row.company.year_ago?.top_line ?? null} line="top" against="year_ago" />
@@ -136,6 +143,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
       key: "profit",
       label: "Lucro líquido",
       align: "end",
+      sortBy: "profit",
       cell: (row) => {
         const latest = latestOf(row);
         return latest ? amount(moneyOf(money, row), latest.net_income.value, latest.net_income.gap) : <Missing gap="no_filing" />;
@@ -145,6 +153,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
       key: "profit-change",
       label: "Variação do lucro",
       align: "end",
+      sortBy: "profit_yoy",
       cell: (row) => (
         <span className="results__changes">
           <ChangeTag change={row.company.year_ago?.net_income ?? null} line="profit" against="year_ago" />
@@ -156,6 +165,7 @@ function quarterColumns(money: Money): DataColumn<CompanyEntry>[] {
       key: "margin",
       label: "Margem líquida",
       align: "end",
+      sortBy: "margin",
       cell: (row) => <Margin entry={row} comparison={row.company.year_ago} />,
     },
   ];
@@ -171,7 +181,7 @@ function SeriesCard({ entry, money: base }: Readonly<{ entry: CompanyEntry; mone
     return `${quarterLabel(q)}: lucro ${profit}; ${TOP_LINE_LABEL[entry.company.top_line].toLowerCase()} ${top}`;
   };
   return (
-    <li className="results-series__card">
+    <li data-key={entry.assetId} className="results-series__card">
       {/* O que as barras medem está no subtítulo do painel: o cartão só diz de quem é. */}
       <div className="results-series__head">
         <span className="results__symbol">{entry.symbol}</span>
@@ -227,6 +237,11 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
   // (docs/design.md, "Mais de uma visão do mesmo dado").
   const [mode, setMode] = useViewChoice<BubbleMode>("resultados.lucro-receita", BUBBLE_MODES, "year_ago");
   const { companies, funds, unsupported } = split(assets);
+  // A tabela das empresas e os cartões de oito trimestres dividem a ordem (os cartões seguem a tabela).
+  const companySort = useSort(COMPANIES_SORT, { count: companies.length });
+  const ordered = useStableOrder(companies, (entry) => entry.assetId, COMPANIES_SORT, companySort.state);
+  const seriesList = useRef<HTMLUListElement>(null);
+  useReorderGlide(seriesList, companySort.enabled ? COMPANIES_SORT.id : "", `${orderKey(companySort.state)}#${ordered.map((entry) => entry.assetId).join(",")}`);
   const bubblesTitle = growthTitle(companies, mode);
   const synced = companies.map((c) => c.company.synced_at).find((s) => s !== null) ?? null;
 
@@ -265,8 +280,9 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
           <DataTable
             caption="O trimestre mais novo de cada empresa da carteira"
             columns={quarterColumns(money)}
-            rows={companies}
+            rows={ordered}
             rowKey={(row) => row.assetId}
+            sorting={companySort}
             className="results__table"
           />
         </Panel>
@@ -293,8 +309,8 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
             infoLabel="Como ler os oito trimestres"
             info="O lucro líquido dos controladores de cada trimestre, em cinza, com o mais novo em destaque; barra para baixo, listrada, é prejuízo. O título conta em quantas empresas o mais novo é o maior lucro (positivo) dos trimestres mostrados; empatar com o maior conta."
           >
-            <ul className="results-series">
-              {companies.map((entry) => (
+            <ul ref={seriesList} className="results-series">
+              {ordered.map((entry) => (
                 <SeriesCard key={entry.assetId} entry={entry} money={money} />
               ))}
             </ul>
@@ -335,14 +351,21 @@ function Report({ assets }: Readonly<{ assets: AssetResults[] }>) {
  */
 function UnsupportedList({ assets }: Readonly<{ assets: AssetResults[] }>) {
   const headingId = useId();
+  const sort = useSort(UNSUPPORTED_SORT, { count: assets.length });
+  const rows = useStableOrder(assets, (asset) => asset.asset_id, UNSUPPORTED_SORT, sort.state);
+  const list = useRef<HTMLUListElement>(null);
+  useReorderGlide(list, sort.enabled ? UNSUPPORTED_SORT.id : "", `${orderKey(sort.state)}#${rows.map((asset) => asset.asset_id).join(",")}`);
   return (
     <section className="results__left-out" aria-labelledby={headingId}>
-      <h2 id={headingId} className="section-title">
-        {assets.length} {plural(assets.length, ["ativo", "ativos"])} sem resultados
-      </h2>
-      <ul className="results__unsupported">
-        {assets.map((asset) => (
-          <li key={asset.asset_id}>
+      <div className="results__left-out-head">
+        <h2 id={headingId} className="section-title">
+          {assets.length} {plural(assets.length, ["ativo", "ativos"])} sem resultados
+        </h2>
+        <SortBar sort={sort} />
+      </div>
+      <ul ref={list} className="results__unsupported">
+        {rows.map((asset) => (
+          <li key={asset.asset_id} data-key={asset.asset_id}>
             <strong>{asset.symbol}</strong>: {asset.kind === "unsupported" ? UNSUPPORTED_TEXT[asset.reason] : ""}
           </li>
         ))}

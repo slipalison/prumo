@@ -97,14 +97,14 @@ describe("Impostos", () => {
     expect(within(answer()).getByText("Em atraso")).toHaveClass("status-pill--bad");
     // O de 2025 abre o ano dele e leva à linha de junho, com o foco no nome do mês.
     await user.click(within(answer()).getByRole("button", { name: "junho de 2025" }));
-    const table = await screen.findByRole("table", { name: "DARF por mês em 2025" });
+    const table = await screen.findByRole("table", { name: /^DARF por mês em 2025/ });
     expect(screen.getByRole("button", { name: "2025" })).toHaveAttribute("aria-pressed", "true");
     const june = within(table).getByRole("row", { name: /^junho/ });
     await waitFor(() => expect(within(june).getByText("junho")).toHaveFocus());
     expect(june).toHaveClass("tax-row--target");
     // Trocar de ano pelo seletor tira a marca.
     await user.click(screen.getByRole("button", { name: "2026" }));
-    const may = within(await screen.findByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(await screen.findByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     expect(may).not.toHaveClass("tax-row--target");
     await user.click(within(answer()).getByRole("button", { name: "maio de 2026" }));
     await waitFor(() => expect(within(may).getByText("maio")).toHaveFocus());
@@ -113,7 +113,7 @@ describe("Impostos", () => {
   it("marcar como pago tira o DARF da resposta do topo", async () => {
     const { user } = await openTaxes();
     await waitFor(() => expect(answer()).toHaveTextContent(/3 DARFs/));
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     await user.click(within(may).getByRole("button", { name: "Marcar o DARF 6015 de maio como pago" }));
     await waitFor(() =>
       expect(answer()).toHaveTextContent(/^Em atraso: 2 DARFs somam R\$\s1\.050,00: junho de 2025 e setembro de 2026\.$/),
@@ -190,7 +190,7 @@ describe("Impostos", () => {
 
   it("lista os DARF do ano com vencimento e marca e desmarca como pago", async () => {
     const { user } = await openTaxes();
-    const table = screen.getByRole("table", { name: "DARF por mês em 2026" });
+    const table = screen.getByRole("table", { name: /^DARF por mês em 2026/ });
     const may = within(table).getByRole("row", { name: /^maio/ });
     expect(may).toHaveTextContent(/6015 · R\$\s448,80/);
     expect(may).toHaveTextContent("30/06/2026");
@@ -209,7 +209,7 @@ describe("Impostos", () => {
     expect(requests("POST", "/api/v1/tax/darfs/2026/5/paid").at(-1)?.body).toEqual({ code: "6015" });
     await waitFor(() =>
       expect(
-        within(within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ })).getByRole(
+        within(within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ })).getByRole(
           "button",
           { name: /Desmarcar/ },
         ),
@@ -233,7 +233,7 @@ describe("Impostos", () => {
       ),
     );
     const { user } = await openTaxes();
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     expect(may).toHaveTextContent("o valor mudou depois de marcar: confira");
     await user.click(within(may).getByRole("button", { name: "Desmarcar o DARF 6015 de maio" }));
     expect(await screen.findByText(/Algo deu errado do nosso lado/)).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe("Impostos", () => {
     // Depois do `userEvent.setup()`, que põe a área de transferência dele.
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const goods = await screen.findByRole("table", { name: "Bens e Direitos" });
+    const goods = await screen.findByRole("table", { name: /^Bens e Direitos/ });
     const itsa = within(goods).getByRole("row", { name: /ITSA4/ });
     expect(itsa).toHaveTextContent("Grupo 03 · Código 01 · Ações (inclusive as listadas em bolsa)");
     expect(itsa).toHaveTextContent(/2\.500 unidades/);
@@ -283,7 +283,7 @@ describe("Impostos", () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/ITSA4 \(Ação ou unit\): 2\.500 unidades\. Grupo 03, código 01\. Situação em 31\/12: R\$\s25\.000,00/));
     expect(await screen.findByText("Linha de ITSA4 copiada.")).toBeInTheDocument();
 
-    const income = screen.getByRole("table", { name: "Rendimentos por fonte pagadora" });
+    const income = screen.getByRole("table", { name: /^Rendimentos por fonte pagadora/ });
     expect(within(income).getByRole("row", { name: /Código 09/ })).toHaveTextContent(/R\$\s300,00/);
     expect(within(income).getByRole("row", { name: /Código 99/ })).toHaveTextContent("Outros: rendimentos de FII e Fiagro");
     const gains = within(income).getByRole("row", { name: /Código 20/ });
@@ -367,7 +367,7 @@ describe("Impostos", () => {
 
   it("mostra o prejuízo a compensar de cada grupo, mês a mês, na tabela dos meses", async () => {
     await openTaxes();
-    const table = screen.getByRole("table", { name: "DARF por mês em 2026" });
+    const table = screen.getByRole("table", { name: /^DARF por mês em 2026/ });
     expect(within(table).getByRole("columnheader", { name: "Prejuízo a compensar" })).toBeInTheDocument();
     const august = within(table).getByRole("row", { name: /^agosto/ });
     expect(august).toHaveTextContent(/Fiagro R\$\s100,00/);
@@ -390,14 +390,14 @@ describe("Impostos", () => {
     );
     await openTaxes();
     expect(screen.getByText(/Prejuízo a compensar em 1º de janeiro/)).toHaveTextContent(/Ações, ETF e BDR R\$\s300,00/);
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     expect(may).toHaveTextContent("Ações, ETF e BDR zerado");
     expect(may).toHaveTextContent(/compensou R\$\s300,00/);
   });
 
   it("calcula a multa e os juros do DARF em atraso pelo dia do pagamento", async () => {
     const { user } = await openTaxes();
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     await user.click(within(may).getByRole("button", { name: "Calcular multa e juros do DARF 6015 de maio" }));
     const sheet = await screen.findByRole("dialog", { name: "DARF 6015 de maio de 2026 em atraso" });
     expect(sheet).toHaveTextContent("Venceu em 30/06/2026.");
@@ -459,7 +459,7 @@ describe("Impostos", () => {
       ),
     );
     const { user } = await openTaxes();
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     await user.click(within(may).getByRole("button", { name: "Calcular multa e juros do DARF 6015 de maio" }));
     const sheet = await screen.findByRole("dialog");
     expect(await within(sheet).findByText(/Pago no mês do vencimento: os juros ainda não começaram/)).toBeInTheDocument();
@@ -475,7 +475,7 @@ describe("Impostos", () => {
       ),
     );
     const { user } = await openTaxes();
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     await user.click(within(may).getByRole("button", { name: "Calcular multa e juros do DARF 6015 de maio" }));
     const sheet = await screen.findByRole("dialog");
     expect(await within(sheet).findByRole("alert")).toHaveTextContent("A data do pagamento vai como AAAA-MM-DD.");
@@ -530,7 +530,7 @@ describe("Impostos", () => {
     await showSummary(user);
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const table = await screen.findByRole("table", { name: "Rendimentos por fonte pagadora" });
+    const table = await screen.findByRole("table", { name: /^Rendimentos por fonte pagadora/ });
     const company = within(table).getByRole("row", { name: /EMPRESA EXEMPLO S\.A\./ });
     expect(company).toHaveTextContent("CNPJ 00.000.000/0001-91 · ITSA4");
     expect(company).toHaveTextContent("Código 10");
@@ -578,7 +578,7 @@ describe("Impostos", () => {
     );
     const { user } = await openDeclaration();
     await showSummary(user);
-    const table = await screen.findByRole("table", { name: "Rendimentos por fonte pagadora" });
+    const table = await screen.findByRole("table", { name: /^Rendimentos por fonte pagadora/ });
     const row = within(table).getByRole("row", { name: /Código 09.*EMPRESA EXEMPLO S\.A\./ });
     expect(row).toHaveTextContent(
       /Em março: R\$\s60\.000,00 da mesma empresa, acima do limite; retenção de 10% pela regra R\$\s6\.000,00, retido informado R\$\s6\.000,00\./,
@@ -588,7 +588,7 @@ describe("Impostos", () => {
   it("troca de ano e mostra o erro claro de ano sem regra", async () => {
     const { user } = await openTaxes();
     await user.click(screen.getByRole("button", { name: "2025" }));
-    expect(await screen.findByRole("table", { name: "DARF por mês em 2025" })).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: /^DARF por mês em 2025/ })).toBeInTheDocument();
     // Num ano que passou, o isentômetro é o de dezembro, no passado.
     expect(meterPanel()).toHaveAccessibleName("Nenhuma venda de ações em dezembro de 2025");
     expect(meterPanel()).toHaveTextContent("O lucro das ações em operação comum neste mês foi isento.");
@@ -683,7 +683,7 @@ describe("Impostos", () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     const declaration = await openDeclaration();
     await showSummary(declaration.user);
-    const goods = await screen.findByRole("table", { name: "Bens e Direitos" });
+    const goods = await screen.findByRole("table", { name: /^Bens e Direitos/ });
     for (const summary of document.querySelectorAll("summary")) await declaration.user.click(summary);
     await screen.findByRole("list", { name: "Fora da conta" });
     for (const text of everythingHeard(document.body)) expect(text).not.toMatch(MONEY);
@@ -702,7 +702,7 @@ describe("Impostos", () => {
     expect(meter).toHaveTextContent("R$ •••• de R$ ••••");
     // A resposta do topo também: contagem e meses ficam, a soma vira máscara.
     expect(answer()).toHaveTextContent("Em atraso: 3 DARFs somam R$ ••••: junho de 2025, maio de 2026 e setembro de 2026.");
-    const may = within(screen.getByRole("table", { name: "DARF por mês em 2026" })).getByRole("row", { name: /^maio/ });
+    const may = within(screen.getByRole("table", { name: /^DARF por mês em 2026/ })).getByRole("row", { name: /^maio/ });
     expect(may).toHaveTextContent("6015 · R$ ••••");
     expect(may).toHaveTextContent("30/06/2026");
 

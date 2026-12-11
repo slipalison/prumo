@@ -290,7 +290,7 @@ describe("Renda: ano por mês (visão do histórico)", () => {
     serveLedger();
     const { panel, user } = await openHistory();
     await user.click(within(panel).getByRole("button", { name: "Ano por mês" }));
-    const table = await within(panel).findByRole("table", { name: "Proventos por ano e por mês, em reais, pela data de pagamento, líquidos" });
+    const table = await within(panel).findByRole("table", { name: /^Proventos por ano e por mês, em reais, pela data de pagamento, líquidos/ });
     const year = within(table).getByRole("row", { name: /^2026/ });
     expect(nbsp(year.textContent)).toContain("R$ 240,00");
     expect(nbsp(year.textContent)).toContain("R$ 680,00");

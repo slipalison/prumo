@@ -117,8 +117,8 @@ export function comparisonOf(company: CompanyResults, mode: BubbleMode): Compari
   return mode === "year_ago" ? company.year_ago : company.previous_quarter;
 }
 
-/** A variação em fração quando há percentual (igual é zero); com rótulo, nenhuma. */
-function percentOf(change: Change): number | null {
+/** A variação em fração quando há percentual (igual é zero); com rótulo, nenhuma. As bolhas e a ordem usam a mesma. */
+export function percentOf(change: Change): number | null {
   if (change.kind === "percent") return change.value;
   return change.kind === "unchanged" ? 0 : null;
 }
@@ -155,6 +155,12 @@ export function axisDomain(values: number[], cap = 2): [number, number] {
 }
 
 /** Um mês da série das barrinhas: o do informe, ou um que faltou entre dois informes (`filed: false`). */
+/** A média dos valores com número; `null` sem nenhum (a "Média do período" dos FIIs, na célula e na ordem). */
+export function averageOf(values: ReadonlyArray<number | null>): number | null {
+  const known = values.filter((v): v is number => v !== null);
+  return known.length === 0 ? null : known.reduce((a, b) => a + b, 0) / known.length;
+}
+
 export type SeriesMonth = FundMonth & { filed: boolean };
 
 /** `2026-10-01` → o mês seguinte, `2026-11-01`. */

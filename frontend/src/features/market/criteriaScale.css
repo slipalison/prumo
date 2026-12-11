@@ -235,6 +235,12 @@
   gap: var(--space-5);
 }
 
+/* O "Ordenar por" encosta na lista que ele ordena (mais perto que os blocos entre si). */
+.criteria-evidence__inside {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .criteria-evidence__reading {
   display: flex;
   gap: var(--space-2);
@@ -353,19 +359,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
   gap: var(--space-3);
-}
-
-.market-sort__sub {
-  flex-basis: 100%;
-  color: var(--text-subtle);
-  font-size: var(--text-2xs);
-  font-weight: 400;
-  text-align: end;
-}
-
-.market-sort--term:has(.market-sort__sub) {
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 /* No Rastreador a coluna é a 15ª: a contagem quebra no "·" em vez de

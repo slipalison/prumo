@@ -6,7 +6,7 @@
 //! regra de ligar a manchete ao ativo está em `domain::news`; o contrato, em
 //! `docs/api.md`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::extract::State;
 use axum::Json;
@@ -19,7 +19,9 @@ use super::{ApiQuery, AppState};
 use crate::domain::asset_class::Market;
 use crate::domain::news::clean_symbol;
 use crate::domain::portfolio::Scope;
+use crate::domain::sorting::{lookup, sorted, Direction, KeyEntry, Order, TextKey};
 use crate::error::{ApiError, ApiResult};
+use crate::store::StoredNews;
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -37,6 +39,54 @@ pub struct NewsQuery {
     pub symbol: Option<String>,
     pub days: Option<i64>,
     pub limit: Option<i64>,
+    /// `published_at`, `title` ou `outlet`.
+    pub sort: Option<String>,
+    pub direction: Option<String>,
+}
+
+/// Por onde as manchetes ordenam (depois de juntar a mesma matéria).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NewsSort {
+    PublishedAt,
+    Title,
+    Outlet,
+}
+
+const NEWS_KEYS: [KeyEntry<NewsSort>; 3] = [
+    ("published_at", NewsSort::PublishedAt, Direction::Desc),
+    ("title", NewsSort::Title, Direction::Asc),
+    ("outlet", NewsSort::Outlet, Direction::Asc),
+];
+
+/// A ordem padrão da tela: da mais nova (`published_at desc, item_id`).
+const NEWEST: Order<NewsSort> = Order {
+    key: NewsSort::PublishedAt,
+    direction: Direction::Desc,
+};
+
+/// Como `GET /news` lê o banco. Só uma ordem que não é a do banco lê a
+/// janela inteira.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NewsReading {
+    /// Sem `sort`, como sempre foi: as `limit` linhas por ticker mais novas
+    /// (cortadas no banco), juntadas depois.
+    Rows(i64),
+    /// A ordem padrão pedida por nome: as `limit` manchetes mais novas,
+    /// cortadas no banco. É o mesmo corte de juntar a janela inteira, ordenar
+    /// da mais nova e cortar (a ordenação é estável sobre a ordem do banco).
+    NewestHeadlines(i64),
+    /// Outra ordem: a janela inteira, juntada, ordenada e cortada depois.
+    Window(Order<NewsSort>),
+}
+
+impl NewsReading {
+    fn of(order: Option<Order<NewsSort>>, limit: i64) -> Self {
+        match order {
+            None => Self::Rows(limit),
+            Some(order) if order == NEWEST => Self::NewestHeadlines(limit),
+            Some(order) => Self::Window(order),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -52,6 +102,13 @@ pub struct NewsItemDto {
     pub symbols: Vec<String>,
 }
 
+/// Quantas manchetes da janela citam um ticker.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct SymbolCountDto {
+    pub symbol: String,
+    pub count: usize,
+}
+
 #[derive(Debug, Serialize)]
 pub struct NewsDto {
     pub days: i64,
@@ -60,6 +117,64 @@ pub struct NewsDto {
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated: Option<OffsetDateTime>,
     pub items: Vec<NewsItemDto>,
+    /// Quantas manchetes há na janela inteira, antes do `limit`.
+    pub total: usize,
+    /// Por ticker, sobre a janela inteira: de quem aparece mais para quem
+    /// aparece menos (o empate pelo ticker).
+    pub by_symbol: Vec<SymbolCountDto>,
+}
+
+/// Junta as linhas da mesma matéria (mesmo `url` e `published_at`) numa
+/// manchete só, com os tickers dela, na ordem em que a primeira linha veio.
+fn merged<'a>(rows: impl IntoIterator<Item = &'a StoredNews>) -> Vec<NewsItemDto> {
+    let mut items: Vec<NewsItemDto> = Vec::new();
+    let mut seen: HashMap<(&'a str, OffsetDateTime), usize> = HashMap::new();
+    for row in rows {
+        match seen.get(&(row.url.as_str(), row.published_at)) {
+            Some(&at) => items[at].symbols.push(row.symbol.clone()),
+            None => {
+                seen.insert((row.url.as_str(), row.published_at), items.len());
+                items.push(NewsItemDto {
+                    published_at: row.published_at,
+                    title: row.title.clone(),
+                    outlet: row.outlet.clone(),
+                    url: row.url.clone(),
+                    symbols: vec![row.symbol.clone()],
+                });
+            }
+        }
+    }
+    for item in &mut items {
+        item.symbols.sort();
+    }
+    items
+}
+
+/// As manchetes por ticker (contadas no banco), de quem aparece mais.
+fn by_symbol(counts: BTreeMap<String, i64>) -> Vec<SymbolCountDto> {
+    let mut out: Vec<SymbolCountDto> = counts
+        .into_iter()
+        .map(|(symbol, count)| SymbolCountDto {
+            symbol,
+            count: usize::try_from(count).unwrap_or(0),
+        })
+        .collect();
+    // Estável: no empate, a ordem do ticker que o `BTreeMap` já deu.
+    out.sort_by_key(|s| std::cmp::Reverse(s.count));
+    out
+}
+
+/// As manchetes na ordem pedida; o empate fica na de hoje (`published_at
+/// desc, item_id`).
+fn sorted_items(items: Vec<NewsItemDto>, order: Order<NewsSort>) -> Vec<NewsItemDto> {
+    let direction = order.direction;
+    match order.key {
+        NewsSort::PublishedAt => sorted(items, direction, |i| Some(i.published_at)),
+        NewsSort::Title => sorted(items, direction, |i| TextKey::of(&i.title)),
+        NewsSort::Outlet => sorted(items, direction, |i| {
+            i.outlet.as_deref().and_then(TextKey::of)
+        }),
+    }
 }
 
 pub async fn list(
@@ -74,6 +189,10 @@ pub async fn list(
             "days vai de 1 a {MAX_DAYS} e limit, de 1 a {MAX_LIMIT}."
         )));
     }
+    let order =
+        super::sorting::requested(query.sort.as_deref(), query.direction.as_deref(), |key| {
+            lookup(&NEWS_KEYS, key)
+        })?;
     let symbols: Vec<String> = match &query.symbol {
         Some(symbol) => vec![clean_symbol(symbol).ok_or_else(|| {
             ApiError::validation("symbol precisa ser um ticker (letras e digitos).")
@@ -90,36 +209,32 @@ pub async fn list(
             held.into_iter().collect()
         }
     };
-    let now = OffsetDateTime::now_utc();
-    let rows = state
-        .store
-        .news_for(&symbols, now - Duration::days(days), limit)
-        .await?;
+    let since = OffsetDateTime::now_utc() - Duration::days(days);
     // A mesma matéria que cita dois tickers é uma linha só, com os dois.
-    let mut items: Vec<NewsItemDto> = Vec::new();
-    for row in rows {
-        match items
-            .iter_mut()
-            .find(|i| i.url == row.url && i.published_at == row.published_at)
-        {
-            Some(existing) => existing.symbols.push(row.symbol),
-            None => items.push(NewsItemDto {
-                published_at: row.published_at,
-                title: row.title,
-                outlet: row.outlet,
-                url: row.url,
-                symbols: vec![row.symbol],
-            }),
+    let items = match NewsReading::of(order, limit) {
+        NewsReading::Rows(limit) => {
+            merged(&state.store.news_for(&symbols, since, Some(limit)).await?)
         }
-    }
-    for item in &mut items {
-        item.symbols.sort();
-    }
+        NewsReading::NewestHeadlines(limit) => {
+            merged(&state.store.newest_headlines(&symbols, since, limit).await?)
+        }
+        NewsReading::Window(order) => {
+            let window = state.store.news_for(&symbols, since, None).await?;
+            let mut items = sorted_items(merged(&window), order);
+            items.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            items
+        }
+    };
+    // As contagens são da janela inteira e não dependem da ordem nem do
+    // corte: o banco conta, sem devolver a janela.
+    let (total, counts) = state.store.news_counts(&symbols, since).await?;
     let updated = state.store.news_freshness(&symbols).await?;
     Ok(Json(NewsDto {
         days,
         updated,
         items,
+        total: usize::try_from(total).unwrap_or(0),
+        by_symbol: by_symbol(counts),
     }))
 }
 
@@ -187,4 +302,151 @@ pub async fn magic_number(
         last_yield_ex_date: last.map(|e| e.ex_date),
         owned,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::datetime;
+
+    fn row(
+        symbol: &str,
+        item: &str,
+        title: &str,
+        outlet: Option<&str>,
+        at: OffsetDateTime,
+    ) -> StoredNews {
+        StoredNews {
+            symbol: symbol.to_owned(),
+            item_id: item.to_owned(),
+            title: title.to_owned(),
+            outlet: outlet.map(str::to_owned),
+            published_at: at,
+            url: format!("https://example.test/{item}"),
+        }
+    }
+
+    fn rows() -> Vec<StoredNews> {
+        vec![
+            row(
+                "FICT3",
+                "a",
+                "Zeta sobe",
+                Some("Veiculo B"),
+                datetime!(2026-12-09 10:00 UTC),
+            ),
+            row(
+                "FUND11",
+                "a",
+                "Zeta sobe",
+                Some("Veiculo B"),
+                datetime!(2026-12-09 10:00 UTC),
+            ),
+            row(
+                "FICT3",
+                "b",
+                "Ação cai",
+                None,
+                datetime!(2026-12-08 10:00 UTC),
+            ),
+            row(
+                "FUND11",
+                "c",
+                "beta estável",
+                Some("Veiculo A"),
+                datetime!(2026-12-07 10:00 UTC),
+            ),
+            row(
+                "FUND11",
+                "d",
+                "Alfa paga",
+                Some("Veiculo A"),
+                datetime!(2026-12-06 10:00 UTC),
+            ),
+        ]
+    }
+
+    fn titles(items: &[NewsItemDto]) -> Vec<&str> {
+        items.iter().map(|i| i.title.as_str()).collect()
+    }
+
+    #[test]
+    fn the_same_story_is_one_headline() {
+        let rows = rows();
+        let window = merged(&rows);
+        assert_eq!(window.len(), 4);
+        assert_eq!(window[0].symbols, ["FICT3", "FUND11"]);
+        // Sem `sort`, o `limit` conta linhas por ticker, como sempre.
+        assert_eq!(titles(&merged(rows.iter().take(2))), ["Zeta sobe"]);
+    }
+
+    #[test]
+    fn who_appears_most_comes_first_and_the_tie_goes_by_the_ticker() {
+        let counts = BTreeMap::from([
+            ("FUND11".to_owned(), 3),
+            ("FICT3".to_owned(), 2),
+            ("BETA4".to_owned(), 2),
+        ]);
+        let symbols: Vec<(String, usize)> = by_symbol(counts)
+            .into_iter()
+            .map(|s| (s.symbol, s.count))
+            .collect();
+        assert_eq!(
+            symbols,
+            [
+                ("FUND11".to_owned(), 3),
+                ("BETA4".to_owned(), 2),
+                ("FICT3".to_owned(), 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_an_order_other_than_the_newest_reads_the_whole_window() {
+        let order = |key, direction| Some(Order { key, direction });
+        assert_eq!(NewsReading::of(None, 6), NewsReading::Rows(6));
+        // A ordem padrão da tela: o corte (por manchete) fica no banco.
+        assert_eq!(
+            NewsReading::of(order(NewsSort::PublishedAt, Direction::Desc), 100),
+            NewsReading::NewestHeadlines(100)
+        );
+        for (key, direction) in [
+            (NewsSort::PublishedAt, Direction::Asc),
+            (NewsSort::Title, Direction::Asc),
+            (NewsSort::Outlet, Direction::Desc),
+        ] {
+            assert_eq!(
+                NewsReading::of(order(key, direction), 100),
+                NewsReading::Window(Order { key, direction })
+            );
+        }
+    }
+
+    #[test]
+    fn the_headlines_sort_with_the_empty_outlet_last() {
+        let window = merged(&rows());
+        let by = |key: NewsSort, direction: Direction| {
+            titles(&sorted_items(merged(&rows()), Order { key, direction }))
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(window.len(), 4);
+        assert_eq!(
+            by(NewsSort::Title, Direction::Asc),
+            ["Ação cai", "Alfa paga", "beta estável", "Zeta sobe"]
+        );
+        assert_eq!(
+            by(NewsSort::Outlet, Direction::Asc),
+            ["beta estável", "Alfa paga", "Zeta sobe", "Ação cai"]
+        );
+        assert_eq!(
+            by(NewsSort::Outlet, Direction::Desc),
+            ["Zeta sobe", "beta estável", "Alfa paga", "Ação cai"]
+        );
+        assert_eq!(
+            by(NewsSort::PublishedAt, Direction::Asc),
+            ["Alfa paga", "beta estável", "Ação cai", "Zeta sobe"]
+        );
+    }
 }

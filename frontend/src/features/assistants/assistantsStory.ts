@@ -131,6 +131,16 @@ export function viewCount(count: ActivityCount, view: ActivityView): number {
   return view === "changes" ? (count.changes ?? 0) : count.answers;
 }
 
+/**
+ * Quantas linhas a visão tem sem o filtro do período, para o "Ordenar por"
+ * (§ 2.1 da spec: conta a lista sem filtro, e o controle não pisca ao trocar
+ * de período). `all` é a conta de todo o período guardado, linha a linha:
+ * lotes de respostas, mudanças ou acessos, sem o teto da lista.
+ */
+export function unfilteredRows(all: ActivityCount, view: ActivityView): number {
+  return view === "answers" ? all.batches : viewCount(all, view);
+}
+
 /** A opção do seletor com a conta do período ("Mudanças · 3"); sem o dado ainda, só o nome. */
 export function viewOption(view: ActivityView, count: number | null): string {
   return count === null ? VIEW_LABEL[view] : `${VIEW_LABEL[view]} · ${count}`;
@@ -155,6 +165,99 @@ export function activityTitle(count: ActivityCount, period: ActivityPeriod, view
 /** O subtítulo: por quanto tempo cada coisa fica guardada. */
 export function retentionText(days: number): string {
   return `Os acessos ficam guardados por ${days} dias; as respostas e as mudanças, para sempre.`;
+}
+
+/** Quantas linhas cada visão traz, no máximo: a ordem escolhe quais entram (o servidor ordena antes de cortar). */
+export const ACTIVITY_CAP: Record<ActivityView, number> = { answers: 100, changes: 100, access: 200 };
+
+const ACTIVITY_NOUN: Record<ActivityView, string> = { answers: "lotes", changes: "mudanças", access: "acessos" };
+
+/** O que as frases do recorte usam: a visão (pelo nome e gênero dela), o sentido e as contas. */
+type CutContext = {
+  asc: boolean;
+  /** A lista chegou ao teto: a frase diz quais entraram, não quantas. */
+  atCap: boolean;
+  cap: number;
+  shown: number;
+  /** "lotes", "mudanças" ou "acessos". */
+  noun: string;
+  /** "mudanças" é feminino; "lotes" e "acessos", masculino. */
+  feminine: boolean;
+};
+
+/** O item do par que vale no sentido: o primeiro no crescente, o segundo no decrescente. */
+function inDirection(context: CutContext, pair: readonly [asc: string, desc: string]): string {
+  return context.asc ? pair[0] : pair[1];
+}
+
+/** Pelo assistente ou pelo ativo: "Os 100 primeiros pelo ativo, de A a Z", "4 lotes, pelo ativo, de Z a A". */
+function cutByName(context: CutContext, what: string): string {
+  const az = inDirection(context, ["de A a Z", "de Z a A"]);
+  if (!context.atCap) return `${context.shown} ${context.noun}, ${what}, ${az}`;
+  const the = context.feminine ? "As" : "Os";
+  const firsts = context.feminine ? "primeiras" : "primeiros";
+  return `${the} ${context.cap} ${firsts} ${what}, ${az}`;
+}
+
+/** Pela data: "Os 100 lotes mais recentes do período", "7 mudanças, da mais nova para a mais velha". */
+function cutByTime(context: CutContext): string {
+  const { feminine, noun } = context;
+  if (context.atCap) {
+    const the = feminine ? "As" : "Os";
+    const oldest = feminine ? "mais antigas" : "mais antigos";
+    return `${the} ${context.cap} ${noun} ${inDirection(context, [oldest, "mais recentes"])} do período`;
+  }
+  const span: readonly [string, string] = feminine
+    ? ["da mais velha para a mais nova", "da mais nova para a mais velha"]
+    : ["do mais velho para o mais novo", "do mais novo para o mais velho"];
+  return `${context.shown} ${noun}, ${inDirection(context, span)}`;
+}
+
+/** Pelo tamanho do lote: "Os 100 maiores lotes do período", "3 lotes, do maior para o menor". */
+function cutByCount(context: CutContext): string {
+  if (context.atCap) return `Os ${context.cap} ${inDirection(context, ["menores", "maiores"])} lotes do período`;
+  return `${context.shown} lotes, ${inDirection(context, ["do menor para o maior", "do maior para o menor"])}`;
+}
+
+/** Pelo tipo de mudança: "As 100 primeiras pelo tipo de mudança", "7 mudanças, pelo tipo de mudança, ao contrário". */
+function cutByAction(context: CutContext): string {
+  const how = inDirection(context, ["pelo tipo de mudança", "pelo tipo de mudança, ao contrário"]);
+  return context.atCap ? `As ${context.cap} primeiras ${how}` : `${context.shown} mudanças, ${how}`;
+}
+
+/** Pelo resultado: "Os 200 primeiros, recusas e falhas antes", "9 acessos, recusas e falhas primeiro". */
+function cutByOutcome(context: CutContext): string {
+  if (context.atCap) return `Os ${context.cap} primeiros, recusas e falhas ${inDirection(context, ["antes", "por último"])}`;
+  return `${context.shown} acessos, recusas e falhas ${inDirection(context, ["primeiro", "por último"])}`;
+}
+
+/**
+ * O recorte da lista, pela ordem que está na tela (docs/design.md, "Ordenar
+ * tabelas e listas"): no teto, quais entraram ("Os 100 lotes mais recentes do
+ * período", "Os 200 primeiros, recusas e falhas antes"); abaixo dele, quantas
+ * e em que ordem ("12 mudanças, da mais nova para a mais velha"). Com menos de
+ * duas linhas não há ordem a dizer.
+ */
+export function activityCut(view: ActivityView, order: { by: string; dir: "asc" | "desc" }, shown: number): string | null {
+  if (shown < 2) return null;
+  const cap = ACTIVITY_CAP[view];
+  const context: CutContext = { asc: order.dir === "asc", atCap: shown >= cap, cap, shown, noun: ACTIVITY_NOUN[view], feminine: view === "changes" };
+  switch (order.by) {
+    case "client":
+      return cutByName(context, "pelo assistente");
+    case "symbol":
+      return cutByName(context, "pelo ativo");
+    case "at":
+      return cutByTime(context);
+    case "count":
+      return cutByCount(context);
+    case "action":
+      return cutByAction(context);
+    case "outcome":
+      return cutByOutcome(context);
+    default:
+      return null;
+  }
 }
 
 /** O chip do período com a conta da visão: "7 dias · 14"; sem o dado ainda, só o período. */

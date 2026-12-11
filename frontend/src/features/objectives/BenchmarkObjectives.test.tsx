@@ -55,7 +55,7 @@ describe("Ganhar de um índice em Objetivos", () => {
     expect(within(band).getByText("2,16% abaixo")).toBeInTheDocument();
     expect(within(band).getByText(/R\$\s2\.708,43 a menos/)).toBeInTheDocument();
     expect(within(band).getByText(/a carteira precisa render \+15,08% nos próximos 12 meses/)).toBeInTheDocument();
-    const table = within(band).getByRole("table", { name: "As seis janelas" });
+    const table = within(band).getByRole("table", { name: /^As seis janelas/ });
     const [first, , , sixty, start, ...rest] = within(table).getAllByRole("row").slice(1);
     expect(rest).toHaveLength(WINDOW_KEYS.length - 5);
     expect(within(first as HTMLElement).getByRole("rowheader")).toHaveTextContent("12 meses (principal)");
@@ -204,6 +204,90 @@ describe("Ganhar de um índice em Objetivos", () => {
   });
 });
 
+describe("As seis janelas: ordenar (inventário 38)", () => {
+  const STORAGE_ID = "prumo.sort.v1.objetivos.janelas";
+  const ipca = () => sampleBenchmark({ id: "b-2", index_code: "ipca", index_label: "IPCA", rule: "spread", value: 6, main_window: "36m" });
+  /** As janelas na ordem da tabela, pela chave de cada linha. */
+  const windowsOf = (table: HTMLElement) => [...table.querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-key"));
+  const tableOf = (name: string) => within(screen.getByRole("article", { name })).getByRole("table", { name: /^As seis janelas/ });
+  const DEFAULT = ["12m", "24m", "36m", "60m", "since_start", "since_created"];
+
+  it("abre da janela mais curta à mais longa; ordenar uma faixa reordena a outra, e a principal se move com a ordem", async () => {
+    const { user } = await openObjectives([sampleBenchmark(), ipca()]);
+    const cdi = await screen.findByRole("article", { name: "Ganhar de 110% do CDI" });
+    expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(DEFAULT);
+    expect(within(cdi).getByRole("combobox", { name: "Ordenar por" })).toHaveDisplayValue("Janela (padrão)");
+    expect(within(cdi).getByRole("button", { name: /^Sentido: Da mais curta à mais longa/ })).toBeInTheDocument();
+
+    await user.click(within(cdi).getByRole("button", { name: "Ordenar por Excesso" }));
+    expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["36m", "since_start", "since_created", "24m", "12m", "60m"]);
+    expect(windowsOf(tableOf("Ganhar do IPCA + 6% ao ano"))).toEqual(["36m", "since_start", "since_created", "24m", "12m", "60m"]);
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"excess","dir":"desc"}');
+    // A principal (12 meses) continua marcada pelo nome, no lugar que a ordem deu.
+    const main = tableOf("Ganhar de 110% do CDI").querySelector('tr[data-key="12m"]') as HTMLElement;
+    expect(main).toHaveClass("is-marked");
+    expect(within(main).getByRole("rowheader")).toHaveTextContent("12 meses (principal)");
+  });
+
+  it("um Ordenar por só, na primeira faixa de índice, com os campos de todas; o cabeçalho de qualquer faixa muda a mesma ordem", async () => {
+    const { user } = await openObjectives([sampleBenchmark(), ipca()]);
+    const cdi = await screen.findByRole("article", { name: "Ganhar de 110% do CDI" });
+    const other = screen.getByRole("article", { name: "Ganhar do IPCA + 6% ao ano" });
+    expect(within(other).queryByRole("combobox", { name: "Ordenar por" })).not.toBeInTheDocument();
+    const select = within(cdi).getByRole("combobox", { name: "Ordenar por" });
+    // O alvo e o índice mudam de nome de uma faixa para a outra: no seletor, o nome comum.
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Janela (padrão)",
+      "Período",
+      "Carteira",
+      "Alvo",
+      "Índice",
+      "Excesso",
+      "Ao ano",
+      "% do CDI",
+      "Resultado",
+      "Em reais",
+    ]);
+    await user.click(within(other).getByRole("button", { name: "Ordenar por Excesso" }));
+    expect(select).toHaveDisplayValue("Excesso");
+    expect(within(cdi).getByText("Ordenado por Excesso, maior primeiro.")).toBeInTheDocument();
+    expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["36m", "since_start", "since_created", "24m", "12m", "60m"]);
+    // Cada tabela diz a ordem com o nome da sua coluna.
+    await user.selectOptions(select, "Alvo");
+    expect(tableOf("Ganhar do IPCA + 6% ao ano")).toHaveAccessibleName(/Ordenada por IPCA \+ 6% ao ano, maior primeiro\./);
+    expect(tableOf("Ganhar de 110% do CDI")).toHaveAccessibleName(/Ordenada por 110% do CDI, maior primeiro\./);
+  });
+
+  it("% do CDI só existe no CDI: a faixa do IPCA fica no padrão e a ordem continua lembrada", async () => {
+    const { user } = await openObjectives([sampleBenchmark(), ipca()]);
+    const cdi = await screen.findByRole("article", { name: "Ganhar de 110% do CDI" });
+    await user.click(within(cdi).getByRole("button", { name: "Ordenar por % do CDI" }));
+    expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["36m", "since_start", "24m", "since_created", "12m", "60m"]);
+    expect(windowsOf(tableOf("Ganhar do IPCA + 6% ao ano"))).toEqual(DEFAULT);
+    expect(window.localStorage.getItem(STORAGE_ID)).toBe('{"by":"percent_of_index","dir":"desc"}');
+  });
+
+  it("Resultado ordena pelo veredito escrito, sem cor sozinha; nenhuma opção leva R$", async () => {
+    const { user } = await openObjectives([sampleBenchmark()]);
+    const cdi = await screen.findByRole("article", { name: "Ganhar de 110% do CDI" });
+    await user.selectOptions(within(cdi).getByRole("combobox", { name: "Ordenar por" }), "Resultado");
+    expect(windowsOf(tableOf("Ganhar de 110% do CDI"))).toEqual(["12m", "24m", "since_created", "since_start", "36m", "60m"]);
+    expect(within(cdi).getByRole("button", { name: /^Sentido: Abaixo do alvo primeiro/ })).toBeInTheDocument();
+    const options = within(within(cdi).getByRole("combobox", { name: "Ordenar por" })).getAllByRole("option").map((o) => o.textContent);
+    expect(options.some((o) => o?.includes("R$"))).toBe(false);
+    expect(options).toContain("Em reais");
+  });
+
+  it("a ordem vale também em Estratégias › Placar, visão Tabela", async () => {
+    window.localStorage.setItem(STORAGE_ID, '{"by":"shadow","dir":"asc"}');
+    const { user } = setup([sampleBenchmark()], "planejar/estrategias?objetivo=b-1");
+    await screen.findByRole("heading", { name: "Como chegar lá?", level: 1 });
+    await user.click(await screen.findByRole("button", { name: "Tabela" }));
+    const table = screen.getByRole("table", { name: /^As seis janelas\. Ordenada por Em reais, menor primeiro\./ });
+    expect(windowsOf(table)).toEqual(["12m", "24m", "since_created", "since_start", "36m", "60m"]);
+  });
+});
+
 describe("Ganhar de um índice em Estratégias (visão 8)", () => {
   async function openStrategies(benchmarks: BenchmarkObjective[], id = "b-1") {
     const out = setup(benchmarks, `planejar/estrategias?objetivo=${id}`);
@@ -220,9 +304,43 @@ describe("Ganhar de um índice em Estratégias (visão 8)", () => {
     expect(await screen.findByRole("heading", { name: /os outros índices ficaram acima de 110% do CDI/ })).toBeInTheDocument();
     expect(screen.getByText(/Não é recomendação/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Tabela" }));
-    expect(screen.getByRole("table", { name: "As seis janelas" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: /^As seis janelas/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Por janela" }));
     expect(screen.getAllByRole("rowheader").some((cell) => cell.textContent?.startsWith("12 meses"))).toBe(true);
+  });
+
+  it("carteira-sombra, retorno para empatar e frequência ordenam pela coluna, cada uma com a sua ordem (inventário 39 a 41)", async () => {
+    const { user } = await openStrategies([sampleBenchmark()]);
+    const keys = (table: HTMLElement) => [...table.querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-key"));
+
+    const shadow = await screen.findByRole("table", { name: /^Patrimônio na base, carteira-sombra e patrimônio hoje, por janela\. Ordenada por Janela, da mais curta à mais longa\./ });
+    expect(keys(shadow)).toEqual(["12m", "24m", "36m", "since_start", "since_created"]);
+    await user.click(within(shadow).getByRole("button", { name: "Patrimônio na base" }));
+    expect(keys(shadow)).toEqual(["since_created", "12m", "24m", "36m", "since_start"]);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.sombra")).toBe('{"by":"start","dir":"desc"}');
+
+    const catchUp = screen.getByRole("table", { name: /^Retorno para empatar, por janela/ });
+    await user.click(within(catchUp).getByRole("button", { name: "Precisa render nos próximos 12 meses" }));
+    // A janela sem conta (60 meses, curta) fica no fim nos dois sentidos; o empate mantém a ordem das janelas.
+    expect(keys(catchUp)).toEqual(["12m", "24m", "36m", "since_start", "since_created", "60m"]);
+    await user.click(within(catchUp).getByRole("button", { name: "Precisa render nos próximos 12 meses" }));
+    expect(keys(catchUp)).toEqual(["since_created", "12m", "24m", "36m", "since_start", "60m"]);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.empatar")).toBe('{"by":"catch_up","dir":"asc"}');
+    // A ordem da sombra não mudou com a outra tabela.
+    expect(keys(shadow)).toEqual(["since_created", "12m", "24m", "36m", "since_start"]);
+
+    const history = await screen.findByRole("table", { name: /^Frequência histórica dos outros índices/ });
+    const panel = history.closest(".panel") as HTMLElement;
+    expect(within(panel).getByRole("combobox", { name: "Ordenar por" })).toHaveDisplayValue("Padrão: na ordem do grupo");
+    const before = keys(history);
+    const groups = (list: Array<string | null>) => list.map((key) => key?.split("-")[0]);
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Acima do alvo");
+    const after = keys(history);
+    // Agrupar é estrutura: os grupos ficam no lugar, e a ordem vale dentro de cada um.
+    expect(groups(after)).toEqual(groups(before));
+    const first = before[0]?.split("-")[0];
+    expect(after.slice(0, 3)).toEqual([`${first}-60`, `${first}-36`, `${first}-12`]);
+    expect(window.localStorage.getItem("prumo.sort.v1.estrategias.frequencia")).toBe('{"by":"above","dir":"desc"}');
   });
 
   it("a taxa da Renda Fixa em % do CDI vira taxa ao ano no pedido", async () => {

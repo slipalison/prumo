@@ -663,6 +663,52 @@ pesa. Quem respondeu tudo à mão tem a mesma nota de antes.
 | `telegram_unavailable` | 502 | o Telegram não aceitou o envio (só `POST /alerts/test`; ver [Alertas](#alertas)) |
 | `internal` | 500 | o resto (detalhe genérico; o log tem o porquê) |
 
+## Ordenar no servidor
+
+Lista que o servidor pagina ou corta num teto é ordenada **no servidor, antes
+do corte**: a ordem vale sobre o conjunto inteiro do filtro, e o teto escolhe
+quais linhas entram depois dela (ordenar os proventos por valor traz os 30
+maiores de todos, não os maiores dos 30 mais recentes). Vale para a régua da
+Cesta ([`GET /strategies/candidates`](#get-apiv1strategiescandidatesclassbr_reitsobjective_idpage1page_size1000)),
+o Rastreador ([`POST /market/screen`](#post-apiv1marketscreen), com os nomes no
+corpo) e as listas com teto: [`GET /income`](#get-apiv1income),
+[`GET /contributions`](#get-apiv1contributions),
+[`GET /news`](#get-apiv1newssymbolpetr4days30limit100),
+[`GET /assistants/activity`](#get-apiv1assistantsactivityperiod7d30dallviewanswersaccesschanges),
+o [histórico de respostas](#get-apiv1marketassetssymbolanswersevents-e-get-apiv1marketussymbolanswerseventsclass)
+e [`GET /cash`](#get-apiv1cash). Cada rota lista as próprias chaves.
+
+- **`sort`**: a chave do campo. **`direction`**: `asc` ou `desc`.
+- **Sem `sort`**: a resposta é a de sempre (mesma ordem, mesmo corte).
+- **Custo, nas listas com teto**: pedir por nome a ordem em que a rota já lê
+  não lê mais do que sem `sort` (o teto fica no banco). É a ordem de sem
+  `sort`, da data mais nova; no "A receber" de `GET /income`, `pay_date`
+  `asc`; em `GET /news`, `published_at` `desc`, com o corte contando
+  manchetes. Outra ordem lê o conjunto inteiro do filtro (da pessoa, no
+  período ou alcance pedido) para ordenar antes de cortar.
+- **Sem `direction`**: a primeira direção do tipo da chave: número e data do
+  maior (`desc`), texto e lista fixa do começo (`asc`). Exceções escritas na
+  rota (a data do "A receber" abre da mais próxima).
+- **Vazio no fim** nos dois sentidos (sem número, sem veículo, assistente sem
+  nome).
+- **Empate**: a ordem de sem `sort`, escrita em cada rota.
+- **Texto**: sem acento e sem caixa, com os números pelo valor (`BOVA9` antes de
+  `BOVA11`; `Lote 007` empata com `lote 7`).
+- **Tipo que vira ordem** (tipo de provento, de movimento, resultado de acesso):
+  uma lista fixa, escrita na rota.
+- **Recusa**: `422 validation_failed`, como todo parâmetro inválido da API, com
+  o `detail` dizendo qual:
+
+  | caso | `detail` |
+  |---|---|
+  | chave que a rota (ou a visão) não tem | `Valor desconhecido em sort: preco.` |
+  | sentido fora de `asc`/`desc` | `Valor desconhecido em direction: up.` |
+  | `direction` sem `sort` | `direction vai junto com sort.` |
+
+  O histórico de respostas é a exceção do último caso: a única chave é `at`, e
+  `direction` sozinho basta. O Rastreador mantém o contrato do corpo (sem
+  `sort`, `direction` não recusa nada; ver a rota).
+
 ## Rotas
 
 ### `GET /api/v1/info` (sem autenticação)
@@ -1395,7 +1441,19 @@ compra é `quantity × unit_price` em reais, a preço 1. Responde `201`:
 
 ### `GET /api/v1/contributions`
 
-Lista do mais novo para o mais antigo, no formato acima.
+Lista do mais novo para o mais antigo (`created_at desc, id`), no formato
+acima, até 200. Parâmetros, todos opcionais: `sort` e `direction`
+([Ordenar no servidor](#ordenar-no-servidor)); outro parâmetro é `422`.
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `created_at` | a data do aporte | `desc` |
+| `invested` | `invested` (a soma dos itens) | `desc` |
+| `portfolio` | o nome da carteira do aporte (texto) | `asc` |
+
+Com `sort`, a ordem vale sobre todos os aportes do escopo e os 200 saem dela;
+o empate fica em `created_at desc, id`. `portfolio` vale em qualquer escopo
+(numa carteira só, todos empatam).
 
 ### `GET /api/v1/symbols?query=knri`
 
@@ -3007,10 +3065,26 @@ hoje já é recebido). Tudo é filtrado pela pessoa dona; id de outra pessoa é
 
 ### `GET /api/v1/income`
 
-Lista do pagamento mais novo para o mais velho. Filtros, todos opcionais:
-`from` e `to` (`AAAA-MM-DD`, na `pay_date`, inclusivos), `status`
-(`received` ou `upcoming`), `asset` (id do ativo) e `limit` (1 a 1000, padrão
-200). Filtro inválido é `422`.
+Lista do pagamento mais novo para o mais velho (`pay_date desc, created_at
+desc, id`). Filtros, todos opcionais: `from` e `to` (`AAAA-MM-DD`, na
+`pay_date`, inclusivos), `status` (`received` ou `upcoming`), `asset` (id do
+ativo) e `limit` (1 a 1000, padrão 200). Filtro inválido é `422`.
+
+`sort` e `direction` ([Ordenar no servidor](#ordenar-no-servidor)): os filtros
+valem antes, a ordem vale sobre tudo o que passou e o `limit` corta depois.
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `pay_date` | a data de pagamento | `desc`; com `status=upcoming`, `asc` (do mais próximo) |
+| `name` | `symbol`, ou `display_name` sem símbolo (texto) | `asc` |
+| `kind` | posição em `amortization, dividend, jcp, interest, other, reit_income` (a ordem A–Z de Amortização, Dividendo, JCP, Juros, Outro, Rendimento) | `asc` |
+| `status` | a receber (`pay_date` depois de hoje) antes de recebido | `asc` |
+| `value` | `net` | `desc` |
+
+Empate: a ordem de sem `sort`; com `status=upcoming`, `pay_date, created_at,
+id` (do mais próximo, a ordem de `summary.upcoming`). Os "Próximos
+pagamentos" da tela leem `?status=upcoming&limit=20&sort=…`; `summary.upcoming`
+não muda.
 
 ### `POST /api/v1/income`
 
@@ -3670,7 +3744,19 @@ carteiras não mexe no caixa (não é venda).
   caixa").
 - `recent`: até 30 movimentos, do mais novo ao mais velho (no mesmo dia, o que
   entra antes do que sai). `amount` é sempre positivo; `kind` diz o sentido
-  (`income` e `sale` entram, `contribution` sai).
+  (`income` e `sale` entram, `contribution` sai). Em "Todas", a união das
+  carteiras, cortada depois de juntar.
+- `sort` e `direction` ([Ordenar no servidor](#ordenar-no-servidor)) mudam só
+  `recent`: a ordem vale sobre todos os movimentos desde `since` e os 30 saem
+  dela; o resto da resposta não muda. Empate: a ordem de sem `sort`. Outro
+  parâmetro é `422`.
+
+  | `sort` | o que compara | sem `direction` |
+  |---|---|---|
+  | `date` | `date` | `desc` |
+  | `kind` | posição em `contribution, income, sale` (Aporte, Provento, Venda) | `asc` |
+  | `label` | `label` (texto) | `asc` |
+  | `amount` | o valor com o sinal da tela: entrada positiva, aporte negativo | `desc` |
 - Registrar o aporte com `cash_used` ([`POST /contributions`](#post-apiv1contributions))
   baixa o saldo na hora; editar ou apagar um provento ou um lançamento o refaz.
 
@@ -5151,7 +5237,8 @@ número mágico em [`projecao.md`](projecao.md#número-mágico-de-fii).
 
 ### `GET /api/v1/news?symbol=PETR4&days=30&limit=100`
 
-As manchetes, da mais nova para a mais velha. `symbol` (opcional, de 4 a 12 letras
+As manchetes, da mais nova para a mais velha (`published_at desc, item_id`).
+`symbol` (opcional, de 4 a 12 letras
 e dígitos, sem `.SA`): um ticker qualquer, esteja ou não na carteira; sem ele, os
 ativos da B3 da carteira do prefixo (sem prefixo, a carteira 1; em "Todas", os
 de todas). `days` de 1 a 90 (padrão 30) e `limit` de 1 a 200 (padrão
@@ -5162,6 +5249,8 @@ tickers da consulta vem numa linha só, com os dois em `symbols`. Fictício:
 {
   "days": 30,
   "updated": "2026-11-30T12:00:00Z",
+  "total": 12,
+  "by_symbol": [{ "symbol": "FICT3", "count": 9 }, { "symbol": "FUND11", "count": 3 }],
   "items": [
     {
       "published_at": "2026-11-30T09:15:00Z",
@@ -5176,6 +5265,24 @@ tickers da consulta vem numa linha só, com os dois em `symbols`. Fictício:
 
 `updated` é a busca mais velha entre os tickers da consulta (`null` se nenhuma foi
 conferida). `outlet` pode ser `null`. `url` é sempre `https://`.
+
+`total` e `by_symbol` contam a janela inteira (`days`), antes do `limit`, e não
+mudam com a ordem: `total` são as manchetes (a matéria de dois tickers conta
+uma vez); `by_symbol`, quantas citam cada ticker, da mais citada (empate pelo
+ticker).
+
+`sort` e `direction` ([Ordenar no servidor](#ordenar-no-servidor)) ordenam a
+janela inteira, já com a mesma matéria numa linha só, e o `limit` corta depois
+(conta manchetes). Sem `sort`, como sempre: o `limit` conta as linhas por
+ticker antes de juntar.
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `published_at` | `published_at` | `desc` |
+| `title` | `title` (texto) | `asc` |
+| `outlet` | `outlet` (texto; sem veículo no fim) | `asc` |
+
+Empate: a ordem de sem `sort`.
 
 ### `GET /api/v1/fii/magic-number?symbol=MXRF11`
 
@@ -5611,6 +5718,11 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
   escondida).
 - `sort`: um indicador, ou `symbol`, `name`, `sector`, `segment`; padrão
   `symbol`. Sem número vai para o fim nas duas direções; empate, pelo ticker.
+- `direction`: `asc` ou `desc`. Sem ela, neste pedido, a primeira direção do
+  tipo da chave ([Ordenar no servidor](#ordenar-no-servidor)): indicador e
+  `criteria` do maior (`desc`); `symbol`, `name`, `sector` e `segment` de A a Z
+  (`asc`). O filtro guardado e o MCP (`screen_assets`) leem o critério como
+  sempre: sem `direction`, `asc`.
 
 Resposta: `{ as_of, computed_at, total, page, page_size, rows: MarketRow[],
 facets: { sectors: [{name, count}], segments: [...], universe } }`. `as_of` é o
@@ -6492,7 +6604,23 @@ não muda com eles). Parâmetro desconhecido e valor fora da lista dão `422 val
 | `status` | `all` (padrão), `members`, `excluded` | `members`: `selected`; `excluded`: com `excluded_reason` |
 | `reason` | um código de `excluded_reason` | só os de fora por esse motivo |
 | `q` | texto | contém, sem diferenciar maiúscula, no ticker ou no nome |
-| `order` | `rule` (padrão), `symbol` | `rule`: a ordem da regra da cesta, abaixo; `symbol`: pelo ticker |
+
+A ordem: `sort` e `direction` ([Ordenar no servidor](#ordenar-no-servidor)).
+O `order` de antes saiu (agora é `422`, parâmetro desconhecido).
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `rule` (padrão) | a ordem da regra da cesta, abaixo | `asc` |
+| `symbol` | o ticker (texto) | `asc` |
+| `no` | `criteria.no` | `desc` |
+| `adherence` | `criteria.adherence_percent` | `desc` |
+| `full_score` | na carteira, `criteria.full_score`; fora, o máximo de `criteria.full_score_range` | `desc` |
+| `yield` | `yield_percent` | `desc` |
+| `yield_12m` | `yield_12m_percent` | `desc` |
+| `liquidity` | `liquidity` | `desc` |
+
+Sem o número, no fim nos dois sentidos; empate, a ordem da regra. A ordem vale
+sobre a classe inteira filtrada, antes da página.
 
 A ordem `rule` é a da regra da cesta, em quatro grupos:
 
@@ -6725,7 +6853,25 @@ ativo; outra é `422`.
   dias (desfeito ou não; `undo_batch_id` é o lote que o desfez, e desfazê-lo é o
   "Refazer"); `null` sem nenhum.
 - `events`: as mudanças deste símbolo, de estudo e de carteira, da mais nova
-  para a mais velha (até 200; `events_total` conta todas).
+  para a mais velha (até 200; `events_total` conta todas). É o que o
+  questionário usa e não muda; o histórico na tela lê a rota abaixo.
+
+### `GET /api/v1/market/assets/{symbol}/answers/events` e `GET /api/v1/market/us/{symbol}/answers/events?class=`
+
+O histórico de respostas de um símbolo, só leitura (rota da pessoa, sem prefixo
+de carteira): `{ "events": [EventDto], "events_total": 9 }`, com o evento de
+baixo. Mesmo alvo e mesmas recusas de `GET …/answers` (`404` fora do universo e
+da carteira; `class` dos EUA como lá).
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `at` (a única; pode faltar) | `at` | `desc` |
+
+`direction=asc` lê da mais velha (`at, id`); sem nada, da mais nova (`at desc,
+id desc`), igual ao `events` de `GET …/answers`. O sentido vale sobre o
+histórico inteiro, antes do teto de 200; `events_total` conta todas. Aqui
+`direction` sozinho basta ([Ordenar no servidor](#ordenar-no-servidor)); outro
+parâmetro é `422`.
 
 #### O evento
 
@@ -6831,9 +6977,9 @@ ser recusado. Cliente que nunca entrou: `404`.
 {
   "period": "7d", "view": "answers",
   "counts": {
-    "7d":  { "answers": 14, "assets": 3, "accesses": 40, "changes": 2 },
-    "30d": { "answers": 40, "assets": 8, "accesses": 120, "changes": 5 },
-    "all": { "answers": 52, "assets": 9, "accesses": 160, "changes": 7 }
+    "7d":  { "answers": 14, "assets": 3, "batches": 4, "accesses": 40, "changes": 2 },
+    "30d": { "answers": 40, "assets": 8, "batches": 11, "accesses": 120, "changes": 5 },
+    "all": { "answers": 52, "assets": 9, "batches": 14, "accesses": 160, "changes": 7 }
   },
   "batches": [{
     "batch_id": "…", "at": "…", "client_name": "Claude",
@@ -6848,7 +6994,8 @@ ser recusado. Cliente que nunca entrou: `404`.
 
 - Padrão: `period=7d`, `view=answers`. `counts` traz os três períodos de uma vez
   (os chips com contagem). `answers` conta respostas gravadas via MCP; `assets`,
-  os ativos delas; `accesses`, as chamadas de ferramenta (guardadas por
+  os ativos delas; `batches`, os lotes delas (os mesmos de `view=answers` no
+  período, sem o teto de 100: o tamanho inteiro daquela lista); `accesses`, as chamadas de ferramenta (guardadas por
   `access_log_days` dias; as respostas e as ações, para sempre); `changes`, as
   ações de assistente (seguir, deixar de seguir, adicionar, teto).
 - `view=answers`: `batches`, os lotes do assistente do período, do mais novo
@@ -6873,6 +7020,27 @@ ser recusado. Cliente que nunca entrou: `404`.
   `refused_out_of_scope` (renda fixa por valor e Tesouro), `refused_invalid`
   (argumento ou regra da tela) ou `failed`. `count`: respostas ou ações
   gravadas ou desfeitas.
+- `sort` e `direction` ([Ordenar no servidor](#ordenar-no-servidor)) valem para
+  a lista da `view` pedida, sobre o período inteiro, antes do teto (100 lotes,
+  200 acessos, 100 ações); `counts` não muda. Cada visão tem as suas chaves; a
+  de outra visão é `422`. Empate: a ordem de sem `sort` (lotes `min(at) desc,
+  batch_id`; acessos `at desc, id`; ações `at desc, id`). `client_name` nulo
+  ("assistente via MCP" na tela) fica no fim nos dois sentidos.
+
+  | `view` | `sort` | o que compara | sem `direction` |
+  |---|---|---|---|
+  | `answers` | `at` | o começo do lote | `desc` |
+  | | `client` | `client_name` (texto) | `asc` |
+  | | `symbol` | `symbol` (texto) | `asc` |
+  | | `count` | `count` | `desc` |
+  | `access` | `at` | `at` | `desc` |
+  | | `client` | `client_name` (texto) | `asc` |
+  | | `symbol` | `symbol` (texto; sem ativo no fim) | `asc` |
+  | | `outcome` | posição em `failed, refused_blocked, refused_disabled, refused_rate_limit, refused_not_followed, refused_not_held, refused_ambiguous, refused_not_found, refused_invalid`, depois qualquer outro código, `ok` por último | `asc` |
+  | `changes` | `at` | `at` | `desc` |
+  | | `client` | `client_name` (texto) | `asc` |
+  | | `symbol` | `symbol` (texto) | `asc` |
+  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling` | `asc` |
 
 ### `ChangeDto`: uma ação de assistente
 

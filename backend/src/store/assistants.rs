@@ -304,12 +304,13 @@ impl Store {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
-    /// As chamadas desde `since`, da mais nova.
+    /// As chamadas desde `since`, da mais nova (`at desc, id`), até `limit`
+    /// (`None`: todas; quem ordena por outra chave corta depois).
     pub async fn assistant_access_log(
         &self,
         user: Uuid,
         since: Option<OffsetDateTime>,
-        limit: i64,
+        limit: Option<i64>,
     ) -> Result<Vec<AccessEntry>, StoreError> {
         Ok(sqlx::query_as(
             "select at, client_name, tool, market, symbol, outcome, count

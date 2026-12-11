@@ -52,6 +52,7 @@ import { benchmarkHandlers } from "./benchmarkHandlers";
 import { contributionStrategyOf, incomeObjective, pathPlans, planAssetOf, planWithStrategy, type PathsBody, type PlanAsset } from "./strategyPlan";
 import type { StrategyChoice } from "../api/strategyTypes";
 import { panelHandlers } from "./panelHandlers";
+import { orderedByRoute } from "./sortQuery";
 import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
 import { performanceHandlers } from "./performanceHandlers";
@@ -730,9 +731,20 @@ const handlers = [
     return HttpResponse.json(contribution, { status: 201 });
   }),
 
-  http.get("/api/v1/contributions", ({ request }) =>
-    HttpResponse.json(portfolioOf(request) === ALL_PORTFOLIOS ? fromAll((db) => db.contributions) : dbOf(request).contributions),
-  ),
+  // Como o servidor (spec de ordenação, R2): do mais recente para o mais antigo; com `sort`, ordenado sobre todos antes do teto de 200.
+  http.get("/api/v1/contributions", ({ request }) => {
+    const all = portfolioOf(request) === ALL_PORTFOLIOS;
+    const list: Contribution[] = (all ? fromAll((db) => db.contributions) : dbOf(request).contributions).toSorted((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    );
+    const names = new Map(getScopeState().portfolios.map((p) => [p.id, p.name]));
+    const ordered = orderedByRoute(new URL(request.url), list, {
+      created_at: { first: "desc", value: (c) => c.created_at },
+      invested: { first: "desc", value: (c) => c.invested },
+      portfolio: { first: "asc", value: (c) => names.get(c.portfolio_id ?? portfolioOf(request)) ?? null },
+    });
+    return ordered instanceof Response ? ordered : HttpResponse.json(ordered.slice(0, 200));
+  }),
 
   // As cotas do livro na data com: na carteira falsa, as de hoje (o fake não guarda datas).
   http.get("/api/v1/income/entitlement", ({ request }) => {

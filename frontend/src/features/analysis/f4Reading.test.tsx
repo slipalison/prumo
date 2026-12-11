@@ -59,10 +59,10 @@ describe("F4: siglas explicadas no lugar, uma marca por bloco", () => {
 
   it("Referências de preço: Bazin, Graham e VP no cabeçalho de cada tabela", async () => {
     renderApp("analise/referencias");
-    const stocks = await screen.findByRole("table", { name: "Ações" });
+    const stocks = await screen.findByRole("table", { name: /^Ações/ });
     expect(within(stocks).getByRole("button", { name: "Bazin" })).toBeInTheDocument();
     expect(within(stocks).getByRole("button", { name: "Graham" })).toBeInTheDocument();
-    const funds = screen.getByRole("table", { name: "FIIs" });
+    const funds = screen.getByRole("table", { name: /^FIIs/ });
     expect(within(funds).getByRole("button", { name: "VP" })).toBeInTheDocument();
     expectOneMarkPerTerm(stocks);
   });
@@ -79,18 +79,18 @@ describe("F4: siglas explicadas no lugar, uma marca por bloco", () => {
     // A busca "Abrir um ativo da B3" mora em Mercado › Página do ativo.
     expect(within(criteria).queryByRole("combobox", { name: "Abrir um ativo da B3 ou dos EUA" })).not.toBeInTheDocument();
 
-    const table = await screen.findByRole("table", { name: "Rastreador de ações" });
+    const table = await screen.findByRole("table", { name: /^Rastreador de ações/ });
     expect(within(table).getByRole("button", { name: "P/L" })).toBeInTheDocument();
     expect(within(table).getByRole("button", { name: "Margem líquida" })).toBeInTheDocument();
     expectOneMarkPerTerm(table);
     // O nome explica, a seta ordena.
     await user.click(within(table).getByRole("button", { name: "Ordenar por Preço sobre lucro (P/L)" }));
-    await waitFor(() => expect(within(table).getByRole("columnheader", { name: /P\/L/ })).toHaveAttribute("aria-sort", "ascending"));
+    await waitFor(() => expect(within(table).getByRole("columnheader", { name: /P\/L/ })).toHaveAttribute("aria-sort", "descending"));
   });
 
   it("Seguidos: DY e P/L ou P/VP explicados no cabeçalho", async () => {
     renderApp("mercado/seguidos");
-    const table = await screen.findByRole("table", { name: "Ativos seguidos" }).catch(() => null);
+    const table = await screen.findByRole("table", { name: /^Ativos seguidos/ }).catch(() => null);
     // Sem seguidos na carteira fictícia, a tabela vira o estado vazio: o subtítulo diz o que é cada coluna.
     if (table) expect(within(table).getByRole("button", { name: "DY 12m" })).toBeInTheDocument();
     else expect(await screen.findByText(/Nenhum ativo seguido/)).toBeInTheDocument();

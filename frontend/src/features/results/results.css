@@ -37,12 +37,6 @@
   align-items: flex-end;
 }
 
-.results__th {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
 .results__na {
   display: inline-flex;
   align-items: center;
@@ -327,6 +321,15 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+/* O título dos que ficaram de fora e o "Ordenar por" na mesma linha; o controle quebra quando não cabe. */
+.results__left-out-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .results__unsupported {

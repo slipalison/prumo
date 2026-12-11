@@ -181,13 +181,15 @@ impl Store {
         Ok(done.rows_affected())
     }
 
-    /// As notícias dos tickers, das mais novas para as mais velhas, publicadas
-    /// desde `since`, no máximo `limit` linhas.
+    /// As notícias dos tickers publicadas desde `since`, das mais novas para
+    /// as mais velhas (`published_at desc, item_id, symbol`), uma linha por
+    /// ticker, até `limit` linhas (`None`: a janela inteira, para quem ordena
+    /// por outra chave antes de cortar).
     pub async fn news_for(
         &self,
         symbols: &[String],
         since: OffsetDateTime,
-        limit: i64,
+        limit: Option<i64>,
     ) -> Result<Vec<StoredNews>, StoreError> {
         if symbols.is_empty() {
             return Ok(Vec::new());
@@ -204,6 +206,80 @@ impl Store {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    /// As linhas das `limit` manchetes mais novas desde `since`, na ordem de
+    /// [`Store::news_for`]. A manchete é a matéria (mesmo `url` e
+    /// `published_at`): a que cita dois tickers conta uma vez e vem com as
+    /// linhas dos dois. É o corte de juntar a janela inteira e ficar com as
+    /// `limit` primeiras, sem ler a janela: a ordem das manchetes é a da
+    /// primeira linha de cada uma (`published_at desc`, depois o menor
+    /// `(item_id, symbol)`).
+    pub async fn newest_headlines(
+        &self,
+        symbols: &[String],
+        since: OffsetDateTime,
+        limit: i64,
+    ) -> Result<Vec<StoredNews>, StoreError> {
+        if symbols.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(sqlx::query_as(
+            "with heads as (
+                 select url, published_at
+                   from news_items
+                  where symbol = any($1) and published_at >= $2
+                  group by url, published_at
+                  order by published_at desc, min(array[item_id, symbol])
+                  limit $3
+             )
+             select n.symbol, n.item_id, n.title, n.outlet, n.published_at, n.url
+               from news_items n
+               join heads h on h.url = n.url and h.published_at = n.published_at
+              where n.symbol = any($1)
+              order by n.published_at desc, n.item_id, n.symbol",
+        )
+        .bind(symbols)
+        .bind(since)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Quantas manchetes há desde `since` (a matéria de dois tickers conta
+    /// uma vez) e, por ticker, quantas o citam: as contagens da janela
+    /// inteira, contadas no banco, sem ler as manchetes.
+    pub async fn news_counts(
+        &self,
+        symbols: &[String],
+        since: OffsetDateTime,
+    ) -> Result<(i64, BTreeMap<String, i64>), StoreError> {
+        if symbols.is_empty() {
+            return Ok((0, BTreeMap::new()));
+        }
+        // `rollup`: uma linha por ticker e a do total (`symbol` nulo), que
+        // existe mesmo com a janela vazia.
+        let rows: Vec<(Option<String>, i64)> = sqlx::query_as(
+            "select symbol, count(distinct (url, published_at))
+               from news_items
+              where symbol = any($1) and published_at >= $2
+              group by rollup (symbol)",
+        )
+        .bind(symbols)
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut total = 0;
+        let mut by_symbol = BTreeMap::new();
+        for (symbol, count) in rows {
+            match symbol {
+                Some(symbol) => {
+                    by_symbol.insert(symbol, count);
+                }
+                None => total = count,
+            }
+        }
+        Ok((total, by_symbol))
     }
 
     /// A busca mais velha entre os tickers pedidos que já foram buscados: o

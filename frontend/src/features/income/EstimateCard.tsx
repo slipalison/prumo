@@ -7,6 +7,8 @@ import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { Sheet } from "../../components/Sheet";
 import { formatRelative } from "../../lib/format";
+import { sortRows, type SortSpec } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { estimateSubtitle, estimateTitle, estimateUnavailable } from "./incomeStory";
@@ -22,6 +24,23 @@ import { INCOME_TERMS } from "./incomeTerms";
 const SHOWN = 4;
 
 const nameOf = (asset: IncomeEstimateAsset) => asset.symbol ?? asset.display_name;
+
+/**
+ * A ordem da lista inteira, na folha: o padrão é o que mais rende por mês
+ * primeiro (a ordem em que os ativos chegam). O painel, com os quatro que mais
+ * rendem, é um recorte e não ordena.
+ */
+const ESTIMATE_SORT: SortSpec<IncomeEstimateAsset> = {
+  id: "renda.estimativa",
+  defaultIs: { by: "monthly", dir: "desc" },
+  fields: [
+    { key: "name", label: "Ativo", kind: "text", value: nameOf },
+    { key: "quantity", label: "Cotas", kind: "number", value: (asset) => asset.quantity },
+    { key: "per_unit", label: "Por cota", kind: "number", value: (asset) => asset.per_unit_12m },
+    { key: "monthly", label: "Por mês", kind: "number", value: (asset) => asset.monthly },
+    { key: "usual", label: "Média 5 anos", kind: "number", value: (asset) => asset.usual?.monthly ?? null },
+  ],
+};
 
 /** O rótulo pequeno da fonte e o que ele quer dizer, para o leitor de tela. */
 const SOURCE = {
@@ -91,6 +110,7 @@ function useColumns(full: boolean): DataColumn<IncomeEstimateAsset>[] {
       key: "asset",
       label: "Ativo",
       rowHeader: true,
+      ...(full ? { sortBy: "name" } : {}),
       cell: (asset) => (
         <span className="estimate__asset">
           <AssetIcon symbol={asset.symbol} name={asset.display_name} size="sm" />
@@ -109,12 +129,14 @@ function useColumns(full: boolean): DataColumn<IncomeEstimateAsset>[] {
             label: "Cotas",
             align: "end" as const,
             wideOnly: true,
+            sortBy: "quantity",
             cell: (asset: IncomeEstimateAsset) => money.quantity(asset.quantity, !Number.isInteger(asset.quantity)),
           },
           {
             key: "per-unit",
             label: "Por cota",
             align: "end" as const,
+            sortBy: "per_unit",
             cell: (asset: IncomeEstimateAsset) => (
               <NetGross net={asset.per_unit_12m} gross={asset.per_unit_12m_gross} money={money} />
             ),
@@ -125,12 +147,14 @@ function useColumns(full: boolean): DataColumn<IncomeEstimateAsset>[] {
       key: "monthly",
       label: "Por mês",
       align: "end",
+      ...(full ? { sortBy: "monthly" } : {}),
       cell: (asset) => <NetGross net={asset.monthly} gross={asset.monthly_gross} money={money} strong />,
     },
     {
       key: "usual",
       label: "Média 5 anos",
       align: "end",
+      ...(full ? { sortBy: "usual" } : {}),
       cell: (asset) => <Usual asset={asset} money={money} short={!full} />,
     },
   ];
@@ -167,9 +191,10 @@ function AboveUsualTotal({ estimate, count }: Readonly<{ estimate: IncomeEstimat
  * no tamanho de título e não no do recebido do topo: o recebido é o fato, a
  * estimativa vem menor e sempre com a etiqueta (docs/design.md, Renda).
  *
- * O painel mostra os quatro que mais rendem; "Ver todos" abre a lista inteira,
- * do que mais rende ao que menos, numa folha (uma lista de 30 linhas no painel
- * o alongaria e deixaria um vazio no painel ao lado).
+ * O painel mostra os quatro que mais rendem; "Ver todos" abre a lista inteira
+ * numa folha, do que mais rende ao que menos e ordenável pela coluna (uma
+ * lista de 30 linhas no painel o alongaria e deixaria um vazio no painel ao
+ * lado).
  */
 export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }>) {
   const money = useMoney();
@@ -182,6 +207,7 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
   const top = paying.slice(0, SHOWN);
   const columns = useColumns(false);
   const fullColumns = useColumns(true);
+  const sort = useSort(ESTIMATE_SORT, { count: paying.length });
   // O histórico chega em segundo plano: logo depois de cadastrar o ativo, ou com
   // as fontes fora do ar, ainda não há estimativa de nenhum papel.
   const unavailable = estimateUnavailable(estimate);
@@ -229,7 +255,7 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
         open={all}
         onClose={() => setAll(false)}
         title="Estimativa por ativo"
-        description="Do que mais rende ao que menos rende, líquido do IR retido na fonte com o bruto embaixo. Por cota é o que ela pagou nos últimos 12 meses; por mês é a posição de hoje dividida em 12; a média é a de até 5 anos, por mês."
+        description="Líquido do IR retido na fonte, com o bruto embaixo. Por cota é o que ela pagou nos últimos 12 meses; por mês é a posição de hoje dividida em 12; a média é a de até 5 anos, por mês."
         footer={
           <div className="estimate__total">
             <p>
@@ -241,11 +267,12 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
         }
       >
         <DataTable
-          caption="Estimativa de renda por ativo, do que mais rende ao que menos"
+          caption="Estimativa de renda por ativo"
           className="estimate__table"
           columns={fullColumns}
-          rows={paying}
+          rows={sortRows(paying, ESTIMATE_SORT, sort.state)}
           rowKey={(asset) => asset.asset_id}
+          sorting={sort}
         />
       </Sheet>
     </Panel>

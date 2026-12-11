@@ -140,7 +140,7 @@ describe("Ano a ano, 12 meses móveis", () => {
     serve({ perf: samplePerformance({ years: longYears(), window: { from: "2024-11-15", to: "2026-11-30" } }) });
     const { user } = await open();
     const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
-    await user.click(within(panel).getByRole("button", { name: "12 meses móveis" }));
+    await user.click(within(panel).getByRole("button", { name: "12 meses móveis (visão)" }));
     expect(panel).toHaveAccessibleName("Em 12 das últimas 13 janelas de 12 meses, a carteira rendeu acima do CDI");
     expect(panel).toHaveAccessibleDescription(/a cada fim de mês, de nov\/2025 a nov\/2026$/);
     expect(within(panel).queryByRole("combobox", { name: "Comparar com" })).toBeNull();
@@ -156,7 +156,7 @@ describe("Ano a ano, 12 meses móveis", () => {
     serve();
     const { user } = await open();
     const panel = await screen.findByRole("region", { name: /^A carteira ficou acima do CDI/ });
-    await user.click(within(panel).getByRole("button", { name: "12 meses móveis" }));
+    await user.click(within(panel).getByRole("button", { name: "12 meses móveis (visão)" }));
     expect(panel).toHaveAccessibleName("Rentabilidade em 12 meses contra o CDI, mês a mês");
     expect(within(panel).getByText(/A linha aparece com duas janelas de 12 meses/)).toBeInTheDocument();
   });

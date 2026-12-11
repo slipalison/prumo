@@ -4,7 +4,7 @@ import { request } from "./client";
 import { keys } from "./queries";
 import { strategyKeys } from "./strategy";
 import { studyListKeys } from "./studyList";
-import type { AnswersCleared, AnswersTarget, AnswersUndone, AnswerWrite, AssetAnswers, UndoTarget } from "./answersTypes";
+import type { AnswerEvents, AnswersCleared, AnswersTarget, AnswersUndone, AnswerWrite, AssetAnswers, UndoTarget } from "./answersTypes";
 
 /*
  * As respostas do questionário pelo símbolo (docs/api.md § Respostas do
@@ -26,11 +26,19 @@ function classQuery({ market, usClass }: AnswersTarget): string {
   return market === "us" && usClass ? `?class=${usClass}` : "";
 }
 
+/** O histórico por data: a única chave é a data, então basta o sentido (`?direction=`). */
+function eventsQuery(target: AnswersTarget, direction: "asc" | "desc"): string {
+  const usClass = classQuery(target);
+  return usClass ? `${usClass}&direction=${direction}` : `?direction=${direction}`;
+}
+
 export const answersApi = {
   get: (target: AnswersTarget) => request<AssetAnswers>("GET", `${base(target)}${classQuery(target)}`),
   put: (target: AnswersTarget, questionId: string, answer: boolean | null) =>
     request<AnswerWrite>("PUT", `${base(target)}/${enc(questionId)}${classQuery(target)}`, { answer }),
   clear: (target: AnswersTarget) => request<AnswersCleared>("POST", `${base(target)}/clear${classQuery(target)}`),
+  events: (target: AnswersTarget, direction: "asc" | "desc") =>
+    request<AnswerEvents>("GET", `${base(target)}/events${eventsQuery(target, direction)}`),
   undo: (what: UndoTarget) => request<AnswersUndone>("POST", "/market/answers/undo", what),
 };
 
@@ -38,6 +46,8 @@ export const answersKeys = {
   /** Debaixo de `["market"]`: seguir, deixar de seguir e responder refazem a página inteira do ativo. */
   all: ["market", "answers"] as const,
   asset: ({ symbol, market, usClass }: AnswersTarget) => ["market", "answers", market, symbol, usClass ?? null] as const,
+  /** Debaixo da chave do ativo: responder e desfazer refazem o questionário e o histórico juntos. */
+  events: (target: AnswersTarget, direction: "asc" | "desc") => [...answersKeys.asset(target), "events", direction] as const,
 };
 
 /** O questionário de um ativo, com a resposta de cada pergunta, a origem e o histórico. */
@@ -45,6 +55,23 @@ export function useAssetAnswers(target: AnswersTarget, enabled = true) {
   return useQuery({
     queryKey: answersKeys.asset(target),
     queryFn: () => answersApi.get(target),
+    enabled: enabled && target.symbol.length > 0,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/**
+ * O histórico das respostas de um ativo, por data, no sentido pedido (ordena
+ * no servidor antes do teto de 200). No sentido padrão o `events` que vem com
+ * o questionário já é essa lista (do mais novo, com o mesmo teto e o mesmo
+ * total): quem usa liga a consulta só no outro sentido (`enabled`). A chave
+ * fica sob a do ativo, então responder ou desfazer a refaz.
+ */
+export function useAnswerEvents(target: AnswersTarget, direction: "asc" | "desc", enabled = true) {
+  return useQuery({
+    queryKey: answersKeys.events(target, direction),
+    queryFn: () => answersApi.events(target, direction),
     enabled: enabled && target.symbol.length > 0,
     staleTime: 30_000,
     retry: false,

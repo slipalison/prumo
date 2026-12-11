@@ -5,7 +5,7 @@ import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { agendaOf, failAgenda, ITSA, setAgenda, setUnusualIncome } from "../../test/agendaHandlers";
 import { sampleRange } from "../../test/agendaDesignHandlers";
-import { sampleSummary } from "../../test/incomeHandlers";
+import { sampleSummary, serveIncomeEvents } from "../../test/incomeHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
@@ -287,6 +287,67 @@ describe("Agenda", () => {
     expect((await screen.findAllByText(/Corte de 25% no rendimento de MXRF11/)).length).toBeGreaterThan(0);
   });
 
+  it("ordenar por Ativo desfaz os dias numa lista com a data em cada linha; Data (padrão) refaz os dias", async () => {
+    const { user } = await openAgenda();
+    const list = timeline();
+    const select = screen.getByRole("combobox", { name: "Ordenar por" });
+    expect(within(select).getAllByRole("option").map((option) => option.textContent)).toEqual(["Data (padrão)", "Ativo", "Tipo", "Valor"]);
+    expect(screen.getByRole("button", { name: "Sentido: Mais próximo primeiro" })).toBeInTheDocument();
+    await user.selectOptions(select, "Ativo");
+    // Os dias somem; o bloco "Antes de hoje" fica, com a mesma ordem dentro dele.
+    const past = within(list).getByRole("region", { name: "Antes de hoje em novembro" });
+    expect(within(list).getAllByRole("heading", { level: 3 })).toEqual([within(past).getByRole("heading", { level: 3 })]);
+    expect(within(list).queryByText("Nada hoje.")).toBeNull();
+    const items = within(list).getAllByRole("listitem");
+    for (const item of items) expect(item.querySelector("time")).not.toBeNull();
+    // Sem ativo ("Sem pregão") vai para o fim do bloco.
+    expect(within(past).getAllByRole("listitem").at(-1)).toHaveTextContent("Sem pregão na B3");
+    expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBe('{"by":"assets","dir":"asc"}');
+    // A volta ao padrão refaz os dias, com hoje primeiro, e esquece a escolha.
+    await user.selectOptions(select, "Data (padrão)");
+    const days = within(list)
+      .getAllByRole("heading", { level: 3 })
+      .filter((heading) => !within(list).getByRole("region", { name: "Antes de hoje em novembro" }).contains(heading));
+    expect(days[0]).toHaveTextContent(/15 de nov.*hoje/i);
+    expect(within(list).getByText("Nada hoje.")).toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBeNull();
+  });
+
+  it("o Ordenar por conta a lista sem filtro: filtrar até sobrar uma linha ou nenhuma não o tira da tela", async () => {
+    const { user } = await openAgenda();
+    const types = screen.getByRole("group", { name: "Tipo de evento" });
+    for (const chip of within(types).getAllByRole("button", { pressed: true })) await user.click(chip);
+    expect(within(timeline()).queryAllByRole("listitem").length).toBeLessThan(2);
+    expect(screen.getByRole("combobox", { name: "Ordenar por" })).toBeInTheDocument();
+  });
+
+  it("Data no inverso: os dias vão do mais distante ao mais próximo, e hoje cai no lugar dele", async () => {
+    const { user } = await openAgenda();
+    const list = timeline();
+    await user.click(screen.getByRole("button", { name: "Sentido: Mais próximo primeiro" }));
+    expect(screen.getByRole("button", { name: "Sentido: Mais distante primeiro" })).toBeInTheDocument();
+    const past = within(list).getByRole("region", { name: "Antes de hoje em novembro" });
+    const days = within(list)
+      .getAllByRole("heading", { level: 3 })
+      .filter((heading) => !past.contains(heading));
+    expect(days[0]).toHaveTextContent(/14 de dez/);
+    expect(days.at(-1)).toHaveTextContent(/15 de nov.*hoje/i);
+    expect(window.localStorage.getItem("prumo.sort.v1.agenda.eventos")).toBe('{"by":"date","dir":"desc"}');
+  });
+
+  it("com o olho fechado, ordenar por Valor funciona e nenhuma opção mostra R$", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    const { user } = await openAgenda();
+    const list = timeline();
+    const select = screen.getByRole("combobox", { name: "Ordenar por" });
+    for (const option of within(select).getAllByRole("option")) expect(option.textContent).not.toMatch(/R\$/);
+    await user.selectOptions(select, "Valor");
+    // O maior provento da janela (o JCP estimado) abre a lista; o valor segue mascarado.
+    const first = within(list).getAllByRole("listitem")[0];
+    expect(first).toHaveTextContent(`~${MASK_BRL}`);
+    expect(list.textContent).not.toMatch(MONEY);
+  });
+
   it("com o olho fechado, nenhum valor aparece nem é lido", async () => {
     window.localStorage.setItem(HIDE_VALUES_KEY, "1");
     await openAgenda();
@@ -312,7 +373,7 @@ describe("Agenda", () => {
 describe("Renda: o selo de fora do padrão", () => {
   it("marca o próximo pagamento cujo valor por cota se afastou do habitual", async () => {
     const summary = sampleSummary();
-    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)));
+    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)), serveIncomeEvents(summary.upcoming));
     const next = summary.upcoming[0];
     expect(next).toBeDefined();
     // Uma data com em três parcelas: um item com os três proventos da Renda.
@@ -339,7 +400,8 @@ describe("Renda: o selo de fora do padrão", () => {
   });
 
   it("sem nada fora do padrão, a lista fica como era", async () => {
-    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(sampleSummary())));
+    const summary = sampleSummary();
+    server.use(http.get("/api/v1/income/summary", () => HttpResponse.json(summary)), serveIncomeEvents(summary.upcoming));
     renderApp("renda");
     const upcoming = await screen.findByRole("region", { name: "Próximos pagamentos" });
     await waitFor(() => expect(within(upcoming).getAllByRole("listitem").length).toBeGreaterThan(0));

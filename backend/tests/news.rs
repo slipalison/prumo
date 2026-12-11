@@ -402,3 +402,237 @@ async fn the_magic_number_inputs_come_from_the_stored_quote_and_dividends() {
     assert!(other.body["price"].is_null());
     assert!(other.body["last_yield"].is_null());
 }
+
+fn titles(body: &serde_json::Value) -> Vec<String> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `GET /news?sort=&direction=`: junta a mesma matéria, ordena a janela
+/// inteira e corta no `limit` depois; `total` e `by_symbol` contam a janela
+/// inteira e não mudam com a ordem; veículo vazio no fim nos dois sentidos.
+#[tokio::test]
+async fn the_headlines_sort_over_the_whole_window_before_the_limit() {
+    let db = database().await;
+    let p = person(&db, "ordem@example.com").await;
+    add_asset(&p, "br_reits", "KNRI11", 1).await;
+    add_asset(&p, "br_reits", "MXRF11", 1).await;
+    let now = OffsetDateTime::now_utc();
+    // A mesma matéria nos dois tickers (mesmo link e data): uma manchete só.
+    let mut shared = headline("shared", "Alfa: KNRI11 e MXRF11 juntos", 0);
+    shared.published_at = now - Duration::minutes(30);
+    let mut knri: Vec<Headline> = (1..=100)
+        .map(|i| headline(&format!("k{i}"), &format!("KNRI11 nota {i}"), i))
+        .collect();
+    knri.push(shared.clone());
+    // Fora da janela de 30 dias: não conta.
+    knri.push(headline("old", "KNRI11 de antes", 24 * 40));
+    let mut m1 = headline("m1", "Zeta MXRF11", 200);
+    m1.outlet = None;
+    let mut m2 = headline("m2", "beta MXRF11", 300);
+    m2.outlet = Some("Agência Fictícia".to_owned());
+    db.store.save_news("KNRI11", &knri, now).await.unwrap();
+    db.store
+        .save_news("MXRF11", &[shared, m1, m2], now)
+        .await
+        .unwrap();
+    let news = |query: &'static str| {
+        let router = p.app.router.clone();
+        async move {
+            let reply = get(&router, &format!("/api/v1/news?{query}")).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply.body
+        }
+    };
+    let counts = json!([
+        { "symbol": "KNRI11", "count": 101 },
+        { "symbol": "MXRF11", "count": 3 }
+    ]);
+
+    // Sem `sort`, como sempre: o `limit` conta as linhas por ticker (a
+    // matéria dos dois conta duas vezes) e junta depois.
+    let plain = news("limit=100").await;
+    assert_eq!(plain["items"].as_array().unwrap().len(), 99);
+    assert_eq!(plain["total"], 103);
+    assert_eq!(plain["by_symbol"], counts);
+    assert_eq!(plain["items"][0]["symbols"], json!(["KNRI11", "MXRF11"]));
+
+    // Com `sort`, o corte conta manchetes, depois da ordem.
+    let newest = news("limit=100&sort=published_at").await;
+    assert_eq!(newest["items"].as_array().unwrap().len(), 100);
+    // A ordem padrão (da mais nova) corta as manchetes no banco: é o mesmo
+    // que juntar a janela inteira, ordenar e cortar. Aqui nenhuma data
+    // empata, então a janela inteira da mais velha, ao contrário, é a
+    // referência.
+    let whole = news("limit=200&sort=published_at&direction=asc").await;
+    let mut newest_first: Vec<serde_json::Value> = whole["items"].as_array().unwrap().clone();
+    newest_first.reverse();
+    assert_eq!(newest_first.len(), 103);
+    assert_eq!(newest["items"].as_array().unwrap()[..], newest_first[..100]);
+    // A matéria dos dois tickers no corte vem inteira; sem `sort`, o `limit`
+    // conta linhas e a corta no meio, como sempre.
+    let first = news("limit=1&sort=published_at").await;
+    assert_eq!(first["items"], json!([newest_first[0]]));
+    assert_eq!(first["items"][0]["symbols"], json!(["KNRI11", "MXRF11"]));
+    assert_eq!(
+        news("limit=1").await["items"][0]["symbols"],
+        json!(["KNRI11"])
+    );
+    let oldest = news("limit=100&sort=published_at&direction=asc").await;
+    let oldest_titles = titles(&oldest);
+    assert_eq!(oldest_titles[..2], ["beta MXRF11", "Zeta MXRF11"]);
+    assert!(!oldest_titles.contains(&"Alfa: KNRI11 e MXRF11 juntos".to_owned()));
+    assert!(!oldest_titles.contains(&"KNRI11 de antes".to_owned()));
+    // Título sem acento nem caixa, com o número pelo valor.
+    let by_title = titles(&news("limit=100&sort=title").await);
+    assert_eq!(
+        by_title[..5],
+        [
+            "Alfa: KNRI11 e MXRF11 juntos",
+            "beta MXRF11",
+            "KNRI11 nota 1",
+            "KNRI11 nota 2",
+            "KNRI11 nota 3"
+        ]
+    );
+    assert_eq!(by_title[11], "KNRI11 nota 10");
+    assert_eq!(
+        titles(&news("limit=1&sort=title&direction=desc").await),
+        ["Zeta MXRF11"]
+    );
+    // Veículo: o vazio no fim nos dois sentidos.
+    let outlet = titles(&news("limit=200&sort=outlet").await);
+    assert_eq!(outlet[0], "beta MXRF11");
+    assert_eq!(outlet[1], "Alfa: KNRI11 e MXRF11 juntos");
+    assert_eq!(outlet.last().unwrap(), "Zeta MXRF11");
+    let outlet_desc = titles(&news("limit=200&sort=outlet&direction=desc").await);
+    assert_eq!(outlet_desc[0], "Alfa: KNRI11 e MXRF11 juntos");
+    assert_eq!(outlet_desc[101], "beta MXRF11");
+    assert_eq!(outlet_desc.last().unwrap(), "Zeta MXRF11");
+    // As contagens são da janela inteira, em qualquer ordem e corte.
+    for body in [&newest, &oldest, &whole, &first] {
+        assert_eq!(body["total"], 103);
+        assert_eq!(body["by_symbol"], counts);
+    }
+
+    for (query, detail) in [
+        ("sort=preco", "Valor desconhecido em sort: preco."),
+        (
+            "sort=title&direction=za",
+            "Valor desconhecido em direction: za.",
+        ),
+        ("direction=desc", "direction vai junto com sort."),
+    ] {
+        let reply = get(&p.app.router, &format!("/api/v1/news?{query}")).await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(reply.body["detail"], detail, "{query}");
+    }
+}
+
+/// `GET /news` na ordem padrão da tela (`sort=published_at`, da mais nova):
+/// o banco corta as manchetes e a resposta é a de juntar a janela inteira,
+/// ordenar e cortar, até no empate de data (vem antes a manchete de menor
+/// primeira linha: `item_id`, depois o ticker). Onde cada linha é uma
+/// manchete (um ticker só, ou o corte fora da matéria de dois tickers), o
+/// texto é o mesmo de sem `sort`.
+#[tokio::test]
+async fn the_newest_headlines_are_cut_in_the_database_as_in_the_whole_window() {
+    let db = database().await;
+    let p = person(&db, "corte@example.com").await;
+    add_asset(&p, "br_reits", "KNRI11", 1).await;
+    add_asset(&p, "br_reits", "MXRF11", 1).await;
+    let now = OffsetDateTime::now_utc();
+    let story = |id: &str, link: &str, title: &str| {
+        let mut h = headline(id, title, 0);
+        h.published_at = now - Duration::minutes(10);
+        h.url = format!("https://news.example/rss/articles/{link}");
+        h
+    };
+    // Duas manchetes no mesmo instante. "Um" cita os dois tickers ("x" no
+    // MXRF11, "y" no KNRI11); "Dois" é o "x" do KNRI11. A primeira linha de
+    // "Dois" é (x, KNRI11) e a de "Um", (x, MXRF11): "Dois" vem antes.
+    db.store
+        .save_news(
+            "KNRI11",
+            &[
+                story("y", "um", "Um"),
+                story("x", "dois", "Dois"),
+                headline("k1", "KNRI11 antes", 2),
+                headline("k2", "KNRI11 bem antes", 3),
+            ],
+            now,
+        )
+        .await
+        .unwrap();
+    db.store
+        .save_news(
+            "MXRF11",
+            &[story("x", "um", "Um"), headline("m1", "MXRF11 antes", 1)],
+            now,
+        )
+        .await
+        .unwrap();
+    let news = |query: String| {
+        let router = p.app.router.clone();
+        async move {
+            let reply = get(&router, &format!("/api/v1/news?{query}")).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.text);
+            reply
+        }
+    };
+
+    let whole = news("limit=200&sort=published_at".into()).await;
+    assert_eq!(
+        titles(&whole.body),
+        [
+            "Dois",
+            "Um",
+            "MXRF11 antes",
+            "KNRI11 antes",
+            "KNRI11 bem antes"
+        ]
+    );
+    assert_eq!(whole.body["items"][0]["symbols"], json!(["KNRI11"]));
+    assert_eq!(
+        whole.body["items"][1]["symbols"],
+        json!(["KNRI11", "MXRF11"])
+    );
+    let items = whole.body["items"].as_array().unwrap();
+    for limit in 1..=5 {
+        let cut = news(format!("limit={limit}&sort=published_at&direction=desc")).await;
+        assert_eq!(
+            cut.body["items"].as_array().unwrap()[..],
+            items[..limit],
+            "{limit}"
+        );
+        assert_eq!(cut.body["total"], 5);
+    }
+
+    // Sem `sort`, o `limit` conta linhas: igual enquanto o corte não cai no
+    // meio da matéria dos dois tickers.
+    for limit in [1, 200] {
+        assert_eq!(
+            news(format!("limit={limit}")).await.text,
+            news(format!("limit={limit}&sort=published_at&direction=desc"))
+                .await
+                .text,
+            "{limit}"
+        );
+    }
+    let rows = news("limit=2".into()).await;
+    assert_eq!(rows.body["items"][1]["symbols"], json!(["MXRF11"]));
+    // Um ticker só: cada linha é uma manchete, e o texto é o mesmo.
+    for limit in [1, 2, 3, 100] {
+        assert_eq!(
+            news(format!("symbol=KNRI11&limit={limit}")).await.text,
+            news(format!("symbol=KNRI11&limit={limit}&sort=published_at"))
+                .await
+                .text,
+            "{limit}"
+        );
+    }
+}

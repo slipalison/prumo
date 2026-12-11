@@ -5,6 +5,9 @@ import { IconArrowRight, IconCheck } from "../../components/icons";
 import { Panel } from "../../components/Layout";
 import { ViewSwap } from "../../components/Reveal";
 import { Segmented } from "../../components/Segmented";
+import { SortBar } from "../../components/SortBar";
+import { SortCaption } from "../../components/SortCaption";
+import { SortTh } from "../../components/SortTh";
 import { Term } from "../../components/Term";
 import { iconSubjectOfLabel } from "../../lib/assetIcon";
 import { cx } from "../../lib/cx";
@@ -12,6 +15,9 @@ import { formatPercent } from "../../lib/format";
 import { OTHERS_KEY, payerSlices, type PayerSlice } from "../../lib/income";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, sortRows, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { yieldText } from "../../lib/yieldOnCost";
 import { FilterChip } from "./FilterChip";
@@ -37,6 +43,29 @@ const VIEWS = [
   { id: "donut", label: "Rosca" },
 ] as const;
 const VIEW_IDS = VIEWS.map((v) => v.id);
+
+/**
+ * A ordem da tabela: o padrão é quem mais pagou primeiro (a ordem do servidor).
+ * "Outros (N)" fica sempre no fim, e os seis nomeados continuam os seis que
+ * mais pagaram (é a regra das cores da rosca): a ordem muda dentro deles.
+ */
+const PAYERS_SORT: SortSpec<PayerSlice> = {
+  id: "renda.pagadores",
+  defaultIs: { by: "total", dir: "desc" },
+  fields: [
+    { key: "label", label: "Pagador", kind: "text", value: (slice) => slice.label },
+    { key: "total", label: "Recebido", kind: "number", value: (slice) => slice.total },
+    { key: "percent", label: "% da renda", kind: "number", value: (slice) => slice.percent },
+    { key: "yoc", label: "Yield on cost", kind: "number", value: (slice) => slice.yield?.percent ?? null },
+  ],
+};
+
+/** Os nomes da tabela, na legenda e na região com rolagem; dentro de "Outros", com o nome do grupo. */
+function tableNames(group: PayerSlice | null): { caption: string; scroll: string } {
+  if (!group) return { caption: "Quem pagou nos últimos 12 meses", scroll: "Quem pagou, lista com rolagem" };
+  const inside = `Quem pagou dentro de ${group.label}`;
+  return { caption: inside, scroll: `${inside}, lista com rolagem` };
+}
 
 /**
  * "Quem pagou": a tabela dos 12 meses para explorar, com o título que diz a
@@ -68,10 +97,16 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
   const othersRow = useRef<HTMLButtonElement>(null);
   const wasInside = useRef(inside);
   const scroller = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLTableSectionElement>(null);
 
   const group = inside && others ? others : null;
   const rows = group ? group.members : slices;
+  const sort = useSort(PAYERS_SORT, { count: rows.length });
+  // A tabela na ordem escolhida, com "Outros" no fim; a rosca segue a do servidor (as fatias por tamanho).
+  const sorted = [...sortRows(rows.filter((s) => s.key !== OTHERS_KEY), PAYERS_SORT, sort.state), ...rows.filter((s) => s.key === OTHERS_KEY)];
+  useReorderGlide(body, sort.enabled ? PAYERS_SORT.id : "", `${orderKey(sort.state)}#${sorted.map((s) => s.key).join(",")}`);
   const viewTotal = group ? group.total : total;
+  const names = tableNames(group);
   const selectedSlice = selected ? (slices.concat(others?.members ?? []).find((s) => s.key === selected) ?? null) : null;
 
   // O arco ou a linha da tela (e não de outra): o que o ponteiro toca vale mais que o filtro.
@@ -170,95 +205,100 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
             )}
           </PayerDonut>
         )}
-        <ScrollRegion
-          scrollRef={scroller}
-          className="payers__scroll"
-          label={group ? `Quem pagou dentro de ${group.label}, lista com rolagem` : "Quem pagou, lista com rolagem"}
-        >
-          <table className="payers__table">
-            <caption className="sr-only">{group ? `Quem pagou dentro de ${group.label}` : "Quem pagou nos últimos 12 meses"}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Pagador</th>
-                <th scope="col" className="is-end">
-                  Recebido
-                </th>
-                <th scope="col" className="payers__share-head">
-                  % da renda
-                </th>
-                <th scope="col" className="is-end">
-                  <Term id="yoc" align="end">
-                    Yield on cost
-                  </Term>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((slice, index) => {
-                const isOthers = slice.key === OTHERS_KEY;
-                const isSelected = selected === slice.key;
-                return (
-                  <tr
-                    key={slice.key}
-                    data-key={slice.key}
-                    className={cx(isSelected && "is-selected", donut && slice.key === activeKey && "is-active")}
-                    onPointerEnter={donut ? () => setHover(slice.key) : undefined}
-                    onPointerLeave={donut ? () => setHover(null) : undefined}
-                  >
-                    <th scope="row">
-                      <button
-                        ref={isOthers ? othersRow : undefined}
-                        type="button"
-                        className="payers__pick"
-                        aria-pressed={isOthers ? undefined : isSelected}
-                        onClick={() => pick(slice.key)}
-                        onFocus={donut ? () => setHover(slice.key) : undefined}
-                        onBlur={donut ? () => setHover(null) : undefined}
-                      >
-                        {/* Na rosca, o ponto é a legenda: liga a linha à fatia. */}
-                        {donut && <span className="dot" style={{ background: slice.color }} aria-hidden="true" />}
-                        {!isOthers && <AssetIcon size="sm" {...iconSubjectOfLabel(slice.label)} />}
-                        <span className="payers__name">{slice.label}</span>
-                        {isOthers && (
+        <div className="payers__list">
+          <SortBar sort={sort} />
+          <ScrollRegion
+            scrollRef={scroller}
+            className="payers__scroll"
+            label={names.scroll}
+          >
+            <table className="payers__table">
+              <SortCaption sort={sort}>{names.caption}</SortCaption>
+              <thead>
+                <tr>
+                  <SortTh sort={sort} by="label" label="Pagador" />
+                  <SortTh sort={sort} by="total" label="Recebido" align="end" />
+                  <SortTh sort={sort} by="percent" label="% da renda" className="payers__share-head" />
+                  <SortTh
+                    sort={sort}
+                    by="yoc"
+                    label="Yield on cost"
+                    align="end"
+                    name={
+                      <Term id="yoc" align="end">
+                        Yield on cost
+                      </Term>
+                    }
+                  />
+                </tr>
+              </thead>
+              <tbody ref={body}>
+                {sorted.map((slice, index) => {
+                  const isOthers = slice.key === OTHERS_KEY;
+                  const isSelected = selected === slice.key;
+                  return (
+                    <tr
+                      key={slice.key}
+                      data-key={slice.key}
+                      className={cx(isSelected && "is-selected", donut && slice.key === activeKey && "is-active")}
+                      onPointerEnter={donut ? () => setHover(slice.key) : undefined}
+                      onPointerLeave={donut ? () => setHover(null) : undefined}
+                    >
+                      <th scope="row">
+                        <button
+                          ref={isOthers ? othersRow : undefined}
+                          type="button"
+                          className="payers__pick"
+                          aria-pressed={isOthers ? undefined : isSelected}
+                          onClick={() => pick(slice.key)}
+                          onFocus={donut ? () => setHover(slice.key) : undefined}
+                          onBlur={donut ? () => setHover(null) : undefined}
+                        >
+                          {/* Na rosca, o ponto é a legenda: liga a linha à fatia. */}
+                          {donut && <span className="dot" style={{ background: slice.color }} aria-hidden="true" />}
+                          {!isOthers && <AssetIcon size="sm" {...iconSubjectOfLabel(slice.label)} />}
+                          <span className="payers__name">{slice.label}</span>
+                          {isOthers && (
+                            <>
+                              <span className="sr-only"> — ver quem está no grupo</span>
+                              <IconArrowRight aria-hidden="true" width={16} height={16} className="payers__more" />
+                            </>
+                          )}
+                          {isSelected && <IconCheck aria-hidden="true" width={14} height={14} className="payers__check" />}
+                        </button>
+                      </th>
+                      <td className="is-end payers__value">
+                        <strong>{money.brl(slice.total)}</strong>
+                      </td>
+                      <td className="payers__share">
+                        {/* A barra vai de 0 a 100% da renda: o tamanho é a parte, não a posição no ranking. */}
+                        {!donut && (
+                          <span className="payers__bar" aria-hidden="true">
+                            <span
+                              className="payers__bar-fill chart-grow-x"
+                              style={{ width: `${Math.min(Math.max(slice.percent, 0), 100)}%`, ...staggerIndex(index) }}
+                            />
+                          </span>
+                        )}
+                        <span className="payers__percent">{formatPercent(slice.percent)}</span>
+                      </td>
+                      <td className="is-end payers__yield">
+                        {slice.yield && (
                           <>
-                            <span className="sr-only"> — ver quem está no grupo</span>
-                            <IconArrowRight aria-hidden="true" width={16} height={16} className="payers__more" />
+                            <span className="payers__yield-label" aria-hidden="true">
+                              yield on cost{" "}
+                            </span>
+                            <strong>{yieldText(slice.yield)}</strong>
                           </>
                         )}
-                        {isSelected && <IconCheck aria-hidden="true" width={14} height={14} className="payers__check" />}
-                      </button>
-                    </th>
-                    <td className="is-end payers__value">
-                      <strong>{money.brl(slice.total)}</strong>
-                    </td>
-                    <td className="payers__share">
-                      {/* A barra vai de 0 a 100% da renda: o tamanho é a parte, não a posição no ranking. */}
-                      {!donut && (
-                        <span className="payers__bar" aria-hidden="true">
-                          <span
-                            className="payers__bar-fill chart-grow-x"
-                            style={{ width: `${Math.min(Math.max(slice.percent, 0), 100)}%`, ...staggerIndex(index) }}
-                          />
-                        </span>
-                      )}
-                      <span className="payers__percent">{formatPercent(slice.percent)}</span>
-                    </td>
-                    <td className="is-end payers__yield">
-                      {slice.yield && (
-                        <>
-                          <span className="payers__yield-label" aria-hidden="true">
-                            yield on cost{" "}
-                          </span>
-                          <strong>{yieldText(slice.yield)}</strong>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </ScrollRegion>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </ScrollRegion>
+        </div>
       </ViewSwap>
     </Panel>
   );

@@ -133,12 +133,6 @@
   color: var(--text);
 }
 
-.mcp-clients__head {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-}
-
 /* ---- Como conectar ---- */
 
 .mcp-connect .panel__body,

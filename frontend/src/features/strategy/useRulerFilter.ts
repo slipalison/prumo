@@ -4,10 +4,10 @@ import { useViewChoice } from "../../lib/viewChoice";
 import { defaultFilter } from "./rulerStory";
 
 /*
- * Os filtros da régua na página Cesta. Respostas, proventos, carteira e ordem
- * ficam lembrados neste navegador (`useViewChoice`, como as visões); a busca,
- * o motivo e a página são do momento. Trocar qualquer filtro volta à primeira
- * página. Proventos tem uma escolha para o objetivo de renda (ligado por
+ * Os filtros da régua na página Cesta. Respostas, proventos e carteira ficam
+ * lembrados neste navegador (`useViewChoice`, como as visões); a busca, o
+ * motivo e a página são do momento. Trocar qualquer filtro volta à primeira
+ * página. A ordem não é filtro: é do `useSort` (`cesta.regua`, rulerSort.ts). Proventos tem uma escolha para o objetivo de renda (ligado por
  * padrão) e outra para os demais (desligado por padrão): ligar num não liga no
  * outro (decisão do dono 3).
  */
@@ -15,7 +15,6 @@ import { defaultFilter } from "./rulerStory";
 const ANSWERS = ["sem-nao", "todas"] as const;
 const PAYERS = ["pagam", "todos"] as const;
 const HOLDINGS = ["todos", "na", "fora"] as const;
-const ORDERS = ["rule", "ticker"] as const;
 
 type Holding = (typeof HOLDINGS)[number];
 
@@ -25,12 +24,11 @@ const HOLDING_KEY: Record<RulerFilter["holding"], Holding> = { all: "todos", in:
 export type RulerFilterState = {
   filter: RulerFilter;
   page: number;
-  /** Os chips e a ordem estão no padrão (sem busca nem motivo). */
+  /** Os chips estão no padrão (sem busca nem motivo). */
   isDefault: boolean;
   setAnswers: (on: boolean) => void;
   setPayer: (on: boolean) => void;
   setHolding: (holding: RulerFilter["holding"]) => void;
-  setOrder: (order: RulerFilter["order"]) => void;
   setReason: (reason: string | null) => void;
   setQuery: (q: string) => void;
   setPage: (page: number) => void;
@@ -47,7 +45,6 @@ export function useRulerFilter(income: boolean): RulerFilterState {
   const [answers, chooseAnswers] = useViewChoice("cesta.respostas", ANSWERS, "sem-nao");
   const [payer, choosePayer] = useViewChoice(income ? "cesta.proventos.renda" : "cesta.proventos", PAYERS, income ? "pagam" : "todos");
   const [holding, chooseHolding] = useViewChoice("cesta.carteira", HOLDINGS, "todos");
-  const [order, chooseOrder] = useViewChoice("estrategias.cesta", ORDERS, "rule");
   const [reason, setReason] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -59,7 +56,6 @@ export function useRulerFilter(income: boolean): RulerFilterState {
     status: "all",
     reason,
     q,
-    order: order === "ticker" ? "symbol" : "rule",
   };
   const isDefault = filter.answers === fallback.answers && filter.payer === fallback.payer && filter.holding === fallback.holding;
   const first = <T>(apply: (value: T) => void) => (value: T) => {
@@ -74,7 +70,6 @@ export function useRulerFilter(income: boolean): RulerFilterState {
     setAnswers: first((on: boolean) => chooseAnswers(on ? "sem-nao" : "todas")),
     setPayer: first((on: boolean) => choosePayer(on ? "pagam" : "todos")),
     setHolding: first((value: RulerFilter["holding"]) => chooseHolding(HOLDING_KEY[value])),
-    setOrder: first((value: RulerFilter["order"]) => chooseOrder(value === "symbol" ? "ticker" : "rule")),
     setReason: first(setReason),
     setQuery: first(setQ),
     setPage,

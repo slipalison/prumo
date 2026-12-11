@@ -69,6 +69,11 @@ export type DayMover = {
   since: string;
 };
 
+/** O sentido de uma variação do dia: o que arredonda para 0,0% é "sem variação" (altas e baixas, coluna "No dia"). */
+export function dayDirection(percent: number): Direction {
+  return signDirection(Math.round(percent * 10) / 10, 0.05);
+}
+
 /**
  * O dia de cada ativo cotado com referência. Ativo sem cotação (preço manual,
  * renda fixa por valor) ou sem referência fica de fora: o dia dele não é

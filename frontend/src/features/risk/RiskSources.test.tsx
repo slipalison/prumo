@@ -177,29 +177,52 @@ describe("Risco › de onde vem", () => {
     );
   });
 
-  it("carteira grande: a tabela vem inteira, e a outra ordem é a do peso", async () => {
+  it("carteira grande: a tabela vem inteira, e qualquer coluna ordena, com as referências no topo", async () => {
     serveRisk((window) => largeRisk(window as Risk["window"]));
     const { user } = await open();
     const panel = await screen.findByRole("region", { name: "Por ativo" });
-    expect(panel).toHaveAccessibleDescription("36 ativos, da maior parte do risco para a menor");
+    expect(panel).toHaveAccessibleDescription("36 ativos, por Parte do risco, maior primeiro");
     const assets = () => within(panel).getByRole("table");
     expect(within(assets()).getAllByRole("row")).toHaveLength(1 + 2 + 36);
     expect(within(panel).queryByRole("button", { name: /Mostrar/ })).toBeNull();
+    // O segmentado saiu: a ordem é o "Ordenar por" e os cabeçalhos.
+    expect(within(panel).queryByRole("group", { name: "Ordem da tabela" })).toBeNull();
+    expect(within(assets()).getByRole("columnheader", { name: /Parte do risco/ })).toHaveAttribute("aria-sort", "descending");
     // Fora da conta (no fim, pelo peso): o CDB (sem série) e o título com juros semestrais.
     const names = () => within(assets()).getAllByRole("rowheader").map((cell) => cell.textContent ?? "");
     expect(names().at(-2)).toMatch(/^CDB Banco Fictício/);
     expect(within(assets()).getByRole("row", { name: /^CDB Banco Fictício/ })).toHaveTextContent("Sem preço de mercado");
     expect(within(assets()).getByRole("row", { name: /^Tesouro IPCA\+ com Juros/ })).toHaveTextContent("Paga juros");
-    // Pelo peso (a ordem da Carteira), o CDB, que pesa mais, sobe.
-    await user.click(within(within(panel).getByRole("group", { name: "Ordem da tabela" })).getByRole("button", { name: "Peso" }));
-    expect(panel).toHaveAccessibleDescription("36 ativos, do maior peso para o menor");
+    // Pelo peso (a ordem da Carteira), o CDB, que pesa mais, sobe; a carteira e o Ibovespa ficam no topo.
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Ordenar por" }), "Peso");
+    expect(panel).toHaveAccessibleDescription("36 ativos, por Peso, maior primeiro");
     expect(names().slice(0, 2)).toEqual(["Sua carteira", "Ibovespa"]);
-    const weights = within(assets())
-      .getAllByRole("row")
-      .slice(3)
-      .map((row) => Number.parseFloat((within(row).getAllByRole("cell")[1]?.textContent ?? "0").replace(",", ".")));
-    expect(weights).toEqual([...weights].sort((a, b) => b - a));
-    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.por-ativo`)).toBe("peso");
+    const weights = () =>
+      within(assets())
+        .getAllByRole("row")
+        .slice(3)
+        .map((row) => Number.parseFloat((within(row).getAllByRole("cell")[1]?.textContent ?? "0").replace(",", ".")));
+    expect(weights()).toEqual([...weights()].sort((a, b) => b - a));
+    expect(window.localStorage.getItem("prumo.sort.v1.risco.ativos")).toBe('{"by":"weight","dir":"desc"}');
+    // O ponteiro acha o ativo pela chave da linha, não pela posição: depois de ordenar, destaca o certo.
+    const cdb = within(assets()).getByRole("row", { name: /^CDB Banco Fictício/ });
+    fireEvent.pointerOver(within(cdb).getByRole("rowheader"));
+    expect(cdb).toHaveClass("is-pointed");
+    expect(within(assets()).getAllByRole("row").filter((row) => row.classList.contains("is-pointed"))).toHaveLength(1);
+    // O segundo clique no cabeçalho inverte; as referências não se movem.
+    await user.click(within(assets()).getByRole("button", { name: "Peso" }));
+    expect(weights()).toEqual([...weights()].sort((a, b) => a - b));
+    expect(names().slice(0, 2)).toEqual(["Sua carteira", "Ibovespa"]);
+  });
+
+  it("a escolha antiga do segmentado (Peso) abre a tabela pelo peso", async () => {
+    window.localStorage.setItem(`${VIEW_CHOICE_PREFIX}risco.por-ativo`, "peso");
+    serveRisk((window) => largeRisk(window as Risk["window"]));
+    await open();
+    const panel = await screen.findByRole("region", { name: "Por ativo" });
+    expect(panel).toHaveAccessibleDescription("36 ativos, por Peso, maior primeiro");
+    expect(window.localStorage.getItem("prumo.sort.v1.risco.ativos")).toBe('{"by":"weight","dir":"desc"}');
+    expect(window.localStorage.getItem(`${VIEW_CHOICE_PREFIX}risco.por-ativo`)).toBeNull();
   });
 
   it("explica o que falta em vez de inventar número", async () => {

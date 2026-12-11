@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAgenda } from "../../api/agenda";
 import type { Agenda, AgendaEvent, AgendaEventType } from "../../api/agendaTypes";
 import { errorMessage } from "../../api/client";
@@ -9,14 +9,19 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { ViewSwap } from "../../components/Reveal";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
+import { SortBar } from "../../components/SortBar";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { MONTH_NAMES } from "../../lib/dates";
 import { formatDateTime } from "../../lib/format";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
+import { effectiveOrder, orderKey, sortRows } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AgendaEventItem } from "./AgendaEventItem";
+import { AGENDA_SORT, groupsByDay } from "./agendaSort";
 import { agendaAnswer } from "./agendaStory";
 import {
   addMonths,
@@ -255,10 +260,18 @@ function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, tod
   const title = (
     <span aria-live="polite">{period.kind === "ahead" ? "Próximos 30 dias" : capitalize(monthTitle(period.month))}</span>
   );
+  // Uma ordem para a linha do tempo e para a lista do dia no Calendário. Conta o período sem filtro: o controle não pisca ao filtrar.
+  const sort = useSort(AGENDA_SORT, { count: agenda.events.length });
 
   return (
     <>
-      <AgendaFilters portfolio={portfolio} filter={filter} onFilter={onFilter} counts={counts} />
+      <AgendaFilters
+        portfolio={portfolio}
+        filter={filter}
+        onFilter={onFilter}
+        counts={counts}
+        sortBar={<SortBar sort={sort} className="agenda-filters__sort" />}
+      />
       {beyondCalendar && (
         <p className="field__hint agenda-note">
           O calendário de pregões da B3 está cadastrado até {agenda.calendar_until}: os dias sem pregão deste período ainda não
@@ -269,7 +282,7 @@ function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, tod
           corte seco); trocar de período remonta só o corpo do painel, para o foco ficar no ‹ ›. */}
       <ViewSwap view={view}>
       {view === "calendar" && period.kind === "month" ? (
-        <CalendarView agenda={agenda} events={events} month={period.month} today={today} title={title} nav={nav} busy={busy} />
+        <CalendarView agenda={agenda} events={events} month={period.month} today={today} title={title} nav={nav} busy={busy} sort={sort} />
       ) : (
         <Panel
           title={title}
@@ -282,9 +295,9 @@ function Loaded({ agenda, events, portfolio, filter, onFilter, view, period, tod
         >
           <ViewSwap view={periodKey(period)}>
             {period.kind === "ahead" ? (
-              <AheadTimeline events={events} today={today} to={period.to} narrowed={isNarrowed(filter)} />
+              <AheadTimeline events={events} today={today} to={period.to} narrowed={isNarrowed(filter)} sort={sort} />
             ) : (
-              <MonthTimeline events={events} today={today} month={period.month} />
+              <MonthTimeline events={events} today={today} month={period.month} sort={sort} />
             )}
           </ViewSwap>
         </Panel>
@@ -316,9 +329,11 @@ type FiltersProps = {
   filter: AgendaFilter;
   onFilter: (filter: AgendaFilter) => void;
   counts: Map<AgendaEventType, number>;
+  /** O "Ordenar por", no fim da linha dos filtros. */
+  sortBar: ReactNode;
 };
 
-function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<FiltersProps>) {
+function AgendaFilters({ portfolio, filter, onFilter, counts, sortBar }: Readonly<FiltersProps>) {
   const ids = { types: useId(), cls: useId(), asset: useId() };
   const classes = useMemo(
     () => [...new Set(portfolio.assets.map((a) => a.asset_class))].sort((a, b) => CLASS_META[a].label.localeCompare(CLASS_META[b].label)),
@@ -403,6 +418,7 @@ function AgendaFilters({ portfolio, filter, onFilter, counts }: Readonly<Filters
             Limpar filtros
           </button>
         )}
+        {sortBar}
       </div>
     </section>
   );
@@ -432,6 +448,39 @@ function Day({ day, list, today, index = 0 }: Readonly<{ day: string; list: Agen
 
 const eventCount = (n: number) => `${n} ${n === 1 ? "evento" : "eventos"}`;
 
+type EventListProps = {
+  events: AgendaEvent[];
+  today: string;
+  /** Sem os dias (ordem por Ativo, Tipo ou Valor): cada linha leva a data. */
+  dated: boolean;
+  sort: SortControl<AgendaEvent>;
+};
+
+/** Os eventos numa lista só, já na ordem; desliza quando a pessoa troca a ordem. */
+function EventList({ events, today, dated, sort }: Readonly<EventListProps>) {
+  const ref = useRef<HTMLUListElement>(null);
+  useReorderGlide(ref, AGENDA_SORT.id, orderKey(sort.order));
+  return (
+    <ul ref={ref} className="agenda-list">
+      {keyedEvents(events, dated).map(({ key, event }) => (
+        <AgendaEventItem key={key} rowKey={key} event={event} past={event.date < today} datedFrom={dated ? today : undefined} />
+      ))}
+    </ul>
+  );
+}
+
+/** Os dias na ordem da Data: do mais próximo ao mais distante, ou o inverso. */
+const inOrder = <T,>(days: T[], sort: SortControl<AgendaEvent>) =>
+  effectiveOrder(AGENDA_SORT, sort.state)?.dir === "desc" ? [...days].reverse() : days;
+
+type AheadTimelineProps = {
+  events: AgendaEvent[];
+  today: string;
+  to: string;
+  narrowed: boolean;
+  sort: SortControl<AgendaEvent>;
+};
+
 /**
  * Os próximos 30 dias: hoje no topo (sempre, mesmo sem evento: é o "você está
  * aqui") e os dias que vêm em ordem. O que já passou neste mês fica à vista,
@@ -439,22 +488,28 @@ const eventCount = (n: number) => `${n} ${n === 1 ? "evento" : "eventos"}`;
  * continua primeiro, e nada fica recolhido (docs/design.md, "Recolher, cortar
  * ou apagar conta como tirar").
  */
-function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: AgendaEvent[]; today: string; to: string; narrowed: boolean }>) {
+function AheadTimeline({ events, today, to, narrowed, sort }: Readonly<AheadTimelineProps>) {
   const days = [...byDay(events).entries()];
   const past = days.filter(([day]) => day < today);
   const coming = days.filter(([day]) => day > today && day <= to);
   const todays = days.find(([day]) => day === today)?.[1] ?? [];
   const pastEvents = past.reduce((sum, [, list]) => sum + list.length, 0);
   const monthName = MONTH_NAMES[monthOf(today).month - 1];
+  const byDate = groupsByDay(effectiveOrder(AGENDA_SORT, sort.state)?.by);
+  // Por Data, hoje abre a lista (no inverso, fecha: cai no lugar dele no tempo).
+  const dated: [string, AgendaEvent[]][] = inOrder([[today, todays], ...coming], sort);
 
   return (
     <>
-      <ol className="agenda-days">
-        <Day day={today} list={todays} today={today} />
-        {coming.map(([day, list], index) => (
-          <Day key={day} day={day} list={list} today={today} index={index + 1} />
-        ))}
-      </ol>
+      {byDate ? (
+        <ol className="agenda-days">
+          {dated.map(([day, list], index) => (
+            <Day key={day} day={day} list={list} today={today} index={index} />
+          ))}
+        </ol>
+      ) : (
+        <EventList events={sortRows([...todays, ...coming.flatMap(([, list]) => list)], AGENDA_SORT, sort.state)} today={today} dated sort={sort} />
+      )}
       {coming.length === 0 && (
         <p className="field__hint agenda-note">
           Nada mais até {dayMonth(to)}
@@ -466,11 +521,15 @@ function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: Agend
           <h3 className="section-title agenda-past__title">
             Antes de hoje em {monthName} <span className="agenda-past__count">· {eventCount(pastEvents)}</span>
           </h3>
-          <ol className="agenda-days">
-            {past.map(([day, list], index) => (
-              <Day key={day} day={day} list={list} today={today} index={index} />
-            ))}
-          </ol>
+          {byDate ? (
+            <ol className="agenda-days">
+              {inOrder(past, sort).map(([day, list], index) => (
+                <Day key={day} day={day} list={list} today={today} index={index} />
+              ))}
+            </ol>
+          ) : (
+            <EventList events={sortRows(past.flatMap(([, list]) => list), AGENDA_SORT, sort.state)} today={today} dated sort={sort} />
+          )}
         </section>
       )}
     </>
@@ -481,12 +540,15 @@ function AheadTimeline({ events, today, to, narrowed }: Readonly<{ events: Agend
  * Um mês inteiro, na ordem, com os dias que passaram mais apagados. Hoje
  * aparece quando é deste mês, mesmo sem evento.
  */
-function MonthTimeline({ events, today, month }: Readonly<{ events: AgendaEvent[]; today: string; month: YearMonth }>) {
+function MonthTimeline({ events, today, month, sort }: Readonly<{ events: AgendaEvent[]; today: string; month: YearMonth; sort: SortControl<AgendaEvent> }>) {
   const grouped = byDay(events);
   if (grouped.size === 0) return <p className="field__hint">Nada na agenda de {monthTitle(month)} com esses filtros.</p>;
+  if (!groupsByDay(effectiveOrder(AGENDA_SORT, sort.state)?.by)) {
+    return <EventList events={sortRows(events, AGENDA_SORT, sort.state)} today={today} dated sort={sort} />;
+  }
   const { from, to } = monthRange(month);
   if (today >= from && today <= to && !grouped.has(today)) grouped.set(today, []);
-  const days = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const days = inOrder([...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)), sort);
   return (
     <ol className="agenda-days">
       {days.map(([day, list], index) => (
@@ -504,15 +566,17 @@ type CalendarViewProps = {
   title: ReactNode;
   nav: ReactNode;
   busy: boolean;
+  sort: SortControl<AgendaEvent>;
 };
 
-function CalendarView({ agenda, events, month, today, title, nav, busy }: Readonly<CalendarViewProps>) {
+function CalendarView({ agenda, events, month, today, title, nav, busy, sort }: Readonly<CalendarViewProps>) {
   const days = useMemo(() => byDay(events), [events]);
   const { from, to } = monthRange(month);
   const fallback = today >= from && today <= to ? today : ([...days.keys()][0] ?? from);
   const [picked, setPicked] = useState<string | null>(null);
   const selected = picked && picked >= from && picked <= to ? picked : fallback;
-  const list = days.get(selected) ?? [];
+  // Dentro de um dia, Data não muda nada; Ativo, Tipo e Valor ordenam.
+  const list = sortRows(days.get(selected) ?? [], AGENDA_SORT, sort.state);
 
   return (
     <Grid cols="main-aside" className="agenda-calendar-grid" alignStart>
@@ -526,11 +590,7 @@ function CalendarView({ agenda, events, month, today, title, nav, busy }: Readon
         {list.length === 0 ? (
           <p className="field__hint">Nada neste dia com esses filtros.</p>
         ) : (
-          <ul className="agenda-list">
-            {keyedEvents(list).map(({ key, event }) => (
-              <AgendaEventItem key={key} event={event} past={selected < today} />
-            ))}
-          </ul>
+          <EventList events={list} today={today} dated={false} sort={sort} />
         )}
       </Panel>
     </Grid>

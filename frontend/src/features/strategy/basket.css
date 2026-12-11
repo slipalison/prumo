@@ -337,11 +337,6 @@
   cursor: not-allowed;
 }
 
-/* A ordem com a altura dos chips: 2 + 36 + 2 = 40 px. */
-.ruler-filters .ruler-order {
-  padding: 2px;
-}
-
 .ruler-chip:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -359,10 +354,6 @@
   color: var(--text);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-}
-
-.ruler-order {
-  margin-left: auto;
 }
 
 .ruler-income {

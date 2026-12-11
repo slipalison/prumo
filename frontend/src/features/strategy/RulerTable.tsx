@@ -6,6 +6,7 @@ import { Term } from "../../components/Term";
 import { Toggletip } from "../../components/Toggletip";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
+import type { SortControl } from "../../lib/useSort";
 import { RulerTicks } from "../market/CriteriaParts";
 import { countsText, studyHref } from "../market/criteriaStory";
 import { assetPath } from "../market/marketText";
@@ -122,10 +123,11 @@ function StateCell({ row, page, money }: Readonly<{ row: Candidate; page: Candid
 
 function columnsOf(page: CandidatesPage, filter: RulerFilter, actions: Actions, money: Money): DataColumn<Candidate>[] {
   return [
-    { key: "asset", label: "Ativo", rowHeader: true, cell: (row) => <AssetCell row={row} filter={filter} /> },
+    { key: "asset", label: "Ativo", rowHeader: true, sortBy: "symbol", cell: (row) => <AssetCell row={row} filter={filter} /> },
     {
       key: "answers",
       label: "Respostas",
+      sortBy: "no",
       header: (
         <>
           <Term id="parte-calculavel">Respostas</Term> · não
@@ -133,10 +135,11 @@ function columnsOf(page: CandidatesPage, filter: RulerFilter, actions: Actions, 
       ),
       cell: (row) => <AnswersCell row={row} onOpen={() => actions.onOpen(row)} />,
     },
-    { key: "adherence", label: "Aderência", header: <Term id="aderencia">Aderência</Term>, align: "end", cell: (row) => <AdherenceCell row={row} /> },
+    { key: "adherence", label: "Aderência", header: <Term id="aderencia">Aderência</Term>, align: "end", sortBy: "adherence", cell: (row) => <AdherenceCell row={row} /> },
     {
       key: "full",
       label: "Nota possível",
+      sortBy: "full_score",
       header: <Term id="nota-completa-possivel">Nota completa possível</Term>,
       align: "end",
       cell: (row) => <span className="ruler-nowrap">{fullScoreShort(row)}</span>,
@@ -144,6 +147,7 @@ function columnsOf(page: CandidatesPage, filter: RulerFilter, actions: Actions, 
     {
       key: "yield",
       label: "Rendimento",
+      sortBy: "yield",
       header: "Rendimento média · 12 meses",
       align: "end",
       cell: (row) => <span className="ruler-nowrap">{yieldPair(row)}</span>,
@@ -151,10 +155,11 @@ function columnsOf(page: CandidatesPage, filter: RulerFilter, actions: Actions, 
     {
       key: "liquidity",
       label: "Liquidez",
+      sortBy: "liquidity",
       header: "Liquidez por dia",
       align: "end", cell: (row) => (row.liquidity === null ? <span className="ruler-muted">—</span> : money.compact(row.liquidity)) },
     { key: "marks", label: "Marcas", cell: (row) => <MarksCell row={row} money={money} /> },
-    { key: "state", label: "Na cesta", cell: (row) => <StateCell row={row} page={page} money={money} /> },
+    { key: "state", label: "Na cesta", sortBy: "rule", cell: (row) => <StateCell row={row} page={page} money={money} /> },
   ];
 }
 
@@ -177,10 +182,14 @@ export function RulerPager({ page, pageSize, matched, onPage }: Readonly<PagerPr
   );
 }
 
-type TableProps = { page: CandidatesPage; filter: RulerFilter; onOpen: (row: Candidate) => void };
+type TableProps = { page: CandidatesPage; filter: RulerFilter; sort: SortControl<Candidate>; onOpen: (row: Candidate) => void };
 
-/** A tabela da régua de uma classe, uma página por vez, com o cabeçalho preso. */
-export function RulerTable({ page, filter, onOpen }: Readonly<TableProps>) {
+/**
+ * A tabela da régua de uma classe, uma página por vez, com o cabeçalho preso.
+ * As linhas vêm na ordem do servidor (a tela não reordena); os cabeçalhos
+ * pedem outra ordem, e o "Ordenar por" mora na linha dos filtros.
+ */
+export function RulerTable({ page, filter, sort, onOpen }: Readonly<TableProps>) {
   const money = useMoney();
   const range = pageRange(page.page, page.page_size, page.matched);
   return (
@@ -192,6 +201,8 @@ export function RulerTable({ page, filter, onOpen }: Readonly<TableProps>) {
       rowClassName={(row) => (row.selected ? "ruler-row is-member" : "ruler-row")}
       empty="Nenhum ativo desta classe com esse filtro."
       className="ruler-table"
+      sorting={sort}
+      sortBar={false}
     />
   );
 }

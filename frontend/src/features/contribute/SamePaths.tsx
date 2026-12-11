@@ -2,16 +2,19 @@ import type { ReactNode } from "react";
 import type { Objective } from "../../api/objectivesTypes";
 import type { PathPlan } from "../../api/strategy";
 import { usePathPlans } from "../../api/strategyQueries";
-import { paramsOf, type StrategiesResponse, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
+import type { StrategiesResponse, StrategyClassShare, StrategyParams } from "../../api/strategyTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Panel } from "../../components/Layout";
 import { Term } from "../../components/Term";
 import type { Money } from "../../lib/money";
 import { objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { sortRows } from "../../lib/sort";
+import { useSort } from "../../lib/useSort";
 import { timeLabel, valueLabel } from "../strategy/headlineStory";
-import { pathName, sameParams, samePathDistance, samePathsTitle } from "../strategy/strategyStory";
+import { pathName, samePathDistance, samePathsTitle } from "../strategy/strategyStory";
 import { headlineOf, pathCells, pathColumnNotes, samePathsPair, type PathCell } from "./headline";
+import { samePathsRows, samePathsSortSpec, type SamePathRow } from "./samePathsSort";
 
 type SamePathsProps = {
   /** O valor do plano na tela. */
@@ -31,8 +34,7 @@ type SamePathsProps = {
   board?: StrategiesResponse | null;
 };
 
-/** Um caminho que dá para escolher: o plano do servidor e o caminho no formato do seletor. */
-type Row = { plan: PathPlan; params: StrategyParams; selected: boolean };
+type Row = SamePathRow;
 
 function pathKey(plan: PathPlan): string {
   return `${plan.strategy.kind}:${plan.custom ? "custom" : plan.strategy.classes.map((c) => c.asset_class).join(",")}`;
@@ -76,25 +78,19 @@ function headlineColumns(board: StrategiesResponse, objective: Objective, money:
     {
       key: "value",
       label: `${value}, ${notes.value}`,
-      header: (
-        <>
-          {value}
-          <span className="same-paths__basis">{notes.value}</span>
-        </>
-      ),
+      header: value,
+      headerSub: notes.value,
       align: "end",
+      sortBy: "value",
       cell: (row) => <HeadlineCell cell={cells(row).value} />,
     },
     {
       key: "time",
       label: `${time}, ${notes.time}`,
-      header: (
-        <>
-          {time}
-          <span className="same-paths__basis">{notes.time}</span>
-        </>
-      ),
+      header: time,
+      headerSub: notes.time,
       align: "end",
+      sortBy: "time",
       cell: (row) => <HeadlineCell cell={cells(row).time} />,
     },
   ];
@@ -124,33 +120,30 @@ export function SamePaths({ amount, mix, basket, objectiveId, current, onPick, o
   const money = useMoney();
   const query = usePathPlans(amount, { mix, basket, objectiveId });
   const paths = query.data?.paths ?? [];
-  if (query.isError || paths.length === 0) return null;
-  const rows: Row[] = paths.flatMap((plan) => {
-    const params = paramsOf(plan.strategy);
-    return params ? [{ plan, params, selected: sameParams(params, current) }] : [];
-  });
-
-  const columns: DataColumn<Row>[] = [
-    { key: "path", label: "Caminho", rowHeader: true, cell: (row) => pathCell(row, onPick) },
-    { key: "invested", label: "Investido", align: "end", cell: (row) => money.brl(row.plan.goal_effect.invested) },
-    {
-      key: "income",
-      label: "Renda a mais por mês, média · 12 meses",
-      header: (
-        <>
-          Renda a mais por mês{" "}
-          <span className="same-paths__basis">média · 12 meses</span>
-        </>
-      ),
-      align: "end",
-      cell: (row) => `${money.brl(row.plan.goal_effect.income_added)} · ${money.brl(row.plan.goal_effect.income_added_12m)}`,
-    },
-    { key: "distance", label: "Meta da carteira depois", align: "end", cell: (row) => samePathDistance(row.plan.goal_effect) },
-  ];
   // O quadro é o do objetivo na tela (enquanto o do novo não chega, nenhum número de outro objetivo).
   const goal = objective && board?.objective_id === objective.id ? { objective, board } : null;
   const pair = goal ? samePathsPair(goal.board, money) : null;
-  if (goal && !pair) columns.push(...headlineColumns(goal.board, goal.objective, money));
+  const headline = goal && !pair ? goal : null;
+  const rows = samePathsRows(paths, current);
+  const spec = samePathsSortSpec(headline);
+  const sort = useSort(spec, { count: rows.length });
+  if (query.isError || paths.length === 0) return null;
+
+  const columns: DataColumn<Row>[] = [
+    { key: "path", label: "Caminho", rowHeader: true, sortBy: "path", cell: (row) => pathCell(row, onPick) },
+    { key: "invested", label: "Investido", align: "end", sortBy: "invested", cell: (row) => money.brl(row.plan.goal_effect.invested) },
+    {
+      key: "income",
+      label: "Renda a mais por mês, média · 12 meses",
+      header: "Renda a mais por mês",
+      headerSub: "média · 12 meses",
+      align: "end",
+      sortBy: "income",
+      cell: (row) => `${money.brl(row.plan.goal_effect.income_added)} · ${money.brl(row.plan.goal_effect.income_added_12m)}`,
+    },
+    { key: "distance", label: "Meta da carteira depois", align: "end", sortBy: "distance", cell: (row) => samePathDistance(row.plan.goal_effect) },
+  ];
+  if (headline) columns.push(...headlineColumns(headline.board, headline.objective, money));
 
   return (
     <Panel
@@ -166,8 +159,9 @@ export function SamePaths({ amount, mix, basket, objectiveId, current, onPick, o
       <DataTable
         caption="Caminhos para o mesmo valor"
         columns={columns}
-        rows={rows}
+        rows={sortRows(rows, spec, sort.state)}
         rowKey={(row) => pathKey(row.plan)}
+        sorting={sort}
         rowClassName={(row) => (row.selected ? "is-current" : undefined)}
         className="same-paths__table"
       />

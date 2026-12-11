@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useDeleteScreen, useSavedScreens, useSaveScreen, useScreen } from "../../api/market";
@@ -12,7 +12,9 @@ import { Term } from "../../components/Term";
 import { TermById } from "../../components/TermText";
 import { formatDay } from "../../lib/format";
 import { navigate } from "../../lib/route";
-import { useDebouncedValue } from "../../lib/useDebouncedValue";
+import { orderParams, type SortField as OrderField, type SortSpec, type SortState } from "../../lib/sort";
+import { useTypingValue } from "../../lib/useDebouncedValue";
+import { useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
@@ -208,91 +210,78 @@ function SavedBar({ universe, current, onApply }: Readonly<SavedBarProps>) {
   );
 }
 
+/** Como se ordena a tabela, no ⓘ "Como ler a tabela". */
+const HOW_TO_SORT = "Ordene pelo cabeçalho ou em Ordenar por; o nome sublinhado explica o indicador. Sem número vai para o fim.";
+
+/** A chave da ordem de cada tabela do rastreador (as colunas mudam entre Ações e FIIs). */
+function screenSortId(universe: Universe): string {
+  return universe === "funds" ? "mercado.rastreador.fiis" : "mercado.rastreador.acoes";
+}
+
+/**
+ * A ordem do rastreador, feita no servidor (que já põe o sem dado no fim): o
+ * padrão é o ticker, de A a Z. Os indicadores abrem do maior, como todo
+ * número; o nome do campo é o por extenso ("Preço sobre lucro (P/L)"), que é o
+ * que o "Ordenar por" e a seta de quem tem termo dizem.
+ */
+function screenSortSpec(universe: Universe): SortSpec<MarketRow> {
+  const text = (key: string, label: string, value: (row: MarketRow) => string | null): OrderField<MarketRow> => ({ key, label, kind: "text", value });
+  return {
+    id: screenSortId(universe),
+    defaultIs: { by: "symbol", dir: "asc" },
+    fields: [
+      text("symbol", "Ativo", (row) => row.symbol),
+      ...(universe === "funds" ? [text("sector", "Tipo", (row) => row.sector), text("segment", "Segmento", (row) => row.segment)] : []),
+      ...INDICATORS[universe].map(
+        (indicator): OrderField<MarketRow> => ({ key: indicator, label: INDICATOR[indicator].long, kind: "number", value: (row) => row.values[indicator] }),
+      ),
+      { key: "criteria", label: "Seus critérios (aderência)", kind: "number", value: (row) => row.criteria?.adherence_percent },
+    ],
+  };
+}
+
+const PLAIN_SORTS: readonly Sort[] = ["symbol", "sector", "segment", "criteria"];
+
+/** A chave do campo como o servidor a conhece; `null` para o que não é desta tabela. */
+function screenSort(universe: Universe, key: string | undefined): Sort | null {
+  return [...PLAIN_SORTS, ...INDICATORS[universe]].find((sort) => sort === key) ?? null;
+}
+
+/**
+ * Os critérios com a ordem da tabela: sempre os dois parâmetros. A troca
+ * Ações ↔ FIIs não espera (só a digitação espera), então os critérios já são
+ * os da tabela da ordem.
+ */
+function withOrder(base: Criteria, sort: Sort | null, direction: "asc" | "desc" | undefined): Criteria {
+  return sort && direction ? { ...base, sort, direction } : base;
+}
+
 type TableProps = {
   universe: Universe;
   rows: readonly MarketRow[];
-  sort: Sort;
-  direction: "asc" | "desc";
-  onSort: (key: Sort) => void;
+  sort: SortControl<MarketRow>;
   /** Abre a folha "De onde vem" de um papel. */
   onOpen: (symbol: string) => void;
-  /** Critério ou ordem mudou e a tabela nova ainda não chegou: a de agora fica um tom abaixo. */
+  /** Critério mudou e a tabela nova ainda não chegou: a de agora fica um tom abaixo. */
   refreshing: boolean;
 };
-
-/**
- * O cabeçalho que ordena. Com termo no glossário, o nome é o `Term` (abre a
- * explicação) e a seta ao lado é o botão de ordenar: um botão não vai dentro
- * de outro. Sem termo, o nome e a seta são o mesmo botão. O sentido de agora
- * vai em `aria-sort`.
- */
-function SortHeader({
-  label,
-  title,
-  term,
-  sub,
-  active,
-  direction,
-  onClick,
-}: Readonly<{ label: string; title: string; term?: string; sub?: string; active: boolean; direction: "asc" | "desc"; onClick: () => void }>) {
-  const arrow = (
-    <span aria-hidden="true" className="market-sort__arrow">
-      {sortArrow(active, direction)}
-    </span>
-  );
-  if (!term) {
-    return (
-      <button type="button" className="market-sort" aria-label={title} onClick={onClick}>
-        {label}
-        {arrow}
-      </button>
-    );
-  }
-  return (
-    <span className="market-sort market-sort--term">
-      <Term id={term} align="end">
-        {label}
-      </Term>
-      <button type="button" className="market-sort__button" aria-label={title} onClick={onClick}>
-        {arrow}
-      </button>
-      {sub && <span className="market-sort__sub">{sub}</span>}
-    </span>
-  );
-}
-
-/** A seta do cabeçalho: o sentido da ordem na coluna ativa, ou a dupla nas outras. */
-function sortArrow(active: boolean, direction: "asc" | "desc"): string {
-  if (!active) return "↕";
-  return direction === "asc" ? "▲" : "▼";
-}
-
-function sortState(active: boolean, direction: "asc" | "desc"): "ascending" | "descending" | "none" {
-  if (!active) return "none";
-  return direction === "asc" ? "ascending" : "descending";
-}
 
 /**
  * A coluna Seus critérios, a última (telas-f2-h § 3): o resumo da evidência
  * fecha a linha. Ordena só quando a pessoa toca no cabeçalho.
  */
-function criteriaColumn(sort: Sort, direction: "asc" | "desc", onSort: (key: Sort) => void, onOpen: (symbol: string) => void): DataColumn<MarketRow> {
+function criteriaColumn(onOpen: (symbol: string) => void): DataColumn<MarketRow> {
   return {
     key: "criteria",
     label: "Seus critérios",
     align: "end",
     header: (
-      <SortHeader
-        label="Seus critérios"
-        sub="parte calculável"
-        title="Ordenar por Seus critérios (aderência)"
-        term="parte-calculavel"
-        active={sort === "criteria"}
-        direction={direction}
-        onClick={() => onSort("criteria")}
-      />
+      <Term id="parte-calculavel" align="end">
+        Seus critérios
+      </Term>
     ),
-    sort: sortState(sort === "criteria", direction),
+    headerSub: "parte calculável",
+    sortBy: "criteria",
     cell: (row) =>
       row.criteria ? (
         <CriteriaCell criteria={row.criteria} symbol={row.symbol} onOpen={() => onOpen(row.symbol)} />
@@ -302,19 +291,19 @@ function criteriaColumn(sort: Sort, direction: "asc" | "desc", onSort: (key: Sor
   };
 }
 
-/** As colunas da tabela do rastreador, todas ordenáveis (o cabeçalho é um botão). */
-function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc", onSort: (key: Sort) => void): DataColumn<MarketRow>[] {
+/**
+ * As colunas da tabela do rastreador, todas ordenáveis. Só o primeiro
+ * indicador de cada termo leva a marca (o `Term`, com a seta ao lado); os
+ * outros são texto, e o nome e a seta são um botão só.
+ */
+function screenColumns(universe: Universe): DataColumn<MarketRow>[] {
   const withTerm = marked(INDICATORS[universe]);
-  const column = (key: Sort, label: string, title: string, term?: string): Pick<DataColumn<MarketRow>, "header" | "sort"> => ({
-    header: <SortHeader label={label} title={title} term={term} active={sort === key} direction={direction} onClick={() => onSort(key)} />,
-    sort: sortState(sort === key, direction),
-  });
   return [
     {
       key: "symbol",
       label: "Ativo",
       rowHeader: true,
-      ...column("symbol", "Ativo", "Ordenar pelo ticker"),
+      sortBy: "symbol",
       cell: (row) => (
         <span className="market-asset market-asset--icon">
           <AssetIcon symbol={row.symbol} name={row.name} assetClass={row.kind === "fund" ? "br_reits" : "br_stocks"} size="sm" />
@@ -334,19 +323,8 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
     // Nas ações, o setor vai sob o nome (a tabela de 13 indicadores cabe sem rolar de lado).
     ...(universe === "funds"
       ? [
-          {
-            key: "sector",
-            label: "Tipo",
-            ...column("sector", "Tipo", "Ordenar por tipo"),
-            cell: (row: MarketRow) => row.sector ?? "—",
-          },
-          {
-            key: "segment",
-            label: "Segmento",
-            ...column("segment", "Segmento", "Ordenar pelo segmento declarado"),
-            cell: (row: MarketRow) => row.segment ?? "—",
-            wideOnly: true,
-          },
+          { key: "sector", label: "Tipo", sortBy: "sector", cell: (row: MarketRow) => row.sector ?? "—" },
+          { key: "segment", label: "Segmento", sortBy: "segment", cell: (row: MarketRow) => row.segment ?? "—", wideOnly: true },
         ]
       : []),
     ...INDICATORS[universe].map(
@@ -354,25 +332,34 @@ function screenColumns(universe: Universe, sort: Sort, direction: "asc" | "desc"
         key: indicator,
         label: INDICATOR[indicator].label,
         align: "end",
-        ...column(indicator, INDICATOR[indicator].label, `Ordenar por ${INDICATOR[indicator].long}`, withTerm.has(indicator) ? INDICATOR[indicator].term : undefined),
+        sortBy: indicator,
+        header: withTerm.has(indicator) ? (
+          <Term id={INDICATOR[indicator].term} align="end">
+            {INDICATOR[indicator].label}
+          </Term>
+        ) : (
+          INDICATOR[indicator].label
+        ),
         cell: (row) => <IndicatorValue row={row} indicator={indicator} />,
       }),
     ),
   ];
 }
 
-/** A tabela inteira, com toda coluna ordenável; sem número vai para o fim. */
-function ScreenTable({ universe, rows, sort, direction, onSort, onOpen, refreshing }: Readonly<TableProps>) {
+/** A tabela inteira, com toda coluna ordenável (no servidor); sem número vai para o fim. */
+function ScreenTable({ universe, rows, sort, onOpen, refreshing }: Readonly<TableProps>) {
   // Servidor de antes da coluna: as linhas vêm sem `criteria`, e a coluna não aparece.
   const withCriteria = rows.some((row) => row.criteria !== undefined);
-  const columns = screenColumns(universe, sort, direction, onSort);
+  const columns = screenColumns(universe);
   return (
     <DataTable
       caption={`Rastreador de ${UNIVERSE_LABEL[universe].plural}`}
-      columns={withCriteria ? [...columns, criteriaColumn(sort, direction, onSort, onOpen)] : columns}
+      columns={withCriteria ? [...columns, criteriaColumn(onOpen)] : columns}
       rows={rows}
       rowKey={(row) => row.symbol}
-      className={refreshing ? "market-table is-refreshing" : "market-table"}
+      sorting={sort}
+      busy={refreshing}
+      className="market-table"
       empty="Nenhum papel passa nos critérios de agora. Afrouxe uma faixa ou marque “incluir quem não tem o dado”."
     />
   );
@@ -387,12 +374,44 @@ function ScreenTable({ universe, rows, sort, direction, onSort, onOpen, refreshi
 export function ScreenerScreen() {
   const [universe, setUniverse] = useViewChoice<Universe>("mercado.tabela", UNIVERSES, "stocks");
   const [choice, setChoice] = useState<Choice>(EMPTY);
-  const criteria = useMemo(() => criteriaOf(universe, choice), [universe, choice]);
-  const applied = useDebouncedValue(criteria, 350);
-  const screen = useScreen(applied);
-  const data = screen.data;
+  // Só o que se digita espera (350 ms); clique, escolha e marca vão na hora e levam junto o que esperava.
+  const [typing, setTyping] = useState(false);
+  // A ordem é lembrada por tabela e vai ao servidor na hora, sem a espera da digitação.
+  const spec = screenSortSpec(universe);
+  const requested = useSort(spec, { count: 0, server: true });
+  // O filtro guardado da outra tabela traz a ordem dele: vai no pedido da tabela nova e só fica
+  // lembrada quando a lista dela chega (§ 6.5), pelo `set` logo depois da troca.
+  const [carried, setCarried] = useState<{ universe: Universe; order: SortState } | null>(null);
+  const carry = carried?.universe === universe ? carried : null;
+  const order = orderParams(spec, carry ? carry.order : requested.state);
+  const orderBy = screenSort(universe, order?.sort);
+  const orderDirection = order?.direction;
+  const filters = useMemo(() => criteriaOf(universe, choice), [universe, choice]);
+  const applied = useTypingValue(filters, typing, 350);
+  // O que vai ao servidor (critérios com a espera da digitação) e o que se guarda (o que está nos campos agora).
+  const criteria = useMemo(() => withOrder(applied, orderBy, orderDirection), [applied, orderBy, orderDirection]);
+  const screen = useScreen(criteria);
+  useServerSort(requested, screen);
+  useEffect(() => {
+    if (!carry) return;
+    requested.set(carry.order);
+    setCarried(null);
+  }, [carry, requested]);
+  // A ordem que falha não tira a lista da tela: no quadro da falha, antes de a ordem voltar, fica a última que chegou.
+  const [lastData, setLastData] = useState(screen.data);
+  if (screen.data && screen.data !== lastData) setLastData(screen.data);
+  const data = screen.data ?? (requested.pending ? lastData : undefined);
+  // Há o que ordenar quando o universo inteiro (sem os critérios) tem duas linhas ou mais.
+  const sort = withCount(requested, data?.facets.universe ?? 0);
   const lists = LIST_LABEL[universe];
-  const update = (patch: Partial<Choice>) => setChoice((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<Choice>, typed = false) => {
+    setTyping(typed);
+    setChoice((current) => ({ ...current, ...patch }));
+  };
+  const replace = (next: Choice) => {
+    setTyping(false);
+    setChoice(next);
+  };
   const criteriaTerms = marked(filterOrder(universe));
   const title = data ? screenerTitle(data.total, data.facets.universe, universe, applied) : `Rastreador de ${UNIVERSE_LABEL[universe].plural}`;
   const [opened, setOpened] = useState<CriteriaTarget | null>(null);
@@ -425,7 +444,7 @@ export function ScreenerScreen() {
             value={universe}
             onChange={(next) => {
               setUniverse(next);
-              setChoice(EMPTY);
+              replace(EMPTY);
             }}
           />
         }
@@ -439,7 +458,7 @@ export function ScreenerScreen() {
                 withTerm={criteriaTerms.has(indicator)}
                 draft={choice.drafts[indicator] ?? { min: "", max: "" }}
                 includeMissing={choice.includeMissing.includes(indicator)}
-                onDraft={(draft) => update({ drafts: { ...choice.drafts, [indicator]: draft } })}
+                onDraft={(draft) => update({ drafts: { ...choice.drafts, [indicator]: draft } }, true)}
                 onIncludeMissing={(on) =>
                   update({ includeMissing: on ? [...choice.includeMissing, indicator] : choice.includeMissing.filter((i) => i !== indicator) })
                 }
@@ -457,17 +476,22 @@ export function ScreenerScreen() {
                 </span>
               </label>
             )}
-            <button type="button" className="link-btn" onClick={() => setChoice(EMPTY)}>
+            <button type="button" className="link-btn" onClick={() => replace(EMPTY)}>
               Limpar os critérios
             </button>
           </div>
-          <ScaleFilter choice={choice} onChange={update} />
+          <ScaleFilter choice={choice} onChange={(patch) => update(patch, true)} />
           <SavedBar
             universe={universe}
-            current={criteria}
+            current={withOrder(filters, orderBy, orderDirection)}
             onApply={(saved) => {
+              const next = choiceOf(saved.criteria);
+              // O filtro guardado traz a ordem dele, que passa a ser a lembrada da tabela quando a lista chega.
+              const savedOrder = { by: next.sort, dir: next.direction };
+              if (saved.criteria.universe === universe) sort.set(savedOrder);
+              else setCarried({ universe: saved.criteria.universe, order: savedOrder });
               setUniverse(saved.criteria.universe);
-              setChoice(choiceOf(saved.criteria));
+              replace(next);
             }}
           />
         </div>
@@ -477,8 +501,8 @@ export function ScreenerScreen() {
         subtitle={screenerSubtitle(data?.as_of ?? null)}
         info={
           data?.computed_at
-            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim. ${CRITERIA_HOW.tableInfo}`
-            : `A seta ao lado do nome da coluna ordena; o nome sublinhado explica o indicador. Sem número vai para o fim. ${CRITERIA_HOW.tableInfo}`
+            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). ${HOW_TO_SORT} ${CRITERIA_HOW.tableInfo}`
+            : `${HOW_TO_SORT} ${CRITERIA_HOW.tableInfo}`
         }
         infoLabel="Como ler a tabela"
       >
@@ -486,7 +510,7 @@ export function ScreenerScreen() {
           {SCREEN_NOTICE}
         </p>
         {screen.isPending && <Skeleton height={240} />}
-        {screen.isError && (
+        {screen.isError && !requested.pending && (
           <p className="form-error" role="alert">
             {errorMessage(screen.error)}
           </p>
@@ -498,12 +522,8 @@ export function ScreenerScreen() {
           <ScreenTable
             universe={universe}
             rows={data.rows}
-            sort={choice.sort}
-            direction={choice.direction}
-            refreshing={criteria !== applied || screen.isPlaceholderData}
-            onSort={(key) =>
-              update(choice.sort === key ? { direction: choice.direction === "asc" ? "desc" : "asc" } : { sort: key, direction: firstDirection(key) })
-            }
+            sort={sort}
+            refreshing={filters !== applied || screen.isPlaceholderData}
             onOpen={(symbol) => setOpened({ symbol, market: "b3" })}
           />
         )}
@@ -529,11 +549,6 @@ export function ScreenerScreen() {
       />
     </Page>
   );
-}
-
-/** Seus critérios abre do maior para o menor no primeiro toque (o sem dado vai para o fim nos dois sentidos); o resto, do menor. */
-function firstDirection(key: Sort): "asc" | "desc" {
-  return key === "criteria" ? "desc" : "asc";
 }
 
 type ScaleFilterProps = { choice: Choice; onChange: (patch: Partial<Choice>) => void };

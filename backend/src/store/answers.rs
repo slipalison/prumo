@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::{Asset, Store, StoreError};
 use crate::domain::answers::{diff, plan_undo, Action, Change, Origin, UndoCandidate, UndoStep};
 use crate::domain::asset_class::{AssetClass, Checklist, Market};
+use crate::domain::sorting::Direction;
 
 /// Quantos eventos a leitura de um ativo devolve.
 pub const EVENTS_SHOWN: i64 = 200;
@@ -575,6 +576,34 @@ impl From<BatchRow> for BatchSummary {
             undo_batch_id: r.undo_batch_id,
         }
     }
+}
+
+/// A consulta de [`Store::answer_events`] numa das duas ordens (texto fixo:
+/// nada do pedido entra no SQL).
+macro_rules! answer_events_sql {
+    ($order:literal) => {
+        concat!(
+            "select ",
+            event_columns!(),
+            " from answer_events e left join checklist_questions q on q.id = e.question_id
+             where e.user_id = $1 and e.market = $2 and e.symbol = $3
+             order by ",
+            $order,
+            " limit $4"
+        )
+    };
+}
+
+/// As respostas do assistente num período ([`Store::mcp_answer_counts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct McpAnswerCounts {
+    /// Respostas gravadas.
+    pub answers: u32,
+    /// Ativos (mercado e símbolo) delas.
+    pub assets: u32,
+    /// Lotes delas: os mesmos de [`Store::mcp_batches`] no período (um lote
+    /// entra se tem resposta no período), sem teto.
+    pub batches: u32,
 }
 
 /// O resumo dos lotes (`answer_events` como `e`), agrupado por lote.
@@ -1179,27 +1208,27 @@ impl Store {
         })
     }
 
-    /// As mudanças de um símbolo (de estudo e de carteira), da mais nova, e
-    /// quantas são ao todo.
+    /// As mudanças de um símbolo (de estudo e de carteira), da mais nova
+    /// (`Desc`: `e.at desc, e.id desc`) ou da mais velha (`Asc`: `e.at,
+    /// e.id`), até [`EVENTS_SHOWN`], e quantas são ao todo.
     pub async fn answer_events(
         &self,
         user: Uuid,
         market: Market,
         symbol: &str,
+        direction: Direction,
     ) -> Result<(Vec<AnswerEvent>, u32), StoreError> {
-        let rows: Vec<EventRow> = sqlx::query_as(concat!(
-            "select ",
-            event_columns!(),
-            " from answer_events e left join checklist_questions q on q.id = e.question_id
-             where e.user_id = $1 and e.market = $2 and e.symbol = $3
-             order by e.at desc, e.id desc limit $4"
-        ))
-        .bind(user)
-        .bind(market_text(market))
-        .bind(symbol)
-        .bind(EVENTS_SHOWN)
-        .fetch_all(&self.pool)
-        .await?;
+        let sql = match direction {
+            Direction::Desc => answer_events_sql!("e.at desc, e.id desc"),
+            Direction::Asc => answer_events_sql!("e.at, e.id"),
+        };
+        let rows: Vec<EventRow> = sqlx::query_as(sql)
+            .bind(user)
+            .bind(market_text(market))
+            .bind(symbol)
+            .bind(EVENTS_SHOWN)
+            .fetch_all(&self.pool)
+            .await?;
         let (total,): (i64,) = sqlx::query_as(
             "select count(*) from answer_events where user_id = $1 and market = $2 and symbol = $3",
         )
@@ -1288,18 +1317,19 @@ impl Store {
     }
 
     /// Os lotes de respostas do assistente desde `since` (todos com `None`),
-    /// do mais novo.
+    /// do mais novo (`min(e.at) desc, batch_id`), até `limit` (`None`:
+    /// todos).
     pub async fn mcp_batches(
         &self,
         user: Uuid,
         since: Option<OffsetDateTime>,
-        limit: i64,
+        limit: Option<i64>,
     ) -> Result<Vec<BatchSummary>, StoreError> {
         let rows: Vec<BatchRow> = sqlx::query_as(concat!(
             batch_select!(),
             " where e.user_id = $1 and e.origin = 'mcp' and e.action = 'answer'
                 and ($2::timestamptz is null or e.at >= $2)
-              group by e.batch_id order by min(e.at) desc limit $3"
+              group by e.batch_id order by min(e.at) desc, e.batch_id limit $3"
         ))
         .bind(user)
         .bind(since)
@@ -1335,9 +1365,10 @@ impl Store {
         &self,
         user: Uuid,
         since: Option<OffsetDateTime>,
-    ) -> Result<(u32, u32), StoreError> {
-        let (answers, assets): (i64, i64) = sqlx::query_as(
-            "select count(*), count(distinct (market, symbol)) from answer_events
+    ) -> Result<McpAnswerCounts, StoreError> {
+        let (answers, assets, batches): (i64, i64, i64) = sqlx::query_as(
+            "select count(*), count(distinct (market, symbol)), count(distinct batch_id)
+               from answer_events
               where user_id = $1 and origin = 'mcp' and action = 'answer'
                 and ($2::timestamptz is null or at >= $2)",
         )
@@ -1345,10 +1376,12 @@ impl Store {
         .bind(since)
         .fetch_one(&self.pool)
         .await?;
-        Ok((
-            u32::try_from(answers).unwrap_or(u32::MAX),
-            u32::try_from(assets).unwrap_or(u32::MAX),
-        ))
+        let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+        Ok(McpAnswerCounts {
+            answers: count(answers),
+            assets: count(assets),
+            batches: count(batches),
+        })
     }
 
     /// Copia as respostas de estudo do símbolo para o ativo novo da carteira

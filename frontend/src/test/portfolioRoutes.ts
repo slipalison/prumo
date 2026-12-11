@@ -47,6 +47,8 @@ export const PERSON_ROUTES: readonly string[] = [
   "/market/us/{symbol}/answers/{question_id}",
   "/market/assets/{symbol}/answers/clear",
   "/market/us/{symbol}/answers/clear",
+  "/market/assets/{symbol}/answers/events",
+  "/market/us/{symbol}/answers/events",
   "/market/answers/undo",
   "/checklists/{checklist}/reset-preview",
   "/settings/assistants",
