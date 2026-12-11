@@ -391,6 +391,35 @@ describe("Rastreador: datas, motivos e avisos", () => {
     expect(await screen.findByText(/a menos que você marque “incluir quem não tem o dado”/)).toBeInTheDocument();
   });
 
+  it("num banco sem a tabela montada, abre sem datas e sem quebrar, com o período sem janela", async () => {
+    // `null` é o contrato; o código com as datas nulas é o que um servidor de antes mandava.
+    for (const period of [null, { code: "12m", base_date: null, base_session: null, end_date: null }]) {
+      server.use(
+        http.post("/api/v1/market/screen", () =>
+          HttpResponse.json({
+            as_of: null,
+            computed_at: null,
+            total: 0,
+            page: 1,
+            page_size: 500,
+            rows: [],
+            facets: { sectors: [], segments: [], universe: 0, returns_pending: 0 },
+            period,
+            benchmarks: [
+              { code: "IBOV", label: "Ibovespa", kind: "index", total_return: null, base_date: null, end_date: null, value_as_of: null, gap: "history_pending" },
+            ],
+          }),
+        ),
+      );
+      const { unmount } = renderApp("mercado/rastreador");
+      expect(await screen.findByText(/ainda está sendo montada/)).toBeInTheDocument();
+      await waitFor(() => expect(chip("Ibovespa · padrão")).toHaveAttribute("aria-pressed", "true"));
+      expect(document.querySelector(".market-returns__window")).toBeNull();
+      expect(subtitle()).not.toMatch(/Retorno em 12 meses, de/);
+      unmount();
+    }
+  });
+
   it("sem pendência, nenhum aviso de histórico (23)", async () => {
     renderApp("mercado/rastreador");
     await table();

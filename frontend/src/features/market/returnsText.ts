@@ -270,10 +270,24 @@ export const REFERENCES_HELP =
 
 /* ---- A janela ---- */
 
+/** A janela comum com as datas que valem: a nominal, a base efetiva comum (`session`) e o pregão da tabela. */
+type CommonWindow = { code: ReturnPeriod; base: string; session: string | null; end: string };
+
+/**
+ * A janela da resposta, só quando tem as duas datas. Sem janela (tabela ainda
+ * não montada: o servidor manda `period: null`) ou com uma data nula, nada: a
+ * tela não escreve data nenhuma, e nada quebra.
+ */
+function commonWindow(window: ReturnWindow | null | undefined): CommonWindow | null {
+  if (!window?.base_date || !window.end_date) return null;
+  return { code: window.code, base: window.base_date, session: window.base_session ?? null, end: window.end_date };
+}
+
 /** As datas da janela comum: a base efetiva (sem ela, a nominal) e o pregão da tabela. */
 export function windowDates(window: ReturnWindow | null | undefined): { from: string; to: string } | null {
-  if (!window) return null;
-  return { from: isoDay(window.base_session ?? window.base_date, true), to: isoDay(window.end_date, true) };
+  const common = commonWindow(window);
+  if (!common) return null;
+  return { from: isoDay(common.session ?? common.base, true), to: isoDay(common.end, true) };
 }
 
 /**
@@ -282,9 +296,10 @@ export function windowDates(window: ReturnWindow | null | undefined): { from: st
  * não há com o que comparar a base (só o fim vale).
  */
 export function dateNote(dates: MarketRow["return_dates"], window: ReturnWindow | null | undefined): string | null {
-  if (!dates || !window) return null;
-  const baseOff = window.base_session !== null && dates.base !== window.base_session;
-  const endOff = dates.end !== window.end_date;
+  const common = commonWindow(window);
+  if (!dates || !common) return null;
+  const baseOff = common.session !== null && dates.base !== common.session;
+  const endOff = dates.end !== common.end;
   const base = isoDay(dates.base, true);
   const end = isoDay(dates.end, true);
   if (baseOff && endOff) return `de ${base} a ${end}`;
@@ -304,27 +319,27 @@ function missingReason(benchmark: BenchmarkReturn): string {
   return benchmark.kind === "rate" ? "a leitura das taxas do CDI ainda não terminou" : "a leitura do índice ainda não terminou";
 }
 
-/** "(até 09/12/2026, o último publicado)" quando o dado para antes do pregão da tabela. */
-function asOfNote(benchmark: BenchmarkReturn, window: ReturnWindow): string | null {
-  if (!benchmark.value_as_of || benchmark.value_as_of >= window.end_date) return null;
+/** "(até 09/12/2026, o último publicado)" quando o dado para antes do pregão da tabela (`end`). */
+function asOfNote(benchmark: BenchmarkReturn, end: string): string | null {
+  if (!benchmark.value_as_of || benchmark.value_as_of >= end) return null;
   const day = isoDay(benchmark.value_as_of, true);
   return benchmark.kind === "asset" ? `até ${day}` : `até ${day}, o último publicado`;
 }
 
-function singleReference(benchmark: BenchmarkReturn, window: ReturnWindow): string {
+function singleReference(benchmark: BenchmarkReturn, end: string): string {
   const name = referenceName(normalizeReference(benchmark.code));
   if (benchmark.total_return === null) return `${name} sem número no período: ${missingReason(benchmark)}.`;
-  const notes = [benchmark.kind === "asset" ? "retorno total" : null, asOfNote(benchmark, window)].filter((note): note is string => note !== null);
+  const notes = [benchmark.kind === "asset" ? "retorno total" : null, asOfNote(benchmark, end)].filter((note): note is string => note !== null);
   const tail = notes.length > 0 ? ` (${notes.join(", ")})` : "";
   return `${name} no período: ${percent(benchmark.total_return)}${tail}.`;
 }
 
-function manyReferences(benchmarks: readonly BenchmarkReturn[], window: ReturnWindow): string {
+function manyReferences(benchmarks: readonly BenchmarkReturn[], end: string): string {
   const top = topReference(benchmarks);
   const parts = benchmarks.map((benchmark) => {
     const name = referenceName(normalizeReference(benchmark.code));
     if (benchmark.total_return === null) return `${name} sem número`;
-    const notes = [benchmark === top ? "a maior" : null, asOfNote(benchmark, window)].filter((note): note is string => note !== null);
+    const notes = [benchmark === top ? "a maior" : null, asOfNote(benchmark, end)].filter((note): note is string => note !== null);
     const tail = notes.length > 0 ? ` (${notes.join("; ")})` : "";
     return `${name} ${percent(benchmark.total_return)}${tail}`;
   });
@@ -405,11 +420,12 @@ export type ReturnsView = {
  * montada, servidor de antes), nada.
  */
 export function returnsSentence({ universe, window, benchmarks, rows }: ReturnsView): string {
+  const common = commonWindow(window);
   const dates = windowDates(window);
-  if (!window || !dates || !benchmarks || benchmarks.length === 0) return "";
-  const head = `Retorno ${PERIOD_PHRASE[window.code]}, de ${dates.from} a ${dates.to}; `;
+  if (!common || !dates || !benchmarks || benchmarks.length === 0) return "";
+  const head = `Retorno ${PERIOD_PHRASE[common.code]}, de ${dates.from} a ${dates.to}; `;
   const refs = benchmarks.map((benchmark) => normalizeReference(benchmark.code));
-  const body = benchmarks.length === 1 ? singleReference(benchmarks[0] as BenchmarkReturn, window) : manyReferences(benchmarks, window);
+  const body = benchmarks.length === 1 ? singleReference(benchmarks[0] as BenchmarkReturn, common.end) : manyReferences(benchmarks, common.end);
   // A referência sem número deixa toda linha sem número: a contagem só repetiria isso.
   const withoutNumber = benchmarks.some((benchmark) => benchmark.total_return === null);
   const tally = withoutNumber ? "" : tallySentence(universe, rows, refs);
@@ -419,9 +435,10 @@ export function returnsSentence({ universe, window, benchmarks, rows }: ReturnsV
 /* ---- A região de status (§ 3.6), quando a tabela nova chega ---- */
 
 export function periodStatus(window: ReturnWindow | null | undefined): string {
+  const common = commonWindow(window);
   const dates = windowDates(window);
-  if (!window || !dates) return "";
-  return `Retorno ${PERIOD_PHRASE[window.code]}, de ${dates.from} a ${dates.to}.`;
+  if (!common || !dates) return "";
+  return `Retorno ${PERIOD_PHRASE[common.code]}, de ${dates.from} a ${dates.to}.`;
 }
 
 export function referencesStatus(benchmarks: readonly BenchmarkReturn[] | undefined): string {

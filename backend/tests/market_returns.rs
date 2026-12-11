@@ -1459,6 +1459,35 @@ async fn the_class_benchmark_without_a_number_keeps_the_table() {
     assert_eq!(chosen.body["gap"], "history_pending");
 }
 
+/// Banco sem rodada da tabela (antes da primeira montagem): não há janela,
+/// e o `period` vem `null` inteiro (o contrato), nunca um código com datas
+/// nulas que a tela leria como datas. O padrão da classe vem sem número.
+#[tokio::test]
+async fn without_a_screen_run_the_period_is_null() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let app = app(
+        &db.store,
+        "sem-rodada@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    for criteria in [
+        json!({ "universe": "stocks" }),
+        json!({ "universe": "funds", "period": "ytd" }),
+    ] {
+        let page = screen(&app, criteria.clone()).await;
+        assert_eq!(page.status, StatusCode::OK, "{criteria}: {}", page.text);
+        assert_eq!(page.body["as_of"], serde_json::Value::Null, "{criteria}");
+        assert_eq!(page.body["period"], serde_json::Value::Null, "{criteria}");
+        assert_eq!(page.body["total"], 0, "{criteria}");
+        assert_eq!(
+            page.body["benchmarks"][0]["gap"], "history_pending",
+            "{criteria}"
+        );
+    }
+}
+
 /// O filtro guardado leva o período e o benchmark de ida e volta; o filtro
 /// de antes (sem eles) continua abrindo, nos 12 meses e no padrão da classe.
 #[tokio::test]

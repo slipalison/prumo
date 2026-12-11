@@ -10,10 +10,10 @@ import {
   addReference,
   backToDefaultLabel,
   chipLabel,
+  dateNote,
   excessNames,
   excessRangeHint,
   excessRangeName,
-  dateNote,
   failureNotice,
   LIMIT_NOTICE,
   NOT_A_REFERENCE,
@@ -32,6 +32,7 @@ import {
   tallySentence,
   toggleReference,
   topReference,
+  windowDates,
 } from "./returnsText";
 
 const STORAGE_ID = referencesStoreId("stocks");
@@ -99,6 +100,17 @@ describe("as células do retorno", () => {
     expect(dateNote(null, YTD)).toBeNull();
     // Sem a base efetiva comum, só o fim vale.
     expect(dateNote({ base: "2025-12-23", end: "2026-12-10" }, { ...YTD, base_session: null })).toBeNull();
+  });
+
+  it("sem janela (tabela ainda não montada), nenhuma data e nada quebra", () => {
+    // O que um servidor de antes mandava num banco sem rodada: o código com as datas nulas.
+    const empty: ReturnWindow = { code: "12m", base_date: null, base_session: null, end_date: null };
+    for (const window of [empty, { ...YTD, end_date: null }, { ...YTD, base_date: null }, null, undefined]) {
+      expect(windowDates(window)).toBeNull();
+      expect(dateNote({ base: "2025-12-23", end: "2026-12-10" }, window)).toBeNull();
+      expect(periodStatus(window)).toBe("");
+      expect(returnsSentence({ universe: "stocks", window, benchmarks: [IBOV], rows: [] })).toBe("");
+    }
   });
 });
 

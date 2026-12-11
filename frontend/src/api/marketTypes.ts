@@ -112,7 +112,12 @@ export type ScreenPage = {
   benchmarks?: BenchmarkReturn[];
 };
 
-export type ReturnWindow = { code: ReturnPeriod; base_date: string; base_session: string | null; end_date: string };
+/**
+ * A janela do retorno. O servidor manda `period: null` sem janela; as datas
+ * nulas (de um servidor de antes, num banco sem a tabela montada) contam como
+ * sem janela também.
+ */
+export type ReturnWindow = { code: ReturnPeriod; base_date: string | null; base_session: string | null; end_date: string | null };
 
 export type BenchmarkReturn = {
   /** `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker. */

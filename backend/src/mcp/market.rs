@@ -372,12 +372,7 @@ pub(super) async fn screen(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
             "universe": page_dto.facets.universe,
             "returns_pending": page_dto.facets.returns_pending,
         },
-        "period": {
-            "code": page_dto.period.code,
-            "base_date": page_dto.period.base_date,
-            "base_session": page_dto.period.base_session,
-            "end_date": page_dto.period.end_date,
-        },
+        "period": page_dto.period,
         "benchmarks": page_dto.benchmarks.iter().map(|b| json!({
             "code": b.code,
             "label": short_text(&b.label, OUTSIDE_TEXT_MAX),

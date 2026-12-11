@@ -25,7 +25,7 @@ use crate::domain::income_auto::parse_ticker;
 use crate::domain::market::{
     change, reprice, Criteria, CriteriaError, Direction, Kind, ScreenRow, SortField, SortKey,
 };
-use crate::domain::returns::{AssetReturn, ReturnPeriod, Window};
+use crate::domain::returns::{AssetReturn, Window};
 use crate::error::{ApiError, ApiResult};
 use crate::follows::{self, Follow};
 use crate::fund_indicators;
@@ -84,27 +84,29 @@ impl ReturnDatesDto {
     }
 }
 
-/// O período do retorno de um pedido do Rastreador.
+/// O período do retorno de um pedido do Rastreador, com a janela dele (a
+/// resposta leva `null` no lugar antes da primeira montagem da tabela: sem
+/// pregão, não há janela).
 #[derive(Debug, Serialize)]
 pub struct PeriodDto {
     /// `ytd` ou `12m`.
     pub code: &'static str,
-    /// A janela nominal, a mesma de todos os papéis e benchmarks (`null`
-    /// antes da primeira montagem da tabela).
-    pub base_date: Option<String>,
+    /// A janela nominal, a mesma de todos os papéis e benchmarks.
+    pub base_date: String,
     /// A base efetiva comum: o último pregão em ou antes de `base_date`.
     pub base_session: Option<String>,
-    pub end_date: Option<String>,
+    pub end_date: String,
 }
 
 impl PeriodDto {
-    pub fn new(period: ReturnPeriod, window: Option<Window>, base_session: Option<Date>) -> Self {
-        Self {
-            code: period.as_str(),
-            base_date: window.map(|w| day(w.base_date)),
+    /// `None` sem janela (a tabela ainda não foi montada).
+    pub fn of(window: Option<Window>, base_session: Option<Date>) -> Option<Self> {
+        window.map(|w| Self {
+            code: w.period.as_str(),
+            base_date: day(w.base_date),
             base_session: base_session.map(day),
-            end_date: window.map(|w| day(w.end_date)),
-        }
+            end_date: day(w.end_date),
+        })
     }
 }
 
@@ -247,8 +249,9 @@ pub struct ScreenPageDto {
     pub rows: Vec<MarketRowDto>,
     pub facets: FacetsDto,
     /// O período do retorno (`price_return`, `total_return`,
-    /// `excess_return`).
-    pub period: PeriodDto,
+    /// `excess_return`) e a janela; `null` antes da primeira montagem da
+    /// tabela.
+    pub period: Option<PeriodDto>,
     /// Contra o que o `excess_return` mede, na ordem do pedido; sem escolha,
     /// o padrão da classe.
     pub benchmarks: Vec<BenchmarkDto>,
@@ -461,7 +464,7 @@ pub(crate) async fn screen_page(
             })
             .collect(),
         facets: facets.into(),
-        period: PeriodDto::new(returns.period, returns.window, returns.base_session),
+        period: PeriodDto::of(returns.window, returns.base_session),
         benchmarks: returns.benchmarks.iter().map(BenchmarkDto::from).collect(),
     })
 }
