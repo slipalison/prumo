@@ -212,9 +212,19 @@ export function useServerSort<T>(sort: SortControl<T>, query: ServerSortQuery): 
   });
 }
 
+/**
+ * Ordem por unidade de código UTF-16, a mesma do `sort()` sem função. Aqui não
+ * cabe o `Intl.Collator` pt-BR: ele iguala "Ação" e "acao", e duas chaves
+ * diferentes empatadas deixariam a assinatura depender da ordem de entrada.
+ */
+function byCodeUnit(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /** A assinatura do conjunto de chaves (sem ordem): muda quando entra ou sai uma linha. */
 function keySetOf(keys: readonly string[]): string {
-  return [...keys].sort().join("\u0001");
+  return [...keys].sort(byCodeUnit).join("\u0001");
 }
 
 type Kept = { order: string; keySet: string; waiting: readonly string[]; keys: readonly string[] };
