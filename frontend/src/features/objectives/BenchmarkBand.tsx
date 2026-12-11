@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useDeleteBenchmark } from "../../api/benchmarkQueries";
 import type { BenchmarkObjective, BenchmarkVerdict, BenchmarkWindow } from "../../api/benchmarkTypes";
@@ -7,12 +7,16 @@ import { InfoTip } from "../../components/InfoTip";
 import { IconArrowRight, IconEdit, IconTrash, IconTrophy } from "../../components/icons";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Reveal } from "../../components/Reveal";
+import { SortBar } from "../../components/SortBar";
 import { Term } from "../../components/Term";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, formatSignedPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
+import { orderKey, orderSentence, sortRows, SORT_HEADERS_HINT, type SortField, type SortSpec } from "../../lib/sort";
+import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useSort } from "../../lib/useSort";
 import {
   achievedGoal,
   BASE_TEXT,
@@ -42,6 +46,8 @@ import {
 } from "./benchmarkStory";
 import { useFirstSight } from "./useFirstSight";
 import { bandAnchor } from "./scoreboardStory";
+import { SortTh } from "./SortTh";
+import { windowField } from "./windowSort";
 import "./benchmark.css";
 
 /** O veredito escrito, com o tom na própria palavra (a cor nunca vai sozinha). */
@@ -114,6 +120,45 @@ export function BenchmarkActions({ objective, onEdit }: Readonly<{ objective: Be
 const dash = "—";
 const pct = (value: number | null, digits = 2) => (value === null ? dash : formatSignedPercent(value, digits));
 
+/** A janela tem placar: a linha de números (a outra é a frase do motivo, sem números). */
+const scored = (w: BenchmarkWindow) => w.state === "scored" && w.verdict !== null;
+/** O número de uma coluna, só na janela com placar. */
+const ifScored = (pick: (w: BenchmarkWindow) => number | null) => (w: BenchmarkWindow) => (scored(w) ? pick(w) : null);
+
+/**
+ * A ordem das seis janelas (`objetivos.janelas`): todas as faixas de índice e
+ * o Placar de Estratégias dividem a mesma. O padrão é a ordem do servidor, da
+ * janela mais curta à mais longa. A coluna do índice e a do % do CDI só
+ * existem em parte dos objetivos: onde faltam, a tabela abre no padrão e a
+ * ordem fica lembrada para as outras.
+ */
+function windowsSpec(objective: BenchmarkObjective, showIndex: boolean): SortSpec<BenchmarkWindow> {
+  const fields: SortField<BenchmarkWindow>[] = [
+    windowField(objective),
+    { key: "from", label: "Período", kind: "date", value: (w) => (scored(w) ? w.from : null) },
+    { key: "portfolio", label: "Carteira", kind: "number", value: ifScored((w) => w.portfolio_return_percent) },
+    { key: "target", label: objectiveTarget(objective), kind: "number", value: ifScored((w) => w.target_return_percent) },
+  ];
+  if (showIndex) fields.push({ key: "index", label: indexLabel(objective.index_code), kind: "number", value: ifScored((w) => w.index_return_percent) });
+  fields.push(
+    { key: "excess", label: "Excesso", kind: "number", value: ifScored((w) => w.excess_percent) },
+    { key: "excess_annual", label: "Ao ano", kind: "number", value: ifScored((w) => w.excess_annual_percent) },
+  );
+  if (objective.index_code === "cdi") fields.push({ key: "percent_of_index", label: "% do CDI", kind: "number", value: ifScored((w) => w.percent_of_index) });
+  fields.push(
+    {
+      key: "verdict",
+      label: "Resultado",
+      kind: "status",
+      rank: ["below", "tie", "above"],
+      phrases: ["Abaixo do alvo primeiro", "Acima do alvo primeiro"],
+      value: (w) => (scored(w) ? w.verdict : null),
+    },
+    { key: "shadow", label: "Em reais", kind: "number", value: ifScored((w) => w.shadow?.difference ?? null) },
+  );
+  return { id: "objetivos.janelas", defaultIs: { by: "window", dir: "asc" }, fields };
+}
+
 /** Uma linha da tabela das seis janelas. */
 function WindowRow({ objective, w, showIndex }: Readonly<{ objective: BenchmarkObjective; w: BenchmarkWindow; showIndex: boolean }>) {
   const money = useMoney();
@@ -125,9 +170,9 @@ function WindowRow({ objective, w, showIndex }: Readonly<{ objective: BenchmarkO
       {main && <span className="benchmark-table__main"> (principal)</span>}
     </th>
   );
-  if (w.state !== "scored" || w.verdict === null) {
+  if (!scored(w) || w.verdict === null) {
     return (
-      <tr className={cx(main && "is-marked")}>
+      <tr className={cx(main && "is-marked")} data-key={w.window}>
         {label}
         <td colSpan={showIndex ? 9 : 8} className="benchmark-table__state">
           {rowStateText(objective, w)}
@@ -137,7 +182,7 @@ function WindowRow({ objective, w, showIndex }: Readonly<{ objective: BenchmarkO
   }
   const asOf = indexAsOfText(objective, w);
   return (
-    <tr className={cx(main && "is-marked")}>
+    <tr className={cx(main && "is-marked")} data-key={w.window}>
       {label}
       <td data-label="Período">
         {w.from && w.to ? `${isoDay(w.from, true)} a ${isoDay(w.to, true)}` : dash}
@@ -177,57 +222,50 @@ function WindowRow({ objective, w, showIndex }: Readonly<{ objective: BenchmarkO
 
 /**
  * As seis janelas, sempre as seis e nunca recolhidas (telas-e § 2): a
- * principal marcada pelo nome. No celular, cada linha vira um bloco com o nome
- * da coluna antes do valor.
+ * principal marcada pelo nome, e ela se move com a ordem (não vai para o
+ * topo). Qualquer coluna ordena; a janela sem placar (a frase do motivo) vai
+ * para o fim nas colunas de número. No celular, cada linha vira um bloco com
+ * o nome da coluna antes do valor, e o "Ordenar por" fica à vista.
  */
 export function BenchmarkWindowsTable({ objective }: Readonly<{ objective: BenchmarkObjective }>) {
+  const body = useRef<HTMLTableSectionElement>(null);
   const target = objectiveTarget(objective);
   const showIndex = target !== indexLabel(objective.index_code);
   const cdi = objective.index_code === "cdi";
+  const spec = windowsSpec(objective, showIndex);
+  const sort = useSort(spec, { count: objective.windows.length });
+  const rows = sortRows(objective.windows, spec, sort.state);
+  useReorderGlide(body, sort.enabled ? spec.id : "", `${orderKey(sort.state)}#${rows.map((w) => w.window).join(",")}`);
   return (
-    <div className="data-table data-table--stack benchmark-table__wrap">
-      <table className="data-table__table benchmark-table">
-        <caption className="data-table__caption">
-          As seis janelas
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Janela</th>
-            <th scope="col">Período</th>
-            <th scope="col" className="is-end">
-              Carteira
-            </th>
-            <th scope="col" className="is-end">
-              {target}
-            </th>
-            {showIndex && (
-              <th scope="col" className="is-end">
-                {indexLabel(objective.index_code)}
-              </th>
-            )}
-            <th scope="col" className="is-end">
-              <Term id="excesso">Excesso</Term>
-            </th>
-            <th scope="col" className="is-end">
-              Ao ano
-            </th>
-            {cdi && (
-              <th scope="col" className="is-end">
-                <Term id="percent-cdi">% do CDI</Term>
-              </th>
-            )}
-            <th scope="col">Resultado</th>
-            <th scope="col" className="is-end">
-              Em reais
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {objective.windows.map((w) => (
-            <WindowRow key={w.window} objective={objective} w={w} showIndex={showIndex} />
-          ))}
-        </tbody>
-      </table>
+    <div className="data-table-block">
+      <SortBar sort={sort} />
+      <div className="data-table data-table--stack benchmark-table__wrap">
+        <table className="data-table__table benchmark-table">
+          <caption className="data-table__caption">
+            As seis janelas
+            {sort.enabled && <span className="sr-only">{` ${orderSentence(spec, sort.state)} ${SORT_HEADERS_HINT}`}</span>}
+          </caption>
+          <thead>
+            <tr>
+              <SortTh sort={sort} by="window" label="Janela" />
+              <SortTh sort={sort} by="from" label="Período" />
+              <SortTh sort={sort} by="portfolio" label="Carteira" end />
+              <SortTh sort={sort} by="target" label={target} end />
+              {showIndex && <SortTh sort={sort} by="index" label={indexLabel(objective.index_code)} end />}
+              <SortTh sort={sort} by="excess" label="Excesso" end name={<Term id="excesso">Excesso</Term>} />
+              <SortTh sort={sort} by="excess_annual" label="Ao ano" end />
+              {cdi && <SortTh sort={sort} by="percent_of_index" label="% do CDI" end name={<Term id="percent-cdi">% do CDI</Term>} />}
+              <SortTh sort={sort} by="verdict" label="Resultado" />
+              <SortTh sort={sort} by="shadow" label="Em reais" end />
+            </tr>
+          </thead>
+          <tbody ref={body}>
+            {rows.map((w) => (
+              <WindowRow key={w.window} objective={objective} w={w} showIndex={showIndex} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

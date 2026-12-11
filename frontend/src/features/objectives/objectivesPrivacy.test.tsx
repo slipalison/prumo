@@ -56,7 +56,7 @@ describe("Objetivos com o olho fechado", () => {
     const active = await screen.findByRole("article", { name: "Patrimônio total" });
     // O aporte para o prazo e as tabelas "e se" chegam depois: também mascarados.
     expect(await within(active).findByRole("heading", { level: 4, name: /^Para chegar em dez\/2032, a conta pede/ })).toHaveTextContent(MASK_BRL);
-    expect(within(active).getByRole("table", { name: "Se o aporte for outro" })).toHaveTextContent(MASK_BRL);
+    expect(within(active).getByRole("table", { name: /^Se o aporte for outro/ })).toHaveTextContent(MASK_BRL);
 
     expectNoMoney();
     // O que não é dinheiro continua: percentual, data estimada, nome.

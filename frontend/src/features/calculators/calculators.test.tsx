@@ -142,7 +142,7 @@ describe("Calculadoras (Planejar)", () => {
     await user.type(rate, "10");
     await waitFor(() => expect(resultTitle()).toBe("Para R$ 5.000,00 por mês a 10,0% ao ano, o patrimônio é de R$ 600.000,00"));
     // A mesma renda a outros rendimentos, lado a lado.
-    const table = screen.getByRole("table", { name: "A mesma renda a outros rendimentos" });
+    const table = screen.getByRole("table", { name: /^A mesma renda a outros rendimentos/ });
     expect(within(table).getAllByRole("row").length).toBeGreaterThan(4);
   });
 
@@ -251,6 +251,90 @@ describe("Calculadoras (Planejar)", () => {
       expect(calculators.textContent).toContain(MASK_BRL);
     },
   );
+});
+
+/** As células de uma coluna da tabela, de cima para baixo (sem o cabeçalho). */
+function column(table: HTMLElement, index: number): string[] {
+  return [...table.querySelectorAll("tbody tr")].map((row) => plain(row.children[index]?.textContent));
+}
+
+describe("Calculadoras: ordenar as tabelas", () => {
+  it("juros compostos: do primeiro ano ao último por padrão; Saldo ordena do maior e fica lembrado", async () => {
+    const { user } = await openCalculator();
+    const table = screen.getByRole("table", { name: /^O saldo ano a ano/ });
+    expect(table).toHaveAccessibleName(/Ordenada por Ano, do primeiro ano ao último\. Os cabeçalhos com botão ordenam\.$/);
+    // Vinte anos: a tabela mostra de 5 em 5, e a ordem vale sobre o que ela mostra.
+    expect(column(table, 0)).toEqual(["5º ano", "10º ano", "15º ano", "20º ano"]);
+    // O caso A: a coluna do padrão aparece ativa, e a opção leva "(padrão)".
+    expect(within(table).getByRole("columnheader", { name: /^Ano/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("option", { name: "Ano (padrão)" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.calc.juros-compostos")).toBeNull();
+
+    await user.click(within(table).getByRole("button", { name: "Saldo" }));
+    expect(table.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+    expect(within(table).getByRole("columnheader", { name: /^Saldo/ })).toHaveAttribute("aria-sort", "descending");
+    expect(column(table, 0)[0]).toBe("20º ano");
+    expect(screen.getByRole("button", { name: "Sentido: Maior primeiro" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("prumo.sort.v1.calc.juros-compostos")).toBe('{"by":"balance","dir":"desc"}');
+    expect(screen.getByText("Ordenado por Saldo, maior primeiro.")).toBeInTheDocument();
+
+    // De volta ao padrão pelo nome: a chave sai.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar por" }), "Ano (padrão)");
+    expect(column(table, 0)[0]).toBe("5º ano");
+    expect(window.localStorage.getItem("prumo.sort.v1.calc.juros-compostos")).toBeNull();
+  });
+
+  it("juros compostos: a ordem lembrada volta ao abrir, com o sentido do ano em palavras", async () => {
+    window.localStorage.setItem("prumo.sort.v1.calc.juros-compostos", '{"by":"year","dir":"desc"}');
+    await openCalculator();
+    const table = screen.getByRole("table", { name: /^O saldo ano a ano/ });
+    expect(column(table, 0)).toEqual(["20º ano", "15º ano", "10º ano", "5º ano"]);
+    expect(screen.getByRole("button", { name: "Sentido: Do último ano ao primeiro" })).toBeInTheDocument();
+  });
+
+  it("um ano só não tem o que ordenar: sem setas nem Ordenar por", async () => {
+    const { user } = await openCalculator();
+    const horizon = screen.getByLabelText("Horizonte");
+    await user.clear(horizon);
+    await user.type(horizon, "1");
+    const table = await screen.findByRole("table", { name: "O saldo ano a ano" });
+    expect(within(table).queryAllByRole("button")).toHaveLength(0);
+    expect(screen.queryByRole("combobox", { name: "Ordenar por" })).not.toBeInTheDocument();
+  });
+
+  it("renda com proventos: do menor rendimento ao maior por padrão; Patrimônio necessário ordena e inverte", async () => {
+    const { user } = await openCalculator("Renda com proventos");
+    const table = screen.getByRole("table", { name: /^A mesma renda a outros rendimentos/ });
+    const yields = () => column(table, 0).map((text) => Number(text.replace("%", "").replace(",", ".")));
+    expect(yields()).toEqual([...yields()].sort((a, b) => a - b));
+    expect(screen.getByRole("option", { name: "Rendimento ao ano (padrão)" })).toBeInTheDocument();
+
+    const required = within(table).getByRole("button", { name: "Patrimônio necessário" });
+    await user.click(required);
+    expect(within(table).getByRole("columnheader", { name: /^Patrimônio necessário/ })).toHaveAttribute("aria-sort", "descending");
+    // Pede mais patrimônio quem rende menos: do maior para o menor é a ordem do rendimento.
+    expect(yields()).toEqual([...yields()].sort((a, b) => a - b));
+    await user.click(required);
+    expect(yields()).toEqual([...yields()].sort((a, b) => b - a));
+    expect(window.localStorage.getItem("prumo.sort.v1.calc.renda-rendimentos")).toBe('{"by":"required","dir":"asc"}');
+    // O foco fica no cabeçalho clicado.
+    expect(required).toHaveFocus();
+
+    // O rendimento abre do menor (é a leitura da conta): o primeiro clique devolve o padrão, e a chave sai.
+    await user.click(within(table).getByRole("button", { name: "Rendimento ao ano" }));
+    expect(within(table).getByRole("columnheader", { name: /^Rendimento ao ano/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(window.localStorage.getItem("prumo.sort.v1.calc.renda-rendimentos")).toBeNull();
+  });
+
+  it("com o olho fechado, ordenar por valor funciona e nenhuma opção do Ordenar por leva R$", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    const { user } = await openCalculator();
+    const select = screen.getByRole("combobox", { name: "Ordenar por" });
+    expect([...select.querySelectorAll("option")].some((option) => MONEY.test(option.textContent ?? ""))).toBe(false);
+    await user.selectOptions(select, "Saldo");
+    const table = screen.getByRole("table", { name: /^O saldo ano a ano/ });
+    expect(column(table, 0)[0]).toBe("20º ano");
+  });
 });
 
 describe("MagicNumberSection (a seção da folha do FII)", () => {

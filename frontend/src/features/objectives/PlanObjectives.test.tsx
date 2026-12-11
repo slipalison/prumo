@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { StrategyChoice } from "../../api/strategyTypes";
@@ -153,5 +153,41 @@ describe("Objetivos no Aportar: a renda pelo recebido (revisão do designer, C1 
     expect(item.querySelector<HTMLElement>(".plan-objectives__before")?.style.width).toBe("80.4%");
     expect(lines.at(-1)).toMatch(/^Pela previsão dos ativos, a renda chegaria à meta em \w{3}\/\d{4}(?: \(sem este aporte, \w{3}\/\d{4}\))?, em reais de hoje; em reais da época, \w{3}\/\d{4}\. O objetivo é marcado quando o recebido nos 12 meses fechados chegar lá\.$/);
     expect(item.textContent).not.toMatch(/a meta chega|82,1%/);
+  });
+});
+
+describe("Objetivos no Aportar: a ordem do placar (§ 7.4)", () => {
+  const stocks = () =>
+    sampleObjective({ id: "o-2", kind: "class_value", asset_class: "br_stocks", target: 300_000, current: 270_000, percent: 90, missing: 30_000 });
+  const stocksImpact = () => sampleImpact({ id: "o-2", kind: "class_value", asset_class: "br_stocks", target: 300_000, current: 270_000, percent_before: 90, percent_after: 91 });
+
+  it("sem ordem escolhida no placar, vem na ordem das faixas, e a conta do prazo não é pedida", async () => {
+    const fake = fakeObjectives([sampleObjective(), stocks()], [stocksImpact(), sampleImpact()]);
+    server.use(...fake.handlers);
+    const { user } = renderApp("aportar");
+    await calculate(user);
+    const card = await screen.findByRole("region", { name: "Seus objetivos" });
+    await waitFor(() =>
+      expect(within(card).getAllByRole("listitem").map((item) => item.querySelector(".plan-objectives__name")?.textContent)).toEqual([
+        "Patrimônio total",
+        "Valor em Ações Nacionais",
+      ]),
+    );
+    expect(fake.needs).toEqual([]);
+  });
+
+  it("com o placar ordenado por Andamento, segue a mesma ordem, sem controle próprio", async () => {
+    window.localStorage.setItem("prumo.sort.v1.objetivos.placar", '{"by":"progress","dir":"desc"}');
+    server.use(...fakeObjectives([sampleObjective(), stocks()], [sampleImpact(), stocksImpact()]).handlers);
+    const { user } = renderApp("aportar");
+    await calculate(user);
+    const card = await screen.findByRole("region", { name: "Seus objetivos" });
+    await waitFor(() =>
+      expect(within(card).getAllByRole("listitem").map((item) => item.querySelector(".plan-objectives__name")?.textContent)).toEqual([
+        "Valor em Ações Nacionais",
+        "Patrimônio total",
+      ]),
+    );
+    expect(within(card).queryByRole("combobox", { name: "Ordenar por" })).toBeNull();
   });
 });

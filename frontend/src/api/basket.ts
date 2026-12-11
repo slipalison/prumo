@@ -3,7 +3,7 @@ import { request } from "./client";
 import { scoped } from "./scope";
 import { strategyKeys } from "./strategy";
 import { assetCriteriaOf, candidatesPageOf } from "./basketAdapter";
-import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CandidatesPage, type CriteriaMarket, type RulerFilter } from "./basketTypes";
+import { OPEN_FILTER, type AssetCriteria, type BasketSettings, type CandidatesPage, type CriteriaMarket, type RulerFilter, type RulerSort } from "./basketTypes";
 import type { WireAssetCriteria, WireCandidatesPage } from "./basketWire";
 import type { AssetClass } from "./types";
 
@@ -21,10 +21,10 @@ export type BasketDraft = BasketSettings | null;
 /** Linhas por página da régua na página Cesta: 50, com a paginação nomeada ("51–100 de 103"). */
 export const RULER_PAGE_SIZE = 50;
 
-/** O que vai na consulta além da classe e do objetivo: a página, os filtros e a regra "só para ver". */
-type CandidatesOptions = { page: number; pageSize: number; draft: BasketDraft; filter: RulerFilter };
+/** O que vai na consulta além da classe e do objetivo: a página, os filtros, a ordem e a regra "só para ver". */
+type CandidatesOptions = { page: number; pageSize: number; draft: BasketDraft; filter: RulerFilter; order: RulerSort | null };
 
-const FILTER_KEYS = ["answers", "payer", "holding", "status", "order"] as const;
+const FILTER_KEYS = ["answers", "payer", "holding", "status"] as const;
 
 /** Os filtros fora do padrão vão na consulta; o padrão não vai (o servidor de antes recusaria o parâmetro). */
 function setFilter(params: URLSearchParams, filter: RulerFilter) {
@@ -46,6 +46,10 @@ function candidatesPath(assetClass: AssetClass, objectiveId: string | null, opti
     params.set("max_per_segment", String(draft.max_per_segment));
   }
   setFilter(params, options.filter);
+  if (options.order) {
+    params.set("sort", options.order.sort);
+    params.set("direction", options.order.direction);
+  }
   return scoped(`/strategies/candidates?${params.toString()}`);
 }
 
@@ -57,15 +61,15 @@ function criteriaPath(symbol: string, market: CriteriaMarket, assetClass?: Asset
 }
 
 export const basketApi = {
-  /** Uma página da régua com os filtros (a página Cesta): 50 linhas, as contagens da classe em `facets`. */
-  ruler: async (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
-    candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, { page, pageSize: RULER_PAGE_SIZE, draft, filter }))),
+  /** Uma página da régua com os filtros e a ordem (a página Cesta): 50 linhas, as contagens da classe em `facets`. */
+  ruler: async (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, order: RulerSort, page: number, draft: BasketDraft = null) =>
+    candidatesPageOf(await request<WireCandidatesPage>("GET", candidatesPath(assetClass, objectiveId, { page, pageSize: RULER_PAGE_SIZE, draft, filter, order }))),
   /** Só os membros da cesta (`status=members`), sem baixar a régua: "A cesta de hoje" e "Para estudar". */
   members: async (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) =>
     candidatesPageOf(
       await request<WireCandidatesPage>(
         "GET",
-        candidatesPath(assetClass, objectiveId, { page: 1, pageSize: CANDIDATES_PAGE_SIZE, draft, filter: { ...OPEN_FILTER, status: "members" } }),
+        candidatesPath(assetClass, objectiveId, { page: 1, pageSize: CANDIDATES_PAGE_SIZE, draft, filter: { ...OPEN_FILTER, status: "members" }, order: null }),
       ),
     ),
   /** Os números da cesta são da pessoa: rota sem prefixo de carteira. */
@@ -81,9 +85,9 @@ export const basketApi = {
  * aporte (o papel entra na carteira) refaz a régua junto com os caminhos.
  */
 export const basketKeys = {
-  /** Uma página da régua: classe, objetivo, filtros (a busca já assentada) e página; a regra "só para ver" junto. */
-  ruler: (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, page: number, draft: BasketDraft = null) =>
-    [...strategyKeys.all, "ruler", assetClass, objectiveId, filter, page, draft] as const,
+  /** Uma página da régua: classe, objetivo, filtros (a busca já assentada), ordem e página; a regra "só para ver" junto. */
+  ruler: (assetClass: AssetClass, objectiveId: string | null, filter: RulerFilter, order: RulerSort, page: number, draft: BasketDraft = null) =>
+    [...strategyKeys.all, "ruler", assetClass, objectiveId, filter, order, page, draft] as const,
   members: (assetClass: AssetClass, objectiveId: string | null, draft: BasketDraft = null) => [...strategyKeys.all, "members", assetClass, objectiveId, draft] as const,
   settings: ["basket-settings"] as const,
   criteria: (symbol: string, market: CriteriaMarket) => ["market", "criteria", market, symbol] as const,
@@ -96,19 +100,22 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export type RulerPage = { active: AssetClass | null; page: number };
 
 /**
- * A régua da página Cesta: uma consulta paginada por classe, com os filtros
- * (chave: classe, objetivo, filtros e página). As outras classes vêm na
- * primeira página, para o seletor dizer quantas passam em cada uma. O filtro
+ * A régua da página Cesta: uma consulta paginada por classe, com os filtros e
+ * a ordem (chave: classe, objetivo, filtros, ordem e página). O servidor
+ * ordena antes de cortar a página, e a tela não reordena o que vem. As outras
+ * classes vêm na primeira página, na mesma ordem, para o seletor dizer quantas
+ * passam em cada uma e a troca de classe já abrir ordenada. O filtro
  * chega com a busca já assentada (`SEARCH_DEBOUNCE_MS`, quem chama espera):
  * se a espera ficasse aqui, a primeira tecla já soltaria os chips e trocaria
- * a consulta sem o texto. Trocar filtro ou página mantém as linhas de antes
- * na tela até as novas chegarem; cada página volta com o filtro que ela
+ * a consulta sem o texto. Trocar filtro, ordem ou página mantém as linhas de
+ * antes na tela até as novas chegarem; cada página volta com o filtro que ela
  * respondeu (`filter`), para a frase de status nunca descrever outro.
  */
 export function useBasketRuler(
   classes: readonly AssetClass[],
   objectiveId: string | null,
   filter: RulerFilter,
+  order: RulerSort,
   at: RulerPage,
   draft: BasketDraft = null,
   enabled = true,
@@ -118,8 +125,8 @@ export function useBasketRuler(
     queries: classes.map((c) => {
       const page = c === at.active ? at.page : 1;
       return {
-        queryKey: basketKeys.ruler(c, objectiveId, sent, page, draft),
-        queryFn: async (): Promise<CandidatesPage> => ({ ...(await basketApi.ruler(c, objectiveId, sent, page, draft)), filter: sent }),
+        queryKey: basketKeys.ruler(c, objectiveId, sent, order, page, draft),
+        queryFn: async (): Promise<CandidatesPage> => ({ ...(await basketApi.ruler(c, objectiveId, sent, order, page, draft)), filter: sent }),
         staleTime: 60_000,
         retry: false,
         placeholderData: keepPreviousData,
