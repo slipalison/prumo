@@ -73,9 +73,10 @@ export function SortBar<T>({ sort, className }: Readonly<SortBarProps<T>>) {
           </button>
         </p>
       )}
-      <p role="status" className="sr-only">
+      {/* A região de status nativa (`<output>`, papel `status`): fala sem interromper (`polite`) e diz a frase inteira (`atomic`). */}
+      <output className="sr-only" aria-live="polite" aria-atomic="true">
         {sort.announcement}
-      </p>
+      </output>
     </div>
   );
 }

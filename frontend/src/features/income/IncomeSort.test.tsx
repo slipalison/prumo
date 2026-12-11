@@ -138,7 +138,7 @@ function serveIncome(events: IncomeEvent[]): Served {
 const lastLedgerUrl = (urls: URL[]) => urls.filter((u) => u.searchParams.get("status") === null).at(-1);
 const lastUpcomingUrl = (urls: URL[]) => urls.filter((u) => u.searchParams.get("status") === "upcoming").at(-1);
 const itemsOf = (region: HTMLElement) => within(region).getAllByRole("listitem");
-const sortStatus = (region: HTMLElement) => region.querySelector(".sort-bar [role='status']");
+const sortStatus = (region: HTMLElement) => region.querySelector(".sort-bar output");
 
 async function openLedger() {
   const rendered = renderApp("renda");
