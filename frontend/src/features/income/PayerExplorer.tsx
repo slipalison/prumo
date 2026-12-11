@@ -60,6 +60,13 @@ const PAYERS_SORT: SortSpec<PayerSlice> = {
   ],
 };
 
+/** Os nomes da tabela, na legenda e na região com rolagem; dentro de "Outros", com o nome do grupo. */
+function tableNames(group: PayerSlice | null): { caption: string; scroll: string } {
+  if (!group) return { caption: "Quem pagou nos últimos 12 meses", scroll: "Quem pagou, lista com rolagem" };
+  const inside = `Quem pagou dentro de ${group.label}`;
+  return { caption: inside, scroll: `${inside}, lista com rolagem` };
+}
+
 /**
  * "Quem pagou": a tabela dos 12 meses para explorar, com o título que diz a
  * concentração (o maior pagador e a parte dele). Duas visões do mesmo dado, no
@@ -99,6 +106,7 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
   const sorted = [...sortRows(rows.filter((s) => s.key !== OTHERS_KEY), PAYERS_SORT, sort.state), ...rows.filter((s) => s.key === OTHERS_KEY)];
   useReorderGlide(body, sort.enabled ? PAYERS_SORT.id : "", `${orderKey(sort.state)}#${sorted.map((s) => s.key).join(",")}`);
   const viewTotal = group ? group.total : total;
+  const names = tableNames(group);
   const selectedSlice = selected ? (slices.concat(others?.members ?? []).find((s) => s.key === selected) ?? null) : null;
 
   // O arco ou a linha da tela (e não de outra): o que o ponteiro toca vale mais que o filtro.
@@ -202,12 +210,10 @@ export function PayerExplorer({ payers, total, selected, onSelect }: Readonly<Pa
           <ScrollRegion
             scrollRef={scroller}
             className="payers__scroll"
-            label={group ? `Quem pagou dentro de ${group.label}, lista com rolagem` : "Quem pagou, lista com rolagem"}
+            label={names.scroll}
           >
             <table className="payers__table">
-              <SortCaption sort={sort}>
-                {group ? `Quem pagou dentro de ${group.label}` : "Quem pagou nos últimos 12 meses"}
-              </SortCaption>
+              <SortCaption sort={sort}>{names.caption}</SortCaption>
               <thead>
                 <tr>
                   <SortTh sort={sort} by="label" label="Pagador" />
