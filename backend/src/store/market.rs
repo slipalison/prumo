@@ -13,11 +13,13 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::assistant_changes::{record_change, NewChange};
+use super::market_returns::gaps_of;
 use super::{decode_error, lock_user, ListAdd, Store, StoreError};
 use crate::domain::income_auto::{CashAnnouncement, StockAnnouncement};
 use crate::domain::market::{
     Criteria, Direction, Indicator, Kind, ScreenRow, SessionQuote, SortField, SortKey, Universe,
 };
+use crate::domain::returns::{AssetReturn, ReturnPeriod, SessionStatus, Sessions, Window};
 
 fn pg_interval(duration: time::Duration) -> String {
     format!("{} seconds", duration.whole_seconds())
@@ -120,6 +122,9 @@ pub struct Facets {
     pub sectors: Vec<(String, i64)>,
     pub segments: Vec<(String, i64)>,
     pub total: i64,
+    /// Papéis da tabela (antes dos critérios) com a valorização no período
+    /// ainda à espera do histórico (`history_pending`, ou sem cálculo).
+    pub returns_pending: i64,
 }
 
 /// Um filtro guardado.
@@ -129,6 +134,16 @@ pub struct SavedScreen {
     pub name: String,
     pub criteria: serde_json::Value,
     pub created_at: OffsetDateTime,
+}
+
+/// Uma linha do Rastreador com o retorno no período do pedido.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenLine {
+    /// A linha, com os três do retorno no período em `values` e `gaps`
+    /// ([`ScreenRow::set_returns`]).
+    pub row: ScreenRow,
+    /// O retorno guardado do papel no período (`None`: ainda não calculado).
+    pub returns: Option<AssetReturn>,
 }
 
 /// As colunas de indicador de `market_screen`, na ordem de [`Indicator::ALL`].
@@ -231,6 +246,83 @@ impl ScreenDbRow {
     }
 }
 
+/// As colunas do retorno no período que a consulta do Rastreador lê da
+/// origem de [`push_screen_source`].
+const RETURN_COLUMNS: &str = "price_return, total_return, r_base_date, r_end_date, \
+     r_base_price_date, r_base_close, r_price_date, r_close, r_split_factor, r_dividends, r_gaps";
+
+/// A linha do Rastreador com as colunas do retorno no período.
+#[derive(FromRow)]
+struct ScreenLineDbRow {
+    #[sqlx(flatten)]
+    screen: ScreenDbRow,
+    price_return: Option<Decimal>,
+    total_return: Option<Decimal>,
+    r_base_date: Option<Date>,
+    r_end_date: Option<Date>,
+    r_base_price_date: Option<Date>,
+    r_base_close: Option<Decimal>,
+    r_price_date: Option<Date>,
+    r_close: Option<Decimal>,
+    r_split_factor: Option<Decimal>,
+    r_dividends: Option<Decimal>,
+    r_gaps: Option<sqlx::types::Json<serde_json::Value>>,
+}
+
+impl ScreenLineDbRow {
+    fn into_line(
+        self,
+        period: ReturnPeriod,
+        excess_over: Option<Decimal>,
+    ) -> Result<ScreenLine, StoreError> {
+        let mut row = self.screen.into_row()?;
+        let returns = match (self.r_base_date, self.r_end_date) {
+            (Some(base_date), Some(end_date)) => Some(AssetReturn {
+                window: Window {
+                    period,
+                    base_date,
+                    end_date,
+                },
+                base_price_date: self.r_base_price_date,
+                base_close: self.r_base_close.map(|d| d.normalize()),
+                price_date: self.r_price_date,
+                close: self.r_close.map(|d| d.normalize()),
+                split_factor: self.r_split_factor.map(|d| d.normalize()),
+                dividends: self.r_dividends.map(|d| d.normalize()),
+                price_return: self.price_return.map(|d| d.normalize()),
+                total_return: self.total_return.map(|d| d.normalize()),
+                gaps: self.r_gaps.map(|g| gaps_of(&g.0)).unwrap_or_default(),
+            }),
+            _ => None,
+        };
+        row.set_returns(returns.as_ref(), excess_over);
+        Ok(ScreenLine { row, returns })
+    }
+}
+
+/// A origem da consulta do Rastreador: `market_screen` com o retorno do
+/// período pedido (`market_returns`, pela chave) e o `excess_return` feito
+/// aqui, o retorno total menos `excess_over` (nulo sem ele). Os critérios e a
+/// ordem leem os três do retorno como qualquer indicador.
+fn push_screen_source(
+    builder: &mut QueryBuilder<Postgres>,
+    period: ReturnPeriod,
+    excess_over: Option<Decimal>,
+) {
+    builder.push(" from (select s.*, r.price_return, r.total_return, r.total_return - ");
+    builder.push_bind(excess_over);
+    builder.push(
+        "::numeric as excess_return, r.base_date as r_base_date, r.end_date as r_end_date, \
+         r.base_price_date as r_base_price_date, r.base_close as r_base_close, \
+         r.price_date as r_price_date, r.close as r_close, r.split_factor as r_split_factor, \
+         r.dividends as r_dividends, r.gaps as r_gaps \
+         from market_screen s left join market_returns r \
+         on r.symbol = s.symbol and r.period = ",
+    );
+    builder.push_bind(period.as_str());
+    builder.push(") m");
+}
+
 /// O `where` dos critérios, só com nomes de coluna da lista fixa
 /// ([`Indicator::column`]) e valores como parâmetro.
 fn push_criteria(builder: &mut QueryBuilder<Postgres>, criteria: &Criteria) {
@@ -291,6 +383,31 @@ fn push_criteria(builder: &mut QueryBuilder<Postgres>, criteria: &Criteria) {
 
 impl Store {
     // ------------------------------------------------------------ pregões --
+
+    /// Os pregões de `[from, to]` na regra do retorno no período: lido, sem
+    /// pregão na B3 (`absent`) ou ainda por ler (quem não tem linha também).
+    pub async fn market_session_statuses(
+        &self,
+        from: Date,
+        to: Date,
+    ) -> Result<Sessions, StoreError> {
+        let rows: Vec<(Date, String)> = sqlx::query_as(
+            "select trade_date, status from market_sessions
+              where trade_date >= $1 and trade_date <= $2",
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(Sessions::new(rows.into_iter().map(|(date, status)| {
+            let status = match status.as_str() {
+                "read" => SessionStatus::Read,
+                "absent" => SessionStatus::Absent,
+                _ => SessionStatus::Pending,
+            };
+            (date, status)
+        })))
+    }
 
     /// O estado dos pregões a partir de `from`.
     pub async fn market_sessions(
@@ -863,20 +980,26 @@ impl Store {
     }
 
     /// Uma página do rastreador: as linhas que passam nos critérios, na ordem
-    /// pedida (sem número vai para o fim), e o total.
+    /// pedida (sem número vai para o fim), e o total. O retorno no período é
+    /// o do período dos critérios; `excess_over` é o retorno total do
+    /// benchmark que o `excess_return` desconta (com vários, o maior; `None`:
+    /// sem número, e o `excess_return` fica sem número também).
     pub async fn market_screen_page(
         &self,
         criteria: &Criteria,
+        excess_over: Option<Decimal>,
         limit: i64,
         offset: i64,
-    ) -> Result<(i64, Vec<ScreenRow>), StoreError> {
-        let mut count: QueryBuilder<Postgres> =
-            QueryBuilder::new("select count(*) from market_screen");
+    ) -> Result<(i64, Vec<ScreenLine>), StoreError> {
+        let period = criteria.return_period();
+        let mut count: QueryBuilder<Postgres> = QueryBuilder::new("select count(*)");
+        push_screen_source(&mut count, period, excess_over);
         push_criteria(&mut count, criteria);
         let (total,): (i64,) = count.build_query_as().fetch_one(&self.pool).await?;
 
         let mut select: QueryBuilder<Postgres> =
-            QueryBuilder::new(format!("select {SCREEN_COLUMNS} from market_screen"));
+            QueryBuilder::new(format!("select {SCREEN_COLUMNS}, {RETURN_COLUMNS}"));
+        push_screen_source(&mut select, period, excess_over);
         push_criteria(&mut select, criteria);
         let sort = criteria.sort.unwrap_or(SortKey::Field(SortField::Symbol));
         let direction = match criteria.direction {
@@ -891,16 +1014,21 @@ impl Store {
             .push_bind(limit)
             .push(" offset ")
             .push_bind(offset);
-        let rows: Vec<ScreenDbRow> = select.build_query_as().fetch_all(&self.pool).await?;
-        let rows = rows
+        let rows: Vec<ScreenLineDbRow> = select.build_query_as().fetch_all(&self.pool).await?;
+        let lines = rows
             .into_iter()
-            .map(ScreenDbRow::into_row)
+            .map(|r| r.into_line(period, excess_over))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok((total, rows))
+        Ok((total, lines))
     }
 
-    /// Os setores e segmentos de uma tabela, com a contagem.
-    pub async fn market_screen_facets(&self, universe: Universe) -> Result<Facets, StoreError> {
+    /// Os setores e segmentos de uma tabela, com a contagem, e quantos papéis
+    /// dela ainda esperam o histórico para a valorização no `period`.
+    pub async fn market_screen_facets(
+        &self,
+        universe: Universe,
+        period: ReturnPeriod,
+    ) -> Result<Facets, StoreError> {
         let kinds: Vec<String> = universe.kinds().iter().map(|k| (*k).to_owned()).collect();
         let group = |column: &'static str| {
             let kinds = kinds.clone();
@@ -919,15 +1047,24 @@ impl Store {
         };
         let sectors = group("sector").await?;
         let segments = group("segment").await?;
-        let (total,): (i64,) =
-            sqlx::query_as("select count(*) from market_screen where kind = any($1)")
-                .bind(&kinds)
-                .fetch_one(&self.pool)
-                .await?;
+        let (total, returns_pending): (i64, i64) = sqlx::query_as(
+            "select count(*),
+                    count(*) filter (
+                      where r.price_return is null
+                        and coalesce(r.gaps ->> 'price_return', 'history_pending') = 'history_pending')
+               from market_screen s
+               left join market_returns r on r.symbol = s.symbol and r.period = $2
+              where s.kind = any($1)",
+        )
+        .bind(&kinds)
+        .bind(period.as_str())
+        .fetch_one(&self.pool)
+        .await?;
         Ok(Facets {
             sectors,
             segments,
             total,
+            returns_pending,
         })
     }
 

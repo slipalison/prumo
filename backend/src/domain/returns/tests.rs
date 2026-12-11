@@ -638,3 +638,25 @@ fn without_a_choice_the_benchmark_is_the_class_one() {
         Benchmark::Index(ReferenceIndex::Ifix)
     );
 }
+
+/// A base efetiva comum: o último pregão em ou antes da data-base. O 31/12
+/// não tem pregão na B3; dia que a B3 disse sem pregão também não conta.
+#[test]
+fn the_common_base_session_is_the_last_session_up_to_the_base_date() {
+    let ytd = ReturnPeriod::YearToDate.window(END);
+    assert_eq!(ytd.base_date, date!(2025 - 12 - 31));
+    assert_eq!(
+        all_read().last_on_or_before(ytd.base_date),
+        Some(date!(2025 - 12 - 30))
+    );
+    // Sábado: a sexta. Ainda não lido conta como pregão.
+    assert_eq!(
+        Sessions::default().last_on_or_before(date!(2025 - 11 - 29)),
+        Some(date!(2025 - 11 - 28))
+    );
+    let absent = Sessions::new([(date!(2025 - 11 - 28), SessionStatus::Absent)]);
+    assert_eq!(
+        absent.last_on_or_before(date!(2025 - 11 - 29)),
+        Some(date!(2025 - 11 - 27))
+    );
+}

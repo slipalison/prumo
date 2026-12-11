@@ -50,7 +50,7 @@ const RETURN_DP: u32 = 8;
 /// Casas do fator de eventos e da soma dos proventos.
 const FACTOR_DP: u32 = 12;
 /// O máximo de dias de calendário que a busca de um pregão anda para trás.
-const WALK_DAYS: i64 = 45;
+pub const WALK_DAYS: i64 = 45;
 
 // ---------------------------------------------------------------- períodos --
 
@@ -237,6 +237,21 @@ impl Sessions {
             .get(&date)
             .copied()
             .unwrap_or(SessionStatus::Pending)
+    }
+
+    /// O último pregão em ou antes de `date`: dia de pregão no calendário que
+    /// a B3 não disse que ficou sem pregão (ainda não lido conta como pregão),
+    /// até [`WALK_DAYS`] para trás. Na data-base do período, a base efetiva
+    /// comum: a de todo papel que negociou nesse pregão.
+    pub fn last_on_or_before(&self, date: Date) -> Option<Date> {
+        let mut day = date;
+        for _ in 0..WALK_DAYS {
+            if trading_session(day) && self.status(day) != SessionStatus::Absent {
+                return Some(day);
+            }
+            day = day.previous_day()?;
+        }
+        None
     }
 
     /// Se algum pregão do calendário em `(after, until]` ainda não foi lido.

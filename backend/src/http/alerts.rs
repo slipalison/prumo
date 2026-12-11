@@ -33,6 +33,7 @@ impl From<AlertError> for ApiError {
                 code: "too_many_requests",
                 title: "Muitos pedidos",
                 detail: "Aguarde alguns segundos antes de pedir outro teste.".to_owned(),
+                extensions: Vec::new(),
             },
             AlertError::Store(error) => error.into(),
             AlertError::Telegram(error) => {
@@ -48,6 +49,7 @@ impl From<AlertError> for ApiError {
                     code: "telegram_unavailable",
                     title: "Telegram indisponivel",
                     detail: detail.to_owned(),
+                    extensions: Vec::new(),
                 }
             }
         }

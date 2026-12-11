@@ -51,6 +51,7 @@ pub fn asset_in_portfolio() -> ApiError {
         code: "asset_in_portfolio",
         title: "Esse ativo esta na carteira",
         detail: "Na carteira, a resposta vai pela aba Nota do ativo.".to_owned(),
+        extensions: Vec::new(),
     }
 }
 
@@ -61,6 +62,7 @@ fn answer_changed() -> ApiError {
         title: "A resposta mudou depois",
         detail: "Essa resposta ja mudou de novo depois dessa mudanca; nada foi desfeito."
             .to_owned(),
+        extensions: Vec::new(),
     }
 }
 

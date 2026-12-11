@@ -54,7 +54,8 @@ fn gaps_json(gaps: &BTreeMap<Measure, Gap>) -> serde_json::Value {
     serde_json::Value::Object(map)
 }
 
-fn gaps_of(value: &serde_json::Value) -> BTreeMap<Measure, Gap> {
+/// Os motivos guardados em `gaps` (medida desconhecida fica de fora).
+pub(super) fn gaps_of(value: &serde_json::Value) -> BTreeMap<Measure, Gap> {
     value
         .as_object()
         .map(|map| {

@@ -1019,16 +1019,6 @@ impl Criteria {
         Ok(out)
     }
 
-    /// Se o pedido filtra (uma faixa com algum lado) ou ordena pelo
-    /// `excess_return`: aí o benchmark precisa ter número no período.
-    pub fn uses_excess_return(&self) -> bool {
-        let ranged = self
-            .ranges
-            .get(&Indicator::ExcessReturn)
-            .is_some_and(|r| r.min.is_some() || r.max.is_some());
-        ranged || self.sort == Some(SortKey::Indicator(Indicator::ExcessReturn))
-    }
-
     /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
     /// tabela inteira antes de paginar.
     pub fn personal(&self) -> bool {
@@ -1741,7 +1731,6 @@ mod tests {
         .unwrap();
         assert_eq!(c.return_period(), ReturnPeriod::YearToDate);
         assert!(c.validate().is_ok());
-        assert!(c.uses_excess_return());
         // Sem período, 12 meses; período desconhecido, recusado.
         assert_eq!(
             criteria(Universe::Stocks).return_period(),
@@ -1751,26 +1740,6 @@ mod tests {
             serde_json::json!({"universe": "stocks", "period": "5y"})
         )
         .is_err());
-    }
-
-    #[test]
-    fn the_excess_return_counts_as_used_only_with_a_bound_or_the_order() {
-        let mut c = criteria(Universe::Stocks);
-        assert!(!c.uses_excess_return());
-        c.ranges.insert(Indicator::ExcessReturn, Range::default());
-        c.include_missing.insert(Indicator::ExcessReturn);
-        assert!(!c.uses_excess_return());
-        c.ranges.insert(
-            Indicator::ExcessReturn,
-            Range {
-                min: None,
-                max: Some(dec!(0)),
-            },
-        );
-        assert!(c.uses_excess_return());
-        let mut sorted = criteria(Universe::Funds);
-        sorted.sort = Some(SortKey::Indicator(Indicator::ExcessReturn));
-        assert!(sorted.uses_excess_return());
     }
 
     #[test]

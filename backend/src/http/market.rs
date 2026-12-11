@@ -23,13 +23,15 @@ use crate::domain::fundamentals::AssetFundamentals;
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
 use crate::domain::market::{
-    change, reprice, Criteria, Direction, Kind, ScreenRow, SortField, SortKey,
+    change, reprice, Criteria, CriteriaError, Direction, Kind, ScreenRow, SortField, SortKey,
 };
+use crate::domain::returns::{AssetReturn, ReturnPeriod, Window};
 use crate::error::{ApiError, ApiResult};
 use crate::follows::{self, Follow};
 use crate::fund_indicators;
 use crate::market::probe_asset;
-use crate::store::market::{Facets, SavedScreen};
+use crate::period_returns::{self, BenchmarkValue};
+use crate::store::market::{Facets, SavedScreen, ScreenLine};
 use crate::store::{Store, StoreError};
 
 /// Linhas por página do rastreador: a tabela inteira de um tipo cabe em uma.
@@ -47,6 +49,94 @@ fn day(date: Date) -> String {
         u8::from(date.month()),
         date.day()
     )
+}
+
+/// Os critérios recusados: `422`, com o código do benchmark desconhecido
+/// (`benchmark_unknown`, com o texto pedido em `benchmark`) ou o de dado
+/// inválido.
+impl From<CriteriaError> for ApiError {
+    fn from(error: CriteriaError) -> Self {
+        match &error {
+            CriteriaError::UnknownBenchmark(text) => {
+                ApiError::benchmark_unknown(text, error.to_string())
+            }
+            _ => ApiError::validation(error.to_string()),
+        }
+    }
+}
+
+/// Os pregões efetivos do retorno no período de uma linha: o do
+/// fechamento-base e o do fim (a nota de data da célula quando a linha foge
+/// da janela comum).
+#[derive(Debug, Serialize)]
+pub struct ReturnDatesDto {
+    pub base: String,
+    pub end: String,
+}
+
+impl ReturnDatesDto {
+    /// `None` quando o papel não tem a base ou o fim (o motivo vai em `gaps`).
+    pub fn of(r: &AssetReturn) -> Option<Self> {
+        Some(Self {
+            base: day(r.base_price_date?),
+            end: day(r.price_date?),
+        })
+    }
+}
+
+/// O período do retorno de um pedido do Rastreador.
+#[derive(Debug, Serialize)]
+pub struct PeriodDto {
+    /// `ytd` ou `12m`.
+    pub code: &'static str,
+    /// A janela nominal, a mesma de todos os papéis e benchmarks (`null`
+    /// antes da primeira montagem da tabela).
+    pub base_date: Option<String>,
+    /// A base efetiva comum: o último pregão em ou antes de `base_date`.
+    pub base_session: Option<String>,
+    pub end_date: Option<String>,
+}
+
+impl PeriodDto {
+    pub fn new(period: ReturnPeriod, window: Option<Window>, base_session: Option<Date>) -> Self {
+        Self {
+            code: period.as_str(),
+            base_date: window.map(|w| day(w.base_date)),
+            base_session: base_session.map(day),
+            end_date: window.map(|w| day(w.end_date)),
+        }
+    }
+}
+
+/// Um benchmark do pedido, com o retorno dele no período.
+#[derive(Debug, Serialize)]
+pub struct BenchmarkDto {
+    /// `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker.
+    pub code: String,
+    pub label: String,
+    /// `index`, `rate` (o CDI) ou `asset`.
+    pub kind: &'static str,
+    /// Fração; `null` só no padrão da classe ainda sem dado (com `gap`).
+    pub total_return: Option<f64>,
+    pub base_date: Option<String>,
+    pub end_date: Option<String>,
+    pub value_as_of: Option<String>,
+    pub gap: Option<&'static str>,
+}
+
+impl From<&BenchmarkValue> for BenchmarkDto {
+    fn from(b: &BenchmarkValue) -> Self {
+        Self {
+            code: b.benchmark.code().to_owned(),
+            label: b.label.clone(),
+            kind: b.kind(),
+            total_return: b.total_return.map(number),
+            base_date: b.window.map(|w| day(w.base_date)),
+            end_date: b.window.map(|w| day(w.end_date)),
+            value_as_of: b.value_as_of.map(day),
+            gap: b.gap.map(|g| g.as_str()),
+        }
+    }
 }
 
 /// Uma linha como a tela lê: os números em `values`, os motivos em `gaps`.
@@ -71,6 +161,11 @@ pub struct MarketRowDto {
     /// "Seus critérios": a parte calculável da nota pela régua da pessoa
     /// (`null` só fora do rastreador).
     pub criteria: Option<CriteriaDto>,
+    /// Os pregões efetivos do retorno no período do pedido (`null` fora do
+    /// rastreador, ou sem a base ou o fim: o motivo vai em `gaps`).
+    pub return_dates: Option<ReturnDatesDto>,
+    /// O papel é um benchmark do pedido (só no rastreador).
+    pub is_benchmark: bool,
 }
 
 impl MarketRowDto {
@@ -101,6 +196,8 @@ impl MarketRowDto {
             followed,
             in_portfolio,
             criteria: None,
+            return_dates: None,
+            is_benchmark: false,
         }
     }
 }
@@ -117,6 +214,9 @@ pub struct FacetsDto {
     pub segments: Vec<FacetDto>,
     /// Papéis na tabela do tipo, sem filtro.
     pub universe: i64,
+    /// Desses, quantos ainda esperam o histórico para a valorização no
+    /// período do pedido (`history_pending`).
+    pub returns_pending: i64,
 }
 
 impl From<Facets> for FacetsDto {
@@ -131,6 +231,7 @@ impl From<Facets> for FacetsDto {
             sectors: list(facets.sectors),
             segments: list(facets.segments),
             universe: facets.total,
+            returns_pending: facets.returns_pending,
         }
     }
 }
@@ -145,6 +246,12 @@ pub struct ScreenPageDto {
     pub page_size: u32,
     pub rows: Vec<MarketRowDto>,
     pub facets: FacetsDto,
+    /// O período do retorno (`price_return`, `total_return`,
+    /// `excess_return`).
+    pub period: PeriodDto,
+    /// Contra o que o `excess_return` mede, na ordem do pedido; sem escolha,
+    /// o padrão da classe.
+    pub benchmarks: Vec<BenchmarkDto>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -200,10 +307,11 @@ pub(super) async fn marks(
 async fn measured_rows(
     store: &Store,
     user: Uuid,
-    rows: &[ScreenRow],
+    lines: &[ScreenLine],
     held: &HashMap<String, Uuid>,
 ) -> ApiResult<HashMap<String, Measured>> {
     let questions = store.questions(user).await?;
+    let rows: Vec<&ScreenRow> = lines.iter().map(|l| &l.row).collect();
     let symbols: Vec<String> = rows.iter().map(|r| r.symbol.clone()).collect();
     let cache = store.auto_answers_for(&symbols).await?;
     let mut out = HashMap::with_capacity(rows.len());
@@ -246,7 +354,9 @@ fn passes(criteria: &Criteria, m: &Measured) -> bool {
 const WHOLE_TABLE: i64 = 5000;
 
 /// `POST /market/screen`: as linhas que passam nos critérios da pessoa. A
-/// ordem padrão é o ticker; "Seus critérios" só ordena quando ela pede.
+/// ordem padrão é o ticker; "Seus critérios" só ordena quando ela pede. O
+/// retorno no período vem no período e contra o benchmark do pedido
+/// (`period_returns`).
 pub async fn screen(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -272,76 +382,87 @@ pub(crate) async fn screen_page(
     page: u32,
     page_size: u32,
 ) -> ApiResult<ScreenPageDto> {
-    criteria_in
-        .validate()
-        .map_err(|e| ApiError::validation(e.to_string()))?;
+    criteria_in.validate()?;
+    let run = store.market_screen_run().await?;
+    let returns = period_returns::screen_returns(store, criteria_in, run.session).await?;
     let offset = i64::from(page - 1) * i64::from(page_size);
     let (followed, held) = marks(store, user).await?;
-    let (total, rows, measured) = if criteria_in.personal() {
+    let (total, lines, measured) = if criteria_in.personal() {
         // A régua é da pessoa: mede a tabela inteira (pelo ticker), filtra,
         // ordena se ela pediu, e só então pagina.
         let (_, all) = store
-            .market_screen_page(criteria_in, WHOLE_TABLE, 0)
+            .market_screen_page(criteria_in, returns.excess_over, WHOLE_TABLE, 0)
             .await?;
         let measured = measured_rows(store, user, &all, &held).await?;
-        let mut kept: Vec<ScreenRow> = all
+        let mut kept: Vec<ScreenLine> = all
             .into_iter()
-            .filter(|r| {
+            .filter(|l| {
                 measured
-                    .get(&r.symbol)
+                    .get(&l.row.symbol)
                     .is_some_and(|m| passes(criteria_in, m))
             })
             .collect();
         if criteria_in.sort == Some(SortKey::Field(SortField::Criteria)) {
-            let adherence =
-                |r: &ScreenRow| measured.get(&r.symbol).and_then(|m| m.score.adherence());
+            let adherence = |l: &ScreenLine| {
+                measured
+                    .get(&l.row.symbol)
+                    .and_then(|m| m.score.adherence())
+            };
             kept.sort_by(|a, b| match (adherence(a), adherence(b)) {
                 (Some(x), Some(y)) => match criteria_in.direction {
                     Direction::Asc => x.cmp(&y),
                     Direction::Desc => y.cmp(&x),
                 }
-                .then_with(|| a.symbol.cmp(&b.symbol)),
+                .then_with(|| a.row.symbol.cmp(&b.row.symbol)),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.symbol.cmp(&b.symbol),
+                (None, None) => a.row.symbol.cmp(&b.row.symbol),
             });
         }
         let total = i64::try_from(kept.len()).unwrap_or(i64::MAX);
         let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        let rows: Vec<ScreenRow> = kept
+        let lines: Vec<ScreenLine> = kept
             .into_iter()
             .skip(start)
             .take(page_size as usize)
             .collect();
-        (total, rows, measured)
+        (total, lines, measured)
     } else {
-        let (total, rows) = store
-            .market_screen_page(criteria_in, i64::from(page_size), offset)
+        let (total, lines) = store
+            .market_screen_page(
+                criteria_in,
+                returns.excess_over,
+                i64::from(page_size),
+                offset,
+            )
             .await?;
-        let measured = measured_rows(store, user, &rows, &held).await?;
-        (total, rows, measured)
+        let measured = measured_rows(store, user, &lines, &held).await?;
+        (total, lines, measured)
     };
-    let facets = store.market_screen_facets(criteria_in.universe).await?;
-    let run = store.market_screen_run().await?;
+    let facets = store
+        .market_screen_facets(criteria_in.universe, returns.period)
+        .await?;
     Ok(ScreenPageDto {
         as_of: run.session.map(day),
         computed_at: run.computed_at,
         total,
         page,
         page_size,
-        rows: rows
+        rows: lines
             .iter()
-            .map(|r| {
-                let mut dto = MarketRowDto::new(
-                    r,
-                    followed.contains(&r.symbol),
-                    held.contains_key(&r.symbol),
-                );
-                dto.criteria = measured.get(&r.symbol).map(CriteriaDto::of);
+            .map(|l| {
+                let symbol = &l.row.symbol;
+                let mut dto =
+                    MarketRowDto::new(&l.row, followed.contains(symbol), held.contains_key(symbol));
+                dto.criteria = measured.get(symbol).map(CriteriaDto::of);
+                dto.return_dates = l.returns.as_ref().and_then(ReturnDatesDto::of);
+                dto.is_benchmark = returns.is_benchmark(symbol);
                 dto
             })
             .collect(),
         facets: facets.into(),
+        period: PeriodDto::new(returns.period, returns.window, returns.base_session),
+        benchmarks: returns.benchmarks.iter().map(BenchmarkDto::from).collect(),
     })
 }
 
@@ -645,9 +766,7 @@ pub async fn save_screen(
     }
     let criteria: Criteria = serde_json::from_value(request.criteria.clone())
         .map_err(|e| ApiError::validation(e.to_string()))?;
-    criteria
-        .validate()
-        .map_err(|e| ApiError::validation(e.to_string()))?;
+    criteria.validate()?;
     if state.store.saved_screens(user.id).await?.len() >= MAX_SAVED {
         return Err(ApiError::validation("Limite de 50 filtros guardados."));
     }
@@ -661,6 +780,7 @@ pub async fn save_screen(
                 code: "screen_name_taken",
                 title: "Ja existe um filtro com esse nome",
                 detail: "Escolha outro nome para o filtro.".to_owned(),
+                extensions: Vec::new(),
             },
             other => other.into(),
         })?;
