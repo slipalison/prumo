@@ -383,6 +383,9 @@ fn cut<T>(mut list: Vec<T>, shown: i64) -> Vec<T> {
 struct CountDto {
     answers: u32,
     assets: u32,
+    /// Os lotes de respostas do período, sem o teto de [`BATCHES_SHOWN`]: o
+    /// tamanho inteiro da lista de `view=answers`.
+    batches: u32,
     accesses: u32,
     changes: u32,
 }
@@ -515,12 +518,13 @@ pub struct ActivityDto {
 }
 
 async fn count(state: &AppState, user: Uuid, since: Option<OffsetDateTime>) -> ApiResult<CountDto> {
-    let (answers, assets) = state.store.mcp_answer_counts(user, since).await?;
+    let answers = state.store.mcp_answer_counts(user, since).await?;
     let accesses = state.store.assistant_access_count(user, since).await?;
     let changes = state.store.assistant_change_count(user, since).await?;
     Ok(CountDto {
-        answers,
-        assets,
+        answers: answers.answers,
+        assets: answers.assets,
+        batches: answers.batches,
         accesses,
         changes,
     })

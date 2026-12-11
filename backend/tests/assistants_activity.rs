@@ -150,6 +150,15 @@ async fn the_answer_batches(router: &Router, pool: &PgPool, user: Uuid) {
     let plain = activity(router, "view=answers").await;
     let batches = &plain.body["batches"];
     assert_eq!(batches.as_array().unwrap().len(), 100);
+    // `counts.<período>.batches`: quantos lotes a lista tem no período, sem
+    // o teto de 100 (o antigo só entra em 30 dias e em tudo), em qualquer
+    // visão.
+    for view in ["answers", "access", "changes"] {
+        let counts = &activity(router, &format!("view={view}")).await.body["counts"];
+        assert_eq!(counts["7d"]["batches"], 101, "{view}");
+        assert_eq!(counts["30d"]["batches"], 102, "{view}");
+        assert_eq!(counts["all"]["batches"], 102, "{view}");
+    }
     assert!(!field(batches, "batch_id").contains(&Value::from(old.clone())));
     assert_eq!(
         plain.text,

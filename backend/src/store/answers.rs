@@ -594,6 +594,18 @@ macro_rules! answer_events_sql {
     };
 }
 
+/// As respostas do assistente num período ([`Store::mcp_answer_counts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct McpAnswerCounts {
+    /// Respostas gravadas.
+    pub answers: u32,
+    /// Ativos (mercado e símbolo) delas.
+    pub assets: u32,
+    /// Lotes delas: os mesmos de [`Store::mcp_batches`] no período (um lote
+    /// entra se tem resposta no período), sem teto.
+    pub batches: u32,
+}
+
 /// O resumo dos lotes (`answer_events` como `e`), agrupado por lote.
 macro_rules! batch_select {
     () => {
@@ -1353,9 +1365,10 @@ impl Store {
         &self,
         user: Uuid,
         since: Option<OffsetDateTime>,
-    ) -> Result<(u32, u32), StoreError> {
-        let (answers, assets): (i64, i64) = sqlx::query_as(
-            "select count(*), count(distinct (market, symbol)) from answer_events
+    ) -> Result<McpAnswerCounts, StoreError> {
+        let (answers, assets, batches): (i64, i64, i64) = sqlx::query_as(
+            "select count(*), count(distinct (market, symbol)), count(distinct batch_id)
+               from answer_events
               where user_id = $1 and origin = 'mcp' and action = 'answer'
                 and ($2::timestamptz is null or at >= $2)",
         )
@@ -1363,10 +1376,12 @@ impl Store {
         .bind(since)
         .fetch_one(&self.pool)
         .await?;
-        Ok((
-            u32::try_from(answers).unwrap_or(u32::MAX),
-            u32::try_from(assets).unwrap_or(u32::MAX),
-        ))
+        let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+        Ok(McpAnswerCounts {
+            answers: count(answers),
+            assets: count(assets),
+            batches: count(batches),
+        })
     }
 
     /// Copia as respostas de estudo do símbolo para o ativo novo da carteira
