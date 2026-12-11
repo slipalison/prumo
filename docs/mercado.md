@@ -418,10 +418,38 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
 
 ### A conferência
 
-Pendente: a conferência de ±0,5 p.p. contra fontes públicas (PETR4, VALE3,
-ITUB4, ITSA4 com a bonificação de 18/12/2025, KNRI11; Ibovespa e IFIX na B3;
-CDI na Calculadora do Cidadão) é feita depois do deploy, com os números do
-banco de produção, e registrada aqui.
+Feita em 11/12/2026 com os números do banco de produção (fim 10/12/2026; 12m
+com base em 10/12/2025, ytd com o pregão-base 30/12/2025, já que 31/12/2025 não
+teve pregão). A conta pública foi refeita fora do Prumo, com a mesma regra
+(proventos brutos reinvestidos no fechamento da data ex): fechamentos da
+COTAHIST e do Yahoo, proventos da B3 conferidos no Status Invest, no
+Fundamentus e no Yahoo, índices na tabela diária da B3, CDI na Calculadora do
+Cidadão do BCB. Tolerância: ±0,5 p.p.
+
+| | 12m Prumo | 12m público | ytd Prumo | ytd público |
+|---|---|---|---|---|
+| PETR4 (total) | 46,51% | 46,62% | 47,26% | 47,26% |
+| VALE3 (total) | −12,75% | −12,75% | −18,12% | −18,12% |
+| ITUB4 (total; bonificação 3%, ex 26/12/2025) | 3,05% | 3,06% | 0,59% | 0,59% |
+| ITSA4 (total; bonificação 2%, ex 19/12/2025) | 14,87% | 14,87% | 11,94% | 11,94% |
+| KNRI11 (total) | 6,75% | 6,75% | 3,75% | 3,75% |
+| Ibovespa | 4,08% | 4,08% | 2,76% | 2,76% |
+| IFIX | −4,40% | −4,40% | −6,90% | −6,90% |
+| CDI | 14,11% | 14,11% | 13,30% | 13,30% |
+
+- A valorização (só preço) bate na quarta casa nos cinco papéis, com o fator
+  da bonificação no 12m de ITUB4 e ITSA4.
+- **PETR4 em 12m, 0,11 p.p.:** a Petrobras atualizou pela Selic (comunicados
+  de fevereiro e março de 2026) os proventos com data ex em 23/12/2025,
+  R$ 0,0232 por ação, e a B3 não registra essas atualizações. O Prumo soma só
+  o que a B3 registra; sem elas, a conta pública dá os mesmos 46,51%.
+- **CDI:** o acumulado de `[base, fim)` é o que a Calculadora do Cidadão dá
+  com a data inicial no pregão-base e a final no fim (30/12/2025 → 10/12/2026:
+  13,300178%; 10/12/2025 → 10/12/2026: 14,114896%), igual ao Prumo na sexta
+  casa.
+- Rentabilidades prontas de sites (Fundamentus, Investidor10, Status Invest)
+  não servem de gabarito: cada uma usa outra janela (o "12 meses" deles começa
+  em 11/12/2025) ou outra regra para os proventos, e não dizem qual.
 
 ## Rastreador
 
