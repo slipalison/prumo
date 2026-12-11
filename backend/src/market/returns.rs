@@ -5,7 +5,9 @@
 //! índices já estão guardados.
 //!
 //! Os papéis vão em lotes de [`BATCH`] ISINs (a série de 420 dias de cada lote
-//! é lida e solta), como os fundamentos da tabela.
+//! é lida e solta), como os fundamentos da tabela. Os ETFs da B3 (fora da
+//! tabela, só para o benchmark por ticker) vêm depois, em lotes de
+//! [`BATCH`] tickers, pela série de `etf_sessions` ([`etf_return`]).
 
 use std::collections::HashMap;
 
@@ -16,7 +18,8 @@ use super::{HISTORY_DAYS, RETURN_INDEXES};
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::ScreenRow;
 use crate::domain::returns::{
-    asset_return, b3_coverage, level_return, rate_return, AssetInput, ReturnPeriod, YahooDividends,
+    asset_return, b3_coverage, etf_return, level_return, rate_return, AssetInput, ReturnPeriod,
+    Sessions, Window, YahooDividends,
 };
 use crate::history::IndexCode;
 use crate::store::market_returns::{MarketBenchmarkReturn, MarketReturn, ReturnsSnapshot};
@@ -25,8 +28,69 @@ use crate::store::{Store, StoreError};
 /// ISINs por lote.
 const BATCH: usize = 100;
 
-/// Os retornos dos papéis da tabela (`rows`) e dos índices de referência nos
-/// períodos calculados, todos terminando no pregão `end`.
+/// O histórico de proventos do Yahoo de cada ticker (`XXXX11.SA`) em reais:
+/// o dia em que foi baixado e os eventos.
+async fn yahoo_dividends(
+    store: &Store,
+    symbols: &[String],
+) -> Result<HashMap<String, (Date, Vec<(Date, Decimal)>)>, StoreError> {
+    Ok(store
+        .dividend_cache(symbols)
+        .await?
+        .into_iter()
+        .filter(|(_, cached)| cached.currency == "BRL")
+        .map(|(symbol, cached)| {
+            let events = cached
+                .events
+                .iter()
+                .map(|e| (e.ex_date, e.amount))
+                .collect();
+            (symbol, (today_in_brazil(cached.fetched_at), events))
+        })
+        .collect())
+}
+
+/// Os retornos dos ETFs da B3 com fechamento desde `from`, pelo ticker, sem
+/// ISIN: só o benchmark do Rastreador lê.
+async fn etf_returns(
+    store: &Store,
+    from: Date,
+    windows: &[Window],
+    sessions: &Sessions,
+) -> Result<Vec<MarketReturn>, StoreError> {
+    let symbols = store.etf_symbols_since(from).await?;
+    let mut out = Vec::with_capacity(symbols.len() * windows.len());
+    for batch in symbols.chunks(BATCH) {
+        let closes = store.etf_closes(batch, from).await?;
+        let tickers: Vec<String> = batch.iter().map(|s| format!("{s}.SA")).collect();
+        let yahoo = yahoo_dividends(store, &tickers).await?;
+        for symbol in batch {
+            let input = AssetInput {
+                trades: closes.get(symbol).map_or(&[], Vec::as_slice),
+                stock: &[],
+                dividends: Some(&[]),
+                b3_since: None,
+                yahoo: yahoo
+                    .get(&format!("{symbol}.SA"))
+                    .map(|(fetched_on, events)| YahooDividends {
+                        fetched_on: *fetched_on,
+                        events,
+                    }),
+            };
+            for window in windows {
+                out.push(MarketReturn {
+                    symbol: symbol.clone(),
+                    isin: None,
+                    value: etf_return(&input, *window, sessions),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Os retornos dos papéis da tabela (`rows`), dos ETFs da B3 e dos índices
+/// de referência nos períodos calculados, todos terminando no pregão `end`.
 pub async fn build_returns(
     store: &Store,
     rows: &[ScreenRow],
@@ -48,7 +112,7 @@ pub async fn build_returns(
             });
         }
     }
-    let sessions = store.market_session_statuses(from, end).await?;
+    let sessions = store.market_session_statuses(from, end, false).await?;
     let issuers: Vec<String> = rows.iter().map(|r| r.issuer.clone()).collect();
     let coverage = store.market_dividend_coverage(&issuers).await?;
     let mut assets = Vec::with_capacity(rows.len() * windows.len());
@@ -59,20 +123,7 @@ pub async fn build_returns(
         let stock = store.market_stock_events(&isins).await?;
         let dividends = store.market_dividends(&isins).await?;
         let symbols: Vec<String> = batch.iter().map(|r| format!("{}.SA", r.symbol)).collect();
-        let yahoo: HashMap<String, (Date, Vec<(Date, Decimal)>)> = store
-            .dividend_cache(&symbols)
-            .await?
-            .into_iter()
-            .filter(|(_, cached)| cached.currency == "BRL")
-            .map(|(symbol, cached)| {
-                let events = cached
-                    .events
-                    .iter()
-                    .map(|e| (e.ex_date, e.amount))
-                    .collect();
-                (symbol, (today_in_brazil(cached.fetched_at), events))
-            })
-            .collect();
+        let yahoo = yahoo_dividends(store, &symbols).await?;
         for row in batch {
             let read = coverage.get(&row.issuer);
             let input = AssetInput {
@@ -94,11 +145,13 @@ pub async fn build_returns(
             for window in windows {
                 assets.push(MarketReturn {
                     symbol: row.symbol.clone(),
-                    isin: row.isin.clone(),
+                    isin: Some(row.isin.clone()),
                     value: asset_return(&input, window, &sessions),
                 });
             }
         }
     }
+    let etf_sessions = store.market_session_statuses(from, end, true).await?;
+    assets.extend(etf_returns(store, from, &windows, &etf_sessions).await?);
     Ok(ReturnsSnapshot { assets, benchmarks })
 }

@@ -66,6 +66,9 @@ const STOCKS: usize = 370;
 const SESSIONS: usize = 290;
 const UNITS: usize = 11;
 const FUNDS: usize = 280;
+/// ETFs da B3 com pregão guardado (a lista da B3 tem ~150, de ações, de
+/// renda fixa e de cripto).
+const ETFS: usize = 150;
 
 fn issuer(i: usize) -> String {
     let letter = |n: usize| char::from(b'A' + u8::try_from(n % 26).unwrap());
@@ -217,10 +220,32 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
     .await
     .unwrap();
     sqlx::query(
-        "insert into market_sessions (trade_date, status, rows, attempted_at, etf_read)
-         select d, 'read', 1, now(), true from unnest($1::date[]) as t (d)",
+        "insert into market_sessions (trade_date, status, rows, attempted_at, etf_read, etf_rows)
+         select d, 'read', 1, now(), true, $2 from unnest($1::date[]) as t (d)",
     )
     .bind(&dates)
+    .bind(i32::try_from(ETFS).unwrap())
+    .execute(pool)
+    .await
+    .unwrap();
+    // Os ETFs da B3 nos mesmos pregões (o mesmo tempo da série: o ETF como
+    // benchmark do retorno no período), com o histórico do Yahoo baixado
+    // (acumulam: nada pago).
+    let etfs: Vec<String> = (1..=ETFS).map(|i| format!("E{i:03}11")).collect();
+    sqlx::query(
+        "insert into etf_sessions (symbol, trade_date, close, traded_value, trades)
+         select s, d, 100, 2000000, 50 from unnest($1::text[]) as e (s), unnest($2::date[]) as t (d)",
+    )
+    .bind(&etfs)
+    .bind(&dates)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into dividend_fetches (symbol, currency, fetched_at)
+         select s || '.SA', 'BRL', now() from unnest($1::text[]) as e (s)",
+    )
+    .bind(&etfs)
     .execute(pool)
     .await
     .unwrap();
@@ -598,13 +623,14 @@ async fn measure_the_universe_round() {
     )
     .await;
     println!(
-        "MEDIDA retornos: {} linhas de papel ({} com retorno total), {} de indice",
+        "MEDIDA retornos: {} linhas de papel ({} com retorno total; {} de ETF), {} de indice",
         returns.assets.len(),
         returns
             .assets
             .iter()
             .filter(|r| r.value.total_return.is_some())
             .count(),
+        returns.assets.iter().filter(|r| r.isin.is_none()).count(),
         returns.benchmarks.len()
     );
     measure(&db.url, "troca da tabela com os retornos", async {

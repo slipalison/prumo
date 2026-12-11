@@ -11,7 +11,11 @@
 //!    mais velhos, de 46 a [`HISTORY_DAYS`] dias atrás (o retorno de 12 meses
 //!    precisa deles): até [`BACKFILL_PER_ROUND`] arquivos por rodada, do mais
 //!    velho para o mais novo, um por vez. A série guardada é a de
-//!    [`KEEP_DAYS`]; o volume dos ETFs, só [`ETF_KEEP_DAYS`].
+//!    [`KEEP_DAYS`], a mesma para os ETFs do arquivo (o fechamento e o volume:
+//!    o questionário de ETF lê 30 pregões; o ETF como benchmark do retorno no
+//!    período, 13 meses). Pregão lido sem os ETFs guardados (por uma versão
+//!    anterior) é lido de novo só para eles, até [`ETF_REREAD_PER_ROUND`] por
+//!    rodada.
 //! 2. **Emissores.** A página pública de cada emissor do universo na B3, a cada
 //!    3 dias: número de ações, código CVM (os fundamentos passam a ler os
 //!    balanços dessa companhia), os proventos e os eventos em ações que a
@@ -65,9 +69,10 @@ pub const SESSION_WINDOW_DAYS: i64 = 45;
 /// O que fica guardado da série (o resto é apagado): o que o retorno de 12
 /// meses precisa ([`HISTORY_DAYS`]).
 pub const KEEP_DAYS: i64 = HISTORY_DAYS;
-/// O que fica guardado do volume dos ETFs (o questionário de ETF lê 30
-/// pregões).
-pub const ETF_KEEP_DAYS: i64 = 120;
+/// Pregões relidos só para os ETFs por rodada (os lidos por uma versão que
+/// deixava o ETF de fora ou guardava só 120 dias), do mais novo ao mais
+/// velho: ~200 na primeira vez, umas 5 rodadas.
+pub const ETF_REREAD_PER_ROUND: usize = 40;
 /// Pregões antigos (de 46 a [`KEEP_DAYS`] dias atrás) lidos por rodada no
 /// preenchimento: ~40 arquivos de ~600 KB, um por vez. O primeiro
 /// preenchimento (~250 pregões) leva umas 7 rodadas.
@@ -208,8 +213,8 @@ pub fn backfill_due(
         .collect()
 }
 
-/// Os pregões desde `since` lidos sem os ETFs (por uma versão anterior), do
-/// mais novo ao mais velho.
+/// Os pregões desde `since` lidos sem os ETFs guardados (por uma versão
+/// anterior; `SessionState::etf_read`), do mais novo ao mais velho.
 pub fn etf_sessions_due(states: &HashMap<Date, SessionState>, since: Date) -> Vec<Date> {
     let mut due: Vec<Date> = states
         .iter()
@@ -382,7 +387,7 @@ impl MarketService {
                 tokio::time::sleep(self.pause).await;
             }
             first = false;
-            let outcome = self.read_session(source.as_ref(), date, now, true).await;
+            let outcome = self.read_session(source.as_ref(), date, now).await;
             count_session(report, date, outcome);
         }
         self.reread_etf_sessions(source.as_ref(), &states, now, &mut first, report)
@@ -392,16 +397,11 @@ impl MarketService {
         if let Err(error) = self.store.prune_market(from).await {
             tracing::error!(error = %error, "serie antiga nao apagada");
         }
-        let etf_from = today - time::Duration::days(ETF_KEEP_DAYS);
-        if let Err(error) = self.store.prune_etf_sessions(etf_from).await {
-            tracing::error!(error = %error, "volume antigo dos etfs nao apagado");
-        }
     }
 
     /// O preenchimento dos pregões antigos ([`backfill_due`]): um arquivo por
-    /// vez, com a mesma reserva e o mesmo registro dos recentes. O volume dos
-    /// ETFs só entra dentro de [`ETF_KEEP_DAYS`] (o mais velho seria apagado
-    /// na mesma rodada).
+    /// vez, com a mesma reserva e o mesmo registro dos recentes (os ETFs
+    /// entram com o pregão).
     async fn backfill_sessions(
         &self,
         source: &dyn SessionSource,
@@ -410,7 +410,6 @@ impl MarketService {
         first: &mut bool,
         report: &mut RoundReport,
     ) {
-        let etf_from = brazil(now).date() - time::Duration::days(ETF_KEEP_DAYS);
         for date in backfill_due(states, now, self.backfill) {
             if !self.claim_session(date, now).await {
                 continue;
@@ -419,7 +418,7 @@ impl MarketService {
                 tokio::time::sleep(self.pause).await;
             }
             *first = false;
-            let outcome = self.read_session(source, date, now, date >= etf_from).await;
+            let outcome = self.read_session(source, date, now).await;
             if matches!(outcome, Ok("read")) {
                 report.sessions_backfilled += 1;
             } else {
@@ -450,14 +449,13 @@ impl MarketService {
         true
     }
 
-    /// Baixa o pregão e grava o que deu: `"read"`, `"absent"` ou `"failed"`.
-    /// `etfs`: grava também o volume dos ETFs do arquivo.
+    /// Baixa o pregão e grava o que deu: `"read"`, `"absent"` ou `"failed"`
+    /// (com os ETFs do arquivo).
     async fn read_session(
         &self,
         source: &dyn SessionSource,
         date: Date,
         now: OffsetDateTime,
-        etfs: bool,
     ) -> Result<&'static str, StoreError> {
         match source.session(date).await {
             Ok(None) => self
@@ -465,7 +463,7 @@ impl MarketService {
                 .record_market_session(date, "absent", None, now)
                 .await
                 .map(|()| "absent"),
-            Ok(Some(text)) => self.save_session_file(date, &text, now, etfs).await,
+            Ok(Some(text)) => self.save_session_file(date, &text, now).await,
             Err(reason) => {
                 tracing::warn!(date = %date, reason = %reason, "pregao nao lido");
                 self.store
@@ -483,7 +481,6 @@ impl MarketService {
         date: Date,
         text: &[u8],
         now: OffsetDateTime,
-        etfs: bool,
     ) -> Result<&'static str, StoreError> {
         let reason = match parse_cotahist(text, Some(date)) {
             Ok((_, quotes)) if !quotes.is_empty() => {
@@ -492,7 +489,7 @@ impl MarketService {
                     .save_market_session(date, &quotes, now)
                     .await
                     .map(|()| "read");
-                if saved.is_ok() && etfs {
+                if saved.is_ok() {
                     self.save_etfs(date, text).await;
                 }
                 return saved;
@@ -506,8 +503,9 @@ impl MarketService {
             .map(|()| "failed")
     }
 
-    /// Pregão lido por uma versão anterior (sem os ETFs): lido de novo só
-    /// para eles, dentro da mesma janela.
+    /// Pregão lido sem os ETFs guardados (por uma versão anterior, que os
+    /// deixava de fora ou apagava o que passava de 120 dias): lido de novo só
+    /// para eles, em toda a janela guardada, até [`ETF_REREAD_PER_ROUND`].
     async fn reread_etf_sessions(
         &self,
         source: &dyn SessionSource,
@@ -516,8 +514,11 @@ impl MarketService {
         first: &mut bool,
         report: &mut RoundReport,
     ) {
-        let since = brazil(now).date() - time::Duration::days(SESSION_WINDOW_DAYS);
-        for date in etf_sessions_due(states, since) {
+        let since = brazil(now).date() - time::Duration::days(KEEP_DAYS);
+        for date in etf_sessions_due(states, since)
+            .into_iter()
+            .take(ETF_REREAD_PER_ROUND)
+        {
             match self.store.claim_etf_session(date, now, ETF_CLAIM_FOR).await {
                 Ok(true) => {}
                 Ok(false) => continue,
@@ -936,7 +937,8 @@ mod tests {
         );
         let due = backfill_due(&states, now, 2);
         assert_eq!(due, vec![date!(2025 - 10 - 08), date!(2025 - 10 - 09)]);
-        // A releitura só dos ETFs fica na janela recente.
+        // A releitura só dos ETFs anda da mais nova para a mais velha, a
+        // partir de `since` (a janela guardada).
         let mut old = state("read", None, now);
         old.etf_read = false;
         states.insert(date!(2025 - 10 - 10), old.clone());
@@ -944,6 +946,10 @@ mod tests {
         assert_eq!(
             etf_sessions_due(&states, date!(2026 - 10 - 16)),
             vec![date!(2026 - 11 - 27)]
+        );
+        assert_eq!(
+            etf_sessions_due(&states, date!(2025 - 10 - 06)),
+            vec![date!(2026 - 11 - 27), date!(2025 - 10 - 10)]
         );
     }
 

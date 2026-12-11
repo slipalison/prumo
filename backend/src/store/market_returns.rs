@@ -27,7 +27,9 @@ use crate::history::IndexCode;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarketReturn {
     pub symbol: String,
-    pub isin: String,
+    /// O ISIN da série do papel do universo; `None` no ETF (lido pelo
+    /// ticker, de `etf_sessions`).
+    pub isin: Option<String>,
     pub value: AssetReturn,
 }
 
@@ -136,7 +138,7 @@ async fn write_returns(
 #[derive(FromRow)]
 struct ReturnRow {
     symbol: String,
-    isin: String,
+    isin: Option<String>,
     period: String,
     base_date: Date,
     end_date: Date,
@@ -286,6 +288,42 @@ impl Store {
         let mut out: HashMap<String, Vec<Trade>> = HashMap::new();
         for (isin, date, close) in rows {
             out.entry(isin)
+                .or_default()
+                .push((date, close.map(|c| c.normalize())));
+        }
+        Ok(out)
+    }
+
+    /// Os ETFs da B3 com fechamento guardado desde `from` (`etf_sessions`).
+    pub async fn etf_symbols_since(&self, from: Date) -> Result<Vec<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "select distinct symbol from etf_sessions
+              where trade_date >= $1 and close is not null order by symbol",
+        )
+        .bind(from)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Os fechamentos de cada ETF desde `from`, em ordem de data (`None`: sem
+    /// negócio no lote padrão). Pelo ticker: o ETF fica fora do universo.
+    pub async fn etf_closes(
+        &self,
+        symbols: &[String],
+        from: Date,
+    ) -> Result<HashMap<String, Vec<Trade>>, StoreError> {
+        let rows: Vec<(String, Date, Option<Decimal>)> = sqlx::query_as(
+            "select symbol, trade_date, close from etf_sessions
+              where symbol = any($1) and trade_date >= $2
+              order by symbol, trade_date",
+        )
+        .bind(symbols)
+        .bind(from)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out: HashMap<String, Vec<Trade>> = HashMap::new();
+        for (symbol, date, close) in rows {
+            out.entry(symbol)
                 .or_default()
                 .push((date, close.map(|c| c.normalize())));
         }

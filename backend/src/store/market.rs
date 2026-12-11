@@ -41,10 +41,17 @@ pub(super) async fn lock(
 pub struct SessionState {
     pub status: String,
     pub attempted_at: Option<OffsetDateTime>,
-    /// O pregão lido também para os ETFs (`store::etf`); `false` num pregão
-    /// lido por uma versão anterior, que deixava o ETF de fora.
+    /// O pregão tem os ETFs guardados ([`ETF_STORED`]); `false` num pregão
+    /// lido por uma versão anterior, que deixava o ETF de fora, ou cujo
+    /// volume de ETF uma versão anterior apagou.
     pub etf_read: bool,
 }
+
+/// Se o pregão `s` (de `market_sessions`) tem os ETFs guardados: lido para
+/// eles e, quando gravou algum, com as linhas ainda em `etf_sessions` (uma
+/// réplica da versão anterior apagava o que passava de 120 dias).
+pub(super) const ETF_STORED: &str = "(s.etf_read and not (coalesce(s.etf_rows, 0) > 0
+     and not exists (select 1 from etf_sessions e where e.trade_date = s.trade_date)))";
 
 type IssuerStateRow = (
     String,
@@ -386,27 +393,32 @@ impl Store {
 
     /// Os pregões de `[from, to]` na regra do retorno no período: lido, sem
     /// pregão na B3 (`absent`) ou ainda por ler (quem não tem linha também).
+    /// `etfs`: para a série dos ETFs, lido só com os ETFs guardados
+    /// ([`ETF_STORED`]).
     pub async fn market_session_statuses(
         &self,
         from: Date,
         to: Date,
+        etfs: bool,
     ) -> Result<Sessions, StoreError> {
-        let rows: Vec<(Date, String)> = sqlx::query_as(
-            "select trade_date, status from market_sessions
-              where trade_date >= $1 and trade_date <= $2",
-        )
+        let rows: Vec<(Date, String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select trade_date, status, {ETF_STORED} from market_sessions s
+              where trade_date >= $1 and trade_date <= $2"
+        )))
         .bind(from)
         .bind(to)
         .fetch_all(&self.pool)
         .await?;
-        Ok(Sessions::new(rows.into_iter().map(|(date, status)| {
-            let status = match status.as_str() {
-                "read" => SessionStatus::Read,
-                "absent" => SessionStatus::Absent,
-                _ => SessionStatus::Pending,
-            };
-            (date, status)
-        })))
+        Ok(Sessions::new(rows.into_iter().map(
+            |(date, status, etf_stored)| {
+                let status = match status.as_str() {
+                    "read" if etf_stored || !etfs => SessionStatus::Read,
+                    "absent" => SessionStatus::Absent,
+                    _ => SessionStatus::Pending,
+                };
+                (date, status)
+            },
+        )))
     }
 
     /// O estado dos pregões a partir de `from`.
@@ -414,12 +426,14 @@ impl Store {
         &self,
         from: Date,
     ) -> Result<HashMap<Date, SessionState>, StoreError> {
-        let rows: Vec<(Date, String, Option<OffsetDateTime>, bool)> = sqlx::query_as(
-            "select trade_date, status, attempted_at, etf_read from market_sessions where trade_date >= $1",
-        )
-        .bind(from)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<(Date, String, Option<OffsetDateTime>, bool)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "select trade_date, status, attempted_at, {ETF_STORED}
+                   from market_sessions s where trade_date >= $1"
+            )))
+            .bind(from)
+            .fetch_all(&self.pool)
+            .await?;
         Ok(rows
             .into_iter()
             .map(|(date, status, attempted_at, etf_read)| {
@@ -560,9 +574,14 @@ impl Store {
         Ok(())
     }
 
-    /// Apaga o que ficou para trás da janela guardada.
+    /// Apaga o que ficou para trás da janela guardada: a série do universo, os
+    /// pregões e o volume dos ETFs (o mesmo tempo).
     pub async fn prune_market(&self, before: Date) -> Result<(), StoreError> {
         sqlx::query("delete from market_quotes where trade_date < $1")
+            .bind(before)
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("delete from etf_sessions where trade_date < $1")
             .bind(before)
             .execute(&self.pool)
             .await?;

@@ -90,7 +90,15 @@ continua valendo.
    mais novo (as datas-base primeiro), um por vez, com a mesma reserva e o mesmo
    registro; o primeiro preenchimento (~250 pregões) leva umas 7 rodadas. Fica
    guardada a janela de 420 dias (`market_quotes`, `market::KEEP_DAYS`), ~800
-   linhas por pregão; o volume dos ETFs, só 120 dias.
+   linhas por pregão, e a dos ETFs do mesmo arquivo (`etf_sessions`: o
+   fechamento e o volume, ~150 linhas por pregão) pelo mesmo tempo: o
+   questionário de ETF lê 30 pregões, o ETF como benchmark do retorno no
+   período, 13 meses. Pregão lido sem os ETFs guardados (por uma versão que os
+   deixava de fora, ou que guardava só 120 dias e apagou o resto) é lido de
+   novo só para eles, do mais novo ao mais velho, até 40 por rodada
+   (`market::ETF_REREAD_PER_ROUND`; ~200 na primeira vez). O pregão guarda
+   quantos ETFs gravou (`market_sessions.etf_rows`, migração `0076`): o que
+   gravou algum e não tem mais as linhas volta para a releitura.
 2. **Emissores.** A página de cada emissor do universo, nunca lido primeiro e
    depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
    pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
@@ -276,6 +284,35 @@ externa na requisição: tudo vem do que a tarefa guardou.
 - **Fechamento do fim**: o último até `end_date`; papel sem negócio no dia usa
   o anterior, com a data (`price_date`).
 - **Pelo ISIN**: a série é a do ISIN do papel (o ticker pode mudar).
+- **A base efetiva comum** (`base_session` na resposta do Rastreador): o
+  último pregão em ou antes da data-base (dia de pregão no calendário que a B3
+  não disse que ficou sem pregão). É a base de todo papel que negociou nesse
+  pregão; o papel que não negociou tem a dele em `base_price_date`.
+
+### ETF como benchmark
+
+Os ETFs da B3 (BOVA11, IVVB11, SMAL11...) ficam fora da tabela do Rastreador,
+mas o retorno de cada um é calculado na mesma troca e gravado em
+`market_returns` (sem ISIN: a série é a do ticker, de `etf_sessions`), só para
+o benchmark por ticker. A conta é a do papel, com duas diferenças
+(`domain::returns::etf_return`):
+
+- **Proventos só do Yahoo** (`dividend_cache` de `XXXX11.SA`, baixado na
+  rodada semanal do universo, `crate::income`): a página de emissor da B3,
+  de onde vêm os proventos do universo, não é lida para ETF. O que acumula (a
+  maioria) volta sem nada pago, e o retorno total é o da cota. Sem o histórico baixado, `no_dividend_data` no retorno total.
+- **Sem fonte de eventos em ações**: um salto maior que 25% entre dois
+  fechamentos seguidos na janela (`etf_metrics::MAX_DAILY_MOVE`, a mesma regra
+  da diferença para o índice) é tomado por desdobramento ou grupamento não
+  ajustado, e a janela fica sem número (`unadjusted_corporate_event`), nunca
+  um número errado. ETF de cripto que se mova mais que isso num dia também
+  fica sem número na janela.
+- **Pregão sem os ETFs guardados** (a releitura ainda não chegou) conta como
+  ainda não lido (`history_pending`), não como dia sem negócio.
+- **Medida** (`tests/universe_measure.rs`, 661 papéis e 150 ETFs com 290
+  pregões, pool de 4): a conta dos retornos passa de 1,65 s e +2,7 MiB de pico
+  (sem ETF) para 2,00 s e +4,1 MiB, com 300 linhas de ETF a mais; a troca da
+  tabela fica em 0,70 s.
 
 ### As contas
 
@@ -324,7 +361,8 @@ externa na requisição: tudo vem do que a tarefa guardou.
 
 - `market_returns`: uma linha por papel e período (`symbol`, `period`), com a
   janela nominal (`base_date`, `end_date`), as datas e os fechamentos efetivos,
-  `split_factor`, `dividends`, `price_return`, `total_return` e `gaps`.
+  `split_factor`, `dividends`, `price_return`, `total_return` e `gaps`. Os
+  ETFs da B3 também, com `isin` nulo (migração `0076`).
 - `market_benchmark_returns`: uma linha por índice (`ibov`, `ifix`, `smll`,
   `idiv`, `ibxx`, `cdi`) e período, com `value_as_of` (até quando o dado do
   índice vai dentro da janela: o fechamento do fim, ou no CDI o pregão até onde

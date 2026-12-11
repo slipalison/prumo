@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
 
+use super::market::ETF_STORED;
 use super::{Asset, AssetRow, Store, StoreError};
 use crate::domain::fundamentals::{Figure, Gap};
 use crate::domain::market::EtfSession;
@@ -171,7 +172,8 @@ impl Store {
     }
 
     /// Grava os ETFs de um pregão (troca o que havia dele) e marca o pregão
-    /// como lido também para os ETFs.
+    /// como lido também para os ETFs, com quantos gravou (`etf_rows`: pregão
+    /// que gravou algum e perdeu as linhas é lido de novo).
     pub async fn save_etf_session(
         &self,
         date: Date,
@@ -200,17 +202,20 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "update market_sessions set etf_read = true, claimed_until = null where trade_date = $1",
+            "update market_sessions set etf_read = true, etf_rows = $2, claimed_until = null
+              where trade_date = $1",
         )
         .bind(date)
+        .bind(i32::try_from(sessions.len()).unwrap_or(i32::MAX))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    /// Reserva a releitura de um pregão já lido sem os ETFs (por uma versão
-    /// anterior). `false`: outra réplica está lendo, ou já foi.
+    /// Reserva a releitura de um pregão já lido sem os ETFs guardados (por uma
+    /// versão anterior, ou com o volume apagado por ela). `false`: outra
+    /// réplica está lendo, ou já foi.
     pub async fn claim_etf_session(
         &self,
         date: Date,
@@ -218,27 +223,18 @@ impl Store {
         lease: time::Duration,
     ) -> Result<bool, StoreError> {
         let until = now + lease;
-        let claimed: Option<(Date,)> = sqlx::query_as(
-            "update market_sessions set claimed_until = $3
-              where trade_date = $1 and status = 'read' and not etf_read
+        let claimed: Option<(Date,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "update market_sessions s set claimed_until = $3
+              where trade_date = $1 and status = 'read' and not {ETF_STORED}
                 and (claimed_until is null or claimed_until <= $2)
-             returning trade_date",
-        )
+             returning trade_date"
+        )))
         .bind(date)
         .bind(now)
         .bind(until)
         .fetch_optional(&self.pool)
         .await?;
         Ok(claimed.is_some())
-    }
-
-    /// Apaga o volume dos ETFs que ficou para trás da janela.
-    pub async fn prune_etf_sessions(&self, before: Date) -> Result<(), StoreError> {
-        sqlx::query("delete from etf_sessions where trade_date < $1")
-            .bind(before)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
     }
 
     /// O volume médio diário de um ETF da B3 nos últimos 30 pregões lidos com

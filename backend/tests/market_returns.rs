@@ -218,7 +218,7 @@ async fn without_the_history_the_screen_is_built_without_indexes() {
 
 /// O preenchimento dos pregões antigos: até 40 por rodada, do mais velho para
 /// o mais novo, só entre 46 e 420 dias atrás; o pregão antigo fica guardado
-/// (420 dias), o volume dos ETFs só nos últimos 120.
+/// (420 dias), com os ETFs dele (o mesmo tempo).
 #[tokio::test]
 async fn old_sessions_are_filled_a_few_per_round_and_kept() {
     let db = database().await;
@@ -247,7 +247,7 @@ async fn old_sessions_are_filled_a_few_per_round_and_kept() {
         "insert into market_quotes (symbol, trade_date, isin, kind, short_name, close, traded_value, trades)
          values ('FORT3', '2025-10-01', 'BRFORTACNOR1', 'stock', 'FORTE', 29, 1000, 1)",
         "insert into etf_sessions (symbol, trade_date, close, traded_value, trades)
-         values ('FETF11', '2026-07-01', 100, 1000, 1)",
+         values ('FETF11', '2025-10-01', 100, 1000, 1)",
     ] {
         sqlx::query(sql).execute(&pool).await.unwrap();
     }
@@ -272,9 +272,9 @@ async fn old_sessions_are_filled_a_few_per_round_and_kept() {
     let etfs = "select count(*) from etf_sessions where trade_date = $1";
     assert_eq!(count(quotes, oldest).await, 1);
     assert_eq!(count(quotes, date!(2025 - 10 - 01)).await, 0);
-    assert_eq!(count(etfs, date!(2026 - 07 - 01)).await, 0);
-    // O volume do ETF de um pregão com mais de 120 dias não é gravado.
-    assert_eq!(count(etfs, oldest).await, 0);
+    assert_eq!(count(etfs, date!(2025 - 10 - 01)).await, 0);
+    // O ETF entra com o pregão antigo.
+    assert_eq!(count(etfs, oldest).await, 1);
 
     // As rodadas seguintes andam 40 por vez até o fim da janela antiga.
     let mut backfilled = first.sessions_backfilled;
@@ -294,7 +294,7 @@ async fn old_sessions_are_filled_a_few_per_round_and_kept() {
     assert!((7..=9).contains(&rounds), "{rounds} rodadas");
     assert_eq!(count(quotes, base).await, 1);
     assert_eq!(count(quotes, recent).await, 1);
-    // Dentro dos 120 dias, o ETF entra com o pregão.
+    assert_eq!(count(etfs, base).await, 1);
     assert_eq!(count(etfs, recent).await, 1);
     // Preenchido: nenhum pregão antigo é pedido de novo.
     let calls = sessions.calls.load(std::sync::atomic::Ordering::SeqCst);
@@ -465,7 +465,7 @@ fn stored_return(symbol: &str, period: ReturnPeriod, total: Option<Decimal>) -> 
     }
     MarketReturn {
         symbol: symbol.into(),
-        isin: format!("BR{symbol}000"),
+        isin: Some(format!("BR{symbol}000")),
         value: AssetReturn {
             window,
             base_price_date: Some(date!(2025 - 11 - 28)),
@@ -609,6 +609,13 @@ async fn the_returns_are_swapped_with_the_screen_and_read_back() {
 /// 27/11 e R$ 42,00 em 30/11/2026, com R$ 1,50 de dividendo com data com
 /// 30/04/2026; o FAKE11 só negocia desde 02/03/2026.
 fn year_of_sessions() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
+    year_of_sessions_with(|_| Vec::new())
+}
+
+/// [`year_of_sessions`] com os papéis de `extra(dia)` em cada pregão (os ETFs).
+fn year_of_sessions_with(
+    extra: impl Fn(Date) -> Vec<Paper<'static>>,
+) -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
     let (sessions, issuers) = sources();
     {
         let mut files = sessions.files.lock().unwrap();
@@ -625,6 +632,7 @@ fn year_of_sessions() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
                 if day >= date!(2026 - 03 - 02) {
                     papers.push(paper("FAKE11", "BRFAKECTF007", 10000, 50_000_000));
                 }
+                papers.extend(extra(day));
                 files.insert(day, Ok(session(day, &papers)));
             }
             day = day.next_day().unwrap();
@@ -863,7 +871,7 @@ fn period_return(
     }
     MarketReturn {
         symbol: symbol.into(),
-        isin: format!("BR{}000", &symbol[..4]),
+        isin: Some(format!("BR{}000", &symbol[..4])),
         value: AssetReturn {
             window,
             base_price_date: price.map(|_| base_session),
@@ -1516,4 +1524,177 @@ async fn saved_screens_keep_the_period_and_the_benchmark() {
         );
         assert_eq!(refused.body["code"], code, "{criteria}");
     }
+}
+
+/// Um ETF da B3 no pregão (BDI 14, cota de fundo de índice).
+fn etf_paper(symbol: &'static str, isin: &'static str, close_cents: i64) -> Paper<'static> {
+    let mut etf = paper(symbol, isin, close_cents, 20_000_000);
+    etf.bdi = "14";
+    etf
+}
+
+/// O FETF11 a R$ 100,00 até 29/12/2025, R$ 108,00 até 26/11/2026 e
+/// R$ 120,00 desde 27/11 (acumula: nada pago no Yahoo); o SALT11 desdobra de
+/// 1 para 10 em junho de 2026 sem ajuste (de R$ 100,00 para R$ 10,50).
+fn sessions_with_etfs() -> (Arc<FakeSessions>, Arc<FakeIssuers>) {
+    year_of_sessions_with(|day| {
+        let fetf = match day {
+            d if d < date!(2025 - 12 - 30) => 10000,
+            d if d < date!(2026 - 11 - 27) => 10800,
+            _ => 12000,
+        };
+        let salt = if day < date!(2026 - 06 - 01) {
+            10000
+        } else {
+            1050
+        };
+        vec![
+            etf_paper("FETF11", "BRFETFCTF000", fetf),
+            etf_paper("SALT11", "BRSALTCTF000", salt),
+        ]
+    })
+}
+
+/// ETF como benchmark pelo ticker: a tarefa guarda os ETFs pelo mesmo tempo
+/// da série e grava o retorno de cada um (sem ISIN, fora da tabela); o
+/// Rastreador mede o excesso contra ele, com o nome da lista da B3. O ETF com
+/// um desdobramento que ninguém ajustou fica sem número e recusa.
+#[tokio::test]
+async fn an_etf_is_a_benchmark_by_its_ticker() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = sessions_with_etfs();
+    for sql in [
+        "insert into dividend_fetches (symbol, currency, fetched_at)
+         values ('FETF11.SA', 'BRL', '2026-11-29T12:00:00Z'), ('SALT11.SA', 'BRL', '2026-11-29T12:00:00Z')",
+        "insert into etf_b3_listing (acronym, b3_id, kind, name, listed_at)
+         values ('FETF', 1, 'etf', 'FETF FUNDO DE INDICE FICTICIO', now())",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let indexes = Arc::new(FakeIndexes::default());
+    let report = service(&db.store, &sessions, &issuers, &indexes)
+        .with_backfill(400)
+        .round(NOW)
+        .await;
+    assert_eq!(report.screen_rows, Some(2), "{report:?}");
+
+    // O retorno do ETF fica gravado pelo ticker, sem ISIN.
+    let etfs = vec!["FETF11".to_owned(), "SALT11".to_owned()];
+    let twelve = db
+        .store
+        .market_returns(ReturnPeriod::TwelveMonths, &etfs)
+        .await
+        .unwrap();
+    let fetf = &twelve["FETF11"];
+    assert_eq!(fetf.isin, None);
+    assert_eq!(fetf.value.base_price_date, Some(date!(2025 - 11 - 28)));
+    assert_eq!(fetf.value.price_return, Some(dec!(0.2)));
+    assert_eq!(fetf.value.total_return, Some(dec!(0.2)));
+    let salt = &twelve["SALT11"].value;
+    assert_eq!(salt.total_return, None);
+    assert_eq!(
+        salt.gaps.get(&Measure::TotalReturn),
+        Some(&Gap::UnadjustedCorporateEvent)
+    );
+    let ytd = db
+        .store
+        .market_returns(ReturnPeriod::YearToDate, &etfs)
+        .await
+        .unwrap();
+    assert_eq!(ytd["FETF11"].value.total_return, Some(dec!(0.11111111)));
+
+    let dir = tempfile_dir::Dir::new();
+    let app = app(
+        &db.store,
+        "etf@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let page = screen(&app, json!({ "universe": "stocks", "benchmark": "fetf11" })).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(
+        page.body["benchmarks"],
+        json!([{ "code": "FETF11", "label": "FETF FUNDO DE INDICE FICTICIO", "kind": "asset",
+                 "total_return": 0.2, "base_date": "2025-11-30", "end_date": "2026-11-30",
+                 "value_as_of": "2026-11-30", "gap": null }])
+    );
+    // O ETF não entra na tabela; a FORT3 rendeu 46% no total, 26 p.p. acima.
+    assert_eq!(symbols(&page.body), vec!["FORT3"]);
+    let fort = find(&page.body["rows"], "symbol", "FORT3");
+    assert!(close(number(&fort["values"]["excess_return"]), 0.26));
+    let both = screen(
+        &app,
+        json!({ "universe": "funds", "period": "ytd", "beat": ["IFIX", "FETF11"] }),
+    )
+    .await;
+    assert_eq!(both.status, StatusCode::OK, "{}", both.text);
+    assert_eq!(both.body["benchmarks"][1]["code"], "FETF11");
+
+    let refused = screen(&app, json!({ "universe": "stocks", "benchmark": "SALT11" })).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.text
+    );
+    assert_eq!(refused.body["code"], "benchmark_without_return");
+    assert_eq!(refused.body["benchmark"], "SALT11");
+    assert_eq!(refused.body["gap"], "unadjusted_corporate_event");
+    let unknown = screen(&app, json!({ "universe": "stocks", "benchmark": "ZZZZ11" })).await;
+    assert_eq!(
+        unknown.body["code"], "benchmark_unknown",
+        "{}",
+        unknown.text
+    );
+}
+
+/// O volume dos ETFs que uma réplica da versão anterior apagou (guardava 120
+/// dias) volta: o pregão que gravou ETF e perdeu as linhas é lido de novo só
+/// para eles; o pregão que não tinha ETF nenhum, não.
+#[tokio::test]
+async fn etf_sessions_lost_to_the_old_version_are_read_again() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = sessions_with_etfs();
+    let indexes = Arc::new(FakeIndexes::default());
+    service(&db.store, &sessions, &issuers, &indexes)
+        .with_backfill(400)
+        .round(NOW)
+        .await;
+    let lost = date!(2025 - 11 - 28);
+    let empty = date!(2025 - 11 - 27);
+    sqlx::query("delete from etf_sessions where trade_date = $1")
+        .bind(lost)
+        .execute(&pool)
+        .await
+        .unwrap();
+    db.store.save_etf_session(empty, &[]).await.unwrap();
+    let states = db
+        .store
+        .market_sessions(date!(2025 - 11 - 01))
+        .await
+        .unwrap();
+    assert!(!states[&lost].etf_read);
+    assert!(states[&empty].etf_read);
+    assert_eq!(
+        prumo::market::etf_sessions_due(&states, date!(2025 - 11 - 01)),
+        vec![lost]
+    );
+
+    let calls = sessions.calls.load(std::sync::atomic::Ordering::SeqCst);
+    let report = service(&db.store, &sessions, &issuers, &indexes)
+        .round(NOW + time::Duration::hours(1))
+        .await;
+    assert_eq!(report.etf_sessions_read, 1, "{report:?}");
+    assert_eq!(
+        sessions.calls.load(std::sync::atomic::Ordering::SeqCst),
+        calls + 1
+    );
+    let back: i64 = sqlx::query_scalar("select count(*) from etf_sessions where trade_date = $1")
+        .bind(lost)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(back, 2);
 }

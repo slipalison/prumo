@@ -1,9 +1,9 @@
 //! O retorno no período nas leituras (docs/api.md § Mercado, docs/mcp.md):
 //! o benchmark que o pedido do Rastreador escolheu, resolvido contra o que a
 //! tarefa do mercado gravou (`market_benchmark_returns` e, para um papel, o
-//! `market_returns` dele no mesmo período), e o retorno de um papel nos dois
-//! períodos para o perfil do MCP. Nada vai à rede; regra pura em
-//! `domain::returns`.
+//! `market_returns` dele no mesmo período: ação, unit, FII ou ETF da B3), e o
+//! retorno de um papel nos dois períodos para o perfil do MCP. Nada vai à
+//! rede; regra pura em `domain::returns`.
 //!
 //! - **Mesma janela.** O benchmark vale só com a janela do período no pregão
 //!   da tabela (a dos papéis): um retorno guardado com outra janela conta como
@@ -38,7 +38,8 @@ use crate::store::{Store, StoreError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BenchmarkValue {
     pub benchmark: Benchmark,
-    /// O nome do índice, ou o nome de pregão do papel.
+    /// O nome do índice, o nome de pregão do papel ou o nome do ETF na lista
+    /// da B3 (sem ele, o ticker).
     pub label: String,
     /// A janela do período (a mesma dos papéis); `None` antes da primeira
     /// montagem da tabela.
@@ -152,7 +153,7 @@ async fn base_session(store: &Store, window: Option<Window>) -> Result<Option<Da
     };
     let from = window.base_date - Duration::days(WALK_DAYS);
     Ok(store
-        .market_session_statuses(from, window.base_date)
+        .market_session_statuses(from, window.base_date, false)
         .await?
         .last_on_or_before(window.base_date))
 }
@@ -193,6 +194,15 @@ pub async fn screen_returns(
             store.market_returns(period, &symbols).await?,
         )
     };
+    // O ETF (fora da tabela, com linha de retorno) leva o nome da lista da B3.
+    let etfs = if symbols
+        .iter()
+        .any(|s| !names.contains_key(s) && assets.contains_key(s))
+    {
+        store.b3_etf_listings().await?
+    } else {
+        HashMap::new()
+    };
     let mut benchmarks = Vec::with_capacity(wanted.len());
     for benchmark in wanted {
         let value = match &benchmark {
@@ -214,12 +224,22 @@ pub async fn screen_returns(
                 value
             }
             Benchmark::Asset(symbol) => {
-                let row = names.get(symbol).ok_or_else(|| {
-                    ApiError::benchmark_unknown(
-                        symbol,
-                        format!("{symbol} nao esta no universo de acoes e FIIs da B3 do Prumo."),
-                    )
-                })?;
+                let label = match (names.get(symbol), assets.contains_key(symbol)) {
+                    (Some(row), _) => row.name.clone(),
+                    (None, true) => symbol
+                        .get(..4)
+                        .and_then(|acronym| etfs.get(acronym))
+                        .map_or_else(|| symbol.clone(), |l| l.fund_name.clone()),
+                    (None, false) => {
+                        return Err(ApiError::benchmark_unknown(
+                            symbol,
+                            format!(
+                                "{symbol} nao esta entre as acoes, units, FIIs e ETFs da B3 \
+                                 do Prumo."
+                            ),
+                        ))
+                    }
+                };
                 let stored = asset_total(assets.get(symbol), window).map_err(|gap| {
                     ApiError::benchmark_without_return(
                         symbol,
@@ -233,7 +253,7 @@ pub async fn screen_returns(
                     )
                 })?;
                 BenchmarkValue {
-                    label: row.name.clone(),
+                    label,
                     window,
                     value_as_of: stored.price_date,
                     total_return: stored.total_return,

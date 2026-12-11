@@ -660,3 +660,57 @@ fn the_common_base_session_is_the_last_session_up_to_the_base_date() {
         Some(date!(2025 - 11 - 27))
     );
 }
+
+/// O ETF pelo ticker: proventos só do Yahoo (o que acumula não paga nada);
+/// sem o histórico do Yahoo, só a valorização; um salto de desdobramento que
+/// ninguém ajustou deixa a janela sem número.
+#[test]
+fn an_etf_return_takes_the_yahoo_dividends_and_refuses_an_unadjusted_jump() {
+    let window = twelve_months();
+    let calm = trades(&[
+        (date!(2025 - 12 - 10), dec!(100)),
+        (date!(2026 - 06 - 01), dec!(105)),
+        (date!(2026 - 12 - 10), dec!(110)),
+    ]);
+    let nothing_paid = YahooDividends {
+        fetched_on: date!(2026 - 12 - 06),
+        events: &[],
+    };
+    let etf = |trades: &[Trade], yahoo: Option<YahooDividends<'static>>| {
+        etf_return(
+            &AssetInput {
+                trades,
+                stock: &[],
+                dividends: Some(&[]),
+                b3_since: None,
+                yahoo,
+            },
+            window,
+            &all_read(),
+        )
+    };
+    let out = etf(&calm, Some(nothing_paid));
+    assert_eq!(out.price_return, Some(dec!(0.1)));
+    assert_eq!(out.total_return, Some(dec!(0.1)));
+    assert_eq!(out.base_price_date, Some(date!(2025 - 12 - 10)));
+    let out = etf(&calm, None);
+    assert_eq!(out.price_return, Some(dec!(0.1)));
+    assert_eq!(
+        out.gaps.get(&Measure::TotalReturn),
+        Some(&Gap::NoDividendData)
+    );
+    // Desdobramento de 1 para 10 em junho: de 105 para 10,6.
+    let split = trades(&[
+        (date!(2025 - 12 - 10), dec!(100)),
+        (date!(2026 - 06 - 01), dec!(105)),
+        (date!(2026 - 06 - 02), dec!(10.6)),
+        (date!(2026 - 12 - 10), dec!(11)),
+    ]);
+    let out = etf(&split, Some(nothing_paid));
+    assert_eq!(out.price_return, None);
+    assert_eq!(out.total_return, None);
+    assert_eq!(
+        out.gaps.get(&Measure::PriceReturn),
+        Some(&Gap::UnadjustedCorporateEvent)
+    );
+}

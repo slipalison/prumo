@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
 use super::compare::{self, adjust_for_splits, total_return_levels};
+use super::etf_metrics::price_jump;
 use super::income::estimate::{shares_after, stock_multiplier};
 use super::income_auto::{ex_date_after, parse_ticker, trading_session, StockAnnouncement};
 use super::market::{Universe, DIVIDEND_WINDOW_DAYS};
@@ -559,6 +560,30 @@ pub fn asset_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions)
         Err(gap) => {
             out.gaps.insert(Measure::TotalReturn, gap);
         }
+    }
+    out
+}
+
+/// O retorno de um ETF da B3 na janela ([`asset_return`], pelo ticker). Sem
+/// fonte de eventos em ações para o ETF: um salto entre dois fechamentos
+/// seguidos maior que [`MAX_DAILY_MOVE`](super::etf_metrics::MAX_DAILY_MOVE)
+/// (o desdobramento ou o grupamento que
+/// ninguém ajustou; fundo de índice não se move 25% num dia) deixa a janela
+/// sem número (`unadjusted_corporate_event`), nunca um número errado. Os
+/// proventos vêm todos do Yahoo (`input.dividends` vazio, sem cobertura da
+/// B3): sem o histórico baixado, o total fica sem número.
+pub fn etf_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions) -> AssetReturn {
+    let out = asset_return(input, window, sessions);
+    let (Some(from), Some(to)) = (out.base_price_date, out.price_date) else {
+        return out;
+    };
+    let closes: Vec<(Date, Decimal)> = input
+        .trades
+        .iter()
+        .filter_map(|(d, c)| c.map(|c| (*d, c)))
+        .collect();
+    if price_jump(&closes, from, to) {
+        return AssetReturn::empty(window).missing(Gap::UnadjustedCorporateEvent);
     }
     out
 }
