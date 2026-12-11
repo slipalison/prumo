@@ -192,6 +192,15 @@ function Cell({ value, digits }: Readonly<{ value: number | null | undefined; di
   return <td className={`is-${direction(value)}`}>{formatSignedPercent(value, digits)}</td>;
 }
 
+/** A legenda da tabela do ano a ano: o que cada célula mede e, com a comparação, o índice nas mesmas janelas. */
+function yearTableCaption(accumulated: boolean, compare: Compare): string {
+  const measured = accumulated
+    ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês"
+    : "Rentabilidade da carteira em cada mês e no ano";
+  const index = compare ? `, com o ${compare.label} nas mesmas janelas` : "";
+  return `${measured}${index}.`;
+}
+
 function YearTable({
   perf,
   mode,
@@ -215,11 +224,7 @@ function YearTable({
       {/* A rolagem lateral (celular) é do próprio navegador: o contêiner rolável recebe foco pelo teclado. */}
       <div className="month-table__scroll">
         <table className="month-table year-table">
-          <SortCaption sort={sort}>
-            {`${
-              accumulated ? "Rentabilidade acumulada da carteira desde o começo da série até o fim de cada mês" : "Rentabilidade da carteira em cada mês e no ano"
-            }${compare ? `, com o ${compare.label} nas mesmas janelas` : ""}.`}
-          </SortCaption>
+          <SortCaption sort={sort}>{yearTableCaption(accumulated, compare)}</SortCaption>
           <thead>
             <tr>
               <SortTh sort={sort} by="year" label="Ano" />
