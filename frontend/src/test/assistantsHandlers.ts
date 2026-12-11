@@ -179,6 +179,7 @@ function count(period: ActivityPeriod) {
     assets: new Set(batches.map((b) => `${b.market}:${b.symbol}`)).size,
     accesses: accessesOf(period).length,
     changes: changesOf(period).length,
+    batches: batches.length,
   };
 }
 

@@ -34,7 +34,8 @@ export type ActivityPeriod = "7d" | "30d" | "all";
 export type ActivityView = "answers" | "changes" | "access";
 
 /** As contas de um período; `changes` são as mudanças via MCP (seguir, carteira, teto), desfeitas inclusive. */
-export type ActivityCount = { answers: number; assets: number; accesses: number; changes: number };
+/** A conta de um período, linha a linha: `batches` são os lotes de respostas (sem o teto da lista). */
+export type ActivityCount = { answers: number; assets: number; accesses: number; changes: number; batches: number };
 
 /** Um lote do assistente: uma chamada de ferramenta que gravou respostas. */
 export type ActivityBatch = {

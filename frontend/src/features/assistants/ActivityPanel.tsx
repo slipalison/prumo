@@ -222,7 +222,7 @@ export function ActivityPanel({ retentionDays }: Readonly<{ retentionDays: numbe
   const current = data?.view === view ? data : undefined;
   const shown = current ? shownOf(current, view) : 0;
   // O período é filtro: o "Ordenar por" conta a visão em todo o período guardado.
-  const rows = current ? unfilteredRows(current.counts.all, view, shown) : 0;
+  const rows = current ? unfilteredRows(current.counts.all, view) : 0;
   const sorts: Sorts = {
     answers: withCount(answersOrder, view === "answers" ? rows : 0),
     changes: withCount(changesOrder, view === "changes" ? rows : 0),
