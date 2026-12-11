@@ -1,10 +1,45 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
-import { followSymbols } from "../test/marketHandlers";
+import { followSymbols, marketSuggestions, setHistoryPending, setIndexDown } from "../test/marketHandlers";
 
 // A demonstração abre com três ativos seguidos (fictícios).
 followSymbols(["ALFA4", "FAKE11", "TIJO11"]);
+
+/*
+ * O retorno no período do Rastreador na demonstração. Sempre: o SMLL sem
+ * número no ano (escolhê-lo "No ano" mostra a recusa do índice); NOVA3 sem
+ * pregão até a data-base (a recusa do papel). Pelo endereço, os estados de
+ * borda: `#/mercado/rastreador?retorno=em-leitura` (o histórico de pregões em
+ * leitura) e `?retorno=sem-indice` (o Ibovespa e o IFIX sem número: a coluna
+ * Contra fica sem número sem derrubar a tabela). Números inventados.
+ */
+setIndexDown("SMLL", true, "ytd");
+
+let returnScenario: string | null | undefined;
+
+function syncReturnScenario(hash: string) {
+  const at = hash.indexOf("?");
+  const wanted = at === -1 ? null : new URLSearchParams(hash.slice(at)).get("retorno");
+  if (wanted === returnScenario) return;
+  returnScenario = wanted;
+  setHistoryPending(wanted === "em-leitura");
+  setIndexDown("IBOV", wanted === "sem-indice");
+  setIndexDown("IFIX", wanted === "sem-indice");
+}
+
+export const demoReturnHandlers: HttpHandler[] = [
+  // Confere o endereço e deixa o pedido seguir para o mercado falso.
+  http.post("/api/v1/market/screen", () => {
+    syncReturnScenario(window.location.hash);
+    return undefined;
+  }),
+  // A busca de ticker acha os papéis fictícios do Rastreador e dois ETFs (BOVA11, IVVB11); o resto segue para a busca de sempre.
+  http.get("/api/v1/symbols", ({ request }) => {
+    const found = marketSuggestions(new URL(request.url).searchParams.get("query") ?? "");
+    return found.length > 0 ? HttpResponse.json(found) : undefined;
+  }),
+];
 
 /**
  * Os fundamentos pelo símbolo na demonstração (a folha do ativo e a página de

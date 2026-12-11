@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import type { ChangeCeiling } from "../api/assistantsTypes";
-import type { Criteria, Facet, Indicator, MarketAsset, MarketKind, MarketRow, SavedScreen } from "../api/marketTypes";
+import type { SymbolSuggestion } from "../api/types";
+import type { BenchmarkReturn, Criteria, Facet, Indicator, MarketAsset, MarketKind, MarketRow, ReturnPeriod, SavedScreen } from "../api/marketTypes";
 import { assetCriteriaOf, rowCriteriaOf, seedOf } from "./basketFake";
 import { wireCriteria } from "./basketWire";
 import { progressOf } from "./answersFake";
@@ -222,6 +223,64 @@ export function sampleUniverse(): MarketRow[] {
 
 const AS_OF = "2026-11-27";
 
+/*
+ * O retorno no período (docs/api.md § Mercado), com números inventados: a
+ * janela de cada período, o retorno de cada papel (com os motivos de sem
+ * número e as linhas que fogem da janela comum), os índices, o CDI e dois
+ * ETFs da B3. A regra é a do servidor: `benchmark` ou `beat`, a folga sobre a
+ * maior, o padrão da tabela que não recusa e as recusas com `benchmark` e
+ * `gap` em campos próprios.
+ */
+
+type PeriodReturn = { price?: number; total?: number; gap?: string; totalGap?: string; base?: string; end?: string };
+type SeedReturns = Partial<Record<ReturnPeriod, PeriodReturn>>;
+
+const WINDOWS: Record<ReturnPeriod, { base_date: string; base_session: string; end_date: string }> = {
+  ytd: { base_date: "2025-12-31", base_session: "2025-12-30", end_date: AS_OF },
+  "12m": { base_date: "2025-11-27", base_session: "2025-11-27", end_date: AS_OF },
+};
+
+const LISTED_AFTER: SeedReturns = { ytd: { gap: "listed_after_base_date" }, "12m": { gap: "listed_after_base_date" } };
+
+/** O retorno de cada papel do universo falso, nos dois períodos. */
+const RETURNS: Record<string, SeedReturns> = {
+  FORT3: { ytd: { price: 0.2245, total: 0.2261 }, "12m": { price: 0.301, total: 0.3402 } },
+  ALFA4: { ytd: { price: 0.0841, total: 0.1712, base: "2025-12-23" }, "12m": { price: 0.1234, total: 0.2102 } },
+  BETA3: { ytd: { price: -0.352, total: -0.349 }, "12m": { price: -0.4812, total: -0.479 } },
+  DELT3: { ytd: { price: 0.161, total: 0.2258, end: "2026-11-20" }, "12m": { price: 0.1404, total: 0.221, end: "2026-11-20" } },
+  GAMA11: { ytd: { price: 0.052, totalGap: "no_dividend_data" }, "12m": { price: 0.0733, totalGap: "no_dividend_data" } },
+  HOLD4: { ytd: { price: 0.1902, total: 0.2441, base: "2025-12-17", end: "2026-11-25" }, "12m": { price: 0.2105, total: 0.2631 } },
+  RECU3: { ytd: { gap: "unadjusted_corporate_event" }, "12m": { gap: "unadjusted_corporate_event" } },
+  NOVA3: LISTED_AFTER,
+  FAKE11: { ytd: { price: 0.0312, total: 0.1355 }, "12m": { price: 0.011, total: 0.1302 } },
+  TIJO11: { ytd: { price: -0.052, total: 0.031 }, "12m": { price: -0.031, total: 0.095 } },
+  PAPL11: { ytd: { price: -0.011, total: 0.129 }, "12m": { price: -0.022, total: 0.1405 } },
+  HIBR11: { ytd: { price: 0.025, total: 0.1201 }, "12m": { price: 0.018, total: 0.129 } },
+  FOFS11: { ytd: { price: 0.042, total: 0.133 }, "12m": { price: 0.021, total: 0.125 } },
+  NOVO11: LISTED_AFTER,
+};
+
+/** Dois ETFs da B3 (fora do universo do Rastreador, mas valem como referência). */
+const ETFS: Record<string, { label: string; returns: SeedReturns }> = {
+  BOVA11: { label: "ISHARES BOVA", returns: { ytd: { price: 0.172, total: 0.181 }, "12m": { price: 0.205, total: 0.217 } } },
+  IVVB11: { label: "ISHARES S&P 500", returns: { ytd: { price: 0.284, total: 0.284 }, "12m": { price: 0.351, total: 0.351 } } },
+};
+
+type IndexSeed = { label: string; kind: "index" | "rate"; returns: Record<ReturnPeriod, number>; asOf?: string };
+
+const INDEXES: Record<string, IndexSeed> = {
+  IBOV: { label: "Ibovespa", kind: "index", returns: { ytd: 0.184, "12m": 0.221 } },
+  IBXX: { label: "IBrX 100", kind: "index", returns: { ytd: 0.179, "12m": 0.215 } },
+  SMLL: { label: "Small Cap", kind: "index", returns: { ytd: 0.142, "12m": 0.168 } },
+  IDIV: { label: "Índice Dividendos", kind: "index", returns: { ytd: 0.156, "12m": 0.19 }, asOf: "2026-11-26" },
+  IFIX: { label: "IFIX", kind: "index", returns: { ytd: 0.081, "12m": 0.095 } },
+  CDI: { label: "CDI", kind: "rate", returns: { ytd: 0.1302, "12m": 0.1435 } },
+};
+
+const INDEX_NAMES: Record<string, string> = { IBOVESPA: "IBOV", "IBRX-100": "IBXX", "SMALL CAP": "SMLL" };
+
+const DEFAULT_BENCHMARK: Record<Criteria["universe"], string> = { stocks: "IBOV", funds: "IFIX" };
+
 type State = {
   universe: MarketRow[];
   follows: Map<string, string>;
@@ -232,10 +291,24 @@ type State = {
   failing: boolean;
   /** O servidor de antes da coluna Seus critérios: as linhas vêm sem `criteria`. */
   noCriteria: boolean;
+  /** Índices sem número num período (`IBOV:12m`): o padrão degrada a coluna; o escolhido recusa. */
+  indexesDown: Set<string>;
+  /** O histórico de pregões em leitura: quase todo papel sem retorno (`history_pending`). */
+  historyPending: boolean;
 };
 
 function fresh(): State {
-  return { universe: sampleUniverse(), follows: new Map(), screens: [], held: new Set(["FAKE11"]), ceilings: new Map(), failing: false, noCriteria: false };
+  return {
+    universe: sampleUniverse(),
+    follows: new Map(),
+    screens: [],
+    held: new Set(["FAKE11"]),
+    ceilings: new Map(),
+    failing: false,
+    noCriteria: false,
+    indexesDown: new Set(),
+    historyPending: false,
+  };
 }
 
 let state = fresh();
@@ -248,6 +321,12 @@ export function resetMarket() {
 }
 
 /** Tabela vazia: a primeira montagem ainda não terminou. */
+/** Os filtros guardados (o que foi gravado; ou, com a lista, os que já existem). */
+export function savedScreens(screens?: SavedScreen[]): SavedScreen[] {
+  if (screens) state.screens = [...screens];
+  return state.screens;
+}
+
 export function setMarketUniverse(rows: MarketRow[]) {
   state.universe = rows;
 }
@@ -258,6 +337,46 @@ export function marketWithoutCriteria(on: boolean) {
 
 export function failMarket(on: boolean) {
   state.failing = on;
+}
+
+/** Um índice (ou o CDI) sem número no período; sem período, nos dois. */
+export function setIndexDown(code: string, on: boolean, period?: ReturnPeriod) {
+  for (const one of period ? [period] : (["ytd", "12m"] as const)) {
+    if (on) state.indexesDown.add(`${code}:${one}`);
+    else state.indexesDown.delete(`${code}:${one}`);
+  }
+}
+
+/** O histórico de pregões em leitura (as primeiras horas depois da atualização). */
+export function setHistoryPending(on: boolean) {
+  state.historyPending = on;
+}
+
+/** As sugestões da busca de ticker para os papéis do universo falso e os dois ETFs (a demonstração e os testes da referência). */
+export function marketSuggestions(query: string): SymbolSuggestion[] {
+  const upper = query.trim().toUpperCase();
+  if (upper.length < 2) return [];
+  const rows = state.universe
+    .filter((r) => r.symbol.includes(upper) || r.name.includes(upper))
+    .map((r): SymbolSuggestion => ({
+      symbol: r.symbol,
+      display_name: r.name,
+      exchange: "SAO",
+      suggested_class: r.kind === "fund" ? "br_reits" : "br_stocks",
+      listed_on_b3: true,
+      treasury: false,
+    }));
+  const etfs = Object.entries(ETFS)
+    .filter(([symbol, etf]) => symbol.includes(upper) || etf.label.includes(upper))
+    .map(([symbol, etf]): SymbolSuggestion => ({
+      symbol,
+      display_name: etf.label,
+      exchange: "SAO",
+      suggested_class: symbol === "IVVB11" ? "intl_stocks" : "br_stocks",
+      listed_on_b3: true,
+      treasury: false,
+    }));
+  return [...rows, ...etfs];
 }
 
 export function followSymbols(symbols: string[]) {
@@ -428,7 +547,103 @@ function asset(r: MarketRow): MarketAsset {
   };
 }
 
-const problem = (status: number, code: string, detail: string) => HttpResponse.json({ code, title: detail, detail, status }, { status });
+const problem = (status: number, code: string, detail: string, extensions: Record<string, string> = {}) =>
+  HttpResponse.json({ code, title: detail, detail, status, ...extensions }, { status });
+
+/** Uma recusa do pedido (o 422 do servidor), com o código e os campos de extensão. */
+class Refusal extends Error {
+  constructor(
+    readonly code: string,
+    readonly detail: string,
+    readonly extensions: Record<string, string> = {},
+  ) {
+    super(detail);
+  }
+}
+
+function periodReturn(symbol: string, period: ReturnPeriod): PeriodReturn | undefined {
+  if (state.historyPending && symbol !== "FORT3") return { gap: "history_pending" };
+  return (RETURNS[symbol] ?? ETFS[symbol]?.returns)?.[period];
+}
+
+/** O retorno total de um papel ou ETF como referência; sem ele, a recusa com o motivo. */
+function assetBenchmark(code: string, period: ReturnPeriod): BenchmarkReturn {
+  const row = state.universe.find((r) => r.symbol === code);
+  const etf = ETFS[code];
+  if (!row && !etf) throw new Refusal("benchmark_unknown", `${code} nao esta entre os papeis da B3 do Prumo.`, { benchmark: code });
+  const own = periodReturn(code, period);
+  if (own?.total === undefined) {
+    const gap = own?.gap ?? own?.totalGap ?? "history_pending";
+    throw new Refusal("benchmark_without_return", `${code} sem retorno total no periodo ${period}.`, { benchmark: code, gap });
+  }
+  const window = WINDOWS[period];
+  return {
+    code,
+    label: row?.name ?? etf?.label ?? code,
+    kind: "asset",
+    total_return: own.total,
+    base_date: window.base_date,
+    end_date: window.end_date,
+    value_as_of: own.end ?? window.end_date,
+    gap: null,
+  };
+}
+
+/** Uma referência do pedido; o índice sem número recusa só quando foi escolhido. */
+function benchmarkOf(text: string, period: ReturnPeriod, explicit: boolean): BenchmarkReturn {
+  const upper = text.trim().toUpperCase();
+  const code = INDEX_NAMES[upper] ?? upper;
+  const index = INDEXES[code];
+  if (!index) return assetBenchmark(code, period);
+  const window = WINDOWS[period];
+  const down = state.indexesDown.has(`${code}:${period}`);
+  if (down && explicit) throw new Refusal("benchmark_unavailable", `${code} ainda sem dado no periodo ${period}.`, { benchmark: code, gap: "history_pending" });
+  return {
+    code,
+    label: index.label,
+    kind: index.kind,
+    total_return: down ? null : index.returns[period],
+    base_date: window.base_date,
+    end_date: window.end_date,
+    value_as_of: down ? null : (index.asOf ?? window.end_date),
+    gap: down ? "history_pending" : null,
+  };
+}
+
+/** As referências do pedido: `benchmark` ou `beat` (nunca os dois), até 6 sem repetir; sem nada, a padrão. */
+function benchmarksOf(criteria: Criteria, period: ReturnPeriod): BenchmarkReturn[] {
+  if (criteria.benchmark && criteria.beat) throw new Refusal("validation_failed", "benchmark e beat juntos.");
+  const explicit = criteria.beat ?? (criteria.benchmark ? [criteria.benchmark] : null);
+  if (explicit && (explicit.length === 0 || explicit.length > 6)) throw new Refusal("validation_failed", "beat de 1 a 6.");
+  const benchmarks = (explicit ?? [DEFAULT_BENCHMARK[criteria.universe]]).map((code) => benchmarkOf(code, period, explicit !== null));
+  if (new Set(benchmarks.map((b) => b.code)).size !== benchmarks.length) throw new Refusal("validation_failed", "beat repetido.");
+  return benchmarks;
+}
+
+/** A linha com o retorno do período: os três números ou os motivos, as datas efetivas e a marca de referência. */
+function withReturns(r: MarketRow, period: ReturnPeriod, benchmarks: readonly BenchmarkReturn[]): MarketRow {
+  const own = periodReturn(r.symbol, period) ?? { gap: "history_pending" };
+  const totals = benchmarks.map((b) => b.total_return);
+  const over = totals.includes(null) ? null : Math.max(...(totals as number[]));
+  const values: MarketRow["values"] = { ...r.values };
+  const gaps: MarketRow["gaps"] = { ...r.gaps };
+  if (own.price === undefined) gaps.price_return = own.gap ?? "history_pending";
+  else values.price_return = own.price;
+  if (own.total === undefined) gaps.total_return = own.totalGap ?? own.gap ?? "history_pending";
+  else values.total_return = own.total;
+  if (own.total === undefined) gaps.excess_return = gaps.total_return;
+  else if (over === null) gaps.excess_return = "benchmark_unavailable";
+  else values.excess_return = Math.round((own.total - over) * 1e8) / 1e8;
+  const window = WINDOWS[period];
+  const dated = own.price !== undefined;
+  return {
+    ...r,
+    values,
+    gaps,
+    return_dates: dated ? { base: own.base ?? window.base_session, end: own.end ?? window.end_date } : null,
+    is_benchmark: benchmarks.some((b) => b.kind === "asset" && b.code === r.symbol),
+  };
+}
 
 export const marketHandlers = [
   http.post("/api/v1/market/screen", async ({ request }) => {
@@ -436,9 +651,19 @@ export const marketHandlers = [
     const body = (await request.json()) as { criteria: Criteria; page?: number; page_size?: number };
     screenRequests.push(body.criteria);
     const universe = body.criteria.universe;
-    const passing = sorted(state.universe.filter((r) => accepts(body.criteria, r)), body.criteria);
+    const period: ReturnPeriod = body.criteria.period ?? "12m";
+    let benchmarks: BenchmarkReturn[];
+    try {
+      benchmarks = benchmarksOf(body.criteria, period);
+    } catch (refusal) {
+      if (!(refusal instanceof Refusal)) throw refusal;
+      return problem(422, refusal.code, refusal.detail, refusal.extensions);
+    }
+    const kindRows = state.universe.filter((r) => KINDS[universe].includes(r.kind)).map((r) => withReturns(r, period, benchmarks));
+    const passing = sorted(kindRows.filter((r) => accepts(body.criteria, r)), body.criteria);
     const page = body.page ?? 1;
     const size = body.page_size ?? 500;
+    const built = state.universe.length > 0;
     return HttpResponse.json({
       as_of: state.universe.length > 0 ? AS_OF : null,
       computed_at: state.universe.length > 0 ? "2026-11-27T23:00:00Z" : null,
@@ -449,8 +674,11 @@ export const marketHandlers = [
       facets: {
         sectors: facets(universe, "sector"),
         segments: facets(universe, "segment"),
-        universe: state.universe.filter((r) => KINDS[universe].includes(r.kind)).length,
+        universe: kindRows.length,
+        returns_pending: kindRows.filter((r) => r.gaps.price_return === "history_pending").length,
       },
+      period: built ? { code: period, ...WINDOWS[period] } : null,
+      benchmarks,
     });
   }),
   http.get("/api/v1/market/assets/:symbol", ({ params }) => {
