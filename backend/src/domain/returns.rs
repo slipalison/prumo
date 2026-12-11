@@ -118,7 +118,9 @@ pub enum Gap {
     /// até a data-base.
     NoTradeNearBaseDate,
     /// A série guardada ainda não chega à data-base (o preenchimento dos
-    /// pregões antigos, ou o índice, ainda não terminou).
+    /// pregões antigos, ou o índice, ainda não terminou). No retorno total,
+    /// também um pregão ainda não lido no meio da janela: o provento seria
+    /// reinvestido no fechamento errado.
     HistoryPending,
     /// Só no retorno total: os proventos da janela não são conhecidos (o
     /// emissor ainda não foi lido na B3, ou o começo da janela é anterior ao
@@ -211,6 +213,18 @@ impl Sessions {
             .get(&date)
             .copied()
             .unwrap_or(SessionStatus::Pending)
+    }
+
+    /// Se algum pregão do calendário em `(after, until]` ainda não foi lido.
+    pub fn any_pending(&self, after: Date, until: Date) -> bool {
+        let mut day = after;
+        while let Some(next) = day.next_day().filter(|d| *d <= until) {
+            day = next;
+            if trading_session(day) && self.status(day) == SessionStatus::Pending {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -471,6 +485,12 @@ pub fn asset_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions)
     let factor: Decimal = splits.iter().map(|(_, m)| *m).product();
     out.split_factor = Some(factor.round_dp(FACTOR_DP));
     out.price_return = Some((end * factor / base - Decimal::ONE).round_dp(RETURN_DP));
+    // O preço só precisa da base e do fim; o total reinveste em cada data ex
+    // e precisa da série inteira.
+    if sessions.any_pending(base_day, end_day) {
+        out.gaps.insert(Measure::TotalReturn, Gap::HistoryPending);
+        return out;
+    }
     match dividends_in(input, base_day, end_day) {
         Ok(paid) => {
             let closes: Vec<(Date, Decimal)> = input

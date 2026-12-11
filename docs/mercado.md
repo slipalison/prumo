@@ -316,7 +316,7 @@ externa na requisição: tudo vem do que a tarefa guardou.
 |---|---|
 | `listed_after_base_date` | o papel não tem pregão guardado até a data-base: estreou depois dela (ou trocou de ISIN) |
 | `no_trade_near_base_date` | o papel já negociava, mas sem fechamento do lote padrão nos 10 pregões até a data-base |
-| `history_pending` | a série guardada ainda não chega à data-base (o preenchimento dos pregões antigos, ou o índice, ainda não terminou) |
+| `history_pending` | a série guardada ainda não chega à data-base (o preenchimento dos pregões antigos, ou o índice, ainda não terminou); no retorno total, também um pregão ainda não lido no meio da janela (o provento seria reinvestido no fechamento errado; o retorno pelo preço sai, porque só precisa da base e do fim) |
 | `no_dividend_data` | só no retorno total: o emissor ainda não foi lido na B3, ou a janela começa antes do que a B3 cobre e o Yahoo não tem o papel |
 | `unadjusted_corporate_event` | evento em ações que o Prumo não ajusta (cisão, resgate, qualquer rótulo além de bonificação, desdobramento e grupamento) com data ex na janela: as duas medidas ficam sem número |
 
@@ -453,10 +453,12 @@ falta) em [fundamentos.md](fundamentos.md#limites-1).
 - **Primeira montagem**: depois do deploy, a série leva uma rodada (~30
   arquivos pequenos) e as páginas dos ~800 emissores, duas rodadas; até lá o
   DY vem como `no_dividend_data`, e os balanços das companhias novas para os
-  fundamentos chegam na rodada seguinte deles (`pending`). O retorno de 12
-  meses espera o preenchimento dos pregões antigos (umas 7 rodadas de hora em
-  hora): até lá, `history_pending`; o "no ano" sai antes (a data-base, 31/12,
-  é das primeiras a chegar, porque o preenchimento vai do mais velho).
+  fundamentos chegam na rodada seguinte deles (`pending`). O retorno no
+  período espera o preenchimento dos pregões antigos (umas 7 rodadas de hora
+  em hora): o retorno pelo preço sai assim que chegam os pregões perto da
+  data-base (o preenchimento vai do mais velho, então as datas-base vêm nas
+  primeiras rodadas); o retorno total, quando a janela inteira está lida. Até
+  lá, `history_pending`.
 - **Retorno no período**: os eventos em ações que não são bonificação,
   desdobramento ou grupamento (cisão, resgate) deixam o papel sem número
   (`unadjusted_corporate_event`); o JCP entra bruto; BDR fica fora do universo.

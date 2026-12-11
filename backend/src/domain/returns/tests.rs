@@ -208,6 +208,41 @@ fn a_session_not_read_yet_leaves_the_history_pending() {
 }
 
 #[test]
+fn a_session_missing_in_the_middle_holds_only_the_total_return() {
+    // O preenchimento ainda não leu junho: o preço sai (só precisa da base e
+    // do fim), o total espera (o provento seria reinvestido no fechamento
+    // errado).
+    let paper = trades(&[(date!(2025 - 12 - 10), dec!(20)), (END, dec!(22))]);
+    let states: Vec<(Date, SessionStatus)> = {
+        let mut states = Vec::new();
+        let mut day = date!(2025 - 09 - 01);
+        while day <= END {
+            if trading_session(day) && day.month() != time::Month::June {
+                states.push((day, SessionStatus::Read));
+            }
+            day = day.next_day().unwrap();
+        }
+        states
+    };
+    let out = asset_return(
+        &input(&paper, &[], &[]),
+        twelve_months(),
+        &Sessions::new(states),
+    );
+    assert_eq!(out.price_return, Some(dec!(0.1)));
+    assert_eq!(out.total_return, None);
+    assert_eq!(
+        out.gaps.get(&Measure::TotalReturn),
+        Some(&Gap::HistoryPending)
+    );
+    assert!(!out.gaps.contains_key(&Measure::PriceReturn));
+    // Um dia sem pregão na B3 (ausente) no meio não segura nada.
+    assert!(!all_read().any_pending(date!(2025 - 12 - 10), END));
+    assert!(Sessions::default().any_pending(date!(2026 - 12 - 04), END));
+    assert!(!Sessions::default().any_pending(END, END));
+}
+
+#[test]
 fn a_stale_end_close_is_used_with_its_date() {
     // Sem negócio desde 03/12/2026: o fim é o fechamento de 03/12.
     let paper = trades(&[
