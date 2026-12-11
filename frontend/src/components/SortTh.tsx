@@ -29,6 +29,18 @@ type SortThProps<T> = {
 
 const ALIGN = { start: undefined, end: "is-end", center: "is-center" } as const;
 
+type UnsortedHeadProps = { name: ReactNode; info?: ReactNode; sub?: ReactNode; align?: "start" | "end" | "center" };
+
+/**
+ * O cabeçalho de coluna sem ordem (desta `SortTh` e da `DataTable`): com ⓘ ou
+ * linha de baixo, o `ColumnHead`, com o mesmo desenho do que ordena; sem
+ * eles, só o nome.
+ */
+export function UnsortedHead({ name, info, sub, align }: Readonly<UnsortedHeadProps>) {
+  if (info === undefined && sub === undefined) return <>{name}</>;
+  return <ColumnHead name={name} info={info} sub={sub} align={align} />;
+}
+
 /**
  * O `<th>` que ordena das tabelas próprias (as que não são `DataTable`;
  * docs/design.md, "Ordenar tabelas e listas"): `scope="col"`, o `aria-sort`
@@ -40,10 +52,8 @@ export function SortTh<T>({ sort, by, label, name, markTerms = false, info, sub,
     <th scope="col" className={cx(ALIGN[align], className)} aria-sort={ariaSortFor(sort, by)}>
       {sort ? (
         <SortHeader sort={sort} by={by} label={label} name={name} markTerms={markTerms} info={info} sub={sub} align={align} />
-      ) : info !== undefined || sub !== undefined ? (
-        <ColumnHead name={name ?? label} info={info} sub={sub} align={align} />
       ) : (
-        (name ?? label)
+        <UnsortedHead name={name ?? label} info={info} sub={sub} align={align} />
       )}
     </th>
   );
