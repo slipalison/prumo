@@ -214,16 +214,16 @@ describe("Rastreador", () => {
     await user.type(screen.getByRole("textbox", { name: /Guardar os critérios de agora/ }), "ROE alto");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     const picker = await screen.findByRole("combobox", { name: "Filtros guardados" });
-    await waitFor(() => expect(within(picker).getByRole("option", { name: "ROE alto (ações)" })).toBeInTheDocument());
+    await waitFor(() => expect(within(picker).getByRole("option", { name: "ROE alto (ações, 12 meses)" })).toBeInTheDocument());
     // O mesmo nome de novo: o aviso, em português.
     await user.type(screen.getByRole("textbox", { name: /Guardar os critérios de agora/ }), "ROE alto");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Já existe um filtro guardado com esse nome. Escolha outro.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Limpar os critérios" }));
-    await user.selectOptions(picker, "ROE alto (ações)");
+    await user.selectOptions(picker, "ROE alto (ações, 12 meses)");
     expect(screen.getByRole("textbox", { name: "ROE mínimo (%)" })).toHaveValue("15");
     await user.click(screen.getByRole("button", { name: "Apagar “ROE alto”" }));
-    await waitFor(() => expect(within(picker).queryByRole("option", { name: "ROE alto (ações)" })).not.toBeInTheDocument());
+    await waitFor(() => expect(within(picker).queryByRole("option", { name: "ROE alto (ações, 12 meses)" })).not.toBeInTheDocument());
   });
 
   it("com o olho fechado, nenhum R$ à vista", async () => {

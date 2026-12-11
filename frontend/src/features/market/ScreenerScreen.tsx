@@ -1,15 +1,14 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { AssetIcon } from "../../components/AssetIcon";
-import { errorMessage } from "../../api/client";
+import { ApiError, errorMessage } from "../../api/client";
 import { useDeleteScreen, useSavedScreens, useSaveScreen, useScreen } from "../../api/market";
-import type { Criteria, Facet, Indicator, MarketRow, SavedScreen, Universe } from "../../api/marketTypes";
+import type { Criteria, Facet, Indicator, MarketRow, ReturnWindow, SavedScreen, ScreenPage, Universe } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { HowToRead } from "../../components/HowToRead";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
-import { TermById } from "../../components/TermText";
 import { formatDay } from "../../lib/format";
 import { navigate } from "../../lib/route";
 import { orderParams, type SortField as OrderField, type SortSpec, type SortState } from "../../lib/sort";
@@ -22,68 +21,21 @@ import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "./CriteriaPart
 import { CRITERIA_HOW, SCREEN_NOTICE, screenerYours } from "./criteriaStory";
 import { IndicatorValue } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
-import { assetPath, criterionUnit, INDICATOR, INDICATORS, KIND_LABEL, LIST_LABEL, marked, UNIVERSE_LABEL } from "./marketText";
+import { assetPath, INDICATOR, INDICATORS, isReturnIndicator, KIND_LABEL, LIST_LABEL, marked, RETURN_INDICATORS, SCREEN_INDICATORS, UNIVERSE_LABEL } from "./marketText";
+import { RangeField } from "./RangeField";
+import { ReturnGroup } from "./ReturnGroup";
+import { BENCHMARK_PROBLEMS, contraNames, dateNote, pendingCount, pendingNotice, savedOptionLabel, type ContraNames } from "./returnsText";
+import { lensCriteria, useLensSettle, useReturnLens } from "./useReturnLens";
+import { WideTable } from "./WideTable";
 import "./market.css";
 
-/** Ordem do filtro: a liquidez primeiro (o corte que a pessoa costuma pôr), depois as colunas. */
+/**
+ * Ordem do filtro: a liquidez primeiro (o corte que a pessoa costuma pôr),
+ * depois as colunas. As três do retorno ficam no grupo delas, junto da
+ * referência (`ReturnGroup`).
+ */
 function filterOrder(universe: Universe): Indicator[] {
   return ["liquidity", ...INDICATORS[universe].filter((i) => i !== "liquidity")];
-}
-
-type RangeFieldProps = {
-  indicator: Indicator;
-  /** O critério leva a marca do termo (só o primeiro de cada termo no painel). */
-  withTerm: boolean;
-  draft: { min: string; max: string };
-  includeMissing: boolean;
-  onDraft: (draft: { min: string; max: string }) => void;
-  onIncludeMissing: (on: boolean) => void;
-};
-
-/** Uma faixa: mínimo e máximo na unidade do indicador, e "incluir quem não tem o dado". */
-function RangeField({ indicator, withTerm, draft, includeMissing, onDraft, onIncludeMissing }: Readonly<RangeFieldProps>) {
-  const id = useId();
-  const meta = INDICATOR[indicator];
-  const unit = criterionUnit(indicator);
-  return (
-    <fieldset className="market-range">
-      <legend className="field__label">
-        <TermById id={withTerm ? meta.term : undefined}>{meta.long}</TermById>
-      </legend>
-      <div className="market-range__inputs">
-        <input
-          id={`${id}-min`}
-          className="text-input market-range__input"
-          inputMode="decimal"
-          aria-label={`${meta.label} mínimo (${unit})`}
-          placeholder="mín."
-          value={draft.min}
-          onChange={(event) => onDraft({ ...draft, min: event.target.value })}
-        />
-        <span className="market-range__to" aria-hidden="true">
-          a
-        </span>
-        <input
-          id={`${id}-max`}
-          className="text-input market-range__input"
-          inputMode="decimal"
-          aria-label={`${meta.label} máximo (${unit})`}
-          placeholder="máx."
-          value={draft.max}
-          onChange={(event) => onDraft({ ...draft, max: event.target.value })}
-        />
-        <span className="market-range__unit" aria-hidden="true">
-          {unit}
-        </span>
-      </div>
-      {indicator !== "price" && indicator !== "liquidity" && (
-        <label className="market-range__missing">
-          <input type="checkbox" checked={includeMissing} onChange={(event) => onIncludeMissing(event.target.checked)} />
-          <span>Incluir quem não tem o dado</span>
-        </label>
-      )}
-    </fieldset>
-  );
 }
 
 type ListFieldProps = {
@@ -170,7 +122,7 @@ function SavedBar({ universe, current, onApply }: Readonly<SavedBarProps>) {
           <option value="">{screens.length === 0 ? "Nenhum ainda" : "Aplicar um filtro guardado"}</option>
           {screens.map((screen) => (
             <option key={screen.id} value={screen.id}>
-              {screen.name} ({UNIVERSE_LABEL[screen.criteria.universe].plural})
+              {savedOptionLabel(screen.name, screen.criteria)}
             </option>
           ))}
         </select>
@@ -213,6 +165,12 @@ function SavedBar({ universe, current, onApply }: Readonly<SavedBarProps>) {
 /** Como se ordena a tabela, no ⓘ "Como ler a tabela". */
 const HOW_TO_SORT = "Ordene pelo cabeçalho ou em Ordenar por; o nome sublinhado explica o indicador. Sem número vai para o fim.";
 
+/** Como se lê o retorno no período, no mesmo ⓘ. */
+const HOW_RETURNS =
+  "Valorização e retorno total vão do fechamento da data-base ao do pregão da tabela, com desdobramento, grupamento e bonificação ajustados; o " +
+  "retorno total reinveste os proventos brutos (o JCP antes do imposto, como no DY) no fechamento da data ex. Papel com cisão ou resgate no " +
+  "período fica sem número. Contra: o retorno total menos o da referência, em p.p.";
+
 /** A chave da ordem de cada tabela do rastreador (as colunas mudam entre Ações e FIIs). */
 function screenSortId(universe: Universe): string {
   return universe === "funds" ? "mercado.rastreador.fiis" : "mercado.rastreador.acoes";
@@ -224,7 +182,7 @@ function screenSortId(universe: Universe): string {
  * número; o nome do campo é o por extenso ("Preço sobre lucro (P/L)"), que é o
  * que o "Ordenar por" e a seta de quem tem termo dizem.
  */
-function screenSortSpec(universe: Universe): SortSpec<MarketRow> {
+function screenSortSpec(universe: Universe, contra: ContraNames): SortSpec<MarketRow> {
   const text = (key: string, label: string, value: (row: MarketRow) => string | null): OrderField<MarketRow> => ({ key, label, kind: "text", value });
   return {
     id: screenSortId(universe),
@@ -232,8 +190,14 @@ function screenSortSpec(universe: Universe): SortSpec<MarketRow> {
     fields: [
       text("symbol", "Ativo", (row) => row.symbol),
       ...(universe === "funds" ? [text("sector", "Tipo", (row) => row.sector), text("segment", "Segmento", (row) => row.segment)] : []),
-      ...INDICATORS[universe].map(
-        (indicator): OrderField<MarketRow> => ({ key: indicator, label: INDICATOR[indicator].long, kind: "number", value: (row) => row.values[indicator] }),
+      ...SCREEN_INDICATORS[universe].map(
+        (indicator): OrderField<MarketRow> => ({
+          key: indicator,
+          // A Contra leva o nome da referência da tabela na tela ("Diferença para o Ibovespa (p.p.)").
+          label: indicator === "excess_return" ? contra.sort : INDICATOR[indicator].long,
+          kind: "number",
+          value: (row) => row.values[indicator],
+        }),
       ),
       { key: "criteria", label: "Seus critérios (aderência)", kind: "number", value: (row) => row.criteria?.adherence_percent },
     ],
@@ -244,7 +208,7 @@ const PLAIN_SORTS: readonly Sort[] = ["symbol", "sector", "segment", "criteria"]
 
 /** A chave do campo como o servidor a conhece; `null` para o que não é desta tabela. */
 function screenSort(universe: Universe, key: string | undefined): Sort | null {
-  return [...PLAIN_SORTS, ...INDICATORS[universe]].find((sort) => sort === key) ?? null;
+  return [...PLAIN_SORTS, ...SCREEN_INDICATORS[universe]].find((sort) => sort === key) ?? null;
 }
 
 /**
@@ -256,9 +220,13 @@ function withOrder(base: Criteria, sort: Sort | null, direction: "asc" | "desc" 
   return sort && direction ? { ...base, sort, direction } : base;
 }
 
+/** O que as colunas do retorno precisam da tabela na tela: o nome da Contra e a janela comum. */
+type ReturnsHead = { contra: ContraNames; window: ReturnWindow | null | undefined };
+
 type TableProps = {
   universe: Universe;
   rows: readonly MarketRow[];
+  returns: ReturnsHead;
   sort: SortControl<MarketRow>;
   /** Abre a folha "De onde vem" de um papel. */
   onOpen: (symbol: string) => void;
@@ -282,6 +250,8 @@ function criteriaColumn(onOpen: (symbol: string) => void): DataColumn<MarketRow>
     ),
     headerSub: "parte calculável",
     sortBy: "criteria",
+    // As contagens e a régua quebram na largura da coluna (a frase não estica a tabela).
+    width: "10rem",
     cell: (row) =>
       row.criteria ? (
         <CriteriaCell criteria={row.criteria} symbol={row.symbol} onOpen={() => onOpen(row.symbol)} />
@@ -292,12 +262,62 @@ function criteriaColumn(onOpen: (symbol: string) => void): DataColumn<MarketRow>
 }
 
 /**
+ * O retorno numa célula: o número com sinal e, na Valorização da linha que
+ * foge da janela comum, a data escrita embaixo ("desde 23/12/2025"), sem
+ * botão (centenas de linhas virariam uma fila de paradas de teclado). Para o
+ * leitor de tela, "+12,34%, desde 23/12/2025".
+ */
+function ReturnValue({ row, indicator, window }: Readonly<{ row: MarketRow; indicator: Indicator; window: ReturnWindow | null | undefined }>) {
+  const note = indicator === "price_return" && row.values.price_return !== undefined ? dateNote(row.return_dates, window) : null;
+  if (!note) return <IndicatorValue row={row} indicator={indicator} />;
+  const pieces = notePieces(note);
+  return (
+    <span className="market-return">
+      <IndicatorValue row={row} indicator={indicator} />
+      <span className="sr-only">, </span>
+      <span className="market-return__note">
+        {pieces.map((piece, index) => (
+          <Fragment key={piece}>
+            {index > 0 && " "}
+            <span className={pieces.length > 1 ? "market-return__piece" : undefined}>{piece}</span>
+          </Fragment>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * "de 23/12/2025 a 05/12/2026" em duas partes que não quebram por dentro
+ * ("de 23/12/2025", "a 05/12/2026"); a nota de uma data só quebra onde
+ * precisar ("desde" / "23/12/2025").
+ */
+function notePieces(note: string): string[] {
+  return note.split(/ (?=a \d)/);
+}
+
+/** O cabeçalho de um indicador: o `Term` do primeiro de cada termo; a Contra com o nome da referência. */
+function indicatorHead(indicator: Indicator, withTerm: boolean, contra: ContraNames): Pick<DataColumn<MarketRow>, "label" | "header" | "headerSub"> {
+  const meta = INDICATOR[indicator];
+  const label = indicator === "excess_return" ? contra.header : meta.label;
+  const header = withTerm ? (
+    <Term id={meta.term} align="end">
+      {label}
+    </Term>
+  ) : (
+    label
+  );
+  return { label, header, headerSub: indicator === "excess_return" ? contra.sub : undefined };
+}
+
+/**
  * As colunas da tabela do rastreador, todas ordenáveis. Só o primeiro
  * indicador de cada termo leva a marca (o `Term`, com a seta ao lado); os
- * outros são texto, e o nome e a seta são um botão só.
+ * outros são texto, e o nome e a seta são um botão só. O retorno no período
+ * vem logo depois do Preço.
  */
-function screenColumns(universe: Universe): DataColumn<MarketRow>[] {
-  const withTerm = marked(INDICATORS[universe]);
+function screenColumns(universe: Universe, returns: ReturnsHead): DataColumn<MarketRow>[] {
+  const withTerm = marked(SCREEN_INDICATORS[universe]);
   return [
     {
       key: "symbol",
@@ -316,53 +336,64 @@ function screenColumns(universe: Universe): DataColumn<MarketRow>[] {
             {row.kind === "unit" && ` · ${KIND_LABEL.unit}`}
             {row.in_portfolio && " · na carteira"}
             {row.followed && " · seguindo"}
+            {row.is_benchmark && " · referência"}
           </span>
         </span>
       ),
     },
-    // Nas ações, o setor vai sob o nome (a tabela de 13 indicadores cabe sem rolar de lado).
+    // Nas ações, o setor vai sob o nome (a tabela cabe inteira a partir de 1920; abaixo, rola de lado com o Ativo preso).
     ...(universe === "funds"
       ? [
-          { key: "sector", label: "Tipo", sortBy: "sector", cell: (row: MarketRow) => row.sector ?? "—" },
-          { key: "segment", label: "Segmento", sortBy: "segment", cell: (row: MarketRow) => row.segment ?? "—", wideOnly: true },
+          // Tipo e segmento quebram em duas linhas na largura deles: a tabela dos FIIs cabe em 1440 sem rolar de lado.
+          { key: "sector", label: "Tipo", sortBy: "sector", width: "6rem", cell: (row: MarketRow) => <span className="market-wrap">{row.sector ?? "—"}</span> },
+          {
+            key: "segment",
+            label: "Segmento",
+            sortBy: "segment",
+            width: "8rem",
+            cell: (row: MarketRow) => <span className="market-wrap">{row.segment ?? "—"}</span>,
+            wideOnly: true,
+          },
         ]
       : []),
-    ...INDICATORS[universe].map(
+    ...SCREEN_INDICATORS[universe].map(
       (indicator): DataColumn<MarketRow> => ({
         key: indicator,
-        label: INDICATOR[indicator].label,
         align: "end",
         sortBy: indicator,
-        header: withTerm.has(indicator) ? (
-          <Term id={INDICATOR[indicator].term} align="end">
-            {INDICATOR[indicator].label}
-          </Term>
-        ) : (
-          INDICATOR[indicator].label
-        ),
-        cell: (row) => <IndicatorValue row={row} indicator={indicator} />,
+        ...indicatorHead(indicator, withTerm.has(indicator), returns.contra),
+        cell: isReturnIndicator(indicator)
+          ? (row) => <ReturnValue row={row} indicator={indicator} window={returns.window} />
+          : (row) => <IndicatorValue row={row} indicator={indicator} />,
       }),
     ),
   ];
 }
 
 /** A tabela inteira, com toda coluna ordenável (no servidor); sem número vai para o fim. */
-function ScreenTable({ universe, rows, sort, onOpen, refreshing }: Readonly<TableProps>) {
+function ScreenTable({ universe, rows, returns, sort, onOpen, refreshing }: Readonly<TableProps>) {
   // Servidor de antes da coluna: as linhas vêm sem `criteria`, e a coluna não aparece.
   const withCriteria = rows.some((row) => row.criteria !== undefined);
-  const columns = screenColumns(universe);
+  const columns = screenColumns(universe, returns);
   return (
-    <DataTable
+    <WideTable>
+      <DataTable
       caption={`Rastreador de ${UNIVERSE_LABEL[universe].plural}`}
       columns={withCriteria ? [...columns, criteriaColumn(onOpen)] : columns}
       rows={rows}
       rowKey={(row) => row.symbol}
       sorting={sort}
       busy={refreshing}
-      className="market-table"
+      className={universe === "funds" ? "market-table market-table--funds" : "market-table market-table--stocks"}
       empty="Nenhum papel passa nos critérios de agora. Afrouxe uma faixa ou marque “incluir quem não tem o dado”."
-    />
+      />
+    </WideTable>
   );
+}
+
+/** A recusa de uma referência já vira a frase do grupo (e a escolha volta): não repete como erro da tabela. */
+function isReferenceProblem(error: unknown): boolean {
+  return error instanceof ApiError && (BENCHMARK_PROBLEMS as readonly string[]).includes(error.code);
 }
 
 /**
@@ -376,8 +407,14 @@ export function ScreenerScreen() {
   const [choice, setChoice] = useState<Choice>(EMPTY);
   // Só o que se digita espera (350 ms); clique, escolha e marca vão na hora e levam junto o que esperava.
   const [typing, setTyping] = useState(false);
+  // Período e referências: fora dos critérios, vão no pedido na hora e ficam lembrados quando a tabela chega.
+  const lens = useReturnLens(universe);
+  const [lastData, setLastData] = useState<ScreenPage | undefined>(undefined);
+  // Os nomes da coluna Contra são os da tabela na tela (a de antes, enquanto a nova não chega).
+  const shownBenchmarks = lens.shown?.universe === universe ? lastData?.benchmarks : undefined;
+  const contra = contraNames(universe, shownBenchmarks);
   // A ordem é lembrada por tabela e vai ao servidor na hora, sem a espera da digitação.
-  const spec = screenSortSpec(universe);
+  const spec = screenSortSpec(universe, contra);
   const requested = useSort(spec, { count: 0, server: true });
   // O filtro guardado da outra tabela traz a ordem dele: vai no pedido da tabela nova e só fica
   // lembrada quando a lista dela chega (§ 6.5), pelo `set` logo depois da troca.
@@ -389,18 +426,19 @@ export function ScreenerScreen() {
   const filters = useMemo(() => criteriaOf(universe, choice), [universe, choice]);
   const applied = useTypingValue(filters, typing, 350);
   // O que vai ao servidor (critérios com a espera da digitação) e o que se guarda (o que está nos campos agora).
-  const criteria = useMemo(() => withOrder(applied, orderBy, orderDirection), [applied, orderBy, orderDirection]);
+  const lensPart = useMemo(() => lensCriteria(lens.lens), [lens.lens]);
+  const criteria = useMemo(() => ({ ...withOrder(applied, orderBy, orderDirection), ...lensPart }), [applied, orderBy, orderDirection, lensPart]);
   const screen = useScreen(criteria);
   useServerSort(requested, screen);
+  useLensSettle(lens, screen);
   useEffect(() => {
     if (!carry) return;
     requested.set(carry.order);
     setCarried(null);
   }, [carry, requested]);
-  // A ordem que falha não tira a lista da tela: no quadro da falha, antes de a ordem voltar, fica a última que chegou.
-  const [lastData, setLastData] = useState(screen.data);
+  // A ordem ou a referência que falha não tira a lista da tela: no quadro da falha, antes de o controle voltar, fica a última que chegou.
   if (screen.data && screen.data !== lastData) setLastData(screen.data);
-  const data = screen.data ?? (requested.pending ? lastData : undefined);
+  const data = screen.data ?? (requested.pending || lens.pending ? lastData : undefined);
   // Há o que ordenar quando o universo inteiro (sem os critérios) tem duas linhas ou mais.
   const sort = withCount(requested, data?.facets.universe ?? 0);
   const lists = LIST_LABEL[universe];
@@ -417,6 +455,9 @@ export function ScreenerScreen() {
   const [opened, setOpened] = useState<CriteriaTarget | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const yours = data ? screenerYours(data.rows) : null;
+  const withReturnRange = RETURN_INDICATORS.some((indicator) => applied.ranges?.[indicator] !== undefined);
+  const pending = data ? pendingNotice(universe, pendingCount(data.rows, data.facets.returns_pending), data.facets.universe, withReturnRange) : null;
+  const returnsView = data ? { universe, window: data.period, benchmarks: data.benchmarks, rows: data.rows } : undefined;
 
   return (
     <Page className="market">
@@ -426,8 +467,9 @@ export function ScreenerScreen() {
         info={
           <>
             Todas as ações e FIIs negociados na B3 nos últimos pregões, com os indicadores que o Prumo calcula dos balanços da CVM, dos proventos que a B3
-            lista e do fechamento de cada pregão. Os filtros são critérios seus: o Prumo não escolhe por você nem monta lista pronta, e a ordem é a que
-            você escolher. Indicador que não existe para o papel aparece como “—”, com o motivo, e só entra no filtro se você marcar.
+            lista e do fechamento de cada pregão. O retorno no ano ou em 12 meses vem dos mesmos fechamentos e dos proventos que a B3 lista, comparado
+            com o índice, o CDI, o papel ou o ETF que você escolher. Os filtros são critérios seus: o Prumo não escolhe por você nem monta lista pronta, e
+            a ordem é a que você escolher. Indicador que não existe para o papel aparece como “—”, com o motivo, e só entra no filtro se você marcar.
           </>
         }
         infoLabel="Sobre o rastreador"
@@ -450,6 +492,16 @@ export function ScreenerScreen() {
         }
       >
         <div className="market-criteria">
+          <ReturnGroup
+            universe={universe}
+            control={lens}
+            window={lens.shown?.universe === universe ? lastData?.period : undefined}
+            choice={choice}
+            onDraft={(indicator, draft) => update({ drafts: { ...choice.drafts, [indicator]: draft } }, true)}
+            onIncludeMissing={(indicator, on) =>
+              update({ includeMissing: on ? [...choice.includeMissing, indicator] : choice.includeMissing.filter((i) => i !== indicator) })
+            }
+          />
           <div className="market-criteria__ranges">
             {filterOrder(universe).map((indicator) => (
               <RangeField
@@ -483,9 +535,11 @@ export function ScreenerScreen() {
           <ScaleFilter choice={choice} onChange={(patch) => update(patch, true)} />
           <SavedBar
             universe={universe}
-            current={withOrder(filters, orderBy, orderDirection)}
+            current={{ ...withOrder(filters, orderBy, orderDirection), ...lensPart }}
             onApply={(saved) => {
               const next = choiceOf(saved.criteria);
+              // O período e as referências do filtro passam a ser os lembrados quando a tabela deles chega.
+              lens.applySaved(saved);
               // O filtro guardado traz a ordem dele, que passa a ser a lembrada da tabela quando a lista chega.
               const savedOrder = { by: next.sort, dir: next.direction };
               if (saved.criteria.universe === universe) sort.set(savedOrder);
@@ -498,19 +552,24 @@ export function ScreenerScreen() {
       </Panel>
       <Panel
         title={title}
-        subtitle={screenerSubtitle(data?.as_of ?? null)}
+        subtitle={screenerSubtitle(data?.as_of ?? null, returnsView)}
         info={
           data?.computed_at
-            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). ${HOW_TO_SORT} ${CRITERIA_HOW.tableInfo}`
-            : `${HOW_TO_SORT} ${CRITERIA_HOW.tableInfo}`
+            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). ${HOW_TO_SORT} ${HOW_RETURNS} ${CRITERIA_HOW.tableInfo}`
+            : `${HOW_TO_SORT} ${HOW_RETURNS} ${CRITERIA_HOW.tableInfo}`
         }
         infoLabel="Como ler a tabela"
       >
         <p className="criteria-note" role="note">
           {SCREEN_NOTICE}
         </p>
+        {pending && (
+          <p className="criteria-note" role="note">
+            {pending}
+          </p>
+        )}
         {screen.isPending && <Skeleton height={240} />}
-        {screen.isError && !requested.pending && (
+        {screen.isError && !requested.pending && !isReferenceProblem(screen.error) && (
           <p className="form-error" role="alert">
             {errorMessage(screen.error)}
           </p>
@@ -522,6 +581,7 @@ export function ScreenerScreen() {
           <ScreenTable
             universe={universe}
             rows={data.rows}
+            returns={{ contra, window: data.period }}
             sort={sort}
             refreshing={filters !== applied || screen.isPlaceholderData}
             onOpen={(symbol) => setOpened({ symbol, market: "b3" })}

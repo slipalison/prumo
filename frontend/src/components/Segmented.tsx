@@ -23,6 +23,8 @@ type SegmentedProps<T extends string> = {
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  /** O texto que completa o grupo (a janela de datas do período), por `aria-describedby`. */
+  describedBy?: string;
 };
 
 /**
@@ -41,11 +43,11 @@ type SegmentedProps<T extends string> = {
  * escolha faz o corpo do painel reentrar com a transição de troca de visão
  * (`components/viewSwap.ts`).
  */
-export function Segmented<T extends string>({ label, options, value, onChange, className }: Readonly<SegmentedProps<T>>) {
+export function Segmented<T extends string>({ label, options, value, onChange, className, describedBy }: Readonly<SegmentedProps<T>>) {
   const knob = useSlidingMark(value);
   useViewSwapSignal(value);
   return (
-    <fieldset className={cx("segmented", className)} aria-label={label}>
+    <fieldset className={cx("segmented", className)} aria-label={label} aria-describedby={describedBy}>
       {options.map((option) => (
         <button
           key={option.id}
