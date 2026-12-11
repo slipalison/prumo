@@ -102,7 +102,7 @@ describe("Declaração ficha a ficha", () => {
 
   it("os DARFs do ano, com a marca de pago e o ponto a confirmar", async () => {
     await openSheets();
-    const table = screen.getByRole("table", { name: "DARFs do ano" });
+    const table = screen.getByRole("table", { name: /^DARFs do ano/ });
     expect(within(table).getByRole("row", { name: /abril de 2026/ })).toHaveTextContent(/Sim, marcado em/);
     expect(within(table).getByRole("row", { name: /maio de 2026/ })).toHaveTextContent("Não marcado");
     expect(within(table).getByRole("row", { name: /setembro de 2026/ })).toHaveTextContent("4600");
@@ -195,6 +195,6 @@ describe("Declaração ficha a ficha", () => {
     expect(await screen.findByText(/Não consegui montar as fichas/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("heading", { name: /^Declaração de 2026: 2 bens e 4 linhas de rendimento$/ })).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Resumo" }));
-    expect(await screen.findByRole("table", { name: "Bens e Direitos" })).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: /^Bens e Direitos/ })).toBeInTheDocument();
   });
 });

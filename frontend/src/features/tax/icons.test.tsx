@@ -15,7 +15,7 @@ describe("Impostos", () => {
     window.localStorage.setItem(`${VIEW_CHOICE_PREFIX}${DECLARATION_VIEW_KEY}`, "summary");
     renderApp("impostos/declaracao");
     await screen.findByRole("heading", { level: 1, name: "O que vai na declaração?" });
-    const goods = await screen.findByRole("table", { name: "Bens e Direitos" });
+    const goods = await screen.findByRole("table", { name: /^Bens e Direitos/ });
     const rows = Array.from(goods.querySelectorAll<HTMLElement>("tbody tr"));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.querySelector(".asset-icon")).not.toBeNull();
