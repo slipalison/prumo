@@ -3,7 +3,7 @@ import { ASSET_CLASSES } from "./types";
 import { assetCriteriaOf as sheetOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, payerOf, studyOf as studyRows } from "../test/basketFake";
 import { wireAssetCriteria, wireBasketFromCounts, wireCandidatesPage, wireCriteria, wireStudyOf } from "../test/basketWire";
 import { assetCriteriaOf, basketMembersOf, candidatesPageOf, originOf, rowCriteriaOf, scaleOf, studyOf } from "./basketAdapter";
-import { OPEN_FILTER, paysIncome, type RulerFilter } from "./basketTypes";
+import { OPEN_FILTER, paysIncome, type RulerFilter, type RulerSort } from "./basketTypes";
 
 /*
  * A tela lê a forma de `basketAdapter`; o servidor manda a do contrato da
@@ -123,8 +123,8 @@ describe("basketAdapter: a régua do servidor na forma da tela", () => {
 });
 
 describe("a régua filtrada e paginada do banco falso (o contrato de 2026-12-09)", () => {
-  const ruler = (filter: Partial<RulerFilter>, income = false, page = 1, pageSize = 50) =>
-    candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, "g-1", income, { filter: { ...OPEN_FILTER, ...filter }, page, pageSize });
+  const ruler = (filter: Partial<RulerFilter>, income = false, page = 1, pageSize = 50, sort: RulerSort | null = null) =>
+    candidatesPage("br_stocks", CANDIDATE_SEEDS.br_stocks, DEFAULT_SETTINGS, "g-1", income, { filter: { ...OPEN_FILTER, ...filter }, page, pageSize, sort });
 
   it("payer segue a regra do servidor: paga, novo, parou, nunca pagou, sem dado", () => {
     const of = (symbol: string) => {
@@ -178,10 +178,31 @@ describe("a régua filtrada e paginada do banco falso (o contrato de 2026-12-09)
     expect(ruler({ status: "excluded" }).rows.some((r) => r.selected)).toBe(false);
     expect(ruler({ reason: "negative_calculable_score" }).rows.map((r) => r.symbol)).toEqual(["BETA3"]);
     expect(ruler({ q: "alfa" }).rows.map((r) => r.symbol)).toEqual(["ALFA4", "ALFA3"]);
-    expect(ruler({ q: "ALFA", order: "symbol" }).rows.map((r) => r.symbol)).toEqual(["ALFA3", "ALFA4"]);
+    expect(ruler({ q: "ALFA" }, false, 1, 50, { sort: "symbol", direction: "asc" }).rows.map((r) => r.symbol)).toEqual(["ALFA3", "ALFA4"]);
     // A ordem da regra: os membros pela posição, depois os outros pelo ticker.
     const rule = ruler({}).rows;
     expect(rule.slice(0, 5).every((r) => r.selected)).toBe(true);
+  });
+
+  it("a ordem pedida vem antes da página: a página 2 continua a ordem de todas as linhas, e o nulo fica no fim nos dois sentidos", () => {
+    const desc = { sort: "adherence", direction: "desc" as const };
+    const first = ruler({}, false, 1, 5, desc).rows;
+    const second = ruler({}, false, 2, 5, desc).rows;
+    const last = first.at(-1)?.adherence_percent ?? null;
+    const next = second[0]?.adherence_percent ?? null;
+    if (last !== null && next !== null) expect(next).toBeLessThanOrEqual(last);
+    for (const direction of ["asc", "desc"] as const) {
+      const all = ruler({}, false, 1, 50, { sort: "adherence", direction }).rows.map((r) => r.adherence_percent);
+      const firstNull = all.indexOf(null);
+      if (firstNull >= 0) expect(all.slice(firstNull).every((v) => v === null)).toBe(true);
+    }
+    // Texto em ordem natural, como o servidor (BOVA9 antes de BOVA10).
+    const symbols = ruler({}, false, 1, 50, { sort: "symbol", direction: "asc" }).rows.map((r) => r.symbol);
+    expect(symbols).toEqual([...symbols].sort(new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true }).compare));
+    // A ordem da regra ao contrário é a da regra invertida.
+    expect(ruler({}, false, 1, 50, { sort: "rule", direction: "desc" }).rows.map((r) => r.symbol)).toEqual(
+      ruler({}).rows.map((r) => r.symbol).reverse(),
+    );
   });
 
   it("a página corta depois do filtro; matched conta antes da página", () => {

@@ -1,22 +1,18 @@
 import { useId, type ReactNode } from "react";
-import type { CandidatesPage } from "../../api/basketTypes";
+import type { Candidate, CandidatesPage } from "../../api/basketTypes";
 import { IconCheck, IconSearch } from "../../components/icons";
-import { Segmented } from "../../components/Segmented";
+import { SortBar } from "../../components/SortBar";
+import type { SortControl } from "../../lib/useSort";
 import { exclusionLabel } from "./basketStory";
 import { ALWAYS_SHOWN, chipCounts, INCOME_LIST_LINE, rulerStatus } from "./rulerStory";
 import type { RulerFilterState } from "./useRulerFilter";
 
 /*
  * A barra de filtros da régua (design-engineer § 4; designer § 2.4): a busca,
- * os chips com contagem (ligados com ✓, a forma além da cor), a ordem à
- * direita; embaixo, a frase de quantos ficaram fora com "Ver todos os N" e os
+ * os chips com contagem (ligados com ✓, a forma além da cor), o "Ordenar por"
+ * à direita (a ordem da tabela, no servidor); embaixo, a frase de quantos ficaram fora com "Ver todos os N" e os
  * motivos de fora num segundo grupo, mais quieto. Nada some sem contagem.
  */
-
-const ORDER_OPTIONS = [
-  { id: "rule" as const, label: "Pela regra da cesta" },
-  { id: "symbol" as const, label: "Pelo ticker" },
-];
 
 type ChipProps = { on: boolean; count: number | null; onClick: () => void; children: ReactNode };
 
@@ -39,10 +35,12 @@ type Props = {
   page: CandidatesPage | undefined;
   state: RulerFilterState;
   income: boolean;
+  /** A ordem da tabela: o "Ordenar por" fica no fim da linha dos filtros. */
+  sort: SortControl<Candidate>;
 };
 
-/** A busca, os chips e a ordem, numa linha que quebra. */
-export function RulerFilterBar({ page, state, income }: Readonly<Props>) {
+/** A busca, os chips e o "Ordenar por", numa linha que quebra. */
+export function RulerFilterBar({ page, state, income, sort }: Readonly<Props>) {
   const searchId = useId();
   const { filter } = state;
   const counts = page?.facets ? chipCounts(page.facets) : null;
@@ -76,7 +74,7 @@ export function RulerFilterBar({ page, state, income }: Readonly<Props>) {
           Fora da carteira
         </FilterChip>
       </fieldset>
-      <Segmented className="ruler-order" label="Ordem da régua" options={ORDER_OPTIONS} value={filter.order} onChange={state.setOrder} />
+      <SortBar sort={sort} />
       {income && filter.payer === "paying" && <p className="ruler-income">{INCOME_LIST_LINE}</p>}
     </div>
   );
@@ -87,7 +85,7 @@ export function RulerFilterBar({ page, state, income }: Readonly<Props>) {
  * desfaz. Descreve o filtro que a página respondeu (`page.filter`): com as
  * linhas de antes na tela, nunca conta o que a pessoa ainda está digitando.
  */
-export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income">>) {
+export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income" | "sort">>) {
   if (!page) return <p className="ruler-status-line" aria-live="polite" />;
   const filter = page.filter ?? state.filter;
   const status = rulerStatus(page, filter, state.isDefault, filter.reason ? exclusionLabel(filter.reason) : null);
@@ -124,7 +122,7 @@ export function RulerStatusLine({ page, state }: Readonly<Omit<Props, "income">>
  * ativo conta no primeiro motivo que o tirou, por isso o número pode diferir
  * do chip de proventos); tocar filtra (e mostra com ou sem Não).
  */
-export function RulerReasons({ page, state }: Readonly<Omit<Props, "income">>) {
+export function RulerReasons({ page, state }: Readonly<Omit<Props, "income" | "sort">>) {
   const labelId = useId();
   const reasons = page?.facets?.reasons ?? [];
   if (reasons.length === 0) return null;

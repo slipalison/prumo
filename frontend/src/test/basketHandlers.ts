@@ -1,8 +1,8 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import { OPEN_FILTER, type BasketSettings, type RulerFilter } from "../api/basketTypes";
+import { OPEN_FILTER, type BasketSettings, type RulerFilter, type RulerSort } from "../api/basketTypes";
 import type { WireAssetCriteria } from "../api/basketWire";
 import { ASSET_CLASSES, type AssetClass } from "../api/types";
-import { assetCriteriaOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, seedOf, type CandidateSeed, type RulerQuery } from "./basketFake";
+import { assetCriteriaOf, CANDIDATE_SEEDS, candidatesPage, DEFAULT_SETTINGS, RULER_SORT_KEYS, seedOf, type CandidateSeed, type RulerQuery } from "./basketFake";
 import { wireAssetCriteria, wireCandidatesPage } from "./basketWire";
 
 /*
@@ -100,16 +100,46 @@ function draftOf(url: URL): BasketSettings | null | string {
 }
 
 /** Os valores que cada filtro aceita (o servidor recusa o resto com 422). */
-const FILTER_VALUES: Record<"answers" | "payer" | "holding" | "status" | "order", readonly string[]> = {
+const FILTER_VALUES: Record<"answers" | "payer" | "holding" | "status", readonly string[]> = {
   answers: ["all", "without_no"],
   payer: ["all", "paying"],
   holding: ["all", "in", "out"],
   status: ["all", "members", "excluded"],
-  order: ["rule", "symbol"],
 };
 
-/** Os filtros e a página da consulta, ou o erro (como o servidor). Sem `page_size`, o padrão do servidor (1000). */
+/** Os parâmetros que a rota conhece; qualquer outro (o `order` de antes, por exemplo) é recusado, como no servidor. */
+const KNOWN_PARAMS = new Set([
+  "class",
+  "objective_id",
+  "page",
+  "page_size",
+  "basket_size",
+  "min_liquidity",
+  "max_per_segment",
+  "reason",
+  "q",
+  "sort",
+  "direction",
+  ...Object.keys(FILTER_VALUES),
+]);
+
+/** A ordem pedida (`sort` e `direction`), `null` sem ela, ou o erro com o texto do servidor. */
+function sortOf(url: URL): RulerSort | null | string {
+  const sort = url.searchParams.get("sort");
+  const direction = url.searchParams.get("direction");
+  if (sort === null) return direction === null ? null : "direction vai junto com sort.";
+  const first = RULER_SORT_KEYS[sort];
+  if (!first) return `Valor desconhecido em sort: ${sort}.`;
+  if (direction !== null && direction !== "asc" && direction !== "desc") return `Valor desconhecido em direction: ${direction}.`;
+  return { sort, direction: direction ?? first };
+}
+
+/** Os filtros, a ordem e a página da consulta, ou o erro (como o servidor). Sem `page_size`, o padrão do servidor (1000). */
 function rulerQueryOf(url: URL): RulerQuery | string {
+  const unknown = [...url.searchParams.keys()].find((key) => !KNOWN_PARAMS.has(key));
+  if (unknown) return `Parametro desconhecido: ${unknown}.`;
+  const sort = sortOf(url);
+  if (typeof sort === "string") return sort;
   const filter: RulerFilter = { ...OPEN_FILTER };
   for (const [key, allowed] of Object.entries(FILTER_VALUES) as Array<[keyof typeof FILTER_VALUES, readonly string[]]>) {
     const value = url.searchParams.get(key);
@@ -122,7 +152,7 @@ function rulerQueryOf(url: URL): RulerQuery | string {
   const page = Number(url.searchParams.get("page") ?? "1");
   const pageSize = Number(url.searchParams.get("page_size") ?? "1000");
   if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1) return "pagina invalida";
-  return { filter, page, pageSize };
+  return { filter, page, pageSize, sort };
 }
 
 const problem = (status: number, code: string, detail: string) => HttpResponse.json({ code, title: detail, detail, status }, { status });
@@ -143,11 +173,11 @@ export const basketHandlers: HttpHandler[] = [
     const objectiveId = url.searchParams.get("objective_id");
     const income = objectiveId !== null && state.incomeObjectives.has(objectiveId);
     const draft = draftOf(url);
-    if (typeof draft === "string") return problem(422, "validation", draft);
+    if (typeof draft === "string") return problem(422, "validation_failed", draft);
     const wrong = draft && settingsProblem(draft);
-    if (wrong) return problem(422, "validation", wrong);
+    if (wrong) return problem(422, "validation_failed", wrong);
     const query = rulerQueryOf(url);
-    if (typeof query === "string") return problem(422, "validation", query);
+    if (typeof query === "string") return problem(422, "validation_failed", query);
     state.queries.push(url.search);
     const page = candidatesPage(assetClass, state.seeds[assetClass], draft ?? state.settings, objectiveId, income, query);
     return HttpResponse.json(wireCandidatesPage(page, income, draft !== null));
@@ -156,7 +186,7 @@ export const basketHandlers: HttpHandler[] = [
   http.put("/api/v1/settings/strategy", async ({ request }) => {
     const body = (await request.json()) as BasketSettings;
     const wrong = settingsProblem(body);
-    if (wrong) return problem(422, "validation", wrong);
+    if (wrong) return problem(422, "validation_failed", wrong);
     state.saved.push(body);
     state.settings = { ...body };
     return HttpResponse.json(state.settings);

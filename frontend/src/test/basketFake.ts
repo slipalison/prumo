@@ -16,6 +16,7 @@ import {
   type CriteriaScale,
   type RowCriteria,
   type RulerFilter,
+  type RulerSort,
   type StudyMember,
 } from "../api/basketTypes";
 import type { EvidenceReason } from "../api/autoAnswersTypes";
@@ -391,10 +392,22 @@ export function selectBasket(seeds: readonly CandidateSeed[], settings: BasketSe
   return rows;
 }
 
-/** O que a consulta pede além da classe: os filtros e a página (sem ela, a régua inteira numa página). */
-export type RulerQuery = { filter: RulerFilter; page: number; pageSize: number };
+/** O que a consulta pede além da classe: os filtros, a ordem (`null`: a da regra) e a página (sem ela, a régua inteira numa página). */
+export type RulerQuery = { filter: RulerFilter; page: number; pageSize: number; sort?: RulerSort | null };
 
 const OPEN_QUERY: RulerQuery = { filter: OPEN_FILTER, page: 1, pageSize: 500 };
+
+/** As chaves de `sort` da régua e a primeira direção de cada uma (sem `direction`), como o servidor (§ 6.1). */
+export const RULER_SORT_KEYS: Readonly<Record<string, RulerSort["direction"]>> = {
+  rule: "asc",
+  symbol: "asc",
+  no: "desc",
+  adherence: "desc",
+  full_score: "desc",
+  yield: "desc",
+  yield_12m: "desc",
+  liquidity: "desc",
+};
 
 /** Tem régua: alguma parte calculável (o servidor manda `criteria` nulo para quem não tem). */
 const hasRuler = (row: Candidate) => row.excluded_reason !== "no_calculable_score";
@@ -434,15 +447,50 @@ function ruleGroup(row: Candidate): number {
   return row.skipped ? 2 : 3;
 }
 
+/** Texto como o servidor compara: sem acento nem caixa, com os números em ordem natural (BOVA9 antes de BOVA10). */
+const naturalText = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
+/** O número que cada chave compara, como o servidor: sem régua, `no`, aderência e nota possível são nulos. */
+function sortValue(row: Candidate, key: string, position: number): number | string | null {
+  switch (key) {
+    case "rule":
+      return position;
+    case "symbol":
+      return row.symbol;
+    case "no":
+      return hasRuler(row) ? row.no : null;
+    case "adherence":
+      return row.adherence_percent;
+    case "full_score":
+      if (!hasRuler(row)) return null;
+      return row.in_portfolio ? row.full_score : (row.full_score_range?.[1] ?? null);
+    case "yield":
+      return row.yield_percent;
+    case "yield_12m":
+      return row.yield_12m_percent;
+    default:
+      return row.liquidity;
+  }
+}
+
 /**
- * A ordem da regra em toda a régua, como o servidor (`rule_positions`): os
- * grupos na ordem acima, e dentro de cada um a ordem da caminhada (aderência,
- * cobertura, carteira antes, liquidez, ticker), que é a de `selectBasket`;
- * ou só pelo ticker.
+ * A ordem da régua, como o servidor: primeiro a da regra (`rule_positions`),
+ * os grupos na ordem acima e dentro de cada um a da caminhada (aderência,
+ * cobertura, carteira antes, liquidez, ticker), que é a de `selectBasket`.
+ * Com `sort`, a ordem pedida sobre ela (estável: o empate fica na ordem da
+ * regra), com o nulo no fim nos dois sentidos. Antes da página.
  */
-function ordered(rows: readonly Candidate[], filter: RulerFilter): Candidate[] {
-  if (filter.order === "symbol") return [...rows].sort((a, b) => a.symbol.localeCompare(b.symbol));
-  return [...rows].sort((a, b) => ruleGroup(a) - ruleGroup(b));
+function ordered(rows: readonly Candidate[], sort: RulerSort | null): Candidate[] {
+  const byRule = [...rows].sort((a, b) => ruleGroup(a) - ruleGroup(b));
+  if (!sort) return byRule;
+  const sign = sort.direction === "asc" ? 1 : -1;
+  const keyed = byRule.map((row, position) => ({ row, value: sortValue(row, sort.sort, position) }));
+  keyed.sort((a, b) => {
+    if (a.value === null || b.value === null) return a.value === b.value ? 0 : a.value === null ? 1 : -1;
+    const diff = typeof a.value === "string" && typeof b.value === "string" ? naturalText.compare(a.value, b.value) : Number(a.value) - Number(b.value);
+    return sign * diff;
+  });
+  return keyed.map((entry) => entry.row);
 }
 
 /** As contagens da classe inteira, sem filtro (`facets`): cada chip conta o que ele manteria, como o servidor. */
@@ -476,7 +524,7 @@ export function candidatesPage(
   const rows = selectBasket(seeds, settings, income);
   const matched = ordered(
     rows.filter((r) => keeps(r, query.filter)),
-    query.filter,
+    query.sort ?? null,
   );
   const start = (query.page - 1) * query.pageSize;
   return {
