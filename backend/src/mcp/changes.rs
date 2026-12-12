@@ -399,12 +399,13 @@ mod tests {
     #[test]
     fn a_change_of_a_newer_version_is_passed_over_with_its_code() {
         let mut newer = change(ChangeAction::Unknown);
-        newer.code = "create_portfolio".to_owned();
+        newer.code = "future_wallet_action".to_owned();
         newer.market = None;
         newer.symbol = None;
+        newer.portfolio = None;
         let skip = UndoSkip::Blocked(Blocked::NewerVersion);
         let passed = PassedOver::change(&newer, skip);
-        assert_eq!(passed.json["action"], "create_portfolio");
+        assert_eq!(passed.json["action"], "future_wallet_action");
         assert_eq!(passed.json["market"], Value::Null);
         assert_eq!(passed.json["symbol"], Value::Null);
         assert_eq!(passed.json["reason"], "newer_version");

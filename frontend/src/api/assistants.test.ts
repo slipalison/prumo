@@ -12,7 +12,7 @@ import type { AssistantChangeWire } from "./assistantsTypes";
 /** Uma linha gravada por uma versão mais nova, como o servidor a manda. */
 const newer = (overrides: Partial<AssistantChangeWire> = {}): AssistantChangeWire => ({
   ...assistantChange({ can_undo: false, blocked: "newer_version" }),
-  action: "create_portfolio",
+  action: "future_wallet_action",
   market: null,
   symbol: null,
   after: { quantity: "1", average_price: null, ceiling: null },
@@ -39,10 +39,10 @@ describe("a leitura de uma mudança", () => {
   });
 
   it("o mercado que esta versão não conhece vira nulo; o ativo fica", () => {
-    const read = readChange(newer({ action: "add_transaction", market: "manual", symbol: "CDB-FICTICIO" }));
+    const read = readChange(newer({ action: "future_book_action", market: "future_market", symbol: "CDB-FICTICIO" }));
     expect(read.action).toBe("unknown");
     expect(read.market).toBeNull();
     expect(read.symbol).toBe("CDB-FICTICIO");
-    expect(readChange(newer({ action: "add_transaction", market: "b3", symbol: "FORT3" })).market).toBe("b3");
+    expect(readChange(newer({ action: "future_book_action", market: "b3", symbol: "FORT3" })).market).toBe("b3");
   });
 });

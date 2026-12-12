@@ -278,12 +278,12 @@ describe("Assistentes de IA: a visão Mudanças", () => {
     seed();
     const newer = (overrides: Partial<AssistantChangeWire>): AssistantChangeWire => ({
       ...assistantChange({ can_undo: false, blocked: "newer_version" }),
-      action: "create_portfolio",
+      action: "future_wallet_action",
       ...overrides,
     });
     const changes: AssistantChangeWire[] = [
       newer({ id: changeId(40), at: hoursAgo(1), market: null, symbol: null, after: { quantity: "1", average_price: null, ceiling: null } }),
-      newer({ id: changeId(41), at: hoursAgo(2), action: "add_transaction", market: "b3", symbol: "FORT3" }),
+      newer({ id: changeId(41), at: hoursAgo(2), action: "future_book_action", market: "b3", symbol: "FORT3" }),
       assistantChange({ id: changeId(42), at: hoursAgo(3), symbol: "HOLD4" }),
     ];
     const count = { answers: 0, assets: 0, accesses: 0, changes: changes.length, batches: 0 };

@@ -157,7 +157,7 @@ describe("Página do ativo: a faixa do que o assistente mudou", () => {
     const [, follow] = fort3Changes();
     const newer: AssistantChangeWire = {
       ...assistantChange({ id: changeId(9), at: ago(0.5), can_undo: false, blocked: "newer_version" }),
-      action: "add_transaction",
+      action: "future_book_action",
       after: { quantity: "10", average_price: "40.00", ceiling: null },
     };
     server.use(http.get("/api/v1/assistants/changes", () => HttpResponse.json([newer, follow])));

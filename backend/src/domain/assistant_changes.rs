@@ -304,7 +304,10 @@ mod tests {
         }
         assert_eq!(ChangeAction::parse("delete_asset"), None);
         // O código de uma versão mais nova se lê, como desconhecido.
-        assert_eq!(ChangeAction::read("add_transaction"), ChangeAction::Unknown);
+        assert_eq!(
+            ChangeAction::read("future_book_action"),
+            ChangeAction::Unknown
+        );
         assert_eq!(ChangeAction::parse("unknown"), None);
         assert!(!ChangeAction::ALL.contains(&ChangeAction::Unknown));
     }

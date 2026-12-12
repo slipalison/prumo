@@ -2196,14 +2196,14 @@ async fn changes_of_a_newer_version_are_read_and_never_undone() {
     for (id, action, market, symbol, asset_id, seconds) in [
         (
             book,
-            "add_transaction",
+            "future_book_action",
             Some("b3"),
             Some("FORT3"),
             Some(asset),
             1,
         ),
-        (wallet, "create_portfolio", None, None, None, 2),
-        (fixed, "add_transaction", Some("manual"), None, None, 3),
+        (wallet, "future_wallet_action", None, None, None, 2),
+        (fixed, "future_book_action", Some("manual"), None, None, 3),
     ] {
         sqlx::query(
             "insert into assistant_changes (id, user_id, client_key, client_name, action,
@@ -2278,7 +2278,7 @@ async fn changes_of_a_newer_version_are_read_and_never_undone() {
     assert_eq!(activity.body["counts"]["all"]["changes"], 5);
     let changes = &activity.body["changes"];
     let created = find(changes, "id", &wallet.to_string());
-    assert_eq!(created["action"], "create_portfolio");
+    assert_eq!(created["action"], "future_wallet_action");
     assert_eq!(created["market"], Value::Null);
     assert_eq!(created["symbol"], Value::Null);
     assert_eq!(created["after"], Value::Null);
@@ -2335,9 +2335,9 @@ async fn changes_of_a_newer_version_are_read_and_never_undone() {
     assert_eq!(
         passed,
         [
-            ("add_transaction", "newer_version"),
-            ("create_portfolio", "newer_version"),
-            ("add_transaction", "newer_version"),
+            ("future_book_action", "newer_version"),
+            ("future_wallet_action", "newer_version"),
+            ("future_book_action", "newer_version"),
             ("add_asset", "changed_later"),
         ]
     );

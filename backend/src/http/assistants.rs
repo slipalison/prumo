@@ -866,14 +866,14 @@ mod tests {
     #[test]
     fn a_change_of_a_newer_version_reads_with_its_code_and_never_undoes() {
         let mut newer = change(ChangeAction::Unknown);
-        newer.code = "create_portfolio".to_owned();
+        newer.code = "future_wallet_action".to_owned();
         newer.market = None;
         newer.symbol = None;
         newer.after = Some(serde_json::json!({ "name": "Reserva" }));
         let dto = ChangeDto::new(&newer, Some(Blocked::NewerVersion));
         assert!(!dto.can_undo);
         let json = serde_json::to_value(&dto).unwrap();
-        assert_eq!(json["action"], "create_portfolio");
+        assert_eq!(json["action"], "future_wallet_action");
         assert_eq!(json["market"], Value::Null);
         assert_eq!(json["symbol"], Value::Null);
         assert_eq!(json["before"], Value::Null);
