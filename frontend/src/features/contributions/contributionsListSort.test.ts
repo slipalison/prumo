@@ -146,6 +146,15 @@ describe("Aportes › a ordem das listas é a do servidor", () => {
     expect(by(days, daysSort(null), "items", "desc").map((d) => d.items.length)).toEqual([3, 2, 1]);
   });
 
+  it("por Data, o dia; sem ordem escolhida, o mais novo primeiro nas duas listas", () => {
+    const dates = ["2026-03-02", "2026-11-10", "2025-12-20"];
+    const days = dates.map((date) => day({ date }));
+    expect(sortRows(days, daysSort(null), null).map((d) => d.date)).toEqual(["2026-11-10", "2026-03-02", "2025-12-20"]);
+    expect(by(days, daysSort(null), "date", "asc").map((d) => d.date)).toEqual(["2025-12-20", "2026-03-02", "2026-11-10"]);
+    const entries = dates.map((date) => item({ date }));
+    expect(sortRows(entries, entriesSort(null), null).map((e) => e.date)).toEqual(["2026-11-10", "2026-03-02", "2025-12-20"]);
+  });
+
   it("as frases das ordens fixas dizem a ordem que é, nunca 'De A a Z'", () => {
     const spec = entriesSort(null);
     const phrases = (key: string) => {
