@@ -1,7 +1,4 @@
 import type {
-  ContributionByAsset,
-  ContributionByClass,
-  ContributionByPortfolio,
   ContributionDayCounts,
   ContributionDayKind,
   ContributionHistoryMonth,
@@ -12,7 +9,6 @@ import type {
   ContributionRollingMonth,
   ContributionsOverview,
 } from "../../api/contributionsTypes";
-import { CLASS_META } from "../../lib/assetClasses";
 import { niceScale } from "../../lib/chartScale";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, joinNames, plural } from "../../lib/format";
@@ -326,14 +322,15 @@ export function rollingReading(rolling: readonly ContributionRollingMonth[], mon
   if (!yearBefore) return `${head}.`;
   if (money.hidden) {
     const change = yearBefore.bought > 0 ? ((last.bought - yearBefore.bought) / yearBefore.bought) * 100 : null;
-    return change === null ? `${head}.` : `O aportado nos 12 meses até ${isoMonthLabel(last.month)} ficou ${changeWords(change)} o dos 12 meses até ${isoMonthLabel(yearBefore.month)}.`;
+    return change === null ? `${head}.` : `O aportado nos 12 meses até ${isoMonthLabel(last.month)} ficou ${changeWords(change)} do aportado nos 12 meses até ${isoMonthLabel(yearBefore.month)}.`;
   }
   return `${head}; nos 12 meses até ${isoMonthLabel(yearBefore.month)}, ${money.brl(yearBefore.bought)}.`;
 }
 
+/** "18% acima", "5% abaixo" ou "no mesmo nível" (abaixo de meio ponto): a frase completa com "do aportado…". */
 function changeWords(percent: number): string {
-  if (Math.abs(percent) < 0.5) return "no mesmo nível de";
-  return `${formatPercent(Math.abs(percent), 0)} ${percent > 0 ? "acima de" : "abaixo de"}`;
+  if (Math.abs(percent) < 0.5) return "no mesmo nível";
+  return `${formatPercent(Math.abs(percent), 0)} ${percent > 0 ? "acima" : "abaixo"}`;
 }
 
 // ---------------------------------------------------------------- Para onde foi
@@ -350,14 +347,6 @@ export function destinationTitle(rows: readonly DestinationRow[], when: string):
   const three = sorted.slice(0, 3).reduce((sum, r) => sum + r.share, 0);
   return sorted.length > 3 && three > 50 ? `${head}; os três maiores, ${formatPercent(three, 0)}` : head;
 }
-
-export const classRows = (rows: readonly ContributionByClass[]): DestinationRow[] =>
-  rows.map((r) => ({ key: r.asset_class, name: CLASS_META[r.asset_class].label, bought: r.bought, share: r.share }));
-
-export const assetKey = (r: Pick<ContributionByAsset, "symbol" | "display_name">) => r.symbol ?? r.display_name;
-
-export const portfolioRows = (rows: readonly ContributionByPortfolio[], nameOf: (id: string) => string): DestinationRow[] =>
-  rows.map((r) => ({ key: r.portfolio_id, name: nameOf(r.portfolio_id), bought: r.bought, share: r.share }));
 
 // ---------------------------------------------------------------- Tamanho
 

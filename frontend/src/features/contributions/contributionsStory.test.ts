@@ -24,6 +24,11 @@ import {
   sizeBins,
   sizesReading,
   sizesTitle,
+  accumulatedTitle,
+  pointsTitle,
+  rollingInPeriod,
+  rollingReading,
+  rollingTitle,
   type NamedReference,
 } from "./contributionsStory";
 
@@ -137,7 +142,9 @@ describe("a resposta do topo", () => {
     const at = (key: ContributionsOverview["period"]["key"], from = "2025-12-01", to = "2026-11-25") => periodPhrase(overview({ period: { key, from, to, months: 12 } }));
     expect(at("month", "2026-11-01")).toBe("em nov/2026");
     expect(at("ytd", "2026-01-01")).toBe("em 2026");
+    expect(at("12m")).toBe("em 12 meses");
     expect(at("2y")).toBe("em 2 anos");
+    expect(at("5y")).toBe("em 5 anos");
     expect(at("all")).toBe("desde abr/2024");
     expect(at("custom", "2026-03-01", "2026-06-30")).toBe("de 01/03/2026 a 30/06/2026");
   });
@@ -249,6 +256,39 @@ describe("Mês a mês", () => {
 });
 
 describe("Para onde foi, Tamanho e Calendário", () => {
+  it("o acumulado: as compras e, com retirada, o líquido; com o olho fechado, sem valor", () => {
+    expect(say(accumulatedTitle(overview().totals, "em 12 meses", money))).toBe("Em 12 meses, as compras somaram R$ 22,2 mil; descontadas as retiradas, R$ 19,9 mil");
+    expect(say(accumulatedTitle({ bought: 9_000, net: 9_000, withdrawn: 0 }, "desde abr/2024", money))).toBe("Desde abr/2024, as compras somaram R$ 9 mil, sem retiradas");
+    expect(say(accumulatedTitle(overview().totals, "em 12 meses", hidden))).toBe("Compras e aporte líquido acumulados em 12 meses");
+  });
+
+  it("12 meses móveis: as janelas do período, o de ponta a ponta e o mesmo mês do ano anterior", () => {
+    const rolling = [
+      { month: "2025-11", bought: 18_800, net: 18_000 },
+      { month: "2025-12", bought: 19_000, net: 18_200 },
+      { month: "2026-11", bought: 22_190.4, net: 19_940.4 },
+    ];
+    // Só as janelas que terminam dentro do período (dez/2025 a nov/2026).
+    const inPeriod = rollingInPeriod(rolling, "2025-12-01", "2026-11-25");
+    expect(inPeriod.map((r) => r.month)).toEqual(["2025-12", "2026-11"]);
+    expect(say(rollingTitle(inPeriod, money))).toBe("O aportado em 12 meses foi de R$ 19 mil (dez/2025) para R$ 22,2 mil (nov/2026)");
+    // Uma janela só, ou o olho fechado: o título não compara.
+    expect(say(rollingTitle(inPeriod.slice(-1), money))).toBe("Aportado em 12 meses, mês a mês");
+    expect(say(rollingTitle(inPeriod, hidden))).toBe("Aportado em 12 meses, mês a mês");
+
+    expect(say(rollingReading(rolling, money))).toBe("Nos 12 meses até nov/2026 você aportou R$ 22.190,40; nos 12 meses até nov/2025, R$ 18.800,00.");
+    // Com o olho fechado, a diferença em percentual, numa frase que se lê ("acima do aportado", nunca "acima de o").
+    expect(say(rollingReading(rolling, hidden))).toBe("O aportado nos 12 meses até nov/2026 ficou 18% acima do aportado nos 12 meses até nov/2025.");
+    const lower = [{ month: "2025-11", bought: 24_000, net: 24_000 }, rolling[2] as (typeof rolling)[number]];
+    expect(say(rollingReading(lower, hidden))).toBe("O aportado nos 12 meses até nov/2026 ficou 8% abaixo do aportado nos 12 meses até nov/2025.");
+    const level = [{ month: "2025-11", bought: 22_200, net: 22_200 }, rolling[2] as (typeof rolling)[number]];
+    expect(say(rollingReading(level, hidden))).toBe("O aportado nos 12 meses até nov/2026 ficou no mesmo nível do aportado nos 12 meses até nov/2025.");
+    // Sem o mesmo mês do ano anterior, ou com ele zerado, só o de agora.
+    expect(say(rollingReading(rolling.slice(1), money))).toBe("Nos 12 meses até nov/2026 você aportou R$ 22.190,40.");
+    expect(say(rollingReading([{ month: "2025-11", bought: 0, net: 0 }, rolling[2] as (typeof rolling)[number]], hidden))).toBe("Nos 12 meses até nov/2026 você aportou R$ ••••.");
+    expect(rollingReading([], money)).toBeNull();
+  });
+
   it("o destino: o maior e, com mais de três, os três maiores", () => {
     const rows = [
       { key: "a", name: "Fundos Imobiliários", bought: 46, share: 46 },
@@ -278,6 +318,32 @@ describe("Para onde foi, Tamanho e Calendário", () => {
     );
     expect(say(sizesReading(points, 1_920, 1_200, hidden))).toBe("A média fica 60% acima da mediana: poucos aportes grandes puxam a média.");
     expect(sizesReading(points.slice(0, 1), 1_000, 1_000, money)).toBeNull();
+    expect(sizesReading(points, 1_920, 0, money)).toBeNull();
+  });
+
+  it("O seu número do Tamanho nos outros casos: perto, acima sem ninguém passar da linha, abaixo", () => {
+    const even = [1_000, 1_050, 1_100].map((value) => ({ value }));
+    expect(say(sizesReading(even, 1_050, 1_040, money))).toBe("Metade dos seus aportes foi de até R$ 1.040,00; a média, R$ 1.050,00, fica perto dela: os aportes têm tamanhos parecidos.");
+    expect(say(sizesReading(even, 1_050, 1_040, hidden))).toBe("A média fica perto da mediana: os aportes têm tamanhos parecidos.");
+    // A média acima, mas ninguém passa do dobro da mediana.
+    expect(say(sizesReading([1_000, 1_200, 1_900].map((value) => ({ value })), 1_366.67, 1_200, money))).toBe(
+      "Metade dos seus aportes foi de até R$ 1.200,00; a média, R$ 1.366,67, fica acima: os aportes maiores puxam a média.",
+    );
+    const small = [100, 1_000, 1_100, 1_200].map((value) => ({ value }));
+    expect(say(sizesReading(small, 850, 1_050, money))).toBe(
+      "Metade dos seus aportes foi de até R$ 1.050,00; a média, R$ 850,00, fica abaixo porque 1 aporte ficou abaixo de R$ 530,00.",
+    );
+    expect(say(sizesReading(small, 850, 1_050, hidden))).toBe("A média fica 19% abaixo da mediana: poucos aportes pequenos puxam a média.");
+    expect(say(sizesReading([700, 1_000, 1_100].map((value) => ({ value })), 933.33, 1_000, money))).toBe(
+      "Metade dos seus aportes foi de até R$ 1.000,00; a média, R$ 933,33, fica abaixo: os aportes menores puxam a média.",
+    );
+  });
+
+  it("Cada aporte: do menor ao maior no título; sem aporte ou de olho fechado, o nome do gráfico", () => {
+    const points = [300, 1_200, 5_000].map((value) => ({ value }));
+    expect(say(pointsTitle(points, "em 12 meses", money))).toBe(`Os aportes foram de ${say(money.axis(300))} a ${say(money.axis(5_000))} em 12 meses`);
+    expect(say(pointsTitle(points, "em 12 meses", hidden))).toBe("Cada aporte em 12 meses");
+    expect(say(pointsTitle([], "em 12 meses", money))).toBe("Cada aporte em 12 meses");
   });
 
   it("o calendário conta os meses desde a primeira compra", () => {
@@ -302,6 +368,12 @@ describe("os números e as pontes", () => {
     expect(previousReference(overview({ period: { key: "ytd", from: "2026-01-01", to: "2026-11-25", months: 11 }, previous: { from: "2025-01-01", to: "2025-11-25", covered: true } }))).toBe(
       "do mesmo trecho de 2025",
     );
+    const period = (key: ContributionsOverview["period"]["key"]) => overview({ period: { key, from: "2026-03-01", to: "2026-06-30", months: 4 }, previous: { from: "2025-11-01", to: "2026-02-28", covered: true } });
+    expect(previousReference(period("month"))).toBe("dos mesmos dias do mês anterior");
+    expect(previousReference(period("2y"))).toBe("dos 2 anos anteriores");
+    expect(previousReference(period("5y"))).toBe("dos 5 anos anteriores");
+    expect(previousReference(period("custom"))).toBe("de 01/11/2025 a 28/02/2026");
+    expect(previousReference(overview({ period: { key: "all", from: "2024-04-01", to: "2026-11-25", months: 32 }, previous: null }))).toBe("");
     expect(changePercent(1_200, 1_000)).toBeCloseTo(20);
     expect(changePercent(1_200, 0)).toBeNull();
     expect(changePercent(null, 1_000)).toBeNull();
