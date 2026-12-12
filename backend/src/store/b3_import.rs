@@ -17,6 +17,11 @@
 //! escreveu ou apagou (lançamento ou provento), e a tarefa em segundo plano
 //! refaz a série inteira dali em diante.
 //!
+//! Pelo assistente (MCP, `commit_b3_import`), a mesma gravação anota cada
+//! linha que escreve, apaga ou troca ([`Journal`]) e grava, na mesma
+//! transação, a ação no histórico (`assistant_changes::imports`), que o
+//! "Desfazer" usa para voltar exatamente ao antes.
+//!
 //! Nada daqui escreve conteúdo no log.
 
 use std::collections::{BTreeMap, HashSet};
@@ -26,6 +31,7 @@ use sqlx::{FromRow, PgConnection, Postgres, Transaction as DbTransaction};
 use time::Date;
 use uuid::Uuid;
 
+use super::assistant_changes::{imports as history, NewChange};
 use super::ledger::{self, NewTransaction, Source, TransactionFields};
 use super::{decode_error, insert_asset_row, Asset, NewAsset, Store, StoreError};
 use crate::domain::asset_class::{AssetClass, Market};
@@ -50,6 +56,40 @@ pub struct CreatedAsset {
 pub struct Applied {
     pub plans: Vec<(PortfolioId, Plan)>,
     pub created: Vec<CreatedAsset>,
+    /// A ação do histórico (só pelo assistente, e só se a gravação mudou
+    /// alguma coisa).
+    pub change_id: Option<Uuid>,
+}
+
+/// O que a gravação fez, linha a linha, para o histórico do assistente: os
+/// ids do que ela criou e trocou e as linhas inteiras do que ela apagou ou
+/// trocou, como estavam (`to_jsonb`, texto do banco: número não passa por
+/// ponto flutuante). Só se anota com histórico.
+#[derive(Debug, Default)]
+pub(crate) struct Journal {
+    /// Os lançamentos novos.
+    pub inserted: Vec<Uuid>,
+    /// Os lançamentos digitados que ganharam o `external_ref`.
+    pub adopted: Vec<Uuid>,
+    /// Os saldos iniciais e ajustes apagados (o saldo inicial novo os substitui).
+    pub deleted: Vec<Uuid>,
+    pub deleted_rows: Vec<String>,
+    /// Os proventos novos.
+    pub income_inserted: Vec<Uuid>,
+    /// Os proventos trocados (provisionado ou automático virou o do extrato).
+    pub income_replaced: Vec<Uuid>,
+    pub income_rows: Vec<String>,
+}
+
+impl Journal {
+    /// Nada escrito, apagado nem trocado.
+    pub fn is_empty(&self) -> bool {
+        self.inserted.is_empty()
+            && self.adopted.is_empty()
+            && self.deleted.is_empty()
+            && self.income_inserted.is_empty()
+            && self.income_replaced.is_empty()
+    }
 }
 
 /// Uma corretora ligada a uma carteira (`portfolio_b3_institutions`).
@@ -224,40 +264,22 @@ impl Store {
     /// Grava a importação nas carteiras `portfolios`. `check` recebe os livros
     /// já travados e devolve os planos a gravar, ou a recusa (`Ok(Err(..))`):
     /// prévia vencida, conflito, classe ou carteira por escolher. `remember`
-    /// são as corretoras que viram ligação. Recusa e erro não gravam nada.
+    /// são as corretoras que viram ligação. Com `history` (o assistente, pelo
+    /// MCP), a ação entra no histórico na mesma transação, com o que o
+    /// desfazer precisa. Recusa e erro não gravam nada.
     pub async fn commit_b3_import<R>(
         &self,
         user: Uuid,
         portfolios: &[PortfolioId],
         remember: &[InstitutionLink],
+        history: Option<&NewChange<'_>>,
         check: impl FnOnce(&BTreeMap<PortfolioId, Book>) -> Result<Vec<(PortfolioId, Plan)>, R>,
     ) -> Result<Result<Applied, R>, StoreError> {
         let mut tx = self.pool.begin().await?;
         let mut targets: Vec<PortfolioId> = portfolios.to_vec();
         targets.sort();
         targets.dedup();
-        for portfolio in &targets {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-                .bind(format!("b3_import:{}", portfolio.as_uuid()))
-                .execute(&mut *tx)
-                .await?;
-        }
-        // A rodada dos proventos automáticos espera: a importação pode trocar
-        // um automático pelo provento do extrato. A chave da pessoa (a de
-        // sempre) e a de cada carteira, em ordem.
-        let mut income_locks: Vec<String> = targets
-            .iter()
-            .map(|p| super::income_auto::income_auto_lock(p.as_uuid()))
-            .chain([super::income_auto::income_auto_lock(user)])
-            .collect();
-        income_locks.sort();
-        income_locks.dedup();
-        for lock in income_locks {
-            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-                .bind(lock)
-                .execute(&mut *tx)
-                .await?;
-        }
+        lock_portfolios(&mut tx, user, &targets).await?;
         let mut books = BTreeMap::new();
         for portfolio in &targets {
             books.insert(
@@ -269,22 +291,49 @@ impl Store {
             Ok(plans) => plans,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        let mut journal = history.map(|_| Journal::default());
         let mut created = Vec::new();
         for (portfolio, plan) in &plans {
             if !targets.contains(portfolio) {
                 return Err(StoreError::Invalid("carteira fora da importacao".into()));
             }
             for asset in &plan.assets {
-                if let Some(made) = apply_asset(&mut tx, user, *portfolio, asset).await? {
+                let made = apply_asset(&mut tx, user, *portfolio, asset, journal.as_mut()).await?;
+                if let Some(made) = made {
                     created.push(made);
                 }
             }
         }
+        let links_before = match history {
+            Some(_) => Some(history::links_before(&mut tx, user, remember).await?),
+            None => None,
+        };
         for link in remember {
             upsert_link(&mut tx, user, link).await?;
         }
+        let mut change_id = None;
+        if let (Some(change), Some(journal), Some(links_before)) = (history, &journal, links_before)
+        {
+            // Nada mudou (tudo já estava lá): nada a desfazer, nada no histórico.
+            if !journal.is_empty() || !created.is_empty() || !remember.is_empty() {
+                let written = history::Written {
+                    plans: &plans,
+                    created: &created,
+                    journal,
+                    targets: &targets,
+                    remember,
+                    links_before,
+                };
+                history::record_import(&mut tx, change, &written).await?;
+                change_id = Some(change.id);
+            }
+        }
         tx.commit().await?;
-        Ok(Ok(Applied { plans, created }))
+        Ok(Ok(Applied {
+            plans,
+            created,
+            change_id,
+        }))
     }
 
     /// As corretoras ligadas a uma carteira, pela chave.
@@ -337,6 +386,39 @@ impl Store {
     }
 }
 
+/// As travas da importação nas carteiras `targets` (já em ordem, sem
+/// repetição): um advisory lock por carteira (`b3_import:{carteira}`) — duas
+/// importações, ou a importação e o desfazer dela, entram uma de cada vez — e
+/// a rodada dos proventos automáticos espera (a importação pode trocar um
+/// automático pelo provento do extrato): a chave da pessoa (a de sempre) e a
+/// de cada carteira, em ordem.
+pub(super) async fn lock_portfolios(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    targets: &[PortfolioId],
+) -> Result<(), StoreError> {
+    for portfolio in targets {
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+            .bind(format!("b3_import:{}", portfolio.as_uuid()))
+            .execute(&mut **tx)
+            .await?;
+    }
+    let mut income_locks: Vec<String> = targets
+        .iter()
+        .map(|p| super::income_auto::income_auto_lock(p.as_uuid()))
+        .chain([super::income_auto::income_auto_lock(user)])
+        .collect();
+    income_locks.sort();
+    income_locks.dedup();
+    for lock in income_locks {
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+            .bind(lock)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn upsert_link(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
@@ -366,12 +448,14 @@ async fn upsert_link(
     }
 }
 
-/// Grava o plano de um ativo. Devolve o ativo criado, se criou.
+/// Grava o plano de um ativo. Devolve o ativo criado, se criou. Com
+/// `journal`, anota o que escreveu, apagou e trocou.
 async fn apply_asset(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
     portfolio: PortfolioId,
     plan: &AssetPlan,
+    mut journal: Option<&mut Journal>,
 ) -> Result<Option<CreatedAsset>, StoreError> {
     let writes = &plan.writes;
     let (asset, created): (Option<Asset>, bool) = match plan.action {
@@ -412,14 +496,24 @@ async fn apply_asset(
     };
     if let Some(asset) = &asset {
         if !writes.delete_entries.is_empty() {
-            sqlx::query("delete from transactions where portfolio_id = $1 and id = any($2)")
-                .bind(portfolio.as_uuid())
-                .bind(&writes.delete_entries)
-                .execute(&mut **tx)
-                .await?;
+            // A linha inteira volta para quem anota (o desfazer a recria igual).
+            let deleted: Vec<(Uuid, String)> = sqlx::query_as(
+                "delete from transactions t where t.portfolio_id = $1 and t.id = any($2)
+                 returning t.id, to_jsonb(t)::text",
+            )
+            .bind(portfolio.as_uuid())
+            .bind(&writes.delete_entries)
+            .fetch_all(&mut **tx)
+            .await?;
+            if let Some(journal) = journal.as_deref_mut() {
+                for (id, row) in deleted {
+                    journal.deleted.push(id);
+                    journal.deleted_rows.push(row);
+                }
+            }
         }
         for (id, external_ref) in &writes.adopt {
-            sqlx::query(
+            let done = sqlx::query(
                 "update transactions set external_ref = $3
                   where portfolio_id = $1 and id = $2 and external_ref is null",
             )
@@ -428,6 +522,11 @@ async fn apply_asset(
             .bind(external_ref)
             .execute(&mut **tx)
             .await?;
+            if let Some(journal) = journal.as_deref_mut() {
+                if done.rows_affected() == 1 {
+                    journal.adopted.push(*id);
+                }
+            }
         }
         for entry in &writes.entries {
             let new = NewTransaction {
@@ -442,7 +541,10 @@ async fn apply_asset(
                 external_ref: entry.external_ref.clone(),
                 contribution_id: None,
             };
-            ledger::insert_row(tx, user, portfolio, asset, &new).await?;
+            let written = ledger::insert_row(tx, user, portfolio, asset, &new).await?;
+            if let Some(journal) = journal.as_deref_mut() {
+                journal.inserted.push(written.id);
+            }
         }
         if !writes.entries.is_empty() || !writes.delete_entries.is_empty() {
             ledger::rebuild(tx, asset.id).await?;
@@ -464,7 +566,7 @@ async fn apply_asset(
             symbol: symbol.as_deref(),
             display_name: &display_name,
         };
-        write_income(tx, &target, income).await?;
+        write_income(tx, &target, income, journal.as_deref_mut()).await?;
     }
     Ok(asset.filter(|_| created).map(|a| CreatedAsset {
         id: a.id,
@@ -482,10 +584,14 @@ struct IncomeTarget<'a> {
     display_name: &'a str,
 }
 
+/// Grava um provento do plano (novo, ou por cima do provisionado ou do
+/// automático que ele troca). Com `journal`, anota o novo e, do trocado, a
+/// linha inteira como estava.
 async fn write_income(
     tx: &mut DbTransaction<'_, Postgres>,
     target: &IncomeTarget<'_>,
     income: &IncomeWrite,
+    journal: Option<&mut Journal>,
 ) -> Result<(), StoreError> {
     let IncomeTarget {
         user,
@@ -495,6 +601,26 @@ async fn write_income(
         display_name,
     } = *target;
     let name: String = display_name.chars().take(120).collect();
+    let new_id = Uuid::new_v4();
+    if let Some(journal) = journal {
+        match income.replace {
+            // A primeira troca guarda o antes; outra na mesma linha, não.
+            Some(id) if journal.income_replaced.contains(&id) => {}
+            Some(id) => {
+                let (row,): (String,) = sqlx::query_as(
+                    "select to_jsonb(e)::text from income_events e
+                      where e.portfolio_id = $1 and e.id = $2",
+                )
+                .bind(portfolio.as_uuid())
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await?;
+                journal.income_replaced.push(id);
+                journal.income_rows.push(row);
+            }
+            None => journal.income_inserted.push(new_id),
+        }
+    }
     let result = match income.replace {
         Some(id) => {
             sqlx::query(
@@ -527,7 +653,7 @@ async fn write_income(
                      amount_per_unit, quantity, gross, withholding, net, source, external_ref, provisional)
                  values ($1, $2, $15, $3, $4, $5, $6, null, $7, $8, $9, $10, $11, $12, 'b3_import', $13, $14)",
             )
-            .bind(Uuid::new_v4())
+            .bind(new_id)
             .bind(user)
             .bind(asset_id)
             .bind(symbol)

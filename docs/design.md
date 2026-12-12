@@ -3678,7 +3678,13 @@ cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
   01/12/2026.", a edição com o antes → depois), o aporte ("Aporte registrado
   na carteira Aposentadoria: R$ 500,00 · 1 compra · R$ 100,00 do caixa.") e a
   transferência ("Transferido da carteira Aposentadoria para a carteira
-  Reserva: 2 ações."). Renda fixa sem código: o nome do lançamento no lugar
+  Reserva: 2 ações."). A importação da B3 tem "Importação da B3" no lugar do
+  ativo, o link na Carteira e o que ela gravou em contagens, só o que
+  aconteceu ("Extrato da B3 importado na carteira Aposentadoria: 2 lançamentos
+  novos · 1 saldo inicial ou ajuste trocado · 1 provento atualizado · 1 ativo
+  criado (BOVA11) · 1 corretora ligada."; em mais de uma carteira, "em 2
+  carteiras"); são contagens de registros, e ficam à vista com o olho
+  fechado. Renda fixa sem código: o nome do lançamento no lugar
   do ativo; aporte com vários ativos: "Aporte". Desfeita: "desfeita por você em …" no
   lugar do botão, a linha um tom abaixo. Bloqueada: o motivo em
   `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A entrada na

@@ -186,6 +186,11 @@ describe("a atividade", () => {
     expect(entry("delete_transaction", "refused_not_found")).toBe("Pediu para apagar um lançamento");
     expect(entry("register_contribution", "ok")).toBe("Registrou um aporte");
     expect(entry("transfer_position", "ok", "FORT3", "b3")).toBe("Transferiu FORT3 entre carteiras");
+    expect(entry("preview_b3_import", "ok", null, "b3")).toBe("Fez a prévia da importação da B3");
+    expect(entry("commit_b3_import", "ok", null, "b3", 12)).toBe("Importou da B3: 12 lançamentos e proventos");
+    expect(entry("commit_b3_import", "ok", null, "b3", 1)).toBe("Importou da B3: 1 lançamento ou provento");
+    expect(entry("commit_b3_import", "ok", null, "b3", 0)).toBe("Importou da B3");
+    expect(entry("commit_b3_import", "refused_invalid", null, "b3")).toBe("Pediu para importar da B3");
     expect(entry("undo_last_batch", "ok", "FORT3", "b3", 3)).toBe("Desfez 3 respostas de FORT3");
     expect(entry("undo_last_batch", "ok", "NOVA3", "b3", null)).toBe("Desfez a mudança mais nova de NOVA3");
     expect(entry("undo_last_batch", "ok")).toBe("Desfez a mudança mais nova");

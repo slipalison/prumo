@@ -54,6 +54,9 @@ fn skip_sentence(action: ChangeAction, skip: UndoSkip) -> &'static str {
             action if action.writes_book() => {
                 "um lançamento depois deste depende dele (a posição ficaria negativa)"
             }
+            ChangeAction::B3Import => {
+                "um lançamento depois da importação depende dela (a posição ficaria negativa)"
+            }
             _ => "o ativo já tem lançamento, aporte ou provento depois da adição",
         },
         UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
@@ -124,11 +127,13 @@ pub async fn undo(
             (ChangeAction::Unfollow, Some(Market::B3)) => {
                 let _ = quotes.quote_now(Market::B3, change.symbol_text()).await;
             }
-            // Deixou de seguir, ou o ativo saiu (a adição, ou o que a
-            // transferência criou no destino): o streamer deixa de acompanhar
-            // o símbolo, se ninguém mais o tem.
+            // Deixou de seguir, ou o ativo saiu (a adição, o que a
+            // transferência criou no destino ou a importação da B3 criou): o
+            // streamer deixa de acompanhar o símbolo, se ninguém mais o tem.
             (ChangeAction::Follow | ChangeAction::AddAsset, Some(Market::B3))
-            | (ChangeAction::TransferPosition, _) => quotes.live().resync(),
+            | (ChangeAction::TransferPosition | ChangeAction::B3Import, _) => {
+                quotes.live().resync()
+            }
             _ => {}
         }
     }
@@ -178,6 +183,16 @@ fn undone_sentence(change: &AssistantChange) -> String {
         ChangeAction::TransferPosition => {
             format!("Desfeito: a transferência de {symbol} saiu das duas carteiras.")
         }
+        ChangeAction::B3Import => {
+            let place = match portfolio {
+                "" => String::new(),
+                name => format!(" na carteira {name}"),
+            };
+            format!(
+                "Desfeito: a importação da B3{place} saiu, com os ativos, lançamentos e \
+                 proventos que ela gravou; o que ela trocou voltou ao que era."
+            )
+        }
     }
 }
 
@@ -196,6 +211,7 @@ fn action_words(action: ChangeAction) -> &'static str {
         ChangeAction::DeleteTransaction => "apagar lançamento",
         ChangeAction::RegisterContribution => "registrar aporte",
         ChangeAction::TransferPosition => "transferir",
+        ChangeAction::B3Import => "importar da B3",
     }
 }
 
@@ -410,6 +426,7 @@ mod tests {
         let has_records = UndoSkip::Blocked(Blocked::HasRecords);
         assert!(skip_sentence(ChangeAction::CreatePortfolio, has_records).contains("carteira"));
         assert!(skip_sentence(ChangeAction::AddTransaction, has_records).contains("depende"));
+        assert!(skip_sentence(ChangeAction::B3Import, has_records).contains("importação"));
     }
 
     #[test]

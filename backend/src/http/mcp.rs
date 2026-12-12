@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
@@ -17,9 +17,32 @@ use super::AppState;
 use crate::error::ApiError;
 use crate::mcp::{McpCaller, McpServices, PrumoMcp};
 
-/// O teto do corpo de um pedido ao `/mcp` (50 respostas com nota cabem com
-/// folga).
-const BODY_LIMIT: usize = 64 * 1024;
+/// O teto do corpo de um pedido ao `/mcp`: as planilhas da importação da B3
+/// em base64 (até 10 MiB juntas, `http::b3_import::MAX_BODY`, viram até
+/// 13,4 MiB de texto), com as decisões (até 256 KiB) e folga para o JSON.
+/// O teto das planilhas em si quem confere é a ferramenta.
+pub const BODY_LIMIT: usize = 16 * 1024 * 1024;
+
+// As planilhas no teto da importação, em base64, com as decisões no teto,
+// cabem no pedido.
+const _: () = assert!(
+    crate::http::b3_import::MAX_BODY.div_ceil(3) * 4 + crate::http::b3_import::MAX_DECISIONS_BYTES
+        < BODY_LIMIT
+);
+
+/// 413: o pedido passa do teto. Em pt-BR, no lugar do texto do SDK.
+fn too_large() -> ApiError {
+    ApiError {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        code: "payload_too_large",
+        title: "Pedido grande demais",
+        detail: format!(
+            "O pedido ao MCP passa de {} MiB. Mande menos planilhas por vez (ate 10 MiB              juntas, antes do base64).",
+            BODY_LIMIT / (1024 * 1024)
+        ),
+        extensions: Vec::new(),
+    }
+}
 
 fn mcp_disabled() -> ApiError {
     ApiError {
@@ -68,7 +91,9 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state.clone(), guard))
 }
 
-/// Confere o token do MCP e diz quem chama.
+/// Confere o token do MCP e diz quem chama. O corpo acima do teto é
+/// recusado com o motivo em pt-BR: pelo `Content-Length`, antes de ler; sem
+/// ele, o SDK para a leitura no teto e o 413 dele vira o nosso.
 async fn guard(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
     let Some(auth) = state.mcp.auth.clone() else {
         return mcp_disabled().into_response();
@@ -81,16 +106,36 @@ async fn guard(State(state): State<AppState>, mut request: Request, next: Next) 
         Ok(user) => user,
         Err(error) => return error.into_response(),
     };
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > BODY_LIMIT as u64) {
+        return too_large().into_response();
+    }
     request.extensions_mut().insert(McpCaller {
         user,
         client_key: identity.client,
     });
-    next.run(request).await
+    let response = next.run(request).await;
+    if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        return too_large().into_response();
+    }
+    response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn too_large_is_a_problem_json_413_in_portuguese() {
+        let error = too_large();
+        assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(error.code, "payload_too_large");
+        assert!(error.detail.contains("16 MiB"), "{}", error.detail);
+    }
 
     #[test]
     fn disabled_is_a_clear_404() {

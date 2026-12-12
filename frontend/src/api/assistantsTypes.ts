@@ -80,7 +80,7 @@ export type AccessEntry = {
   count: number | null;
 };
 
-/** O que o assistente mudou fora do questionário: um ativo, uma carteira, as metas ou o livro. */
+/** O que o assistente mudou fora do questionário: um ativo, uma carteira, as metas, o livro ou a importação da B3. */
 export type ChangeAction =
   | "follow"
   | "unfollow"
@@ -93,7 +93,8 @@ export type ChangeAction =
   | "update_transaction"
   | "delete_transaction"
   | "register_contribution"
-  | "transfer_position";
+  | "transfer_position"
+  | "b3_import";
 
 /** O mercado do ativo da mudança (o do livro vai além da B3 e dos EUA). */
 export type ChangeMarket = AnswerMarket | "crypto" | "treasury" | "us_treasury" | "manual";
@@ -148,8 +149,36 @@ export type ChangeTransfer = {
   created_asset: boolean;
 };
 
+/**
+ * O que a importação da B3 gravou, em contagens: as carteiras com ativo criado
+ * ou atualizado, os lançamentos novos, os que já existiam e foram reconhecidos
+ * no extrato, os saldos iniciais e ajustes trocados pelo histórico, os
+ * proventos novos e os atualizados (o "a receber" que virou recebido), as
+ * corretoras ligadas e os códigos dos ativos criados (até 20, em ordem).
+ */
+export type ChangeImport = {
+  portfolios: number;
+  assets_created: number;
+  assets_updated: number;
+  transactions: number;
+  adopted: number;
+  replaced_entries: number;
+  income: number;
+  income_replaced: number;
+  linked_institutions: number;
+  created_symbols: string[];
+};
+
 /** O antes ou o depois de uma mudança: a forma vem da ação. */
-export type ChangeValue = ChangeCeiling | ChangeAdded | ChangePortfolioFields | ChangeTargets | ChangeTransaction | ChangeContribution | ChangeTransfer;
+export type ChangeValue =
+  | ChangeCeiling
+  | ChangeAdded
+  | ChangePortfolioFields
+  | ChangeTargets
+  | ChangeTransaction
+  | ChangeContribution
+  | ChangeTransfer
+  | ChangeImport;
 
 /** Por que o Desfazer não vale agora (quando a mudança ainda não foi desfeita). */
 export type ChangeBlock = "has_records" | "changed_later" | "limit";
@@ -169,7 +198,7 @@ export type AssistantChange = {
   portfolio: { id: string; name: string } | null;
   /** O teto, os campos da carteira, as metas ou o lançamento de antes. */
   before: ChangeValue | null;
-  /** O teto novo, a entrada na carteira, a carteira, as metas, o lançamento, o aporte ou a transferência. */
+  /** O teto novo, a entrada na carteira, a carteira, as metas, o lançamento, o aporte, a transferência ou o que a importação gravou. */
   after: ChangeValue | null;
   undone: { at: string; origin: "app" | "mcp" } | null;
   can_undo: boolean;

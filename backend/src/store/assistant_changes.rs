@@ -13,6 +13,7 @@
 //! ([`Store::assistant_changes_blocked`]).
 
 mod book;
+pub(crate) mod imports;
 mod wallets;
 
 use std::collections::{HashMap, HashSet};
@@ -386,9 +387,9 @@ impl Lists {
 
 /// Das ações `ids`, as que têm uma ação do assistente mais nova, ainda não
 /// desfeita, no mesmo alvo: o mesmo papel, em seguir e deixar de seguir; o
-/// mesmo ativo, em adicionar e teto; um lançamento em comum, no livro; a
-/// mesma carteira, na edição dela e nas metas (na criação, qualquer ação
-/// nela).
+/// mesmo ativo, em adicionar e teto; um lançamento em comum, no livro e na
+/// importação da B3; a mesma carteira, na edição dela e nas metas (na
+/// criação, qualquer ação nela).
 async fn newer_on_target(
     conn: &mut PgConnection,
     user: Uuid,
@@ -410,7 +411,7 @@ async fn newer_on_target(
                                  and n.asset_id = c.asset_id)
                              or (c.action in ('add_transaction', 'update_transaction',
                                               'delete_transaction', 'register_contribution',
-                                              'transfer_position')
+                                              'transfer_position', 'b3_import')
                                  and (n.undo_state -> 'transaction_ids') ?| array(
                                      select jsonb_array_elements_text(
                                          c.undo_state -> 'transaction_ids')))
@@ -522,6 +523,7 @@ async fn blocked_on(
         .map(|c| c.id)
         .collect();
     let books = book::books_today(conn, user, &book_ids).await?;
+    let imports = imports::imports_today(conn, user, &of(ChangeAction::B3Import)).await?;
     Ok(changes
         .iter()
         .map(|change| {
@@ -541,6 +543,7 @@ async fn blocked_on(
                 | ChangeAction::DeleteTransaction
                 | ChangeAction::RegisterContribution
                 | ChangeAction::TransferPosition => Today::Book(books.get(&change.id).copied()),
+                ChangeAction::B3Import => Today::Book(imports.get(&change.id).copied()),
             };
             let after = change.ceiling.map(|c| c.after);
             let newer = newer.contains(&change.id);
@@ -570,6 +573,7 @@ async fn lock_target(
         ChangeAction::SetClassTargets => {
             return wallets::lock_portfolio(tx, user, change).await;
         }
+        ChangeAction::B3Import => return imports::lock_import(tx, user, change.id).await,
         action if action.writes_book() => return book::lock_book(tx, user, change.id).await,
         _ => {}
     }
@@ -641,6 +645,7 @@ async fn revert(
             | ChangeAction::TransferPosition,
             _,
         ) => book::revert_book(tx, user, change, now).await,
+        (ChangeAction::B3Import, _) => imports::revert_import(tx, user, change, now).await,
     }
 }
 

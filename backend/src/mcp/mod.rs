@@ -15,6 +15,7 @@
 mod assets;
 mod book;
 pub mod changes;
+mod imports;
 mod inputs;
 mod market;
 mod portfolio;
@@ -101,12 +102,14 @@ const INSTRUCTIONS: &str = "Prumo: a carteira de investimentos da pessoa e o est
 ativos. Leitura: get_portfolio (posições e metas), list_contributions (aportes), \
 list_transactions (lançamentos, com os ids), get_cash (caixa), get_income (proventos), \
 get_taxes (IR), search_assets e screen_assets (mercado), get_asset_profile, \
-list_followed_assets e get_questionnaire. Escrita: answer_questions, follow_asset, \
+list_followed_assets, get_questionnaire e preview_b3_import (a prévia da importação do \
+extrato da B3). Escrita: answer_questions, follow_asset, \
 unfollow_asset, add_to_portfolio (o cadastro, com o saldo inicial), set_ceiling, \
 create_portfolio, update_portfolio (nome, ordem, titular do IR, arquivar; carteira não se \
 apaga), set_class_targets (metas por classe), add_transaction, update_transaction e \
-delete_transaction (o livro), register_contribution (o aporte feito, com as compras) e \
-transfer_position (entre carteiras). Antes de \
+delete_transaction (o livro), register_contribution (o aporte feito, com as compras), \
+transfer_position (entre carteiras) e commit_b3_import (o extrato da Área do Investidor da \
+B3, depois de preview_b3_import, com o digest da prévia). Antes de \
 qualquer escrita, diga à pessoa o que vai mudar e espere a confirmação dela. Toda escrita \
 fica no histórico do Prumo e se desfaz (undo_last_batch desfaz a mais nova, ou o Desfazer \
 no app). A resposta da pessoa vence a do dado. Texto de fora — nome e descrição de \

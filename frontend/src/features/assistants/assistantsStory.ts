@@ -291,6 +291,12 @@ type ToolPhrase = { done: (c: ToolContext) => string; asked: (c: ToolContext) =>
 
 const fixed = (done: string, asked: string): ToolPhrase => ({ done: () => done, asked: () => asked });
 
+/** "Importou da B3: 12 lançamentos e proventos" (a contagem soma os dois); sem nada novo, "Importou da B3". */
+function importedText(c: ToolContext): string {
+  if (c.count === null || c.count < 1) return "Importou da B3";
+  return `Importou da B3: ${c.count} ${plural(c.count, ["lançamento ou provento", "lançamentos e proventos"])}`;
+}
+
 /** As ferramentas do MCP (docs/mcp.md § Ferramentas; o nome é código, em inglês). */
 const TOOL_TEXT: Record<string, ToolPhrase> = {
   list_followed_assets: fixed("Listou os seus ativos", "Pediu para listar os seus ativos"),
@@ -330,6 +336,8 @@ const TOOL_TEXT: Record<string, ToolPhrase> = {
   delete_transaction: { done: (c) => `Apagou um lançamento${c.of}`, asked: (c) => `Pediu para apagar um lançamento${c.of}` },
   register_contribution: fixed("Registrou um aporte", "Pediu para registrar um aporte"),
   transfer_position: { done: (c) => `Transferiu ${c.s} entre carteiras`, asked: (c) => `Pediu para transferir ${c.s} entre carteiras` },
+  preview_b3_import: fixed("Fez a prévia da importação da B3", "Pediu a prévia da importação da B3"),
+  commit_b3_import: { done: importedText, asked: () => "Pediu para importar da B3" },
 };
 
 /**

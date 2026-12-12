@@ -338,11 +338,53 @@ describe("as mudanças de carteira, de metas e do livro", () => {
     expect(isInForce({ ...transfer, portfolio: null })).toBe(false);
   });
 
+  it("a importação da B3: o que ela gravou em contagens, o porquê de não desfazer e o retorno", () => {
+    const after = {
+      portfolios: 1,
+      assets_created: 1,
+      assets_updated: 1,
+      transactions: 2,
+      adopted: 1,
+      replaced_entries: 1,
+      income: 0,
+      income_replaced: 1,
+      linked_institutions: 1,
+      created_symbols: ["BOVA11"],
+    };
+    const imported = portfolio("b3_import", { market: "b3", after });
+    expect(changeSubject(imported)).toBe("Importação da B3");
+    expect(changeLine(imported, money).text).toBe(
+      "Extrato da B3 importado na carteira Aposentadoria: 2 lançamentos novos · 1 lançamento reconhecido · 1 saldo inicial ou ajuste trocado · 1 provento atualizado · 1 ativo criado (BOVA11) · 1 corretora ligada.",
+    );
+    // São contagens de registros, não valores: o olho fechado não as esconde.
+    expect(changeLine(imported, hidden).text).toBe(changeLine(imported, money).text);
+    expect(changeHref(imported)).toBe("#/carteira");
+    expect(pageChangeText(imported)).toBe("O assistente importou o extrato da B3 na carteira Aposentadoria em 10/12/2026 às 13:32");
+    expect(pageChangeDetail(imported, money)?.text).toContain("2 lançamentos novos");
+    expect(undoContext(imported)).toBe(" a importação da B3 de 10/12 às 13:32");
+    // Em mais de uma carteira (corretoras ligadas a carteiras diferentes), e com mais ativos criados que a lista.
+    const spread = portfolio("b3_import", { after: { ...after, portfolios: 2, assets_created: 4, created_symbols: ["BOVA11", "HASH11"], adopted: 0 } });
+    expect(changeLine(spread, money).text).toBe(
+      "Extrato da B3 importado em 2 carteiras: 2 lançamentos novos · 1 saldo inicial ou ajuste trocado · 1 provento atualizado · 4 ativos criados (BOVA11, HASH11 e 2 outros) · 1 corretora ligada.",
+    );
+    expect(undoResultText({ undone: true, reason: null, change: imported }, money)).toBe(
+      "Desfeito: a importação da B3 na carteira Aposentadoria saiu, com os ativos, lançamentos e proventos que ela gravou; o que ela trocou voltou ao que era.",
+    );
+    const later = blockedText({ ...imported, can_undo: false, blocked: "changed_later" });
+    expect(later?.text).toBe("Não dá para desfazer: algo que a importação gravou mudou depois (um lançamento, um provento ou um ativo criado), e o de agora fica.");
+    expect(isInForce({ ...imported, blocked: "changed_later" })).toBe(false);
+    const records = blockedText({ ...imported, can_undo: false, blocked: "has_records" });
+    expect(records?.text).toContain("depende do que a importação gravou");
+    expect(records?.link).toEqual({ label: "Abrir na Carteira", href: "#/carteira" });
+    expect(changeLine(portfolio("b3_import", { after: null }), money).text).toBe("Extrato da B3 importado na carteira Aposentadoria: sem detalhe.");
+  });
+
   it("nenhuma frase nova usa palavra proibida", () => {
     const all = [
       changeLine(portfolio("create_portfolio", { after: { name: "Reserva", taxpayer_id: "x" } }), money).text,
       changeLine(at("add_transaction", { after: book }), money).text,
       undoResultText({ undone: false, reason: "changed_later", change: at("delete_transaction", { before: book, can_undo: false, blocked: "changed_later" }) }, money),
+      undoResultText({ undone: false, reason: "changed_later", change: portfolio("b3_import", { can_undo: false, blocked: "changed_later" }) }, money),
     ];
     expect(offending(all)).toEqual([]);
   });
