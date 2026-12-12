@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Transaction } from "../../api/ledgerTypes";
@@ -373,6 +373,152 @@ describe("Carteira › Aportes: a lista ordena e pagina no servidor", () => {
     await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("page")).toBe("2"));
     await waitFor(() => expect(pager).toHaveTextContent("51–60 de 60"));
     await waitFor(async () => expect(await days()).toHaveLength(10));
+    await user.click(within(pager).getByRole("button", { name: "Anterior" }));
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("page")).toBe("1"));
+    await waitFor(() => expect(pager).toHaveTextContent("1–50 de 60"));
+  });
+
+  it("a lista que falha avisa no lugar dela, e Tentar de novo traz os aportes", async () => {
+    resetDb({ transactions: sampleBook() });
+    server.use(http.get("/api/v1/contributions/days", () => HttpResponse.json({ title: "falhou", detail: "O servidor não respondeu." }, { status: 500 }), { once: true }));
+    const { user } = await openPage();
+    const region = await screen.findByRole("region", { name: "Todos os aportes" });
+    const alert = await within(region).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Não consegui carregar a lista agora\./);
+    await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(async () => expect(await days()).toHaveLength(4));
+    expect(within(region).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Carteira › Aportes: o período e o endereço", () => {
+  it("Datas abre com o trecho à vista; a data errada avisa no campo, sem perguntar ao servidor; outro período tira as datas", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage();
+    await screen.findByRole("region", { name: "Resumo dos aportes" });
+    await user.click(screen.getByRole("button", { name: "Datas" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=custom&de=2025-12-01&ate=2026-11-25"));
+    // O campo sempre do que está na tela: o cabeçalho se refaz enquanto os números não chegam.
+    const dates = () => screen.getByRole("group", { name: "Datas do período" });
+    const field = (label: "De" | "Até") => within(dates()).getByLabelText(label);
+    expect(field("De")).toHaveValue("2025-12-01");
+    const asked = contributionRequests.length;
+    fireEvent.change(field("De"), { target: { value: "2026-12-01" } });
+    expect(await within(dates()).findByText("A data de início vem antes da data de fim.")).toBeInTheDocument();
+    expect(field("De")).toHaveAttribute("aria-invalid", "true");
+    expect(field("De")).toHaveAccessibleDescription("A data de início vem antes da data de fim.");
+    // Uma data de fim depois de hoje também avisa, no campo dela.
+    fireEvent.change(field("Até"), { target: { value: "2099-01-10" } });
+    expect(await within(dates()).findByText("Escolha uma data até hoje.")).toBeInTheDocument();
+    expect(field("Até")).toHaveAttribute("aria-invalid", "true");
+    expect(contributionRequests.slice(asked).filter((u) => u.pathname.endsWith("/overview"))).toEqual([]);
+    // Datas certas perguntam de novo, com o trecho escolhido.
+    fireEvent.change(field("De"), { target: { value: "2026-02-01" } });
+    // As duas trocas seguidas ficam: o endereço que a página acabou de escrever não desfaz a segunda.
+    fireEvent.change(field("Até"), { target: { value: "2026-06-30" } });
+    expect(field("De")).toHaveValue("2026-02-01");
+    expect(field("Até")).toHaveValue("2026-06-30");
+    await waitFor(() => expect(lastRequest("/contributions/overview")?.searchParams.get("from")).toBe("2026-02-01"));
+    expect(lastRequest("/contributions/overview")?.searchParams.get("to")).toBe("2026-06-30");
+    // Sem a data de fim, o aviso pede a data.
+    fireEvent.change(field("Até"), { target: { value: "" } });
+    expect(await within(dates()).findByText("Escolha a data de fim.")).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/carteira/aportes?periodo=custom&de=2026-02-01");
+    await user.click(screen.getByRole("button", { name: "2 anos" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=2y"));
+    expect(screen.queryByRole("group", { name: "Datas do período" })).toBeNull();
+  });
+
+  it("um link de outra tela com a página aberta troca o recorte e volta a lista à primeira página", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => {
+      const day = new Date(Date.UTC(2026, 0, 2) + i * 4 * 86_400_000).toISOString().slice(0, 10);
+      return entry("KNRI11", "buy", day, 1, 150);
+    });
+    resetDb({ transactions: [...many, entry("ITSA4", "buy", "2026-01-05", 10, 10)] });
+    const { user } = await openPage();
+    const pager = await screen.findByRole("navigation", { name: "Páginas dos aportes" });
+    await user.click(within(pager).getByRole("button", { name: "Próxima" }));
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("page")).toBe("2"));
+    act(() => {
+      window.location.hash = "#/carteira/aportes?periodo=2y&classe=br_stocks";
+    });
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("asset_class")).toBe("br_stocks"));
+    expect(lastRequest("/contributions/days")?.searchParams.get("page")).toBe("1");
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    expect(within(filters).getByRole("combobox", { name: "Classe" })).toHaveDisplayValue("Ações Nacionais");
+    expect(screen.getByRole("button", { name: "2 anos" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("'lancar=1' no endereço abre a folha e sai do endereço", async () => {
+    resetDb({ transactions: sampleBook() });
+    await openPage();
+    act(() => {
+      window.location.hash = "#/carteira/aportes?periodo=2y&lancar=1";
+    });
+    expect(await screen.findByRole("dialog", { name: "Lançar compra" })).toBeInTheDocument();
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=2y"));
+  });
+
+  it("a contagem da resposta leva à lista", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage();
+    const count = await screen.findByRole("button", { name: "3 aportes" });
+    await user.click(count);
+    expect(screen.getByRole("region", { name: "Todos os aportes" })).toHaveFocus();
+  });
+
+  it("com o livro chegando ao trecho anterior, o resumo compara com os 12 meses anteriores", async () => {
+    resetDb({ transactions: [entry("KNRI11", "buy", "2024-06-10", 10, 100), entry("KNRI11", "buy", "2025-03-10", 10, 100), ...sampleBook()] });
+    await openPage();
+    const stats = await screen.findByRole("region", { name: "Resumo dos aportes" });
+    await waitFor(() => expect(stats).toHaveTextContent(/dos 12 meses anteriores/));
+  });
+});
+
+describe("Carteira › Aportes: os filtros da página", () => {
+  it("a classe tira o ativo escolhido; 'Todos os ativos' tira o ativo", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage("carteira/aportes?ativo=KNRI11");
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    const asset = await within(filters).findByRole("combobox", { name: "Ativo" });
+    await user.selectOptions(within(filters).getByRole("combobox", { name: "Classe" }), "Fundos Imobiliários");
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?classe=br_reits"));
+    expect(asset).toHaveDisplayValue("Todos os ativos");
+    await user.selectOptions(asset, "HGLG11");
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?classe=br_reits&ativo=HGLG11"));
+    await user.selectOptions(asset, "Todos os ativos");
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?classe=br_reits"));
+    await user.selectOptions(within(filters).getByRole("combobox", { name: "Classe" }), "Todas as classes");
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes"));
+  });
+
+  it("o valor do aporte pede quando a pessoa para de digitar; o início acima do fim avisa; Limpar zera os campos", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage();
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    const from = within(filters).getByLabelText<HTMLInputElement>("De");
+    const to = within(filters).getByLabelText<HTMLInputElement>("Até");
+    await user.type(from, "160000");
+    await waitFor(() => expect(lastRequest("/contributions/overview")?.searchParams.get("min")).toBe("1600"));
+    expect(window.location.hash).toBe("#/carteira/aportes?min=1600");
+    await waitFor(() => expect(within(filters).getByText(/^2 de 3 aportes com esses filtros$/)).toBeInTheDocument());
+    await user.type(to, "100000");
+    expect(within(filters).getByText("O valor inicial fica acima do valor final.")).toBeInTheDocument();
+    expect(within(filters).getByRole("group", { name: /^Valor do aporte/ })).toHaveAccessibleDescription("O valor inicial fica acima do valor final.");
+    await user.click(within(filters).getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes"));
+    expect(from.value.replaceAll("\u00a0", " ")).toBe("R$ 0,00");
+    expect(to.value.replaceAll("\u00a0", " ")).toBe("R$ 0,00");
+    expect(within(filters).queryByText("O valor inicial fica acima do valor final.")).toBeNull();
+  });
+
+  it("período sem aporte com filtro: Limpar filtros no aviso volta ao recorte sem filtro", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage("carteira/aportes?periodo=month&origem=aportar");
+    const none = (await screen.findByRole("heading", { name: "Nenhum aporte nesse período com esses filtros" })).closest("section") as HTMLElement;
+    await user.click(within(none).getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=month"));
+    expect(await screen.findByRole("heading", { name: "Nenhum aporte nesse período" })).toBeInTheDocument();
   });
 });
 
@@ -385,6 +531,14 @@ describe("Carteira › Aportes: os estados", () => {
     expect(screen.queryByRole("region", { name: "Todos os aportes" })).toBeNull();
   });
 
+  it("livro vazio: 'lançando uma compra' abre a folha", async () => {
+    resetDb({ transactions: [] });
+    const { user } = await openPage();
+    await screen.findByRole("heading", { name: "Nenhum aporte ainda" });
+    await user.click(screen.getByRole("button", { name: "lançando uma compra" }));
+    expect(await screen.findByRole("dialog", { name: "Lançar compra" })).toBeInTheDocument();
+  });
+
   it("só saldo inicial: diz que os números chegam com a primeira compra", async () => {
     resetDb({ transactions: [entry("ITSA4", "opening", "2025-06-10", 500, 10)] });
     await openPage();
@@ -392,11 +546,14 @@ describe("Carteira › Aportes: os estados", () => {
     expect(screen.getByText(/^Nenhuma compra lançada ainda; 1 ativo entrou como saldo inicial em 10\/06\/2025\.$/)).toBeInTheDocument();
   });
 
-  it("falha: o aviso com Tentar de novo", async () => {
-    server.use(http.get("/api/v1/contributions/overview", () => HttpResponse.json({ title: "falhou" }, { status: 500 })));
-    await openPage();
+  it("falha: o aviso com Tentar de novo, que traz os números", async () => {
+    resetDb({ transactions: sampleBook() });
+    server.use(http.get("/api/v1/contributions/overview", () => HttpResponse.json({ title: "falhou" }, { status: 500 }), { once: true }));
+    const { user } = await openPage();
     expect(await screen.findByRole("heading", { name: "Não consegui carregar os números agora" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByRole("region", { name: "Resumo dos aportes" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Não consegui carregar os números agora" })).toBeNull();
   });
 
   it("com o olho fechado, nenhum R$ com número na página", async () => {
@@ -411,6 +568,18 @@ describe("Carteira › Aportes: os estados", () => {
 });
 
 describe("Carteira › Aportes: Lançar compra", () => {
+  it("sem ativo no filtro, a folha pede o ativo e abre o formulário dele", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage();
+    await user.click(screen.getByRole("button", { name: "Lançar compra" }));
+    const dialog = await screen.findByRole("dialog", { name: "Lançar compra" });
+    const asset = within(dialog).getByRole("combobox", { name: "Ativo" });
+    expect(asset).toHaveValue("");
+    expect(within(dialog).queryByLabelText("Quantidade")).toBeNull();
+    await user.selectOptions(asset, "a-itsa");
+    expect(within(dialog).getByLabelText("Quantidade")).toBeInTheDocument();
+  });
+
   it("escolhe o ativo, preenche a compra no formulário do livro e a página se refaz", async () => {
     resetDb({ transactions: sampleBook() });
     const { user } = await openPage("carteira/aportes?ativo=KNRI11");
@@ -461,5 +630,43 @@ describe("Carteira › Aportes em Todas", () => {
     expect(block).toHaveTextContent("Transferência de Minha carteira para Reserva");
     expect(block).toHaveTextContent(/R\$\s526,00/);
     expect(within(region).getAllByRole("listitem", { name: /01\/07\/2026/ })).toHaveLength(1);
+  });
+
+  it("por lançamento, a coluna Carteira; a transferência fica entre carteiras", async () => {
+    useTwoPortfolios();
+    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
+    const leg = { trade_date: "2026-07-01", source: "manual" as const, transfer_id: "tr-1" };
+    getDb(FIRST_PORTFOLIO_ID).transactions = [entry("KNRI11", "buy", "2026-03-02", 10, 150), entry("KNRI11", "transfer_out", "2026-07-01", 4, 131.5, leg)];
+    getDb(SECOND_PORTFOLIO_ID).assets = getDb().assets.filter((a) => a.id === ASSET.KNRI11.asset_id).map((a) => ({ ...a }));
+    getDb(SECOND_PORTFOLIO_ID).transactions = [entry("KNRI11", "transfer_in", "2026-07-01", 4, 131.5, leg)];
+    const { user } = renderScopedApp("carteira/aportes");
+    await screen.findByRole("heading", { level: 1, name: "Quanto você tem aportado?" });
+    const region = await screen.findByRole("region", { name: "Todos os aportes" });
+    await user.click(await within(region).findByRole("button", { name: "Por lançamento" }));
+    await user.click(await within(region).findByRole("button", { name: /^Transferências/ }));
+    const table = await within(region).findByRole("table", { name: /Todos os lançamentos do recorte/ });
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(1 + 2));
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toContain("Carteira");
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.lastElementChild?.textContent)).toEqual(["Entre carteiras", "Minha carteira"]);
+  });
+
+  it("em Todas, Para onde foi e Mês a mês veem por carteira, com o nome e a cor de cada uma", async () => {
+    useTwoPortfolios();
+    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
+    getDb(FIRST_PORTFOLIO_ID).transactions = [entry("KNRI11", "buy", "2026-03-02", 10, 150), entry("KNRI11", "buy", "2026-06-02", 10, 150)];
+    getDb(SECOND_PORTFOLIO_ID).assets = getDb().assets.filter((a) => a.id === ASSET.KNRI11.asset_id).map((a) => ({ ...a }));
+    getDb(SECOND_PORTFOLIO_ID).transactions = [entry("KNRI11", "buy", "2026-04-01", 4, 150)];
+    const { user } = renderScopedApp("carteira/aportes");
+    const table = await screen.findByRole("table", { name: /O que cada classe recebeu/ });
+    const destination = table.closest(".contrib-dest") as HTMLElement;
+    await user.click(within(destination).getByRole("button", { name: "Carteira" }));
+    const rows = await within(destination).findAllByRole("rowheader");
+    expect(rows.map((th) => th.textContent)).toEqual(["Minha carteira", "Reserva"]);
+    expect(rows.map((th) => (th.querySelector(".dot") as HTMLElement).style.background)).toEqual(["var(--cat-1)", "var(--cat-2)"]);
+    const rhythm = screen.getByRole("list", { name: "Legenda" }).closest(".contrib-rhythm") as HTMLElement;
+    await user.click(within(rhythm).getByRole("button", { name: "Carteira" }));
+    expect(within(rhythm).getByRole("heading", { level: 2 })).toHaveTextContent(/^Maior carteira em 12 meses: Minha carteira, com R\$\s3 mil$/);
+    expect(within(rhythm).getByRole("list", { name: "Legenda" })).toHaveTextContent("Minha carteiraReserva");
   });
 });

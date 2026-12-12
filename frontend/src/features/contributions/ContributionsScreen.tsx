@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { useContributionsOverview } from "../../api/contributions";
 import type { ContributionFilters, ContributionPeriodKey, ContributionsOverview } from "../../api/contributionsTypes";
 import { errorMessage } from "../../api/client";
@@ -18,7 +18,6 @@ import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay } from "../../lib/dates";
 import { jumpTo } from "../../lib/jumpTo";
 import { useMoney } from "../../lib/privacy";
-import { useHash } from "../../lib/route";
 import { todayIso } from "../ledger/kinds";
 import { addressOf, CONTRIBUTIONS_PATH, customDatesError, hasFilter, readAddress, withoutFilters } from "./contributionsAddress";
 import { CalendarPanel } from "./CalendarPanel";
@@ -66,26 +65,35 @@ function filteredAssetName(filters: ContributionFilters, overview: Contributions
 }
 
 /**
- * O recorte lido do endereço. Um link de outra tela com a página aberta (troca
- * o hash) traz o recorte novo (`onExternal` volta a lista à primeira página);
- * o recorte da página vai para o endereço sem entrada nova no histórico, e o
- * `lancar=1` sai depois de abrir a folha.
+ * O recorte lido do endereço. Um link de outra tela com a página aberta chega
+ * pelo `hashchange` e traz o recorte novo (`onExternal` volta a lista à
+ * primeira página) ou abre a folha (`lancar=1`, que sai do endereço depois).
+ * O recorte da página vai para o endereço sem entrada nova no histórico
+ * (`replaceState`, que não dispara o `hashchange`): o endereço que a própria
+ * página escreveu nunca volta como se fosse link de fora, e a troca feita logo
+ * depois (a data de fim, depois da de início) não é desfeita por ele.
  */
 function useAddressState(onExternal: () => void) {
-  const hash = useHash();
   const [start] = useState(() => readAddress(window.location.hash));
   const [filters, setFilters] = useState<ContributionFilters>(start.filters);
   const [launching, setLaunching] = useState(start.launch);
-  const [seenHash, setSeenHash] = useState(hash);
-  if (hash !== seenHash) {
-    setSeenHash(hash);
+  const follow = useEffectEvent(() => {
+    const hash = window.location.hash;
+    if (!hash.startsWith(CONTRIBUTIONS_PATH)) return;
     const next = readAddress(hash);
-    if (hash.startsWith(CONTRIBUTIONS_PATH) && addressOf(next.filters) !== addressOf(filters)) {
+    if (addressOf(next.filters) !== addressOf(filters)) {
       setFilters(next.filters);
       onExternal();
     }
-    if (next.launch) setLaunching(true);
-  }
+    if (next.launch) {
+      setLaunching(true);
+      window.history.replaceState(null, "", addressOf(next.filters));
+    }
+  });
+  useEffect(() => {
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   useEffect(() => {
     const target = addressOf(filters);
     if (window.location.hash !== target) window.history.replaceState(null, "", target);
