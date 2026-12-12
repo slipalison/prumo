@@ -756,14 +756,39 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     );
 
     // Aportes.
+    // Aportes, lidos do livro: a compra do Aportar é um aporte; o saldo
+    // inicial dos dois ativos fica à parte.
     let contributions = ok(&f, "list_contributions", json!({ "limit": 5 })).await;
     let first = &contributions["contributions"][0];
-    assert_eq!(first["amount"], 1420.0, "{contributions}");
+    assert_eq!(first["kind"], "contribution", "{contributions}");
+    assert_eq!(first["bought"], 1420.0);
+    assert_eq!(first["origins"], json!(["aportar"]));
     assert_eq!(first["items"][0]["symbol"], "KNRI11");
+    assert_eq!(first["items"][0]["kind"], "buy");
     assert!(first["portfolio"].is_string());
+    let summary = &contributions["summary"];
+    assert_eq!(summary["contributions"], 1);
+    assert_eq!(summary["bought"], 1420.0);
+    assert_eq!(summary["mean_per_contribution"], 1420.0);
+    assert_eq!(contributions["opening"]["assets"], 2);
+    assert_eq!(contributions["more"], false);
+    assert!(contributions["note"]
+        .as_str()
+        .unwrap()
+        .contains("Desempenho"));
+    let before = ok(
+        &f,
+        "list_contributions",
+        json!({ "from": day(-400), "to": day(-200) }),
+    )
+    .await;
+    assert_eq!(before["summary"]["contributions"], 0, "{before}");
     assert!(refused(&f, "list_contributions", json!({ "limit": 500 }))
         .await
         .contains("limite"));
+    assert!(refused(&f, "list_contributions", json!({ "to": day(1) }))
+        .await
+        .contains("depois de hoje"));
 
     // Proventos, com o filtro por símbolo.
     let paid = ok(&f, "get_income", json!({})).await;

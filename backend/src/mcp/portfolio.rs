@@ -16,10 +16,15 @@ use time::{Date, Duration};
 use super::inputs::{self, number, optional_number, PortfolioRef};
 use super::tools::{args, read_only, rfc3339, schema, Ctx, Outcome, Refusal, ToolName};
 use crate::ceiling;
+use crate::domain::allocation::round_cents;
 use crate::domain::answers::short_text;
-use crate::domain::income::today_in_brazil;
+use crate::domain::contribution_days::{
+    listing, month_start, Block, Filters, Period, Point, Shown, Window,
+};
+use crate::domain::income::{today_in_brazil, YearMonth};
 use crate::domain::portfolio::PortfolioId;
-use crate::http::dto::{AssetDto, ContributionDto};
+use crate::http::contribution_days::{self, day_text, Recorte, Summary};
+use crate::http::dto::AssetDto;
 use crate::http::references::CeilingDto;
 use crate::http::taxpayers::TaxScope;
 use crate::http::{income as income_http, tax, tax_abroad};
@@ -27,8 +32,8 @@ use crate::service;
 use crate::store::{IncomeEvent, IncomeFilter};
 
 /// Quantos aportes `list_contributions` devolve sem pedido, e no máximo.
-const CONTRIBUTIONS_DEFAULT: usize = 30;
-const CONTRIBUTIONS_MAX: usize = 200;
+const CONTRIBUTIONS_DEFAULT: usize = 20;
+const CONTRIBUTIONS_MAX: usize = 100;
 /// O teto de proventos de `get_income`.
 const INCOME_MAX: i64 = 500;
 /// O tamanho do texto de fora (nome de ativo) numa resposta.
@@ -58,14 +63,22 @@ pub(super) fn tools() -> Vec<Tool> {
         .with_annotations(read_only("Carteira")),
         Tool::new(
             ToolName::ListContributions.as_str(),
-            "Os aportes registrados, do mais novo: data, carteira, valor, quanto foi investido, \
-             quanto saiu do caixa e os itens (símbolo, quantidade, preço, valor).",
+            "Os aportes lidos do livro de lançamentos, como na página Carteira › Aportes: o \
+             resumo do período (aportes, aportado, retirado, líquido, média e mediana por \
+             aporte, média mensal, meses com aporte, sequência, maior aporte, período anterior \
+             e aportado por classe) e os aportes e retiradas do mais novo, com os itens \
+             (símbolo, tipo, quantidade, preço, valor, origem). Aporte = as compras de um dia \
+             numa carteira; o saldo inicial fica à parte. Valores em reais.",
             schema(json!({
                 "type": "object",
                 "properties": {
                     "portfolio": portfolio_property(),
+                    "from": { "type": "string", "format": "date",
+                              "description": "Opcional: o primeiro dia (AAAA-MM-DD). Padrão: 12 meses até o mês de to." },
+                    "to": { "type": "string", "format": "date",
+                            "description": "Opcional: o último dia (AAAA-MM-DD, até hoje). Padrão: hoje." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": CONTRIBUTIONS_MAX,
-                               "description": "Quantos aportes (padrão 30, até 200)." }
+                               "description": "Quantos aportes e retiradas na lista (padrão 20, até 100); o resumo conta o período inteiro." }
                 }
             })),
         )
@@ -249,9 +262,140 @@ pub(super) async fn get_portfolio(
 #[serde(deny_unknown_fields)]
 struct ContributionArgs {
     portfolio: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
     limit: Option<usize>,
 }
 
+/// O que separa o aporte das outras contas de dinheiro do Prumo, para o
+/// assistente não trocar uma pela outra.
+const CONTRIBUTIONS_NOTE: &str = "Aporte = as compras de um dia numa carteira, com taxas. \
+    Vendas, resgates e amortizações são retiradas (entram no líquido, não na média). Saldo \
+    inicial, transferências entre carteiras, desdobramentos, grupamentos, bonificações, ajustes \
+    e ativos removidos ficam fora. O 'Aportes' do Desempenho soma também o saldo inicial e os \
+    ajustes pelo preço do dia; o aporte médio dos Objetivos é o dinheiro novo por mês dos \
+    últimos 12 meses (compras menos retiradas, sem contar de novo o provento reinvestido).";
+
+/// O período pedido: sem datas, os últimos 12 meses do calendário (como a
+/// página abre); com datas, de `from` (padrão: 12 meses até o mês de `to`) a
+/// `to` (padrão: hoje).
+fn contribution_recorte(a: &ContributionArgs, today: Date) -> Result<Recorte, Refusal> {
+    let from = date_arg("from", a.from.as_deref())?;
+    let to = date_arg("to", a.to.as_deref())?;
+    let today_window = Window {
+        from: today,
+        to: today,
+    };
+    if from.is_none() && to.is_none() {
+        return Ok(Recorte {
+            period: Period::TwelveMonths,
+            custom: today_window,
+            filters: Filters::default(),
+        });
+    }
+    let to = to.unwrap_or(today);
+    let from = from.unwrap_or_else(|| month_start(YearMonth::of(to).shift(-11)));
+    if to > today {
+        return Err(Refusal::invalid("to não pode ser depois de hoje."));
+    }
+    if from > to {
+        return Err(Refusal::invalid("from vem depois de to."));
+    }
+    Ok(Recorte {
+        period: Period::Custom,
+        custom: Window { from, to },
+        filters: Filters::default(),
+    })
+}
+
+fn contribution_point(point: &Point, names: &HashMap<PortfolioId, String>) -> Value {
+    json!({
+        "date": day_text(point.date),
+        "portfolio": names.get(&point.portfolio_id),
+        "value": number(point.value),
+    })
+}
+
+/// O resumo do período: os números da página, a comparação com o período
+/// anterior (quando o livro chega lá) e o aportado por classe.
+fn contribution_summary(summary: &Summary, names: &HashMap<PortfolioId, String>) -> Value {
+    let t = &summary.totals;
+    let previous = summary
+        .previous
+        .zip(summary.previous_totals.as_ref())
+        .map_or(Value::Null, |(window, p)| {
+            json!({
+                "from": day_text(window.from),
+                "to": day_text(window.to),
+                "contributions": p.contributions,
+                "bought": number(p.bought),
+                "mean_per_contribution": optional_number(p.mean),
+            })
+        });
+    let by_class: Vec<Value> = summary
+        .by_class
+        .iter()
+        .map(|(class, g)| {
+            json!({
+                "asset_class": class.as_str(),
+                "bought": number(g.bought),
+                "share": number(g.share(summary.explorer_total)),
+            })
+        })
+        .collect();
+    json!({
+        "contributions": t.contributions,
+        "bought": number(t.bought),
+        "fees": number(t.fees),
+        "withdrawn": number(t.withdrawn),
+        "net": number(t.net),
+        "mean_per_contribution": optional_number(t.mean),
+        "median_per_contribution": optional_number(t.median),
+        "monthly_mean": number(t.monthly_mean),
+        "months_with_contributions": t.months_with,
+        "months": t.months_total,
+        "streak_months": summary.streak.months,
+        "largest": t.largest.as_ref().map_or(Value::Null, |p| contribution_point(p, names)),
+        "last": summary.last.as_ref().map_or(Value::Null, |p| contribution_point(p, names)),
+        "previous_period": previous,
+        "by_class": by_class,
+    })
+}
+
+fn contribution_block(block: &Block<'_>, names: &HashMap<PortfolioId, String>) -> Value {
+    let money = block.money;
+    let items: Vec<Value> = block
+        .items
+        .iter()
+        .map(|item| {
+            let e = item.entry;
+            json!({
+                "symbol": e.symbol,
+                "name": short_text(&e.display_name, NAME_MAX),
+                "kind": e.kind.as_str(),
+                "quantity": number(e.quantity),
+                "unit_price": optional_number(e.unit_price),
+                "currency": e.currency,
+                "value": optional_number(item.value().map(round_cents)),
+                "origin": e.origin.as_str(),
+            })
+        })
+        .collect();
+    json!({
+        "date": day_text(block.date),
+        "portfolio": block.portfolio_id.and_then(|p| names.get(&p)),
+        "kind": block.kind.as_str(),
+        "bought": optional_number(money.map(|m| m.bought)),
+        "withdrawn": optional_number(money.map(|m| m.withdrawn)),
+        "net": optional_number(money.map(|m| m.net)),
+        "sold_same_day": money.is_some_and(|m| m.sold_same_day),
+        "origins": block.origins().iter().map(|o| o.as_str()).collect::<Vec<_>>(),
+        "items": items,
+    })
+}
+
+/// Os aportes lidos do livro, com a mesma definição da página Carteira ›
+/// Aportes: o resumo do período e os aportes e retiradas, do mais novo.
 pub(super) async fn list_contributions(
     arguments: &rmcp::model::JsonObject,
     ctx: &Ctx<'_>,
@@ -263,41 +407,53 @@ pub(super) async fn list_contributions(
             "O limite vai de 1 a {CONTRIBUTIONS_MAX}."
         )));
     }
+    let today = today(ctx);
+    let recorte = contribution_recorte(&a, today)?;
     let active = inputs::active_portfolios(ctx).await?;
     let (scope, chosen) = inputs::scope_of(ctx, &active, a.portfolio.as_deref()).await?;
     let names: HashMap<PortfolioId, String> =
         active.iter().map(|p| (p.id, p.name.clone())).collect();
-    let list = ctx
-        .store
-        .contributions(&scope, Some(crate::store::CONTRIBUTIONS_SHOWN))
-        .await?;
+    let book = ctx.store.contribution_book(&scope).await?;
+    let summary = Summary::of(&book, &recorte, today, scope.is_all());
+    let order: Vec<PortfolioId> = scope.ids().into_iter().map(PortfolioId).collect();
+    let list = listing(
+        &book,
+        &recorte.filters,
+        summary.window,
+        Shown::default(),
+        scope.is_all(),
+        &order,
+    );
     let contributions: Vec<Value> = list
+        .blocks
         .iter()
         .take(limit)
-        .map(|c| {
-            let dto = ContributionDto::from(c);
-            json!({
-                "id": dto.id,
-                "at": rfc3339(dto.created_at),
-                "portfolio": names.get(&dto.portfolio_id),
-                "amount": number(dto.amount),
-                "invested": number(dto.invested),
-                "cash_used": number(dto.cash_used),
-                "items": dto.items.iter().map(|i| json!({
-                    "symbol": i.symbol,
-                    "name": short_text(&i.display_name, NAME_MAX),
-                    "quantity": number(i.quantity),
-                    "unit_price": number(i.unit_price),
-                    "value": number(i.value),
-                })).collect::<Vec<_>>(),
-            })
-        })
+        .map(|b| contribution_block(b, &names))
         .collect();
+    let opening = contribution_days::opening(ctx.store, &book, ctx.now)
+        .await?
+        .map_or(Value::Null, |o| {
+            json!({
+                "entries": o.summary.entries,
+                "assets": o.summary.assets,
+                "first": day_text(o.summary.first),
+                "last": day_text(o.summary.last),
+                "value_at_day_price": number(o.value),
+                "unpriced_assets": o.unpriced_assets,
+            })
+        });
     Ok(Outcome::ok(json!({
         "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "period": {
+            "from": day_text(summary.window.from),
+            "to": day_text(summary.window.to),
+        },
+        "summary": contribution_summary(&summary, &names),
         "contributions": contributions,
         "count": contributions.len(),
-        "more": list.len() > limit,
+        "more": list.blocks.len() > limit,
+        "opening": opening,
+        "note": CONTRIBUTIONS_NOTE,
     })))
 }
 
