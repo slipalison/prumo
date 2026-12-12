@@ -50,7 +50,7 @@ use uuid::Uuid;
 
 use crate::domain::allocation::{round_cents, Targets};
 use crate::domain::asset_class::{AssetClass, Checklist, Market, UnitKind};
-use crate::domain::assistant_changes::ceiling_value;
+use crate::domain::assistant_changes::{ceiling_value, decimal_text, targets_code, targets_value};
 use crate::domain::auto_answers::{rule_for_prompt, AutoRule};
 use crate::domain::ceiling::{CeilingChoice, CeilingMethod};
 use crate::domain::defaults;
@@ -74,7 +74,7 @@ pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
 pub use b3_import::{Applied, CreatedAsset, InstitutionLink};
 pub use job_lease::{JobLock, LEASE, RENEW_EVERY};
 
-use assistant_changes::{record_change, CeilingUndo, NewChange};
+use assistant_changes::{record_change, BookUndo, CeilingUndo, NewChange};
 pub use performance::{Snapshot, SnapshotPoint};
 pub use retro::{DirtySeries, HeldSymbol};
 pub use us_treasury::{AssetCoupon, CouponOutcome, DownloadMark, Purchase, UsTreasuryHolding};
@@ -246,6 +246,14 @@ impl StoredQuote {
     pub fn as_of(&self) -> OffsetDateTime {
         self.traded_at.unwrap_or(self.fetched_at)
     }
+}
+
+/// O que acompanha um aporte registrado, na mesma transação: a estratégia
+/// escolhida (a tela) e a ação no histórico (o assistente).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ContributionAlong<'a> {
+    pub strategy: Option<&'a ContributionStrategy>,
+    pub change: Option<&'a NewChange<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -498,6 +506,46 @@ async fn update_locked(
 
 /// Apaga o ativo da carteira na transação; as respostas do questionário dele
 /// voltam para as de estudo do símbolo. `false`: não existia.
+/// As metas por classe da carteira, na conexão de quem chama.
+async fn goals_in(conn: &mut PgConnection, portfolio: PortfolioId) -> Result<Targets, StoreError> {
+    let rows: Vec<(String, i32)> =
+        sqlx::query_as("select asset_class, target_bp from goals where portfolio_id = $1")
+            .bind(portfolio.as_uuid())
+            .fetch_all(conn)
+            .await?;
+    let mut targets = Targets::default();
+    for (class, bp) in rows {
+        let class = AssetClass::parse(&class).ok_or_else(|| decode_error(&class))?;
+        targets.set(class, u32::try_from(bp).unwrap_or(0));
+    }
+    Ok(targets)
+}
+
+/// Grava as metas por classe e a versão do histórico delas, na transação de
+/// quem chama (a tela, o assistente e o desfazer dele).
+pub(crate) async fn write_goals(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    portfolio: PortfolioId,
+    targets: Targets,
+    today: Date,
+) -> Result<(), StoreError> {
+    for class in AssetClass::ALL {
+        sqlx::query(
+            "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $2, $3, $4)
+             on conflict (portfolio_id, asset_class) do update set target_bp = excluded.target_bp",
+        )
+        .bind(user)
+        .bind(portfolio.as_uuid())
+        .bind(class.as_str())
+        .bind(i32::try_from(targets.get(class)).unwrap_or(0))
+        .execute(&mut **tx)
+        .await?;
+    }
+    goal_history::record_goal_version(tx, user, portfolio, targets, today).await?;
+    Ok(())
+}
+
 async fn delete_asset_in(
     tx: &mut DbTransaction<'_, Postgres>,
     portfolio: PortfolioId,
@@ -688,45 +736,46 @@ impl Store {
 
     /// As metas da carteira ("Todas" não tem meta: cada carteira tem as suas).
     pub async fn goals(&self, portfolio: PortfolioId) -> Result<Targets, StoreError> {
-        let rows: Vec<(String, i32)> =
-            sqlx::query_as("select asset_class, target_bp from goals where portfolio_id = $1")
-                .bind(portfolio.as_uuid())
-                .fetch_all(&self.pool)
-                .await?;
-        let mut targets = Targets::default();
-        for (class, bp) in rows {
-            let class = AssetClass::parse(&class).ok_or_else(|| decode_error(&class))?;
-            targets.set(class, u32::try_from(bp).unwrap_or(0));
-        }
-        Ok(targets)
+        let mut conn = self.pool.acquire().await?;
+        goals_in(&mut conn, portfolio).await
     }
 
     /// Grava as metas de agora da carteira e, se mudaram, a versão que vale
     /// desde `today` (o histórico que a distância da meta no tempo compara com
-    /// cada mês).
+    /// cada mês). Com `change` (o assistente), a troca que mudou alguma meta
+    /// entra no histórico na mesma transação, com as de antes lidas com a
+    /// carteira travada. Devolve as metas de antes.
     pub async fn set_goals(
         &self,
         user: Uuid,
         portfolio: PortfolioId,
         targets: Targets,
         today: Date,
-    ) -> Result<(), StoreError> {
+        change: Option<&NewChange<'_>>,
+    ) -> Result<Targets, StoreError> {
         let mut tx = self.pool.begin().await?;
-        for class in AssetClass::ALL {
-            sqlx::query(
-                "insert into goals (user_id, portfolio_id, asset_class, target_bp) values ($1, $2, $3, $4)
-                 on conflict (portfolio_id, asset_class) do update set target_bp = excluded.target_bp",
-            )
+        sqlx::query("select 1 from portfolios where user_id = $1 and id = $2 for no key update")
             .bind(user)
             .bind(portfolio.as_uuid())
-            .bind(class.as_str())
-            .bind(i32::try_from(targets.get(class)).unwrap_or(0))
             .execute(&mut *tx)
             .await?;
+        let before = goals_in(&mut tx, portfolio).await?;
+        write_goals(&mut tx, user, portfolio, targets, today).await?;
+        if let Some(change) = change.filter(|_| before != targets) {
+            let change = NewChange {
+                portfolio: Some(portfolio),
+                before: Some(targets_value(before)),
+                after: Some(targets_value(targets)),
+                state: Some(serde_json::json!({
+                    "targets_before": targets_code(before),
+                    "targets_after": targets_code(targets),
+                })),
+                ..change.clone()
+            };
+            record_change(&mut tx, &change).await?;
         }
-        goal_history::record_goal_version(&mut tx, user, portfolio, targets, today).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(before)
     }
 
     /// Os ativos do alcance (em "Todas", os de cada carteira, sem juntar).
@@ -1191,12 +1240,14 @@ impl Store {
         cash_used: Decimal,
         items: &[NewContributionItem],
     ) -> Result<Contribution, StoreError> {
-        self.record_contribution_with(user, portfolio, amount, cash_used, items, None)
+        let along = ContributionAlong::default();
+        self.record_contribution_with(user, portfolio, amount, cash_used, items, along)
             .await
     }
 
-    /// [`Store::record_contribution`] com a estratégia escolhida, gravada na
-    /// mesma transação.
+    /// [`Store::record_contribution`] com o que acompanha o aporte, gravado
+    /// na mesma transação: a estratégia escolhida e, do assistente, a ação no
+    /// histórico, com as compras que o desfazer tira.
     pub async fn record_contribution_with(
         &self,
         user: Uuid,
@@ -1204,8 +1255,9 @@ impl Store {
         amount: Decimal,
         cash_used: Decimal,
         items: &[NewContributionItem],
-        strategy: Option<&ContributionStrategy>,
+        along: ContributionAlong<'_>,
     ) -> Result<Contribution, StoreError> {
+        let ContributionAlong { strategy, change } = along;
         let mut tx = self.pool.begin().await?;
         let id = Uuid::new_v4();
         let date = ledger::today(&mut tx).await?;
@@ -1222,6 +1274,8 @@ impl Store {
                 .fetch_one(&mut *tx)
                 .await?;
         let mut stored = Vec::with_capacity(items.len());
+        let mut buys = Vec::with_capacity(items.len());
+        let mut single: Option<Asset> = None;
         for item in items {
             let asset = ledger::lock_asset(&mut tx, portfolio, item.asset_id)
                 .await?
@@ -1256,7 +1310,11 @@ impl Store {
                 external_ref: None,
                 contribution_id: Some(id),
             };
-            ledger::insert_row(&mut tx, user, portfolio, &asset, &buy).await?;
+            buys.push(
+                ledger::insert_row(&mut tx, user, portfolio, &asset, &buy)
+                    .await?
+                    .id,
+            );
             ledger::rebuild(&mut tx, asset.id).await?;
             sqlx::query(
                 "insert into contribution_items
@@ -1275,15 +1333,46 @@ impl Store {
             .await?;
             stored.push(ContributionItem {
                 asset_id: Some(asset.id),
-                symbol: asset.symbol,
-                display_name: asset.display_name,
+                symbol: asset.symbol.clone(),
+                display_name: asset.display_name.clone(),
                 quantity: item.quantity.normalize(),
                 unit_price: item.unit_price.normalize(),
                 value,
             });
+            single = (items.len() == 1).then_some(asset);
         }
         if let Some(record) = strategy {
             strategy::write_contribution_strategy(&mut tx, id, record).await?;
+        }
+        if let Some(change) = change {
+            let after = serde_json::json!({
+                "contribution_id": id,
+                "amount": decimal_text(amount),
+                "cash_used": decimal_text(cash_used),
+                "items": stored.iter().map(|i| serde_json::json!({
+                    "symbol": i.symbol,
+                    "name": i.display_name,
+                    "quantity": decimal_text(i.quantity),
+                    "unit_price": decimal_text(i.unit_price),
+                    "value": decimal_text(i.value),
+                })).collect::<Vec<_>>(),
+            });
+            let change = NewChange {
+                market: single.as_ref().map(Asset::market),
+                symbol: single.as_ref().and_then(|a| a.symbol.as_deref()),
+                asset_class: single.as_ref().map(|a| a.asset_class),
+                portfolio: Some(portfolio),
+                asset_id: single.as_ref().map(|a| a.id),
+                after: Some(after),
+                book: Some(BookUndo {
+                    ids: buys,
+                    rows_before: "[]".to_owned(),
+                    contribution_id: Some(id),
+                    created_asset_id: None,
+                }),
+                ..change.clone()
+            };
+            record_change(&mut tx, &change).await?;
         }
         tx.commit().await?;
         Ok(Contribution {

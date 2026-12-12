@@ -7407,8 +7407,8 @@ ser recusado. Cliente que nunca entrou: `404`.
   | | `outcome` | posição em `failed, refused_blocked, refused_disabled, refused_rate_limit, refused_not_followed, refused_not_held, refused_ambiguous, refused_not_found, refused_invalid`, depois qualquer outro código, `ok` por último | `asc` |
   | `changes` | `at` | `at` | `desc` |
   | | `client` | `client_name` (texto) | `asc` |
-  | | `symbol` | `symbol` (texto) | `asc` |
-  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling` | `asc` |
+  | | `symbol` | `symbol` (texto; sem ativo no fim) | `asc` |
+  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position` | `asc` |
 
 ### `ChangeDto`: uma ação de assistente
 
@@ -7424,28 +7424,55 @@ ser recusado. Cliente que nunca entrou: `404`.
 }
 ```
 
-- `action`: `follow`, `unfollow`, `add_asset` ou `set_ceiling`. `market`: `b3`
-  ou `us`. `client_name`: `null` → a tela diz "assistente via MCP".
+- `action`: `follow`, `unfollow`, `add_asset`, `set_ceiling`,
+  `create_portfolio`, `update_portfolio`, `set_class_targets`,
+  `add_transaction`, `update_transaction`, `delete_transaction`,
+  `register_contribution` ou `transfer_position` (a ordem de `sort=action`).
+  Ação que a tela ainda não conhece aparece pelo código.
+- `market` e `symbol`: o ativo da ação. `market` é `b3` ou `us`; nas ações do
+  livro, também `crypto`, `treasury`, `us_treasury` ou `manual`, e `symbol`
+  `null` na renda fixa sem código (o nome está no lançamento). Os dois são
+  `null` nas ações de carteira e de metas e no aporte com mais de um ativo.
+- `client_name`: `null` → a tela diz "assistente via MCP".
 - `asset_class`: nos EUA, a classe da lista de estudo; na adição e no teto, a
   do ativo; `null` no seguir da B3.
-- `portfolio`: a carteira da adição e do teto; `null` no seguir e no deixar de
-  seguir, e se a carteira foi apagada.
+- `portfolio`: a carteira da ação (na transferência, a de origem); `null` no
+  seguir e no deixar de seguir, e se a carteira foi apagada (ou a criação foi
+  desfeita).
 - `before`: só no teto, `{ "method": "none" | "manual" | "bazin" | "graham" |
   "combined" | "nav" | "fund_yield", "value": número | null }` (`value` só no
   `manual`). `after`: no teto, o mesmo formato; na adição, o saldo inicial em
   texto decimal e o teto,
   `{ "quantity": "10", "average_price": "9.5" | null, "ceiling": teto | null }`;
-  `null` no seguir e no deixar de seguir.
+  `null` no seguir e no deixar de seguir. Nas outras, números em texto
+  decimal:
+  - `create_portfolio`: `after` `{ "name", "taxpayer_id": id | null }`.
+  - `update_portfolio`: `before` e `after` só com os campos trocados, entre
+    `name`, `position`, `taxpayer_id` e `archived`.
+  - `set_class_targets`: `before` e `after` com o percentual de cada classe
+    (`{ "br_stocks": 60, "fixed_income": 40, … }`, número).
+  - `add_transaction` (`after`), `update_transaction` (`before` e `after`) e
+    `delete_transaction` (`before`): o lançamento, `{ "id", "kind",
+    "trade_date", "quantity", "unit_price" | null, "fees", "currency",
+    "fx_rate" | null, "name" }`.
+  - `register_contribution`: `after` `{ "contribution_id", "amount",
+    "cash_used", "items": [{ "symbol" | null, "name", "quantity",
+    "unit_price", "value" }] }`.
+  - `transfer_position`: `after` `{ "transfer_id", "to_portfolio_id",
+    "to_portfolio", "trade_date", "quantity", "created_asset" }`.
 - `undone`: `{ "at", "origin": "app" | "mcp" }` quando desfeita (pela tela ou
   pelo próprio assistente).
 - `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia
   agora; `blocked` diz por quê (só na não desfeita): `has_records` (o ativo
-  adicionado já tem lançamento além do saldo inicial, aporte ou provento),
+  adicionado já tem lançamento além do saldo inicial, aporte ou provento; a
+  carteira criada já tem registros; no livro, um lançamento posterior depende
+  do que a ação gravou ou apagou),
   `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido; deixou
   de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
   a seguir; o ativo adicionado saiu ou foi editado — nome, teto, preço manual,
-  saldo inicial; ou uma ação mais nova do assistente, ainda não desfeita,
-  mexeu no mesmo papel ou no mesmo ativo) ou
+  saldo inicial; a carteira, as metas ou o lançamento mudaram depois; ou uma
+  ação mais nova do assistente, ainda não desfeita, mexeu no mesmo papel, no
+  mesmo ativo, na mesma carteira ou no mesmo lançamento) ou
   `limit` (voltar a seguir passaria do limite). As regras estão em
   [mcp.md](mcp.md#desfazer).
 

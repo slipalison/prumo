@@ -1,22 +1,46 @@
-import type { AssistantChange, ChangeAdded, ChangeBlock, ChangeCeiling, UndoChangeResult } from "../../api/assistantsTypes";
+import type {
+  AssistantChange,
+  ChangeAction,
+  ChangeAdded,
+  ChangeBlock,
+  ChangeCeiling,
+  ChangeContribution,
+  ChangePortfolioFields,
+  ChangeTargets,
+  ChangeTransaction,
+  ChangeTransfer,
+  ChangeValue,
+  UndoChangeResult,
+} from "../../api/assistantsTypes";
 import type { AssetClass } from "../../api/types";
 import { CLASS_META, nounOf } from "../../lib/assetClasses";
 import { METHOD_LABEL, methodPhrase } from "../../lib/ceilingText";
-import { formatUSD, plural } from "../../lib/format";
+import { formatPercent, formatUSD, plural } from "../../lib/format";
 import { MASK_QUANTITY, type Money } from "../../lib/money";
 import { assetPath } from "../market/marketText";
+import { kindLabel } from "../ledger/kinds";
 import { dayAtTime, dayTime, originLabel, shortDayAtTime } from "../answers/answersStory";
 
 /*
  * O texto das mudanças que um assistente fez fora do questionário (seguir,
- * deixar de seguir, adicionar à carteira, escolher teto), em Ajustes ›
- * Assistentes de IA › Mudanças e na faixa da Página do ativo. Funções puras,
- * testadas. O símbolo da mudança é o sujeito da frase; o valor do dinheiro
- * passa sempre pelo olho (`Money`), e o nome do método fica à vista.
+ * deixar de seguir, adicionar à carteira, escolher teto, criar e editar
+ * carteira, metas por classe, lançamentos, aporte e transferência), em Ajustes
+ * › Assistentes de IA › Mudanças e na faixa da Página do ativo. Funções puras,
+ * testadas. O ativo da mudança é o sujeito da frase (nas de carteira, a
+ * carteira); o valor do dinheiro passa sempre pelo olho (`Money`), e o nome do
+ * método fica à vista.
  */
 
 const DAY_MS = 24 * 3600 * 1000;
 const MASK_USD = "US$ ••••";
+/** Os mercados cotados em dólar; o resto (B3, Tesouro, cripto, manual) em real. */
+const USD_MARKETS: ReadonlySet<string> = new Set(["us", "us_treasury"]);
+/** As ações que só existem com uma carteira (a mudança de uma carteira apagada não volta). */
+const WITHOUT_PORTFOLIO: ReadonlySet<ChangeAction> = new Set(["follow", "unfollow"]);
+const BOOK_LINES: readonly ChangeAction[] = ["add_transaction", "update_transaction", "delete_transaction"];
+/** As ações do livro: o link vai à folha do ativo na Carteira, onde os lançamentos estão. */
+const BOOK_ACTIONS: ReadonlySet<ChangeAction> = new Set([...BOOK_LINES, "register_contribution", "transfer_position"]);
+const PORTFOLIO_FIELDS: readonly ChangeAction[] = ["create_portfolio", "update_portfolio"];
 
 /** Uma frase com a parte final em negrito ("Valor próprio · R$ 92,00 → **Rendimento**"). */
 export type Phrase = { text: string; strong: string | null };
@@ -26,10 +50,49 @@ export type BlockedText = { text: string; link: { label: string; href: string } 
 
 type Cash = (value: number) => string;
 
-/** O dinheiro na moeda da praça: real na B3, dólar nos EUA (com a máscara do olho fechado). */
+/** O dinheiro na moeda da praça: dólar nos EUA, real no resto (com a máscara do olho fechado). */
 function cashOf(market: AssistantChange["market"], money: Money): Cash {
-  if (market === "b3") return money.brl;
+  if (market === null || !USD_MARKETS.has(market)) return money.brl;
   return money.hidden ? () => MASK_USD : formatUSD;
+}
+
+/** O dinheiro na moeda do lançamento: real, dólar, ou o código da moeda antes do número. */
+function currencyCash(currency: string, money: Money): Cash {
+  if (currency === "BRL") return money.brl;
+  if (currency === "USD") return money.hidden ? () => MASK_USD : formatUSD;
+  if (money.hidden) return () => [currency, "••••"].join(" ");
+  return (value) => [currency, value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })].join(" ");
+}
+
+/** O antes ou o depois da mudança na forma da ação; de outra ação, `null`. */
+function detail<T extends ChangeValue>(change: AssistantChange, side: "before" | "after", actions: readonly ChangeAction[]): T | null {
+  const value = change[side];
+  return value !== null && actions.includes(change.action) ? (value as T) : null;
+}
+
+const addedOf = (change: AssistantChange) => detail<ChangeAdded>(change, "after", ["add_asset"]);
+const fieldsOf = (change: AssistantChange, side: "before" | "after") => detail<ChangePortfolioFields>(change, side, PORTFOLIO_FIELDS) ?? {};
+const targetsOf = (change: AssistantChange, side: "before" | "after") => detail<ChangeTargets>(change, side, ["set_class_targets"]);
+const lineOf = (change: AssistantChange, side: "before" | "after") => detail<ChangeTransaction>(change, side, BOOK_LINES);
+const contributionOf = (change: AssistantChange) => detail<ChangeContribution>(change, "after", ["register_contribution"]);
+const transferOf = (change: AssistantChange) => detail<ChangeTransfer>(change, "after", ["transfer_position"]);
+
+/** "01/12/2026", da data AAAA-MM-DD do lançamento (sem passar por fuso). */
+function tradeDay(date: string): string {
+  const [year, month, day] = date.split("-");
+  return [day, month, year].join("/");
+}
+
+/**
+ * O assunto da mudança, no cabeçalho e no Desfazer: o ativo; sem código (renda
+ * fixa), o nome do lançamento; nas de carteira e metas, a carteira.
+ */
+export function changeSubject(change: AssistantChange): string {
+  if (change.symbol !== null) return change.symbol;
+  const line = lineOf(change, "after") ?? lineOf(change, "before");
+  if (line) return line.name;
+  if (change.action === "register_contribution") return "Aporte";
+  return change.portfolio?.name ?? fieldsOf(change, "after").name ?? "Carteira";
 }
 
 function isClass(value: string | null): value is AssetClass {
@@ -41,14 +104,8 @@ export function classLabel(assetClass: string | null): string | null {
   return isClass(assetClass) ? CLASS_META[assetClass].label : null;
 }
 
-function isAdded(after: AssistantChange["after"]): after is ChangeAdded {
-  return after !== null && "quantity" in after;
-}
-
-function ceilingAfter(change: AssistantChange): ChangeCeiling | null {
-  const after = change.after;
-  return after !== null && !isAdded(after) ? after : null;
-}
+const ceilingAfter = (change: AssistantChange) => detail<ChangeCeiling>(change, "after", ["set_ceiling"]);
+const ceilingBefore = (change: AssistantChange) => detail<ChangeCeiling>(change, "before", ["set_ceiling"]);
 
 /** A quantidade que o assistente pôs (zero quando ele não mandou). */
 function quantityOf(added: ChangeAdded): number {
@@ -79,7 +136,7 @@ export function ceilingWord(ceiling: ChangeCeiling | null, cash: Cash): string {
 
 /** "100 ações · PM R$ 38,50 · teto pelo Bazin"; sem quantidade, "sem quantidade · sem teto". */
 export function addDetail(change: AssistantChange, money: Money): string {
-  const added = isAdded(change.after) ? change.after : { quantity: "0", average_price: null, ceiling: null };
+  const added = addedOf(change) ?? { quantity: "0", average_price: null, ceiling: null };
   const cash = cashOf(change.market, money);
   const quantity = quantityOf(added);
   const ceiling = ceilingPhrase(added.ceiling, cash);
@@ -104,10 +161,85 @@ const us = (change: Pick<AssistantChange, "market">) => change.market === "us";
 /** O antes → depois do teto, com o depois em negrito. */
 function ceilingArrow(change: AssistantChange, money: Money): Phrase {
   const cash = cashOf(change.market, money);
-  return { text: `${ceilingWord(change.before, cash)} → `, strong: ceilingWord(ceilingAfter(change), cash) };
+  return { text: `${ceilingWord(ceilingBefore(change), cash)} → `, strong: ceilingWord(ceilingAfter(change), cash) };
 }
 
-/** A frase da linha em Ajustes › Mudanças, com o ativo do cabeçalho como sujeito ("Entrou nos seus seguidos."). */
+/** "Compra · 10 ações a R$ 20,00 · 01/12/2026": o tipo, a quantidade, o preço e o dia. */
+export function lineDetail(line: ChangeTransaction, change: AssistantChange, money: Money): string {
+  const unit = isClass(change.asset_class) ? CLASS_META[change.asset_class].unit : "unit";
+  const quantity = quantityText(Math.abs(Number(line.quantity)), change, money);
+  const price = line.unit_price === null ? quantity : `${quantity} a ${currencyCash(line.currency, money)(Number(line.unit_price))}`;
+  return [kindLabel(line.kind, unit), price, tradeDay(line.trade_date)].join(" · ");
+}
+
+/** "R$ 500,00 · 2 compras · R$ 100,00 do caixa": o valor do aporte, as compras e o caixa usado. */
+export function contributionDetail(contribution: ChangeContribution, money: Money): string {
+  const count = contribution.items.length;
+  const parts = [money.brl(Number(contribution.amount)), `${count} ${plural(count, ["compra", "compras"])}`];
+  const cashUsed = Number(contribution.cash_used);
+  if (cashUsed > 0) parts.push(`${money.brl(cashUsed)} do caixa`);
+  return parts.join(" · ");
+}
+
+/** "Ações Nacionais 60% · Renda Fixa 40%"; sem nenhuma meta, "sem metas". */
+export function targetsText(targets: ChangeTargets | null): string {
+  const set = Object.entries(targets ?? {}).filter(([, percent]) => percent > 0);
+  if (set.length === 0) return "sem metas";
+  return set.map(([klass, percent]) => [classLabel(klass) ?? klass, formatPercent(percent, Number.isInteger(percent) ? 0 : 2)].join(" ")).join(" · ");
+}
+
+/** O que mudou na carteira: "nome Reserva → Reserva 2; arquivada". */
+export function portfolioEdits(change: AssistantChange): string {
+  const before = fieldsOf(change, "before");
+  const after = fieldsOf(change, "after");
+  const parts: string[] = [];
+  if (after.name !== undefined) parts.push(`nome ${before.name ?? "?"} → ${after.name}`);
+  if (after.archived !== undefined) parts.push(after.archived ? "arquivada" : "desarquivada");
+  if (after.position !== undefined) parts.push("mudou de lugar na ordem");
+  if (after.taxpayer_id !== undefined) parts.push(after.taxpayer_id === null ? "saiu do IR" : "mudou de titular no IR");
+  return parts.length === 0 ? "sem mudança" : parts.join("; ");
+}
+
+/** "para a carteira Reserva": o destino da transferência. */
+function transferTarget(change: AssistantChange): string {
+  const transfer = transferOf(change);
+  return transfer ? `para a carteira ${transfer.to_portfolio}` : "para outra carteira";
+}
+
+/** "2 ações": as cotas transferidas. */
+function transferAmount(change: AssistantChange, money: Money): string {
+  const transfer = transferOf(change);
+  return transfer ? quantityText(Number(transfer.quantity), change, money) : "";
+}
+
+type LineText = (change: AssistantChange, money: Money) => Phrase;
+
+const plainPhrase = (text: string): Phrase => ({ text, strong: null });
+
+/** A frase da linha das ações de carteira, de metas e do livro, pela ação. */
+const BOOK_LINE: Partial<Record<ChangeAction, LineText>> = {
+  create_portfolio: (change) => plainPhrase(fieldsOf(change, "after").taxpayer_id === null ? "Carteira criada, sem titular no IR." : "Carteira criada."),
+  update_portfolio: (change) => plainPhrase(`Carteira editada: ${portfolioEdits(change)}.`),
+  set_class_targets: (change) => ({ text: `Metas por classe ${inPortfolio(change)}: ${targetsText(targetsOf(change, "before"))} → `, strong: targetsText(targetsOf(change, "after")) }),
+  add_transaction: (change, money) => plainPhrase(`Lançamento ${inPortfolio(change)}: ${bookDetail(lineOf(change, "after"), change, money)}.`),
+  update_transaction: (change, money) => ({
+    text: `Lançamento editado ${inPortfolio(change)}: ${bookDetail(lineOf(change, "before"), change, money)} → `,
+    strong: bookDetail(lineOf(change, "after"), change, money),
+  }),
+  delete_transaction: (change, money) => plainPhrase(`Lançamento apagado ${inPortfolio(change)}: ${bookDetail(lineOf(change, "before"), change, money)}.`),
+  register_contribution: (change, money) => {
+    const contribution = contributionOf(change);
+    const detailText = contribution ? contributionDetail(contribution, money) : "sem detalhe";
+    return plainPhrase(`Aporte registrado ${inPortfolio(change)}: ${detailText}.`);
+  },
+  transfer_position: (change, money) => plainPhrase(`Transferido ${fromPortfolio(change)} ${transferTarget(change)}: ${transferAmount(change, money)}.`),
+};
+
+function bookDetail(line: ChangeTransaction | null, change: AssistantChange, money: Money): string {
+  return line ? lineDetail(line, change, money) : "sem detalhe";
+}
+
+/** A frase da linha em Ajustes › Mudanças, com o assunto do cabeçalho como sujeito ("Entrou nos seus seguidos."). */
 export function changeLine(change: AssistantChange, money: Money): Phrase {
   const klass = classLabel(change.asset_class);
   switch (change.action) {
@@ -126,17 +258,34 @@ export function changeLine(change: AssistantChange, money: Money): Phrase {
       const arrow = ceilingArrow(change, money);
       return { text: `${where}: ${arrow.text}`, strong: arrow.strong };
     }
+    default:
+      return BOOK_LINE[change.action]?.(change, money) ?? plainPhrase("Mudou.");
   }
 }
 
 /** O teto de antes era "sem teto": o assistente escolheu (não mudou). */
 function choseFirst(change: AssistantChange): boolean {
-  return change.before === null || change.before.method === "none";
+  const before = ceilingBefore(change);
+  return before === null || before.method === "none";
 }
+
+type PageText = (change: AssistantChange, s: string) => string;
+
+/** A frase da faixa das ações de carteira, de metas e do livro, sem o "quando". */
+const BOOK_PAGE: Partial<Record<ChangeAction, PageText>> = {
+  create_portfolio: (_, s) => `O assistente criou a carteira ${s}`,
+  update_portfolio: (_, s) => `O assistente editou a carteira ${s}`,
+  set_class_targets: (change) => `O assistente mudou as metas por classe ${inPortfolio(change)}`,
+  add_transaction: (change, s) => `O assistente lançou em ${s} ${inPortfolio(change)}`,
+  update_transaction: (change, s) => `O assistente editou um lançamento de ${s} ${inPortfolio(change)}`,
+  delete_transaction: (change, s) => `O assistente apagou um lançamento de ${s} ${inPortfolio(change)}`,
+  register_contribution: (change, s) => `O assistente registrou um aporte com ${s} ${inPortfolio(change)}`,
+  transfer_position: (change, s) => `O assistente transferiu ${s} ${fromPortfolio(change)} ${transferTarget(change)}`,
+};
 
 /** A frase de uma linha da faixa da Página do ativo ("O assistente adicionou FORT3 à carteira Aposentadoria em 10/12/2026 às 13:32"). */
 export function pageChangeText(change: AssistantChange): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   const when = `em ${dayAtTime(change.at)}`;
   const klass = classLabel(change.asset_class);
   switch (change.action) {
@@ -149,22 +298,69 @@ export function pageChangeText(change: AssistantChange): string {
       return change.portfolio ? `O assistente adicionou ${s} à carteira ${change.portfolio.name} ${when}` : `O assistente adicionou ${s} a uma carteira já apagada ${when}`;
     case "set_ceiling":
       return `O assistente ${choseFirst(change) ? "escolheu" : "mudou"} o teto de ${s} ${inPortfolio(change)} ${when}`;
+    default:
+      return [BOOK_PAGE[change.action]?.(change, s) ?? `O assistente mudou ${s}`, when].join(" ");
   }
 }
 
-/** O detalhe embaixo da frase da faixa: a entrada na carteira ou o antes → depois do teto. */
+/** O detalhe da faixa nas ações do livro: o lançamento, o aporte ou as cotas transferidas. */
+function bookPageDetail(change: AssistantChange, money: Money): Phrase | null {
+  switch (change.action) {
+    case "add_transaction":
+      return plainPhrase(bookDetail(lineOf(change, "after"), change, money));
+    case "delete_transaction":
+      return plainPhrase(bookDetail(lineOf(change, "before"), change, money));
+    case "update_transaction":
+      return { text: `${bookDetail(lineOf(change, "before"), change, money)} → `, strong: bookDetail(lineOf(change, "after"), change, money) };
+    case "register_contribution": {
+      const contribution = contributionOf(change);
+      return contribution ? plainPhrase(contributionDetail(contribution, money)) : null;
+    }
+    case "transfer_position":
+      return plainPhrase(transferAmount(change, money));
+    default:
+      return null;
+  }
+}
+
+/** O detalhe embaixo da frase da faixa: a entrada na carteira, o antes → depois do teto ou o lançamento. */
 export function pageChangeDetail(change: AssistantChange, money: Money): Phrase | null {
   if (change.action === "add_asset") return { text: addDetail(change, money), strong: null };
   if (change.action === "set_ceiling") return ceilingArrow(change, money);
-  return null;
+  return bookPageDetail(change, money);
 }
 
 const FOLLOWS_HREF = "#/mercado/seguidos";
 
+const MANAGE_HREF = "#/carteira/gerenciar";
+
+/** O link da folha do ativo na Carteira (sem código, a Carteira). */
+function holdingHref(change: AssistantChange): string {
+  return change.symbol === null ? "#/carteira" : `#/carteira?ativo=${encodeURIComponent(change.symbol)}`;
+}
+
+/** Os registros que seguram o desfazer nas ações de carteira e do livro. */
+function recordsBlock(change: AssistantChange): BlockedText | null {
+  const s = changeSubject(change);
+  if (change.action === "create_portfolio") {
+    return {
+      text: `a carteira ${s} já tem registros (ativos, lançamentos, metas ou aportes). Se não for usar, arquive em Gerenciar carteiras.`,
+      link: { label: "Abrir Gerenciar carteiras", href: MANAGE_HREF },
+    };
+  }
+  if (!BOOK_ACTIONS.has(change.action)) return null;
+  return {
+    text: `um lançamento posterior de ${s} depende deste, e a posição ficaria impossível. Ajuste o posterior antes, na folha do ativo.`,
+    link: { label: "Abrir na Carteira", href: holdingHref(change) },
+  };
+}
+
 /** O núcleo do porquê de não dar para desfazer, pelo motivo (o mesmo na linha e no retorno). */
 function blockedCore(change: AssistantChange, reason: ChangeBlock | null): BlockedText {
-  const s = change.symbol;
+  const s = changeSubject(change);
   const list = us(change) ? "a lista de estudo" : "os seguidos";
+  const records = reason === "has_records" ? recordsBlock(change) : null;
+  if (records) return records;
   if (change.action === "add_asset" && reason === "has_records") {
     return {
       text: `${s} já tem lançamento ${inPortfolio(change)} depois de entrar. Para tirar, use Remover da carteira na folha do ativo.`,
@@ -178,13 +374,25 @@ function blockedCore(change: AssistantChange, reason: ChangeBlock | null): Block
     return { text, link: { label: "Abrir Seguidos", href: FOLLOWS_HREF } };
   }
   if (reason === "changed_later") return { text: changedLater(change, list), link: null };
-  const gone = change.portfolio === null && (change.action === "add_asset" || change.action === "set_ceiling");
+  const gone = change.portfolio === null && !WITHOUT_PORTFOLIO.has(change.action);
   return { text: gone ? "a carteira foi apagada." : "o que ela mudou já está diferente agora.", link: null };
 }
 
+/** O "mudou depois" das ações de carteira, de metas e do livro. */
+const CHANGED_LATER: Partial<Record<ChangeAction, (s: string) => string>> = {
+  create_portfolio: (s) => `a carteira ${s} mudou depois (nome, titular ou arquivada), e fica.`,
+  update_portfolio: () => "a carteira já mudou depois, e o de agora fica.",
+  set_class_targets: () => "as metas por classe já mudaram depois, e as de agora ficam.",
+  add_transaction: (s) => `o lançamento de ${s} já mudou depois, e o de agora fica.`,
+  update_transaction: (s) => `o lançamento de ${s} já mudou depois, e o de agora fica.`,
+  delete_transaction: (s) => `o livro de ${s} mudou depois, e o lançamento não volta sem passar por cima.`,
+  register_contribution: () => "as compras do aporte já mudaram depois, e as de agora ficam.",
+  transfer_position: (s) => `a transferência de ${s} já mudou depois, e a de agora fica.`,
+};
+
 /** Neutro de propósito: quem mudou depois pode ter sido a pessoa ou outro assistente. */
 function changedLater(change: AssistantChange, list: string): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   switch (change.action) {
     case "add_asset":
       return `${s} já saiu ${fromPortfolio(change)} depois.`;
@@ -194,6 +402,8 @@ function changedLater(change: AssistantChange, list: string): string {
       return `${s} já voltou para ${list} depois.`;
     case "set_ceiling":
       return "o teto já mudou depois, e o de agora fica.";
+    default:
+      return CHANGED_LATER[change.action]?.(s) ?? "o que ela mudou já está diferente agora.";
   }
 }
 
@@ -209,9 +419,26 @@ export function undoneText(undone: NonNullable<AssistantChange["undone"]>): stri
   return `desfeita ${undone.origin === "app" ? "por você" : "pelo assistente"} em ${shortDayAtTime(undone.at)}`;
 }
 
+/** O retorno do desfazer das ações de carteira, de metas e do livro. */
+const BOOK_UNDONE: Partial<Record<ChangeAction, (change: AssistantChange, s: string) => string>> = {
+  create_portfolio: (_, s) => `Desfeito: a carteira ${s} saiu.`,
+  update_portfolio: (_, s) => `Desfeito: a carteira ${s} voltou a como estava.`,
+  set_class_targets: (change) => `Desfeito: as metas por classe ${inPortfolio(change)} voltaram às de antes.`,
+  add_transaction: (change, s) => `Desfeito: o lançamento de ${s} saiu ${fromPortfolio(change)}.`,
+  update_transaction: (_, s) => `Desfeito: o lançamento de ${s} voltou a como estava.`,
+  delete_transaction: (change, s) => `Desfeito: o lançamento de ${s} voltou ${toPortfolio(change)}.`,
+  register_contribution: (change) => `Desfeito: o aporte e as compras saíram ${fromPortfolio(change)}.`,
+  transfer_position: (change, s) => `Desfeito: a transferência de ${s} saiu, e as cotas voltaram ${toPortfolio(change)}.`,
+};
+
+/** "para a carteira Aposentadoria" ou "para uma carteira já apagada". */
+function toPortfolio(change: AssistantChange): string {
+  return change.portfolio ? `para a carteira ${change.portfolio.name}` : "para uma carteira já apagada";
+}
+
 /** O retorno de um desfazer que deu certo, pela ação. */
 function undoneOk(change: AssistantChange, money: Money): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   switch (change.action) {
     case "follow":
       return us(change) ? `Desfeito: ${s} saiu da sua lista de estudo.` : `Desfeito: ${s} saiu dos seus seguidos.`;
@@ -221,14 +448,16 @@ function undoneOk(change: AssistantChange, money: Money): string {
       return change.portfolio ? `Desfeito: ${s} saiu da carteira ${change.portfolio.name}.` : `Desfeito: ${s} saiu da carteira.`;
     case "set_ceiling":
       return ceilingRestored(change, money);
+    default:
+      return BOOK_UNDONE[change.action]?.(change, s) ?? `Desfeito: a mudança de ${s} saiu.`;
   }
 }
 
 /** O teto que voltou: sem teto, o valor da pessoa ou um método. */
 function ceilingRestored(change: AssistantChange, money: Money): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   const where = inPortfolio(change);
-  const before = change.before;
+  const before = ceilingBefore(change);
   if (before === null || before.method === "none") return `Desfeito: ${s} ficou sem teto ${where}.`;
   if (before.method === "manual") {
     const value = before.value === null ? "" : `, ${cashOf(change.market, money)(Number(before.value))}`;
@@ -251,24 +480,29 @@ export function undoResultText(result: UndoChangeResult, money: Money): string {
 
 /** O nome do grupo da confirmação: "Desfazer a entrada de FORT3 na carteira Aposentadoria". */
 export function addUndoLabel(change: AssistantChange): string {
-  return `Desfazer a entrada de ${change.symbol} ${inPortfolio(change)}`;
+  return `Desfazer a entrada de ${changeSubject(change)} ${inPortfolio(change)}`;
 }
 
 /** A confirmação de desfazer a entrada na carteira (o único desfazer que tira um ativo da carteira). */
 export function addUndoConfirm(change: AssistantChange): string {
   const from = fromPortfolio(change);
-  const quantity = isAdded(change.after) ? quantityOf(change.after) : 0;
-  if (quantity === 0) return `Desfazer remove ${change.symbol} ${from}.`;
-  return `Desfazer remove ${change.symbol} ${from}, com a quantidade e o preço médio que o assistente pôs.`;
+  const added = addedOf(change);
+  const s = changeSubject(change);
+  const quantity = added ? quantityOf(added) : 0;
+  if (quantity === 0) return `Desfazer remove ${s} ${from}.`;
+  return `Desfazer remove ${s} ${from}, com a quantidade e o preço médio que o assistente pôs.`;
 }
 
 /** O complemento do "Desfazer" para o leitor de tela: " a mudança de FORT3 de 10/12 às 13:32". */
 export function undoContext(change: AssistantChange): string {
-  return ` a mudança de ${change.symbol} de ${shortDayAtTime(change.at)}`;
+  return ` a mudança de ${changeSubject(change)} de ${shortDayAtTime(change.at)}`;
 }
 
-/** O link do ativo: a página; no teto, direto às referências de preço. */
+/** O link do cabeçalho: a página do ativo (no teto, direto às referências de preço), a folha dele na Carteira nas do livro, Gerenciar carteiras ou as metas. */
 export function changeHref(change: AssistantChange): string {
+  if (PORTFOLIO_FIELDS.includes(change.action)) return MANAGE_HREF;
+  if (change.action === "set_class_targets") return "#/ajustes/metas";
+  if (change.symbol === null || BOOK_ACTIONS.has(change.action)) return holdingHref(change);
   const page = `#/${assetPath(change.symbol)}`;
   return change.action === "set_ceiling" ? `${page}?secao=referencias-de-preco` : page;
 }
@@ -281,8 +515,7 @@ export function ceilingOrigin(change: AssistantChange): { tag: string; when: str
 /** Ainda vale: não foi desfeita, nada mudou depois e (carteira e teto) a carteira existe. */
 export function isInForce(change: AssistantChange): boolean {
   if (change.undone !== null || change.blocked === "changed_later") return false;
-  const needsPortfolio = change.action === "add_asset" || change.action === "set_ceiling";
-  return !needsPortfolio || change.portfolio !== null;
+  return WITHOUT_PORTFOLIO.has(change.action) || change.portfolio !== null;
 }
 
 /** Dos últimos 7 dias (a mesma janela do aviso do lote de respostas), pelo relógio do aparelho. */

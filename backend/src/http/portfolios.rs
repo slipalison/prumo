@@ -26,7 +26,9 @@ use super::dto::patch_value;
 use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::portfolio::{split_prefix, PortfolioId, Scope, Selector};
 use crate::error::{ApiError, ApiResult};
+use crate::store::assistant_changes::NewChange;
 use crate::store::portfolios::{Portfolio, PortfolioChanges, PortfolioRefusal, MAX_PORTFOLIOS};
+use crate::store::Store;
 
 /// Rotas da pessoa (ou do mercado): não aceitam prefixo de carteira. As que
 /// marcam "está na carteira" olham a união das carteiras da pessoa. Caminho
@@ -451,18 +453,56 @@ pub async fn list(
     }))
 }
 
+/// Cria uma carteira pela regra da tela (o nome, o limite de carteiras, o
+/// titular da pessoa). `taxpayer`: `None`, o "Eu". Com `change`, a ação do
+/// assistente entra no histórico na mesma transação (`create_portfolio`).
+pub(crate) async fn create_in(
+    store: &Store,
+    user: Uuid,
+    name: &str,
+    taxpayer: Option<Option<Uuid>>,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Portfolio> {
+    let name = clean_name(name)?;
+    store
+        .create_portfolio(user, &name, taxpayer, change)
+        .await?
+        .map_err(refused)
+}
+
+/// Muda a carteira pela regra da tela. Com `change`, a ação do assistente
+/// entra no histórico na mesma transação (`update_portfolio`).
+pub(crate) async fn update_in(
+    store: &Store,
+    user: Uuid,
+    id: PortfolioId,
+    body: &UpdatePortfolioRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Portfolio> {
+    let changes = PortfolioChanges {
+        name: body.name.as_deref().map(clean_name).transpose()?,
+        position: match body.position {
+            Some(p) if p < 1 => {
+                return Err(ApiError::validation("A posicao comeca em 1."));
+            }
+            p => p,
+        },
+        taxpayer_id: body.taxpayer_id,
+        archived: body.archived,
+    };
+    store
+        .update_portfolio(user, id, &changes, change)
+        .await?
+        .map_err(refused)
+}
+
 /// `POST /portfolios`: uma carteira nova, no fim da ordem e no IR do "Eu".
 pub async fn create(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiJson(body): ApiJson<CreatePortfolioRequest>,
 ) -> ApiResult<(StatusCode, Json<PortfolioDto>)> {
-    let name = clean_name(&body.name)?;
-    let created = state
-        .store
-        .create_portfolio(user.id, &name)
-        .await?
-        .map_err(refused)?;
+    let created = create_in(&state.store, user.id, &body.name, None, None).await?;
     Ok((
         StatusCode::CREATED,
         Json(PortfolioDto::of(user.id, created)),
@@ -476,22 +516,7 @@ pub async fn update(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdatePortfolioRequest>,
 ) -> ApiResult<Json<PortfolioDto>> {
-    let changes = PortfolioChanges {
-        name: body.name.as_deref().map(clean_name).transpose()?,
-        position: match body.position {
-            Some(p) if p < 1 => {
-                return Err(ApiError::validation("A posicao comeca em 1."));
-            }
-            p => p,
-        },
-        taxpayer_id: body.taxpayer_id,
-        archived: body.archived,
-    };
-    let updated = state
-        .store
-        .update_portfolio(user.id, PortfolioId(id), &changes)
-        .await?
-        .map_err(refused)?;
+    let updated = update_in(&state.store, user.id, PortfolioId(id), &body, None).await?;
     Ok(Json(PortfolioDto::of(user.id, updated)))
 }
 

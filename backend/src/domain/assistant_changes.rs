@@ -1,19 +1,28 @@
 //! O histórico das ações de um assistente pelo MCP (docs/mcp.md, "Desfazer";
-//! migração 0073): seguir, deixar de seguir, adicionar à carteira e escolher
-//! teto. Cada ação que mudou alguma coisa vira uma linha, com o antes e o
-//! depois, e se desfaz — pela tela ou pelo próprio assistente — sem passar por
-//! cima do que a pessoa mudou depois.
+//! migrações 0073 e 0081): seguir, deixar de seguir, adicionar à carteira,
+//! escolher teto e a gestão da carteira — criar e editar carteira, metas por
+//! classe, lançamentos, aporte e transferência. Cada ação que mudou alguma
+//! coisa vira uma linha, com o antes e o depois, e se desfaz — pela tela ou
+//! pelo próprio assistente — sem passar por cima do que a pessoa mudou depois.
 //!
 //! Aqui só a regra pura: os nomes, o formato do antes e do depois (o mesmo que
 //! a tela lê), o teto exato que o desfazer confere e restaura
-//! ([`ceiling_code`]) e quando o "Desfazer" pula a mudança ([`blocked`]).
+//! ([`ceiling_code`]), quando o "Desfazer" pula a mudança ([`blocked`]) e se
+//! o livro de cada ativo ainda fecha sem o que o assistente lançou
+//! ([`book_fits`]).
+
+use std::collections::HashSet;
 
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
+use super::allocation::Targets;
+use super::asset_class::AssetClass;
 use super::ceiling::{CeilingChoice, CeilingMethod};
+use super::ledger::{replay, Entry};
 
 /// A ação que o assistente fez.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22,14 +31,38 @@ pub enum ChangeAction {
     Unfollow,
     AddAsset,
     SetCeiling,
+    /// Uma carteira nova.
+    CreatePortfolio,
+    /// Nome, posição, titular do IR ou arquivamento de uma carteira.
+    UpdatePortfolio,
+    /// As metas por classe de uma carteira.
+    SetClassTargets,
+    /// Um lançamento novo no livro de um ativo.
+    AddTransaction,
+    /// Um lançamento editado (numa transferência, as duas pernas).
+    UpdateTransaction,
+    /// Um lançamento apagado (numa transferência, as duas pernas).
+    DeleteTransaction,
+    /// O "Registrar comprados" do Aportar: o aporte e as compras dele.
+    RegisterContribution,
+    /// Cotas de uma carteira para outra (as duas pernas).
+    TransferPosition,
 }
 
 impl ChangeAction {
-    pub const ALL: [ChangeAction; 4] = [
+    pub const ALL: [ChangeAction; 12] = [
         ChangeAction::Follow,
         ChangeAction::Unfollow,
         ChangeAction::AddAsset,
         ChangeAction::SetCeiling,
+        ChangeAction::CreatePortfolio,
+        ChangeAction::UpdatePortfolio,
+        ChangeAction::SetClassTargets,
+        ChangeAction::AddTransaction,
+        ChangeAction::UpdateTransaction,
+        ChangeAction::DeleteTransaction,
+        ChangeAction::RegisterContribution,
+        ChangeAction::TransferPosition,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -38,11 +71,31 @@ impl ChangeAction {
             ChangeAction::Unfollow => "unfollow",
             ChangeAction::AddAsset => "add_asset",
             ChangeAction::SetCeiling => "set_ceiling",
+            ChangeAction::CreatePortfolio => "create_portfolio",
+            ChangeAction::UpdatePortfolio => "update_portfolio",
+            ChangeAction::SetClassTargets => "set_class_targets",
+            ChangeAction::AddTransaction => "add_transaction",
+            ChangeAction::UpdateTransaction => "update_transaction",
+            ChangeAction::DeleteTransaction => "delete_transaction",
+            ChangeAction::RegisterContribution => "register_contribution",
+            ChangeAction::TransferPosition => "transfer_position",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
         ChangeAction::ALL.into_iter().find(|a| a.as_str() == text)
+    }
+
+    /// Mexe no livro de lançamentos (o desfazer refaz a posição).
+    pub fn writes_book(self) -> bool {
+        matches!(
+            self,
+            ChangeAction::AddTransaction
+                | ChangeAction::UpdateTransaction
+                | ChangeAction::DeleteTransaction
+                | ChangeAction::RegisterContribution
+                | ChangeAction::TransferPosition
+        )
     }
 }
 
@@ -136,6 +189,37 @@ pub struct AssetToday {
     pub as_added: bool,
 }
 
+/// Uma carteira criada pelo assistente, hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortfolioToday {
+    /// Tem alguma coisa da pessoa: ativo, lançamento, aporte, provento, meta,
+    /// objetivo, regra, corretora ligada.
+    pub records: bool,
+    /// Nome e titular como o assistente deixou, e não arquivada.
+    pub as_created: bool,
+}
+
+/// Campos que o assistente trocou (da carteira, ou as metas), hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldsToday {
+    /// Cada campo trocado ainda está como o assistente deixou.
+    pub as_left: bool,
+    /// O de antes ainda cabe (o nome de antes livre, o titular de antes existe).
+    pub restorable: bool,
+}
+
+/// Os lançamentos de uma ação no livro, hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookToday {
+    /// Estão como o assistente deixou (no apagar: continuam apagados e os
+    /// ativos continuam lá).
+    pub as_left: bool,
+    /// O livro de cada ativo fecha com o desfazer (nenhuma venda posterior
+    /// passa da posição; a transferência que criou o ativo no destino: ele não
+    /// tem outro registro).
+    pub fits: bool,
+}
+
 /// Como a mudança está hoje, para decidir o "Desfazer".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Today {
@@ -144,6 +228,13 @@ pub enum Today {
     Asset(Option<AssetToday>),
     /// Teto: a escolha de agora; `None`: o ativo saiu.
     Ceiling(Option<CeilingChoice>),
+    /// Criar carteira: a carteira, se ainda existe.
+    Portfolio(Option<PortfolioToday>),
+    /// Editar carteira e metas: `None`, a carteira saiu.
+    Fields(Option<FieldsToday>),
+    /// Lançamentos, aporte e transferência: `None`, o que a ação gravou (ou
+    /// o ativo de um lançamento apagado) saiu.
+    Book(Option<BookToday>),
 }
 
 /// Por que desfazer a mudança `action`, feita em `at`, pularia, ou `None` se
@@ -190,6 +281,29 @@ fn by_state(
         (ChangeAction::SetCeiling, Today::Ceiling(current)) => match (current, after_ceiling) {
             (Some(current), Some(after)) => (*current != after).then_some(Blocked::ChangedLater),
             _ => Some(Blocked::ChangedLater),
+        },
+        (ChangeAction::CreatePortfolio, Today::Portfolio(portfolio)) => match portfolio {
+            None => Some(Blocked::ChangedLater),
+            Some(p) if p.records => Some(Blocked::HasRecords),
+            Some(p) => (!p.as_created).then_some(Blocked::ChangedLater),
+        },
+        (ChangeAction::UpdatePortfolio | ChangeAction::SetClassTargets, Today::Fields(fields)) => {
+            match fields {
+                Some(f) if f.as_left && f.restorable => None,
+                _ => Some(Blocked::ChangedLater),
+            }
+        }
+        // Recriar o apagado: o livro que não fecha mais mudou depois.
+        (ChangeAction::DeleteTransaction, Today::Book(book)) => match book {
+            Some(b) if b.as_left && b.fits => None,
+            _ => Some(Blocked::ChangedLater),
+        },
+        // Tirar o que o assistente gravou: um lançamento depois que depende
+        // dele é registro da pessoa.
+        (action, Today::Book(book)) if action.writes_book() => match book {
+            Some(b) if !b.as_left => Some(Blocked::ChangedLater),
+            Some(b) => (!b.fits).then_some(Blocked::HasRecords),
+            None => Some(Blocked::ChangedLater),
         },
         // Estado que não é da ação: ninguém mexe no que não conhece.
         _ => Some(Blocked::ChangedLater),
@@ -248,6 +362,72 @@ pub fn decimal_text(value: Decimal) -> String {
     value.normalize().to_string()
 }
 
+/// As metas por classe como o histórico mostra: o percentual de cada classe
+/// (`{ "br_stocks": 40.0, … }`, as sete).
+pub fn targets_value(targets: Targets) -> Value {
+    Value::Object(
+        AssetClass::ALL
+            .into_iter()
+            .map(|class| {
+                let percent = Decimal::from(targets.get(class)) / Decimal::ONE_HUNDRED;
+                (class.as_str().to_owned(), json!(percent.to_f64()))
+            })
+            .collect(),
+    )
+}
+
+/// As metas por classe exatas, em pontos-base, para o desfazer conferir e
+/// restaurar (`{ "br_stocks": 4000, … }`).
+pub fn targets_code(targets: Targets) -> Value {
+    Value::Object(
+        AssetClass::ALL
+            .into_iter()
+            .map(|class| (class.as_str().to_owned(), json!(targets.get(class))))
+            .collect(),
+    )
+}
+
+/// As metas de [`targets_code`]; `None` se o valor não é desse formato.
+pub fn targets_from_code(value: &Value) -> Option<Targets> {
+    let object = value.as_object()?;
+    let mut targets = Targets::default();
+    for class in AssetClass::ALL {
+        let bp = object.get(class.as_str())?.as_u64()?;
+        targets.set(class, u32::try_from(bp).ok()?);
+    }
+    Some(targets)
+}
+
+/// Um lançamento de hoje no livro: o id, o ativo e a entrada.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BookLine {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    pub entry: Entry,
+}
+
+/// O livro de cada ativo tocado ainda fecha depois do desfazer: sem os
+/// lançamentos `removed` e com os `restored` de volta (o apagado, ou o de
+/// antes de uma edição, com a ordem de entrada dele). `current` traz o livro
+/// inteiro de cada ativo tocado.
+pub fn book_fits(current: &[BookLine], removed: &HashSet<Uuid>, restored: &[BookLine]) -> bool {
+    let touched: HashSet<Uuid> = current
+        .iter()
+        .filter(|line| removed.contains(&line.id))
+        .chain(restored)
+        .map(|line| line.asset_id)
+        .collect();
+    touched.into_iter().all(|asset| {
+        let entries: Vec<Entry> = current
+            .iter()
+            .filter(|line| line.asset_id == asset && !removed.contains(&line.id))
+            .chain(restored.iter().filter(|line| line.asset_id == asset))
+            .map(|line| line.entry.clone())
+            .collect();
+        replay(&entries).is_ok()
+    })
+}
+
 /// O depois de uma adição à carteira: a quantidade e o preço médio do saldo
 /// inicial e o teto escolhido (`null` sem teto).
 pub fn added_value(
@@ -265,6 +445,7 @@ pub fn added_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::ledger::Kind;
     use rust_decimal_macros::dec;
     use time::Duration;
 
@@ -550,5 +731,180 @@ mod tests {
             blocked(ChangeAction::AddAsset, AT, None, true, &bought),
             Some(Blocked::HasRecords)
         );
+    }
+
+    #[test]
+    fn a_created_portfolio_undoes_only_while_empty_and_as_created() {
+        let undo = |today: Option<PortfolioToday>| {
+            blocked(
+                ChangeAction::CreatePortfolio,
+                AT,
+                None,
+                false,
+                &Today::Portfolio(today),
+            )
+        };
+        let fresh = PortfolioToday {
+            records: false,
+            as_created: true,
+        };
+        assert_eq!(undo(Some(fresh)), None);
+        assert_eq!(
+            undo(Some(PortfolioToday {
+                records: true,
+                as_created: false
+            })),
+            Some(Blocked::HasRecords)
+        );
+        assert_eq!(
+            undo(Some(PortfolioToday {
+                as_created: false,
+                ..fresh
+            })),
+            Some(Blocked::ChangedLater)
+        );
+        assert_eq!(undo(None), Some(Blocked::ChangedLater));
+    }
+
+    #[test]
+    fn edited_fields_undo_only_as_left_and_restorable() {
+        for action in [ChangeAction::UpdatePortfolio, ChangeAction::SetClassTargets] {
+            let undo = |today: Option<FieldsToday>| {
+                blocked(action, AT, None, false, &Today::Fields(today))
+            };
+            let left = FieldsToday {
+                as_left: true,
+                restorable: true,
+            };
+            assert_eq!(undo(Some(left)), None, "{action:?}");
+            for changed in [
+                Some(FieldsToday {
+                    as_left: false,
+                    ..left
+                }),
+                Some(FieldsToday {
+                    restorable: false,
+                    ..left
+                }),
+                None,
+            ] {
+                assert_eq!(undo(changed), Some(Blocked::ChangedLater), "{action:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_book_undoes_as_left_and_says_why_it_does_not() {
+        let left = BookToday {
+            as_left: true,
+            fits: true,
+        };
+        let depends = BookToday {
+            fits: false,
+            ..left
+        };
+        let edited = BookToday {
+            as_left: false,
+            fits: false,
+        };
+        for action in [
+            ChangeAction::AddTransaction,
+            ChangeAction::UpdateTransaction,
+            ChangeAction::RegisterContribution,
+            ChangeAction::TransferPosition,
+        ] {
+            let undo =
+                |today: Option<BookToday>| blocked(action, AT, None, false, &Today::Book(today));
+            assert_eq!(undo(Some(left)), None, "{action:?}");
+            // Uma venda depois que depende do lançamento: registro da pessoa.
+            assert_eq!(undo(Some(depends)), Some(Blocked::HasRecords), "{action:?}");
+            assert_eq!(
+                undo(Some(edited)),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+            assert_eq!(undo(None), Some(Blocked::ChangedLater), "{action:?}");
+            assert_eq!(
+                blocked(action, AT, None, true, &Today::Book(Some(left))),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+        }
+        // Recriar o apagado que o livro não comporta mais: mudou depois.
+        let restore = |today: Option<BookToday>| {
+            blocked(
+                ChangeAction::DeleteTransaction,
+                AT,
+                None,
+                false,
+                &Today::Book(today),
+            )
+        };
+        assert_eq!(restore(Some(left)), None);
+        assert_eq!(restore(Some(depends)), Some(Blocked::ChangedLater));
+        assert_eq!(restore(None), Some(Blocked::ChangedLater));
+        // O estado de outra ação nunca desfaz.
+        assert_eq!(
+            blocked(
+                ChangeAction::AddTransaction,
+                AT,
+                None,
+                false,
+                &Today::Asset(None)
+            ),
+            Some(Blocked::ChangedLater)
+        );
+    }
+
+    fn line(id: u128, asset: u128, kind: Kind, day: u8, seq: i64, quantity: Decimal) -> BookLine {
+        BookLine {
+            id: Uuid::from_u128(id),
+            asset_id: Uuid::from_u128(asset),
+            entry: Entry {
+                kind,
+                trade_date: time::Date::from_calendar_date(2026, time::Month::March, day).unwrap(),
+                seq,
+                quantity,
+                unit_price: Some(dec!(10)),
+                fees: Decimal::ZERO,
+                fx_rate: Decimal::ONE,
+            },
+        }
+    }
+
+    #[test]
+    fn the_book_fits_without_what_the_assistant_wrote() {
+        let buy = line(1, 100, Kind::Buy, 2, 1, dec!(10));
+        let sell = line(2, 100, Kind::Sell, 5, 2, dec!(6));
+        let other = line(3, 200, Kind::Buy, 2, 3, dec!(1));
+        let book = vec![buy.clone(), sell.clone(), other.clone()];
+        let removed = |ids: &[u128]| ids.iter().map(|i| Uuid::from_u128(*i)).collect();
+        // Tirar a venda: fecha. Tirar a compra que sustenta a venda: não.
+        assert!(book_fits(&book, &removed(&[2]), &[]));
+        assert!(!book_fits(&book, &removed(&[1]), &[]));
+        // Nada tocado: fecha (o livro de outro ativo nem entra na conta).
+        assert!(book_fits(&book, &HashSet::new(), &[]));
+        // Voltar a edição: a compra era de 5, a venda de 6 não cabe.
+        let smaller = line(1, 100, Kind::Buy, 2, 1, dec!(5));
+        assert!(!book_fits(&book, &removed(&[1]), &[smaller]));
+        // Recriar a compra apagada antes da venda: fecha de novo.
+        let without_buy = vec![sell, other];
+        assert!(book_fits(&without_buy, &HashSet::new(), &[buy]));
+        // Recriar uma venda grande demais: não fecha.
+        let big_sell = line(9, 200, Kind::Sell, 9, 9, dec!(2));
+        assert!(!book_fits(&without_buy, &HashSet::new(), &[big_sell]));
+    }
+
+    #[test]
+    fn targets_read_as_percent_and_round_trip_exactly() {
+        let mut targets = Targets::default();
+        targets.set(AssetClass::BrStocks, 4050);
+        targets.set(AssetClass::BrReits, 5950);
+        let value = targets_value(targets);
+        assert_eq!(value["br_stocks"], json!(40.5));
+        assert_eq!(value["crypto"], json!(0.0));
+        assert_eq!(targets_from_code(&targets_code(targets)), Some(targets));
+        assert_eq!(targets_from_code(&json!({ "br_stocks": 10 })), None);
+        assert_eq!(targets_from_code(&json!("x")), None);
     }
 }

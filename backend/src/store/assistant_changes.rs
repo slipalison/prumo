@@ -1,6 +1,8 @@
-//! O histórico das ações de um assistente pelo MCP (migração 0073;
-//! docs/mcp.md, "Desfazer"): seguir, deixar de seguir, adicionar à carteira e
-//! escolher teto. Uma linha por ação aceita que mudou alguma coisa, gravada na
+//! O histórico das ações de um assistente pelo MCP (migrações 0073 e 0081;
+//! docs/mcp.md, "Desfazer"): seguir, deixar de seguir, adicionar à carteira,
+//! escolher teto e a gestão da carteira — a carteira e as metas dela
+//! ([`wallets`]) e o livro: lançamentos, aporte e transferência ([`book`]).
+//! Uma linha por ação aceita que mudou alguma coisa, gravada na
 //! mesma transação da ação ([`record_change`]), com o antes e o depois
 //! (`domain::assistant_changes`) e, quando desfeita, quando e por onde. As
 //! respostas do questionário continuam em `answer_events`.
@@ -9,6 +11,9 @@
 //! que a ação mudou, confere a regra com o estado travado, volta e marca
 //! desfeita. A tela e o assistente leem o estado de hoje pela mesma conta
 //! ([`Store::assistant_changes_blocked`]).
+
+mod book;
+mod wallets;
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,10 +35,12 @@ use crate::domain::assistant_changes::{
     blocked, ceiling_code, ceiling_from_code, AssetToday, Blocked, ChangeAction, FollowToday,
     Records, Today, UndoSkip,
 };
+
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::portfolio::PortfolioId;
 use crate::follows::MAX_FOLLOWS;
 use crate::store::answers::market_text;
+pub(crate) use book::{rows_before, transaction_value};
 
 /// O retrato de um ativo e do livro dele, para o desfazer da adição conferir
 /// que nada mudou desde ela. Só colunas nomeadas — a identidade e o que a
@@ -81,17 +88,30 @@ pub struct CeilingUndo {
     pub after: CeilingChoice,
 }
 
+/// O que o desfazer de uma ação do livro precisa, lido na transação dela: os
+/// lançamentos tocados, as linhas inteiras de antes (texto JSON do banco, sem
+/// passar número por ponto flutuante; `[]` quando nada existia), o aporte e o
+/// ativo que a transferência criou no destino.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BookUndo {
+    pub ids: Vec<Uuid>,
+    pub rows_before: String,
+    pub contribution_id: Option<Uuid>,
+    pub created_asset_id: Option<Uuid>,
+}
+
 /// Uma ação a registrar. O `id` vem de quem chama, que o devolve ao
-/// assistente; a carteira, o ativo, o antes e o depois a escrita completa com
-/// o que gravou.
+/// assistente; o ativo, a carteira, o antes e o depois a escrita completa com
+/// o que gravou. Sem mercado e símbolo: a ação na carteira (criar, editar,
+/// metas) e o aporte de mais de um ativo.
 #[derive(Debug, Clone)]
 pub struct NewChange<'a> {
     pub id: Uuid,
     pub user: Uuid,
     pub client: &'a Client,
     pub action: ChangeAction,
-    pub market: Market,
-    pub symbol: &'a str,
+    pub market: Option<Market>,
+    pub symbol: Option<&'a str>,
     pub asset_class: Option<AssetClass>,
     pub portfolio: Option<PortfolioId>,
     pub asset_id: Option<Uuid>,
@@ -99,7 +119,34 @@ pub struct NewChange<'a> {
     pub after: Option<Value>,
     /// Só no teto.
     pub ceiling: Option<CeilingUndo>,
+    /// O estado exato do desfazer, pequeno (as metas em pontos-base).
+    pub state: Option<Value>,
+    /// Só nas ações do livro.
+    pub book: Option<BookUndo>,
     pub at: OffsetDateTime,
+}
+
+impl<'a> NewChange<'a> {
+    /// A ação de um assistente, ainda sem o que a escrita completa.
+    pub fn new(user: Uuid, client: &'a Client, action: ChangeAction, at: OffsetDateTime) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            user,
+            client,
+            action,
+            market: None,
+            symbol: None,
+            asset_class: None,
+            portfolio: None,
+            asset_id: None,
+            before: None,
+            after: None,
+            ceiling: None,
+            state: None,
+            book: None,
+            at,
+        }
+    }
 }
 
 /// Uma ação registrada, com o nome da carteira (se ela ainda existe).
@@ -109,9 +156,10 @@ pub struct AssistantChange {
     pub at: OffsetDateTime,
     pub client_name: Option<String>,
     pub action: ChangeAction,
-    /// `b3` ou `us`.
-    pub market: String,
-    pub symbol: String,
+    /// `b3`, `us`, `crypto`, `treasury`, `us_treasury` ou `manual`; nulo na
+    /// ação da carteira e no aporte de mais de um ativo.
+    pub market: Option<String>,
+    pub symbol: Option<String>,
     pub asset_class: Option<AssetClass>,
     pub portfolio: Option<(PortfolioId, String)>,
     pub asset_id: Option<Uuid>,
@@ -120,16 +168,33 @@ pub struct AssistantChange {
     /// O teto exato de antes e de depois (só no teto; a tela lê `before` e
     /// `after`).
     pub ceiling: Option<CeilingUndo>,
+    /// O estado exato pequeno do desfazer (só nas metas).
+    pub state: Option<Value>,
     pub undone: Option<(OffsetDateTime, Origin)>,
 }
 
+/// O mercado de [`market_text`], de volta.
+pub fn market_of(text: &str) -> Option<Market> {
+    [
+        Market::B3,
+        Market::Us,
+        Market::Crypto,
+        Market::Treasury,
+        Market::UsTreasury,
+        Market::Manual,
+    ]
+    .into_iter()
+    .find(|m| market_text(*m) == text)
+}
+
 impl AssistantChange {
-    pub fn market(&self) -> Market {
-        if self.market == "us" {
-            Market::Us
-        } else {
-            Market::B3
-        }
+    pub fn market(&self) -> Option<Market> {
+        self.market.as_deref().and_then(market_of)
+    }
+
+    /// O símbolo, ou vazio (ação sem ativo).
+    pub fn symbol_text(&self) -> &str {
+        self.symbol.as_deref().unwrap_or_default()
     }
 
     fn follows(&self) -> bool {
@@ -143,8 +208,8 @@ struct ChangeRow {
     at: OffsetDateTime,
     client_name: Option<String>,
     action: String,
-    market: String,
-    symbol: String,
+    market: Option<String>,
+    symbol: Option<String>,
     asset_class: Option<String>,
     portfolio_id: Option<Uuid>,
     portfolio_name: Option<String>,
@@ -153,6 +218,7 @@ struct ChangeRow {
     after: Option<Json<Value>>,
     ceiling_before: Option<String>,
     ceiling_after: Option<String>,
+    state: Option<Json<Value>>,
     undone_at: Option<OffsetDateTime>,
     undone_origin: Option<String>,
 }
@@ -193,6 +259,7 @@ impl TryFrom<ChangeRow> for AssistantChange {
             before: r.before.map(|j| j.0),
             after: r.after.map(|j| j.0),
             ceiling,
+            state: r.state.map(|j| j.0),
             undone,
         })
     }
@@ -205,6 +272,7 @@ macro_rules! change_select {
                 c.portfolio_id, p.name as portfolio_name, c.asset_id, c.before, c.after,
                 c.undo_state ->> 'ceiling_before' as ceiling_before,
                 c.undo_state ->> 'ceiling_after' as ceiling_after,
+                case when c.action = 'set_class_targets' then c.undo_state end as state,
                 c.undone_at, c.undone_origin
            from assistant_changes c
            left join portfolios p on p.id = c.portfolio_id"
@@ -220,17 +288,21 @@ fn count(value: i64) -> u32 {
 }
 
 /// Registra a ação na transação que a fez. Na adição, guarda junto o retrato
-/// do ativo como ficou ([`asset_snapshot`]); no teto, as duas escolhas exatas.
+/// do ativo como ficou ([`asset_snapshot`]); no teto, as duas escolhas exatas;
+/// nas metas, o estado pequeno; no livro, os lançamentos ([`book`]).
 pub(crate) async fn record_change(
     conn: &mut PgConnection,
     change: &NewChange<'_>,
 ) -> Result<(), StoreError> {
-    let ceiling = change.ceiling.map(|c| {
-        json!({
-            "ceiling_before": ceiling_code(c.before),
-            "ceiling_after": ceiling_code(c.after),
+    let state = change
+        .ceiling
+        .map(|c| {
+            json!({
+                "ceiling_before": ceiling_code(c.before),
+                "ceiling_after": ceiling_code(c.after),
+            })
         })
-    });
+        .or_else(|| change.state.clone());
     sqlx::query(concat!(
         "insert into assistant_changes (id, user_id, client_key, client_name, action, market,
                                         symbol, asset_class, portfolio_id, asset_id, before,
@@ -245,7 +317,7 @@ pub(crate) async fn record_change(
     .bind(&change.client.key)
     .bind(&change.client.name)
     .bind(change.action.as_str())
-    .bind(market_text(change.market))
+    .bind(change.market.map(market_text))
     .bind(change.symbol)
     .bind(change.asset_class.map(AssetClass::as_str))
     .bind(change.portfolio.map(PortfolioId::as_uuid))
@@ -253,9 +325,12 @@ pub(crate) async fn record_change(
     .bind(change.before.as_ref().map(Json))
     .bind(change.after.as_ref().map(Json))
     .bind(change.at)
-    .bind(ceiling.map(Json))
-    .execute(conn)
+    .bind(state.map(Json))
+    .execute(&mut *conn)
     .await?;
+    if let Some(undo) = &change.book {
+        book::record_book(conn, change.id, undo).await?;
+    }
     Ok(())
 }
 
@@ -280,32 +355,29 @@ impl Lists {
         if follows.is_empty() {
             return Ok(lists);
         }
-        if follows.iter().any(|c| c.market() == Market::B3) {
+        if follows.iter().any(|c| c.market() == Some(Market::B3)) {
             lists.b3 = followed_since(conn, user).await?;
             let symbols: Vec<String> = follows
                 .iter()
-                .filter(|c| c.market() == Market::B3)
-                .map(|c| c.symbol.clone())
+                .filter(|c| c.market() == Some(Market::B3))
+                .map(|c| c.symbol_text().to_owned())
                 .collect();
             lists.universe = in_universe(conn, &symbols).await?;
         }
-        if follows.iter().any(|c| c.market() == Market::Us) {
+        if follows.iter().any(|c| c.market() == Some(Market::Us)) {
             lists.us = study_since(conn, user).await?;
         }
         Ok(lists)
     }
 
     fn today(&self, change: &AssistantChange) -> FollowToday {
+        let symbol = change.symbol_text();
         let (list, limit, available) = match change.market() {
-            Market::B3 => (
-                &self.b3,
-                MAX_FOLLOWS,
-                self.universe.contains(&change.symbol),
-            ),
+            Some(Market::B3) => (&self.b3, MAX_FOLLOWS, self.universe.contains(symbol)),
             _ => (&self.us, STUDY_LIST_LIMIT, true),
         };
         FollowToday {
-            since: list.get(&change.symbol).copied(),
+            since: list.get(symbol).copied(),
             full: list.len() >= limit,
             available,
         }
@@ -314,7 +386,9 @@ impl Lists {
 
 /// Das ações `ids`, as que têm uma ação do assistente mais nova, ainda não
 /// desfeita, no mesmo alvo: o mesmo papel, em seguir e deixar de seguir; o
-/// mesmo ativo, em adicionar e teto.
+/// mesmo ativo, em adicionar e teto; um lançamento em comum, no livro; a
+/// mesma carteira, na edição dela e nas metas (na criação, qualquer ação
+/// nela).
 async fn newer_on_target(
     conn: &mut PgConnection,
     user: Uuid,
@@ -333,7 +407,18 @@ async fn newer_on_target(
                                  and n.market = c.market and n.symbol = c.symbol)
                              or (c.action in ('add_asset', 'set_ceiling')
                                  and n.action in ('add_asset', 'set_ceiling')
-                                 and n.asset_id = c.asset_id)))",
+                                 and n.asset_id = c.asset_id)
+                             or (c.action in ('add_transaction', 'update_transaction',
+                                              'delete_transaction', 'register_contribution',
+                                              'transfer_position')
+                                 and (n.undo_state -> 'transaction_ids') ?| array(
+                                     select jsonb_array_elements_text(
+                                         c.undo_state -> 'transaction_ids')))
+                             or (c.action = 'create_portfolio'
+                                 and n.portfolio_id = c.portfolio_id)
+                             or (c.action in ('update_portfolio', 'set_class_targets')
+                                 and n.action = c.action
+                                 and n.portfolio_id = c.portfolio_id)))",
     )
     .bind(user)
     .bind(ids)
@@ -429,6 +514,14 @@ async fn blocked_on(
     let newer = newer_on_target(conn, user, &ids).await?;
     let assets = assets_today(conn, user, &of(ChangeAction::AddAsset)).await?;
     let ceilings = ceilings_today(conn, user, &of(ChangeAction::SetCeiling)).await?;
+    let created = wallets::created_today(conn, user, &of(ChangeAction::CreatePortfolio)).await?;
+    let fields = wallets::fields_today(conn, user, &pending).await?;
+    let book_ids: Vec<Uuid> = pending
+        .iter()
+        .filter(|c| c.action.writes_book())
+        .map(|c| c.id)
+        .collect();
+    let books = book::books_today(conn, user, &book_ids).await?;
     Ok(changes
         .iter()
         .map(|change| {
@@ -439,6 +532,15 @@ async fn blocked_on(
                 ChangeAction::Follow | ChangeAction::Unfollow => Today::Follow(lists.today(change)),
                 ChangeAction::AddAsset => Today::Asset(assets.get(&change.id).copied()),
                 ChangeAction::SetCeiling => Today::Ceiling(ceilings.get(&change.id).copied()),
+                ChangeAction::CreatePortfolio => Today::Portfolio(created.get(&change.id).copied()),
+                ChangeAction::UpdatePortfolio | ChangeAction::SetClassTargets => {
+                    Today::Fields(fields.get(&change.id).copied())
+                }
+                ChangeAction::AddTransaction
+                | ChangeAction::UpdateTransaction
+                | ChangeAction::DeleteTransaction
+                | ChangeAction::RegisterContribution
+                | ChangeAction::TransferPosition => Today::Book(books.get(&change.id).copied()),
             };
             let after = change.ceiling.map(|c| c.after);
             let newer = newer.contains(&change.id);
@@ -449,9 +551,10 @@ async fn blocked_on(
 
 // ------------------------------------------------------------- desfazer --
 
-/// Trava o que a ação mudou: a pessoa (os limites e as listas dela) ou o
-/// ativo, se ainda existe. Antes da própria ação, na mesma ordem de quem
-/// apaga um ativo (o ativo, depois o histórico que aponta para ele).
+/// Trava o que a ação mudou: a pessoa (os limites e as listas dela), a lista
+/// de carteiras, a carteira (metas), os ativos do livro ou o ativo, se ainda
+/// existe. Antes da própria ação, na mesma ordem de quem apaga um ativo (o
+/// ativo, depois o histórico que aponta para ele).
 async fn lock_target(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
@@ -459,6 +562,16 @@ async fn lock_target(
 ) -> Result<(), StoreError> {
     if change.follows() {
         return lock_user(tx, user).await;
+    }
+    match change.action {
+        ChangeAction::CreatePortfolio | ChangeAction::UpdatePortfolio => {
+            return super::portfolios::lock_person(tx, user).await;
+        }
+        ChangeAction::SetClassTargets => {
+            return wallets::lock_portfolio(tx, user, change).await;
+        }
+        action if action.writes_book() => return book::lock_book(tx, user, change.id).await,
+        _ => {}
     }
     if let Some(asset) = change.asset_id {
         sqlx::query("select 1 from assets where id = $1 and user_id = $2 for update")
@@ -478,12 +591,12 @@ async fn revert(
     change: &AssistantChange,
     now: OffsetDateTime,
 ) -> Result<bool, StoreError> {
-    let symbol = change.symbol.as_str();
+    let symbol = change.symbol_text();
     let portfolio = change.portfolio.as_ref().map(|(id, _)| *id);
     match (change.action, change.market()) {
-        (ChangeAction::Follow, Market::B3) => delete_follow(tx, user, symbol).await,
+        (ChangeAction::Follow, Some(Market::B3)) => delete_follow(tx, user, symbol).await,
         (ChangeAction::Follow, _) => Ok(delete_study(tx, user, symbol).await?.is_some()),
-        (ChangeAction::Unfollow, Market::B3) => insert_follow(tx, user, symbol, now).await,
+        (ChangeAction::Unfollow, Some(Market::B3)) => insert_follow(tx, user, symbol, now).await,
         (ChangeAction::Unfollow, _) => {
             let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
             insert_study(tx, user, symbol, class, now).await
@@ -517,6 +630,17 @@ async fn revert(
             update_locked(tx, user, portfolio, &current, &patch).await?;
             Ok(true)
         }
+        (ChangeAction::CreatePortfolio, _) => wallets::revert_created(tx, user, change).await,
+        (ChangeAction::UpdatePortfolio, _) => wallets::revert_update(tx, user, change).await,
+        (ChangeAction::SetClassTargets, _) => wallets::revert_targets(tx, user, change).await,
+        (
+            ChangeAction::AddTransaction
+            | ChangeAction::UpdateTransaction
+            | ChangeAction::DeleteTransaction
+            | ChangeAction::RegisterContribution
+            | ChangeAction::TransferPosition,
+            _,
+        ) => book::revert_book(tx, user, change, now).await,
     }
 }
 

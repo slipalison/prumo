@@ -7,14 +7,14 @@ import { orderKey } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import type { SortControl } from "../../lib/useSort";
 import { dayTime, originLabel } from "../answers/answersStory";
-import { blockedText, changeHref, changeLine, undoneText } from "./changesStory";
+import { blockedText, changeHref, changeLine, changeSubject, undoneText } from "./changesStory";
 import { BlockedLine, UndoButton, UndoConfirm } from "./UndoChange";
 import { useChangeUndo, useUndoConfirm } from "./useChangeUndo";
 
 /*
  * Ajustes › Assistentes de IA › Atividade › Mudanças (mcp2 § 2.4.1): cada
  * mudança na forma do lote de respostas da visão ao lado — cabeçalho com
- * quando, quem e qual ativo, e embaixo a frase com o ativo como sujeito. Uma
+ * quando, quem e qual ativo (ou carteira), e embaixo a frase com ele como sujeito. Uma
  * forma só nas duas visões. Bloqueada é texto atenuado, sem ícone nem cor de
  * erro: é a proteção de não apagar o que mudou depois.
  */
@@ -47,7 +47,7 @@ function ChangeRow({ change, seen, busy, run }: Readonly<RowProps>) {
           <TermText seen={seen}>{originLabel("mcp", change.client_name)}</TermText>
         </span>
         <a className="link-btn mcp-activity__asset" href={changeHref(change)}>
-          {change.symbol}
+          {changeSubject(change)}
         </a>
         {change.undone && <span className="answer-history__meta mcp-change__undone">{undoneText(change.undone)}</span>}
         {change.can_undo && !confirm.confirming && (

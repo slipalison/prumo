@@ -473,7 +473,7 @@ export const NAV_AREAS = [
         id: "assistentes",
         label: "Assistentes de IA",
         description:
-          "Conecte o Claude, o ChatGPT, o Copilot, o Gemini ou outro assistente com MCP para ler a sua carteira com valores, buscar ativos, seguir, adicionar à carteira, escolher teto e responder o questionário; veja e desfaça o que ele mudou, e desconecte.",
+          "Conecte o Claude, o ChatGPT, o Copilot, o Gemini ou outro assistente com MCP para ler a sua carteira com valores, buscar ativos, seguir, adicionar à carteira, escolher teto, gerir carteiras, metas e lançamentos e responder o questionário; veja e desfaça o que ele mudou, e desconecte.",
         keywords: [
           "MCP",
           "Model Context Protocol",
@@ -493,6 +493,7 @@ export const NAV_AREAS = [
           "desconectar",
           "bloquear",
           "carteira com valores",
+          "lançamentos pela IA",
           "aportes",
           "proventos",
           "impostos",

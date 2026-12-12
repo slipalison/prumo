@@ -327,12 +327,22 @@ fn outcome_rank(outcome: &str) -> usize {
 }
 
 /// O tipo de mudança na ordem em que as frases da tela começam: "Entrou na
-/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…".
-const ACTION_ORDER: [ChangeAction; 4] = [
+/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…" e, depois, a
+/// gestão da carteira: "Carteira criada", "Carteira editada", "Metas por
+/// classe", "Lançamento…", "Aporte registrado", "Transferência".
+const ACTION_ORDER: [ChangeAction; 12] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
     ChangeAction::Unfollow,
     ChangeAction::SetCeiling,
+    ChangeAction::CreatePortfolio,
+    ChangeAction::UpdatePortfolio,
+    ChangeAction::SetClassTargets,
+    ChangeAction::AddTransaction,
+    ChangeAction::UpdateTransaction,
+    ChangeAction::DeleteTransaction,
+    ChangeAction::RegisterContribution,
+    ChangeAction::TransferPosition,
 ];
 
 fn client_key(name: Option<&str>) -> Option<TextKey> {
@@ -369,7 +379,9 @@ fn sorted_changes(list: Vec<AssistantChange>, order: Order<ChangeSort>) -> Vec<A
     match order.key {
         ChangeSort::At => sorted(list, direction, |c| Some(c.at)),
         ChangeSort::Client => sorted(list, direction, |c| client_key(c.client_name.as_deref())),
-        ChangeSort::Symbol => sorted(list, direction, |c| TextKey::of(&c.symbol)),
+        ChangeSort::Symbol => sorted(list, direction, |c| {
+            c.symbol.as_deref().and_then(TextKey::of)
+        }),
         ChangeSort::Action => sorted(list, direction, |c| rank(&ACTION_ORDER, &c.action)),
     }
 }
@@ -447,8 +459,11 @@ struct UndoneDto {
     origin: &'static str,
 }
 
-/// Uma ação de assistente, como a tela e o assistente a leem. `before` só no
-/// teto; `after` é o teto escolhido ou o saldo inicial da adição.
+/// Uma ação de assistente, como a tela e o assistente a leem. `before` no
+/// teto e nas ações que trocam o que havia (editar carteira, metas, editar e
+/// apagar lançamento); `after` é o teto escolhido, o saldo inicial da adição
+/// ou o que a ação deixou. Sem mercado e símbolo: a ação na carteira e o
+/// aporte de mais de um ativo.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChangeDto {
     id: Uuid,
@@ -456,8 +471,8 @@ pub struct ChangeDto {
     at: OffsetDateTime,
     client_name: Option<String>,
     action: &'static str,
-    market: &'static str,
-    symbol: String,
+    market: Option<String>,
+    symbol: Option<String>,
     asset_class: Option<&'static str>,
     portfolio: Option<ChangePortfolioDto>,
     before: Option<Value>,
@@ -481,11 +496,7 @@ impl ChangeDto {
             at: change.at,
             client_name: change.client_name.clone(),
             action: change.action.as_str(),
-            market: if change.market() == Market::Us {
-                "us"
-            } else {
-                "b3"
-            },
+            market: change.market.clone(),
             symbol: change.symbol.clone(),
             asset_class: change.asset_class.map(AssetClass::as_str),
             portfolio: change
@@ -495,10 +506,12 @@ impl ChangeDto {
                     id: id.as_uuid(),
                     name: name.clone(),
                 }),
-            before: change
-                .before
-                .clone()
-                .filter(|_| change.action == ChangeAction::SetCeiling),
+            before: change.before.clone().filter(|_| {
+                !matches!(
+                    change.action,
+                    ChangeAction::Follow | ChangeAction::Unfollow | ChangeAction::AddAsset
+                )
+            }),
             after: change.after.clone(),
             can_undo: undone.is_none() && blocked.is_none(),
             undone,
@@ -783,12 +796,8 @@ mod tests {
         assert_eq!(outcome_rank("failed"), 0);
         assert!(outcome_rank("refused_invalid") < outcome_rank("refused_new_code"));
         assert!(outcome_rank("refused_new_code") < outcome_rank("ok"));
-        let mut changes = vec![
-            change(ChangeAction::SetCeiling),
-            change(ChangeAction::Follow),
-            change(ChangeAction::AddAsset),
-            change(ChangeAction::Unfollow),
-        ];
+        let mut changes: Vec<AssistantChange> =
+            ChangeAction::ALL.into_iter().rev().map(change).collect();
         changes = sorted_changes(
             changes,
             Order {
@@ -806,14 +815,15 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             client_name: Some("Assistente".to_owned()),
             action,
-            market: "b3".to_owned(),
-            symbol: "FORT3".to_owned(),
+            market: Some("b3".to_owned()),
+            symbol: Some("FORT3".to_owned()),
             asset_class: None,
             portfolio: None,
             asset_id: None,
             before: Some(serde_json::json!({ "method": "none", "value": null })),
             after: None,
             ceiling: None,
+            state: None,
             undone: None,
         }
     }
@@ -839,5 +849,14 @@ mod tests {
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["undone"]["origin"], "app");
         assert_eq!(json["market"], "b3");
+        // A ação na carteira não tem ativo: mercado e símbolo nulos; o antes
+        // vai junto.
+        let mut targets = change(ChangeAction::SetClassTargets);
+        targets.market = None;
+        targets.symbol = None;
+        let json = serde_json::to_value(ChangeDto::new(&targets, None)).unwrap();
+        assert_eq!(json["market"], serde_json::Value::Null);
+        assert_eq!(json["symbol"], serde_json::Value::Null);
+        assert!(json["before"].is_object());
     }
 }

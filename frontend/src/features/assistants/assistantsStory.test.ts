@@ -174,6 +174,18 @@ describe("a atividade", () => {
     expect(entry("set_ceiling", "ok", "FAKE11", "b3")).toBe("Mudou o teto de FAKE11");
     expect(entry("set_ceiling", "refused_not_held", "XMPL", "us")).toBe("Pediu para mudar o teto de XMPL");
     expect(entry("answer_questions", "refused_not_followed", "QBTC11", "b3")).toBe("Pediu para responder perguntas de QBTC11");
+    expect(entry("get_cash", "ok")).toBe("Leu o caixa");
+    expect(entry("create_portfolio", "ok")).toBe("Criou uma carteira");
+    expect(entry("create_portfolio", "refused_duplicate")).toBe("Pediu para criar uma carteira");
+    expect(entry("update_portfolio", "ok")).toBe("Editou uma carteira");
+    expect(entry("set_class_targets", "refused_invalid")).toBe("Pediu para mudar as metas por classe");
+    expect(entry("list_transactions", "ok")).toBe("Leu os lançamentos");
+    expect(entry("add_transaction", "ok", "FORT3", "b3")).toBe("Lançou em FORT3");
+    expect(entry("add_transaction", "refused_not_held", "QBTC11", "b3")).toBe("Pediu para lançar em QBTC11");
+    expect(entry("update_transaction", "ok", "FORT3", "b3")).toBe("Editou um lançamento de FORT3");
+    expect(entry("delete_transaction", "refused_not_found")).toBe("Pediu para apagar um lançamento");
+    expect(entry("register_contribution", "ok")).toBe("Registrou um aporte");
+    expect(entry("transfer_position", "ok", "FORT3", "b3")).toBe("Transferiu FORT3 entre carteiras");
     expect(entry("undo_last_batch", "ok", "FORT3", "b3", 3)).toBe("Desfez 3 respostas de FORT3");
     expect(entry("undo_last_batch", "ok", "NOVA3", "b3", null)).toBe("Desfez a mudança mais nova de NOVA3");
     expect(entry("undo_last_batch", "ok")).toBe("Desfez a mudança mais nova");
@@ -193,7 +205,8 @@ describe("a atividade", () => {
     expect(of("refused_not_held")).toBe("Recusado: ativo fora da carteira");
     expect(of("refused_ambiguous", "FORT3")).toBe("Recusado: faltou dizer qual carteira");
     expect(of("refused_not_found", "ZZZZ3")).toBe("Recusado: ZZZZ3 não encontrado");
-    expect(of("refused_not_found")).toBe("Recusado: ativo não encontrado");
+    expect(of("refused_not_found")).toBe("Recusado: não encontrado");
+    expect(of("refused_duplicate")).toBe("Recusado: já existe");
     expect(of("refused_duplicate", "FORT3")).toBe("Recusado: FORT3 já está nessa carteira");
     expect(of("refused_limit", null, "us")).toBe("Recusado: lista de estudo cheia");
     expect(of("refused_limit", null, "b3")).toBe("Recusado: seguidos no limite");
@@ -214,8 +227,9 @@ describe("o que o assistente pode e não pode fazer", () => {
 
   it("três listas, com o que não pode por extenso e nenhum “nunca vê”", () => {
     expect(CAN_READ).toHaveLength(4);
-    expect(CAN_CHANGE).toHaveLength(5);
-    expect(CANNOT).toContain("Registrar compras, vendas, aportes ou proventos.");
+    expect(CAN_CHANGE).toHaveLength(9);
+    expect(CANNOT).toContain("Registrar ou mudar proventos, e importar da B3.");
+    expect(CANNOT).toContain("Apagar uma carteira.");
     expect(CANNOT).toContain("Ver CPF, documentos, e-mail ou número de conta da corretora.");
     const all = [...CAN_READ, CAN_CHANGE_LEAD, ...CAN_CHANGE, ...CANNOT, ACCESS_SCOPE_OFF, ACCESS_SCOPE_ON, canFooter(60)];
     for (const line of all) expect(line).not.toContain("nunca vê");
