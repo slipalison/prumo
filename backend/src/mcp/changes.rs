@@ -68,20 +68,23 @@ fn skip_sentence(action: ChangeAction, skip: UndoSkip) -> &'static str {
     }
 }
 
-/// O nome da carteira da ação: a de hoje ou, se ela saiu, a do depois.
+/// O nome da carteira da ação: a de hoje ou, se ela saiu, a do depois. Na de
+/// uma versão mais nova, só a de hoje: o depois dela é de outra versão.
 fn portfolio_name(change: &AssistantChange) -> Option<&str> {
-    change
-        .portfolio
-        .as_ref()
-        .map(|(_, name)| name.as_str())
-        .or_else(|| change.after.as_ref()?.get("name")?.as_str())
+    let today = change.portfolio.as_ref().map(|(_, name)| name.as_str());
+    if change.action == ChangeAction::Unknown {
+        return today;
+    }
+    today.or_else(|| change.after.as_ref()?.get("name")?.as_str())
 }
 
-/// Do que a ação trata, para a frase: o ativo; sem ele, a carteira.
+/// Do que a ação trata, para a frase: o ativo; sem ele, a carteira. A de uma
+/// versão mais nova sem nenhum dos dois: "sem ativo".
 fn subject(change: &AssistantChange) -> String {
     match (change.symbol.as_deref(), portfolio_name(change)) {
         (Some(symbol), _) => symbol.to_owned(),
         (None, Some(name)) => format!("carteira {name}"),
+        (None, None) if change.action == ChangeAction::Unknown => "sem ativo".to_owned(),
         (None, None) => "carteira".to_owned(),
     }
 }
@@ -504,6 +507,49 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("Nada foi desfeito nessa mudança: foi feita por uma versão mais nova"));
+    }
+
+    #[test]
+    fn a_change_of_a_newer_version_names_only_the_portfolio_of_today() {
+        let mut newer = change(ChangeAction::Unknown);
+        newer.code = "future_wallet_action".to_owned();
+        newer.market = None;
+        newer.symbol = None;
+        newer.portfolio = None;
+        // O depois é de outra versão: o "name" dele não é, por certo, carteira.
+        newer.after = Some(json!({ "name": "Reserva" }));
+        let skip = UndoSkip::Blocked(Blocked::NewerVersion);
+        let passed = PassedOver::change(&newer, skip);
+        assert!(
+            passed.sentence.starts_with("sem ativo ("),
+            "{}",
+            passed.sentence
+        );
+        let report = UndoReport {
+            undone: false,
+            skip: Some(skip),
+            change: newer.clone(),
+            blocked: Some(Blocked::NewerVersion),
+        };
+        let message = report_json(&report)["message"].as_str().unwrap().to_owned();
+        assert!(
+            message.starts_with("Nada foi desfeito nessa mudança: "),
+            "{message}"
+        );
+        // Com a carteira de hoje, ela é o assunto.
+        newer.portfolio = Some((PortfolioId(Uuid::from_u128(1)), "Renda".to_owned()));
+        let passed = PassedOver::change(&newer, skip);
+        assert!(
+            passed.sentence.starts_with("carteira Renda ("),
+            "{}",
+            passed.sentence
+        );
+        // Numa ação conhecida, a carteira que saiu vem do depois, como antes.
+        let mut created = change(ChangeAction::CreatePortfolio);
+        created.symbol = None;
+        created.portfolio = None;
+        created.after = Some(json!({ "name": "Reserva" }));
+        assert_eq!(subject(&created), "carteira Reserva");
     }
 
     #[test]
