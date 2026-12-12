@@ -25,6 +25,8 @@ export type ContributionFilters = {
   asset_class?: AssetClass;
   /** Em "Todas", junta o mesmo símbolo das carteiras. */
   symbol?: string;
+  /** Um ativo pelo id: o caminho do ativo sem símbolo (CDB, renda fixa por valor). */
+  asset_id?: string;
   origin?: readonly ContributionOrigin[];
   /** Valor do aporte (dia × carteira), depois dos outros filtros. */
   min?: number;
@@ -115,6 +117,8 @@ export type ContributionUnit = "unit" | "fraction" | "value";
 
 export type ContributionByAsset = ContributionGroupBase & {
   symbol: string | null;
+  /** O id do ativo sem símbolo (a linha filtra por ele, com `asset_id`); `null` com símbolo (filtra por `symbol`). */
+  asset_id: string | null;
   asset_class: AssetClass;
   display_name: string;
   unit: ContributionUnit;

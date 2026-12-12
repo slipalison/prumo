@@ -257,6 +257,20 @@ fn filters_apply_to_items_first_and_value_to_the_day() {
         days.iter().map(|d| d.bought).collect::<Vec<_>>(),
         [dec!(1000), dec!(200)]
     );
+    // O ativo sem símbolo filtra pelo id; o dia passa a valer só ele.
+    let cdb = buy(a, date!(2026 - 03 - 10), "CDB", dec!(500), dec!(1));
+    let by_id = Filters {
+        items: ItemFilter {
+            asset_id: cdb.asset_id,
+            ..ItemFilter::default()
+        },
+        ..Filters::default()
+    };
+    let with_cdb = [book.clone(), vec![cdb]].concat();
+    let days = all_days(&with_cdb, &by_id);
+    assert_eq!(days.len(), 1);
+    assert_eq!(days[0].bought, dec!(500));
+    assert_eq!(days[0].items.len(), 1);
 }
 
 #[test]

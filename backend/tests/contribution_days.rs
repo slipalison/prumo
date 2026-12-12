@@ -628,6 +628,113 @@ async fn filters_cut_items_first_and_the_value_last() {
     assert_eq!(custom["previous_totals"], Value::Null);
 }
 
+/// O ativo sem símbolo (um CDB fictício) aparece no explorador com o id e
+/// filtra as três rotas por ele; id inválido, de outra carteira ou que não
+/// existe é recusado como os outros valores.
+#[tokio::test]
+async fn an_asset_without_symbol_filters_by_its_id() {
+    let env = env().await;
+    let first = env.first;
+    let cdb = env
+        .asset(
+            first,
+            json!({ "asset_class": "fixed_income", "display_name": "CDB Fictício" }),
+        )
+        .await;
+    for (date, amount) in [("2026-03-02", 500), ("2026-08-03", 300)] {
+        env.entry(
+            first,
+            json!({ "asset_id": cdb, "kind": "buy", "trade_date": date, "quantity": amount }),
+        )
+        .await;
+    }
+    let overview = env
+        .read(&env.one(first, "/contributions/overview?period=all"))
+        .await;
+    let row = find(&overview["by_asset"], "display_name", "CDB Fictício");
+    assert_eq!(row["symbol"], Value::Null, "{row}");
+    assert_eq!(row["asset_id"], cdb.as_str());
+    assert_eq!(row["bought"], 800.0);
+    let knri = find(&overview["by_asset"], "symbol", "KNRI11");
+    assert_eq!(
+        knri["asset_id"],
+        Value::Null,
+        "com símbolo, o filtro é symbol"
+    );
+
+    let only = env
+        .read(&env.one(
+            first,
+            &format!("/contributions/overview?period=all&asset_id={cdb}"),
+        ))
+        .await;
+    assert_eq!(only["filtered"], true);
+    assert_eq!(only["bridges"], Value::Null);
+    assert_eq!(only["totals"]["contributions"], 2, "{}", only["totals"]);
+    assert_eq!(only["totals"]["bought"], 800.0);
+    assert_eq!(only["totals"]["contributions_unfiltered"], 4);
+    // O explorador não segue o filtro de ativo: é dele que o filtro sai.
+    assert_eq!(
+        only["by_asset"].as_array().unwrap().len(),
+        overview["by_asset"].as_array().unwrap().len()
+    );
+    let days = env
+        .read(&env.one(
+            first,
+            &format!("/contributions/days?period=all&asset_id={cdb}"),
+        ))
+        .await;
+    assert_eq!(days["total"], 2, "{days}");
+    assert_eq!(values(&days["days"], "bought"), [300.0, 500.0]);
+    let march = &days["days"][1];
+    assert_eq!(march["items"].as_array().unwrap().len(), 1);
+    assert_eq!(march["items"][0]["asset_id"], cdb.as_str());
+    let entries = env
+        .read(&env.one(
+            first,
+            &format!("/contributions/entries?period=all&asset_id={cdb}"),
+        ))
+        .await;
+    assert_eq!(entries["total"], 2);
+    // Em "Todas", o mesmo ativo.
+    let all = env
+        .read(&env.all(&format!(
+            "/contributions/overview?period=all&asset_id={cdb}"
+        )))
+        .await;
+    assert_eq!(all["totals"]["bought"], 800.0);
+
+    let stranger = Uuid::new_v4();
+    for (path, message) in [
+        (
+            env.one(first, "/contributions/overview?asset_id=cdb-1"),
+            "Valor desconhecido em asset_id: cdb-1.".to_owned(),
+        ),
+        (
+            env.one(first, &format!("/contributions/days?asset_id={stranger}")),
+            format!("Valor desconhecido em asset_id: {stranger}."),
+        ),
+        // O CDB é da carteira 1: na Reserva, não existe.
+        (
+            env.one(
+                env.second,
+                &format!("/contributions/entries?asset_id={cdb}"),
+            ),
+            format!("Valor desconhecido em asset_id: {cdb}."),
+        ),
+    ] {
+        let reply = get(env.router(), &path).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{path}: {}",
+            reply.text
+        );
+        assert_eq!(reply.body["code"], "validation_failed", "{path}");
+        assert_eq!(reply.body["detail"], message.as_str(), "{path}");
+    }
+}
+
 #[tokio::test]
 async fn unknown_values_are_refused() {
     let env = env().await;

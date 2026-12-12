@@ -1417,13 +1417,14 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
   ativo removido ficam fora.
 - **Endereço**: período e filtros moram no endereço
   (`?periodo=2y&classe=br_reits&ativo=KNRI11&origem=b3,aportar&min=500&max=3000`;
-  Datas: `periodo=custom&de=…&ate=…`). O padrão (12 meses, sem filtro) não se
+  Datas: `periodo=custom&de=…&ate=…`; o ativo sem símbolo, como um CDB, vai
+  pelo id: `ativo_id=…`). O padrão (12 meses, sem filtro) não se
   escreve; a troca usa `replaceState`, sem entrada nova no histórico. Nada é
   lembrado no aparelho. `lancar=1` abre o "Lançar compra" (a volta da escolha
   de carteira em "Todas") e sai do endereço depois.
 - **Entradas de outras telas**: Desempenho (o número "Aportes" leva "ver em
   Aportes", com o mesmo período), a folha do ativo ("Ver nos aportes": Tudo,
-  com o ativo) e o Aportar ("Ver em Aportes" depois de registrar: a origem
+  com o ativo; sem símbolo, pelo id) e o Aportar ("Ver em Aportes" depois de registrar: a origem
   Aportar).
 - **Cabeçalho**: "Quanto você tem aportado?" e a resposta em frase ("Em 12
   meses, você aportou R$ 75,7 mil em 25 aportes, em 12 dos 12 meses: R$ 3.027,39
@@ -1450,7 +1451,8 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
   têm o mesmo nome, ou o tipo e a meta; objetivo fora de alcance ou já atingido
   não entra, porque não tem valor por mês para desenhar) ao lado de **Para onde
   foi** (Classe, Ativo, Carteira; Barras ou Rosca; o nome filtra a página, com
-  ✓ e `aria-pressed`); **Tamanho** (faixas de valor com a média e a mediana
+  ✓ e `aria-pressed`; o ativo sem símbolo também, pelo id, e aparece pelo nome
+  no campo Ativo e na resposta do topo); **Tamanho** (faixas de valor com a média e a mediana
   tracejadas e rotuladas em duas alturas; "Cada aporte" em pontos) ao lado do
   **Calendário** (mapa de calor ou ano por mês; Valor ou Aportes; a série
   inteira, que não segue o período).
@@ -4283,3 +4285,4 @@ Página nova pelo `aportes-design.md` do designer, com as decisões da pessoa
 | Decisão | Motivo |
 |---|---|
 | A frase de Todos os aportes ("25 aportes e 1 retirada") vem da contagem de blocos do servidor e vale com qualquer recorte; antes, fora do padrão ela virava "N dias com lançamento". | A tela só sabia separar aporte de retirada com a lista no padrão; a frase que some conta como funcionalidade tirada. |
+| O ativo sem símbolo (CDB, renda fixa por valor) filtra a página pelo id (`asset_id`, `ativo_id` no endereço): clicável em Para onde foi, escolhível no campo Ativo pelo nome e alcançável pelo "Ver nos aportes" da folha. Com símbolo, o filtro continua `symbol` (em "Todas" junta as carteiras). | A linha sem símbolo era a única de Para onde foi que não filtrava, e a folha desses ativos não tinha o caminho para os aportes. |

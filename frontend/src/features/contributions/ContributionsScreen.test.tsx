@@ -54,6 +54,29 @@ function entry(symbol: Symbol, kind: Transaction["kind"], trade_date: string, qu
   };
 }
 
+/** Uma compra do título sem símbolo dos fixtures (renda fixa por valor: a quantidade é o valor). */
+function byValue(trade_date: string, amount: number): Transaction {
+  next += 1;
+  return {
+    id: `t-${next}`,
+    asset_id: "a-ipca",
+    asset_class: "fixed_income",
+    symbol: null,
+    display_name: "Tesouro IPCA+ 2035",
+    kind: "buy",
+    trade_date,
+    quantity: amount,
+    unit_price: 1,
+    fees: 0,
+    currency: "BRL",
+    fx_rate: null,
+    source: "manual",
+    external_ref: null,
+    contribution_id: null,
+    created_at: `${trade_date}T12:00:00Z`,
+  };
+}
+
 /**
  * O livro do exemplo, em 12 meses até 25/11/2026: três aportes (fev, mai, set),
  * um deles com venda no dia, uma retirada sozinha e um saldo inicial à parte.
@@ -184,6 +207,45 @@ describe("Carteira › Aportes: os filtros moram no endereço", () => {
     await user.click(within(filters).getByRole("button", { name: "Limpar filtros" }));
     await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=2y"));
     expect(within(filters).queryByRole("button", { name: "Limpar filtros" })).toBeNull();
+  });
+
+  it("o ativo sem símbolo (renda fixa por valor) é clicável em Para onde foi e filtra a página pelo id", async () => {
+    resetDb({ transactions: [...sampleBook(), byValue("2026-03-16", 1_000), byValue("2026-07-14", 500)] });
+    const { user } = await openPage();
+    const panel = (await screen.findByRole("table", { name: /O que cada classe recebeu/ })).closest(".contrib-dest") as HTMLElement;
+    await user.click(within(panel).getByRole("button", { name: "Ativo" }));
+    const pick = await within(panel).findByRole("button", { name: "Tesouro IPCA+ 2035" });
+    expect(pick).toHaveAttribute("aria-pressed", "false");
+    await user.click(pick);
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?ativo_id=a-ipca"));
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("asset_id")).toBe("a-ipca"));
+    expect(lastRequest("/contributions/overview")?.searchParams.get("asset_id")).toBe("a-ipca");
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Tesouro IPCA+ 2035" })).toHaveAttribute("aria-pressed", "true"));
+    // O campo Ativo mostra o escolhido, e a resposta diz o nome dele.
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    expect(within(filters).getByRole("combobox", { name: "Ativo" })).toHaveDisplayValue("Tesouro IPCA+ 2035");
+    await waitFor(() => expect(screen.getByText(/Em 12 meses, você aportou/).closest("p")).toHaveTextContent(/em Tesouro IPCA\+ 2035 em 2 aportes/));
+    const region = screen.getByRole("region", { name: "Todos os aportes" });
+    await waitFor(() => expect(region).toHaveTextContent("2 aportes, de 01/12/2025"));
+    // Tocar de novo desliga.
+    await user.click(within(panel).getByRole("button", { name: "Tesouro IPCA+ 2035" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes"));
+  });
+
+  it("o endereço guarda o ativo por id (o 'Ver nos aportes' da folha de um ativo sem símbolo)", async () => {
+    resetDb({ transactions: [...sampleBook(), byValue("2026-03-16", 1_000)] });
+    await openPage("carteira/aportes?periodo=all&ativo_id=a-ipca");
+    await waitFor(() => expect(lastRequest("/contributions/overview")?.searchParams.get("asset_id")).toBe("a-ipca"));
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    await waitFor(() => expect(within(filters).getByText(/^1 de 4 aportes com esses filtros$/)).toBeInTheDocument());
+    expect(within(filters).getByRole("combobox", { name: "Ativo" })).toHaveDisplayValue("Tesouro IPCA+ 2035");
+  });
+
+  it("id de ativo desconhecido no endereço: o servidor recusa e a página mostra o aviso de falha", async () => {
+    resetDb({ transactions: sampleBook() });
+    await openPage("carteira/aportes?ativo_id=nao-existe");
+    expect(await screen.findByRole("heading", { name: "Não consegui carregar os números agora" })).toBeInTheDocument();
+    expect(screen.getByText(/Valor desconhecido em asset_id: nao-existe\./)).toBeInTheDocument();
   });
 
   it("a origem vem de fora (o 'Ver em Aportes' do Aportar) e filtra a lista", async () => {

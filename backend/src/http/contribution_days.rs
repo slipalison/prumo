@@ -72,6 +72,9 @@ pub struct OverviewQuery {
     asset_class: Option<String>,
     #[serde(default)]
     symbol: Option<String>,
+    /// O id do ativo (o ativo sem símbolo).
+    #[serde(default)]
+    asset_id: Option<String>,
     #[serde(default)]
     origin: Option<String>,
     #[serde(default)]
@@ -94,6 +97,9 @@ pub struct ListQuery {
     asset_class: Option<String>,
     #[serde(default)]
     symbol: Option<String>,
+    /// O id do ativo (o ativo sem símbolo).
+    #[serde(default)]
+    asset_id: Option<String>,
     #[serde(default)]
     origin: Option<String>,
     #[serde(default)]
@@ -125,6 +131,7 @@ pub(crate) struct Asked<'q> {
     pub to: Option<&'q str>,
     pub asset_class: Option<&'q str>,
     pub symbol: Option<&'q str>,
+    pub asset_id: Option<&'q str>,
     pub origin: Option<&'q str>,
     pub min: Option<&'q str>,
     pub max: Option<&'q str>,
@@ -138,6 +145,7 @@ impl OverviewQuery {
             to: self.to.as_deref(),
             asset_class: self.asset_class.as_deref(),
             symbol: self.symbol.as_deref(),
+            asset_id: self.asset_id.as_deref(),
             origin: self.origin.as_deref(),
             min: self.min.as_deref(),
             max: self.max.as_deref(),
@@ -153,6 +161,7 @@ impl ListQuery {
             to: self.to.as_deref(),
             asset_class: self.asset_class.as_deref(),
             symbol: self.symbol.as_deref(),
+            asset_id: self.asset_id.as_deref(),
             origin: self.origin.as_deref(),
             min: self.min.as_deref(),
             max: self.max.as_deref(),
@@ -232,6 +241,9 @@ fn filters_of(asked: &Asked<'_>) -> ApiResult<Filters> {
         .map(|v| AssetClass::parse(v).ok_or_else(|| unknown("asset_class", v)))
         .transpose()?;
     let symbol = present(asked.symbol).map(str::to_ascii_uppercase);
+    let asset_id = present(asked.asset_id)
+        .map(|v| Uuid::parse_str(v).map_err(|_| unknown("asset_id", v)))
+        .transpose()?;
     let origins = present(asked.origin)
         .map(|v| list_param("origin", v, Origin::parse))
         .transpose()?
@@ -251,6 +263,7 @@ fn filters_of(asked: &Asked<'_>) -> ApiResult<Filters> {
         items: ItemFilter {
             asset_class,
             symbol,
+            asset_id,
             origins,
         },
         value: ValueRange { min, max },
@@ -286,6 +299,23 @@ impl Recorte {
             .min();
         window(self.period, today, self.custom, first_flow)
     }
+}
+
+/// O ativo do filtro `asset_id` tem de ser do alcance: o id de outra carteira
+/// (ou de ativo removido) é um valor desconhecido, como nos outros filtros.
+async fn known_asset(
+    state: &AppState,
+    scope: &Scope,
+    recorte: &Recorte,
+    asked: &Asked<'_>,
+) -> ApiResult<()> {
+    let Some(id) = recorte.filters.items.asset_id else {
+        return Ok(());
+    };
+    if state.store.asset(scope, id).await?.is_none() {
+        return Err(unknown("asset_id", present(asked.asset_id).unwrap_or("")));
+    }
+    Ok(())
 }
 
 /// O que a lista mostra e em que ordem.
@@ -693,6 +723,7 @@ pub async fn overview(
 ) -> ApiResult<Json<OverviewDto>> {
     let (now, today) = today_now();
     let recorte = Recorte::of(&query.asked(), today)?;
+    known_asset(&state, &scope, &recorte, &query.asked()).await?;
     let book = state.store.contribution_book(&scope).await?;
     let summary = Summary::of(&book, &recorte, today, scope.is_all());
     let references = references(&state, user.id, &scope, today).await?;
@@ -870,6 +901,7 @@ async fn read(state: &AppState, scope: &Scope, query: &ListQuery) -> ApiResult<R
     let recorte = Recorte::of(&query.asked(), today)?;
     let shown = shown_of(query)?;
     let paging = Paging::of(query)?;
+    known_asset(state, scope, &recorte, &query.asked()).await?;
     let book = state.store.contribution_book(scope).await?;
     let window = recorte.window(&book, today);
     Ok(Read {
@@ -1019,6 +1051,7 @@ mod tests {
                 "to" => a.to = v,
                 "asset_class" => a.asset_class = v,
                 "symbol" => a.symbol = v,
+                "asset_id" => a.asset_id = v,
                 "origin" => a.origin = v,
                 "min" => a.min = v,
                 "max" => a.max = v,
@@ -1109,6 +1142,11 @@ mod tests {
             Some([Origin::B3, Origin::Aportar].into())
         );
         assert_eq!(r.filters.value.max, Some(Decimal::new(250050, 2)));
+        let id = Uuid::from_u128(7);
+        let by_id = Recorte::of(&asked(&[("asset_id", &id.to_string())]), TODAY).unwrap();
+        assert_eq!(by_id.filters.items.asset_id, Some(id));
+        assert!(!by_id.filters.is_empty());
+        assert_eq!(by_id.filters.without_asset().items.asset_id, None);
         // Vazio é sem filtro.
         assert!(
             Recorte::of(&asked(&[("origin", ""), ("symbol", " ")]), TODAY)
@@ -1123,6 +1161,11 @@ mod tests {
                 "Valor desconhecido em asset_class: fiis.",
             ),
             ("origin", "b3,plan", "Valor desconhecido em origin: plan."),
+            (
+                "asset_id",
+                "cdb-1",
+                "Valor desconhecido em asset_id: cdb-1.",
+            ),
             ("min", "-1", "Valor invalido em min: -1."),
             ("max", "abc", "Valor invalido em max: abc."),
         ] {

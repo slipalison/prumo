@@ -12,8 +12,8 @@ use super::{day_text, Summary};
 use crate::domain::allocation::round_cents;
 use crate::domain::asset_class::{AssetClass, UnitKind};
 use crate::domain::contribution_days::{
-    Block, BlockCounts, BlockKind, Group, Item, KindCounts, MonthRow, OpeningSummary, Origin,
-    OutsideFlows, Point, Rolling, Totals,
+    AssetKey, Block, BlockCounts, BlockKind, Group, Item, KindCounts, MonthRow, OpeningSummary,
+    Origin, OutsideFlows, Point, Rolling, Totals,
 };
 use crate::domain::income::{ObjectiveKind, YearMonth};
 use crate::domain::portfolio::PortfolioId;
@@ -269,6 +269,10 @@ pub struct ClassGroupDto {
 pub struct AssetGroupDto {
     /// `null` na renda fixa sem símbolo.
     symbol: Option<String>,
+    /// O id do ativo sem símbolo (é por ele que a linha filtra, com
+    /// `asset_id`); `null` com símbolo (o filtro é `symbol`, que em "Todas"
+    /// junta as carteiras).
+    asset_id: Option<Uuid>,
     asset_class: AssetClass,
     display_name: String,
     unit: &'static str,
@@ -286,9 +290,13 @@ pub struct AssetGroupDto {
 }
 
 impl AssetGroupDto {
-    fn new(group: &Group, total: Decimal) -> Self {
+    fn new(key: &AssetKey, group: &Group, total: Decimal) -> Self {
         Self {
             symbol: group.symbol.clone(),
+            asset_id: match key {
+                AssetKey::Id(id) => Some(*id),
+                AssetKey::Symbol(..) => None,
+            },
             asset_class: group.asset_class,
             display_name: group.display_name.clone(),
             unit: unit_name(group.unit),
@@ -553,7 +561,7 @@ impl OverviewDto {
             by_asset: s
                 .by_asset
                 .iter()
-                .map(|(_, g)| AssetGroupDto::new(g, s.explorer_total))
+                .map(|(key, g)| AssetGroupDto::new(key, g, s.explorer_total))
                 .collect(),
             by_portfolio: s.by_portfolio.as_ref().map(|list| {
                 list.iter()

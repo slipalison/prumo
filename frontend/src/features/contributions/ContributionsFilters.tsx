@@ -21,6 +21,8 @@ type FiltersProps = {
   filters: ContributionFilters;
   onChange: (next: FiltersUpdate) => void;
   overview: ContributionsOverview | undefined;
+  /** O nome do ativo do filtro por id (o ativo sem símbolo), para ele não sumir do campo. */
+  assetName: string | null;
 };
 
 type Option = { value: string; label: string };
@@ -32,14 +34,36 @@ function classOptions(overview: ContributionsOverview | undefined, chosen: Asset
   return [...classes].map((c) => ({ value: c, label: CLASS_META[c].label })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
 }
 
-/** Os ativos com compra no período (da classe escolhida), pelo símbolo; o escolhido fica mesmo fora. */
-function assetOptions(overview: ContributionsOverview | undefined, filters: ContributionFilters): Option[] {
-  const symbols = new Set<string>();
+/** O valor de cada opção do Ativo: `s:` e o símbolo, ou `i:` e o id do ativo sem símbolo. */
+const BY_SYMBOL = "s:";
+const BY_ID = "i:";
+
+function assetValue(filters: Pick<ContributionFilters, "symbol" | "asset_id">): string {
+  if (filters.symbol) return BY_SYMBOL + filters.symbol;
+  return filters.asset_id ? BY_ID + filters.asset_id : "";
+}
+
+/** O filtro que a opção escolhida liga (um tira o outro). */
+function assetPatch(value: string): Pick<ContributionFilters, "symbol" | "asset_id"> {
+  if (value.startsWith(BY_SYMBOL)) return { symbol: value.slice(BY_SYMBOL.length), asset_id: undefined };
+  if (value.startsWith(BY_ID)) return { symbol: undefined, asset_id: value.slice(BY_ID.length) };
+  return { symbol: undefined, asset_id: undefined };
+}
+
+/**
+ * Os ativos com compra no período (da classe escolhida): pelo símbolo e, sem
+ * símbolo, pelo nome (o filtro vai pelo id). O escolhido fica mesmo fora.
+ */
+function assetOptions(overview: ContributionsOverview | undefined, filters: ContributionFilters, assetName: string | null): Option[] {
+  const options = new Map<string, string>();
   for (const a of overview?.by_asset ?? []) {
-    if (a.symbol && (!filters.asset_class || a.asset_class === filters.asset_class)) symbols.add(a.symbol);
+    if (filters.asset_class && a.asset_class !== filters.asset_class) continue;
+    if (a.symbol) options.set(assetValue({ symbol: a.symbol }), a.symbol);
+    else if (a.asset_id) options.set(assetValue({ asset_id: a.asset_id }), a.display_name);
   }
-  if (filters.symbol) symbols.add(filters.symbol);
-  return [...symbols].map((s) => ({ value: s, label: s })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { numeric: true }));
+  const chosen = assetValue(filters);
+  if (chosen && !options.has(chosen)) options.set(chosen, filters.symbol ?? assetName ?? "Ativo escolhido");
+  return [...options.entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { numeric: true }));
 }
 
 /**
@@ -49,7 +73,7 @@ function assetOptions(overview: ContributionsOverview | undefined, filters: Cont
  * qualquer um ligado, a linha de baixo diz quantos aportes sobraram e oferece
  * "Limpar filtros".
  */
-export function ContributionsFilters({ filters, onChange, overview }: Readonly<FiltersProps>) {
+export function ContributionsFilters({ filters, onChange, overview, assetName }: Readonly<FiltersProps>) {
   const ids = { cls: useId(), asset: useId(), origin: useId(), value: useId(), min: useId(), max: useId() };
   const set = (patch: Partial<ContributionFilters>) => onChange({ ...filters, ...patch });
   const toggleOrigin = (origin: ContributionOrigin) => {
@@ -71,7 +95,7 @@ export function ContributionsFilters({ filters, onChange, overview }: Readonly<F
             id={ids.cls}
             className="text-input"
             value={filters.asset_class ?? ""}
-            onChange={(event) => set({ asset_class: (event.target.value || undefined) as AssetClass | undefined, symbol: undefined })}
+            onChange={(event) => set({ asset_class: (event.target.value || undefined) as AssetClass | undefined, symbol: undefined, asset_id: undefined })}
           >
             <option value="">Todas as classes</option>
             {classOptions(overview, filters.asset_class).map((o) => (
@@ -85,9 +109,9 @@ export function ContributionsFilters({ filters, onChange, overview }: Readonly<F
           <label htmlFor={ids.asset} className="field__label">
             Ativo
           </label>
-          <select id={ids.asset} className="text-input" value={filters.symbol ?? ""} onChange={(event) => set({ symbol: event.target.value || undefined })}>
+          <select id={ids.asset} className="text-input" value={assetValue(filters)} onChange={(event) => set(assetPatch(event.target.value))}>
             <option value="">Todos os ativos</option>
-            {assetOptions(overview, filters).map((o) => (
+            {assetOptions(overview, filters, assetName).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

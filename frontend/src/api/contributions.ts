@@ -19,6 +19,7 @@ export function filterParams(filters: ContributionFilters): URLSearchParams {
   }
   if (filters.asset_class) params.set("asset_class", filters.asset_class);
   if (filters.symbol) params.set("symbol", filters.symbol);
+  if (filters.asset_id) params.set("asset_id", filters.asset_id);
   if (filters.origin && filters.origin.length > 0) params.set("origin", filters.origin.join(","));
   if (filters.min !== undefined) params.set("min", String(filters.min));
   if (filters.max !== undefined) params.set("max", String(filters.max));

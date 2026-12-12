@@ -186,13 +186,14 @@ type Filters = {
   to: string | null;
   assetClass: AssetClass | null;
   symbol: string | null;
+  assetId: string | null;
   origins: ContributionOrigin[];
   min: number | null;
   max: number | null;
 };
 
 const PERIODS: readonly ContributionPeriodKey[] = ["month", "ytd", "12m", "2y", "5y", "all", "custom"];
-const FILTER_FIELDS = ["period", "from", "to", "asset_class", "symbol", "origin", "min", "max"] as const;
+const FILTER_FIELDS = ["period", "from", "to", "asset_class", "symbol", "asset_id", "origin", "min", "max"] as const;
 const LIST_FIELDS = [...FILTER_FIELDS, "kinds", "include", "sort", "direction", "page", "page_size"] as const;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -227,15 +228,23 @@ function readFilters(params: URLSearchParams, today: string): Filters | Problem 
   const max = readNumber(params, "max");
   if (min !== null && typeof min === "object") return min;
   if (max !== null && typeof max === "object") return max;
-  return { period, ...dates, assetClass: assetClass as AssetClass | null, symbol: params.get("symbol"), origins, min, max };
+  return { period, ...dates, assetClass: assetClass as AssetClass | null, symbol: params.get("symbol"), assetId: params.get("asset_id"), origins, min, max };
 }
 
-const isFiltered = (f: Filters) => f.assetClass !== null || f.symbol !== null || f.origins.length > 0 || f.min !== null || f.max !== null;
+/** O ativo do filtro por id tem de ser do alcance (de outra carteira, ou removido, é desconhecido). */
+function unknownAsset(f: Filters, sources: ContributionSources): Problem | null {
+  if (f.assetId === null) return null;
+  const known = sources.ledgers.some((l) => l.assets.some((a) => a.id === f.assetId));
+  return known ? null : { error: `Valor desconhecido em asset_id: ${f.assetId}.` };
+}
+
+const isFiltered = (f: Filters) => f.assetClass !== null || f.symbol !== null || f.assetId !== null || f.origins.length > 0 || f.min !== null || f.max !== null;
 
 /** O filtro dos itens: classe, ativo e origem (o aporte é o que sobra do dia). */
 function itemMatches(e: Entry, f: Filters, { withAsset = true, withOrigin = true } = {}): boolean {
   if (withAsset && f.assetClass !== null && e.assetClass !== f.assetClass) return false;
   if (withAsset && f.symbol !== null && (e.symbol ?? "").toUpperCase() !== f.symbol.toUpperCase()) return false;
+  if (withAsset && f.assetId !== null && e.transaction.asset_id !== f.assetId) return false;
   return !withOrigin || f.origins.length === 0 || f.origins.includes(e.origin);
 }
 
@@ -352,7 +361,7 @@ function totalsOf(days: readonly Day[], months: number): Totals {
   return {
     contributions: contributions.length,
     buys: buys.length,
-    assets: new Set(buys.map((e) => e.symbol ?? e.displayName)).size,
+    assets: new Set(buys.map((e) => e.symbol ?? e.transaction.asset_id ?? e.displayName)).size,
     bought,
     fees: round2(buys.reduce((sum, e) => sum + e.feesBrl, 0)),
     withdrawn,
@@ -447,7 +456,8 @@ const byBoughtDesc = <T extends { bought: number }>(rows: T[]) => rows.sort((a, 
 function explorerOf(days: readonly Day[], all: boolean) {
   const total = round2(days.filter(isContribution).reduce((s, d) => s + d.bought, 0));
   const classes = groupBy(days, (e) => e.assetClass);
-  const assets = groupBy(days, (e) => (e.symbol ?? e.displayName).toUpperCase());
+  // O mesmo símbolo junta as carteiras; sem símbolo, cada ativo pelo id (como o servidor).
+  const assets = groupBy(days, (e) => (e.symbol ? `s:${e.symbol.toUpperCase()}` : `i:${e.transaction.asset_id ?? e.transaction.id}`));
   const portfolios = groupBy(days, (e) => e.portfolioId);
   const by_class: ContributionByClass[] = byBoughtDesc(
     [...classes.values()].filter((g) => g.bought > 0).map((g) => ({ asset_class: g.sample.assetClass, withdrawn: g.withdrawn, ...groupBase(g, total) })),
@@ -457,6 +467,7 @@ function explorerOf(days: readonly Day[], all: boolean) {
       .filter((g) => g.bought > 0)
       .map((g) => ({
         symbol: g.sample.symbol,
+        asset_id: g.sample.symbol ? null : g.sample.transaction.asset_id,
         asset_class: g.sample.assetClass,
         display_name: g.sample.displayName,
         unit: g.sample.unit,
@@ -529,6 +540,8 @@ export function overviewOf(sources: ContributionSources, params: URLSearchParams
   if (unknown) return { error: unknown };
   const f = readFilters(params, ctx.today);
   if ("error" in f) return f;
+  const stranger = unknownAsset(f, sources);
+  if (stranger) return stranger;
   const entries = allEntries(sources);
   const firstBuy = firstBuyOf(entries);
   const w = windowOf(f, ctx.today, firstFlowOf(entries));
@@ -539,7 +552,7 @@ export function overviewOf(sources: ContributionSources, params: URLSearchParams
   const historyMonths = firstBuy ? monthList(monthOf(firstBuy), monthOf(ctx.today)) : [];
   const history = historyMonths.map((m) => monthRow(m, everyDay));
   const totals = totalsOf(days, w.months);
-  const unfiltered = daysOf(entries, { ...f, assetClass: null, symbol: null, origins: [] }).filter((d) => within(d.date, w) && isContribution(d));
+  const unfiltered = daysOf(entries, { ...f, assetClass: null, symbol: null, assetId: null, origins: [] }).filter((d) => within(d.date, w) && isContribution(d));
   const explorerDays = daysOf(entries, f, { withAsset: false }).filter((d) => within(d.date, w) && valueOk(d, f));
   const originDays = daysOf(entries, f, { withOrigin: false }).filter((d) => within(d.date, w));
   const inWindow = entries.filter((e) => within(e.date, w));
@@ -752,6 +765,8 @@ function listBase(sources: ContributionSources, params: URLSearchParams, ctx: Fa
   if ("error" in f) return f;
   const q = readList(params, keys);
   if ("error" in q) return q;
+  const stranger = unknownAsset(f, sources);
+  if (stranger) return stranger;
   const entries = allEntries(sources);
   const w = windowOf(f, ctx.today, firstFlowOf(entries));
   const base = daysOf(entries, f).filter((d) => within(d.date, w) && valueOk(d, f));

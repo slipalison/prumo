@@ -45,5 +45,11 @@ describe("Carteira › Aportes na demonstração", () => {
     const transfers = moved.days.filter((d) => d.kind === "transfer");
     expect(transfers).toHaveLength(1);
     expect(transfers[0]?.items[0]?.transfer).not.toBeNull();
+    // O CDB da Reserva não tem símbolo: a linha dele em "Para onde foi" filtra pelo id.
+    const cdb = all.by_asset.find((a) => a.display_name === "CDB Liquidez Diária Fictício");
+    expect(cdb).toMatchObject({ symbol: null, asset_id: "r-cdb" });
+    const only = await contributionsApi.overview({ period: "12m", asset_id: "r-cdb" });
+    expect(only.totals.bought).toBe(cdb?.bought);
+    expect(only.totals.contributions).toBeGreaterThan(0);
   });
 });

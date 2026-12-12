@@ -1497,11 +1497,13 @@ regra está em `backend/src/domain/contribution_days.rs`.
 | `from`, `to` | `AAAA-MM-DD`, só com `custom` (os dois; `from ≤ to ≤ hoje`) | — |
 | `asset_class` | uma classe | todas |
 | `symbol` | um símbolo (sem diferença de maiúscula); em "Todas" junta as carteiras | todos |
+| `asset_id` | o id de um ativo do alcance: o caminho do ativo **sem símbolo** (CDB, renda fixa por valor), o `asset_id` da linha de `by_asset`; id inválido, de outra carteira ou que não existe é valor desconhecido | todos |
 | `origin` | lista separada por vírgula de `b3`, `manual`, `aportar` | todas |
 | `min`, `max` | reais (≥ 0, `min ≤ max`): o aportado do dia, depois dos outros filtros; com eles, só aportes | — |
 
-Classe, símbolo e origem cortam os **lançamentos** (o aporte de um dia passa a
-valer só os itens que ficaram); o valor corta o **aporte**. Valor desconhecido
+Classe, ativo (`symbol` ou `asset_id`) e origem cortam os **lançamentos** (o
+aporte de um dia passa a valer só os itens que ficaram); o valor corta o
+**aporte**. Valor desconhecido
 é `422 validation_failed` com `Valor desconhecido em <parâmetro>: <valor>.`;
 parâmetro que a rota não conhece também é `422`.
 
@@ -1543,10 +1545,14 @@ período e os filtros.
       "mean": 1133.33, "withdrawn": 0.0, "last": "2026-12-04" }
   ],
   "by_asset": [
-    { "symbol": "KNRI11", "asset_class": "br_reits", "display_name": "…", "unit": "unit",
+    { "symbol": "KNRI11", "asset_id": null, "asset_class": "br_reits", "display_name": "…", "unit": "unit",
       "listed_on_b3": true, "treasury": false, "bought": 4200.0, "share": 18.93,
       "contributions": 6, "mean": 700.0, "withdrawn": 0.0, "last": "2026-12-04",
-      "quantity": 30.0, "purchase_average_price": 140.0 }
+      "quantity": 30.0, "purchase_average_price": 140.0 },
+    { "symbol": null, "asset_id": "…", "asset_class": "fixed_income", "display_name": "CDB Fictício",
+      "unit": "value", "listed_on_b3": false, "treasury": false, "bought": 800.0, "share": 3.61,
+      "contributions": 2, "mean": 400.0, "withdrawn": 0.0, "last": "2026-08-03",
+      "quantity": null, "purchase_average_price": null }
   ],
   "by_portfolio": null,
   "origins": { "b3": 25, "manual": 4, "aportar": 2 },
@@ -1591,14 +1597,16 @@ período e os filtros.
   faixas de tamanho), da data mais antiga.
 - `by_class`, `by_asset`, `by_portfolio` (só em "Todas"; `null` numa
   carteira): o explorador, do maior aportado. Usam o período, a origem e o
-  valor, **sem** os filtros de classe e símbolo (é onde se escolhe um).
+  valor, **sem** os filtros de classe e ativo (é onde se escolhe um).
   `share`: a parte do aportado do explorador, de 0 a 100. `contributions`:
   em quantos aportes o grupo entrou com compra; `mean` = `bought ÷
   contributions`. Em `by_asset`: `unit` é `unit` (cota, ação), `fraction`
   (cripto, Tesouro) ou `value` (renda fixa por valor); `quantity` e
   `purchase_average_price` (as compras com taxas ÷ a quantidade) são `null`
   em `value`. O mesmo símbolo de carteiras diferentes é um ativo só.
-- `origins`: as compras de cada origem, no período, com classe e símbolo
+  `asset_id`: o id do ativo **sem símbolo** (a linha filtra por ele, com o
+  parâmetro `asset_id`); `null` com símbolo (a linha filtra por `symbol`).
+- `origins`: as compras de cada origem, no período, com classe e ativo
   (sem a origem e o valor, para o filtro dizer quantas há).
 - `references`: o que cada objetivo ativo pede por mês. `objective_need`:
   o "Para chegar no prazo" do cenário base em reais de hoje (o mesmo número

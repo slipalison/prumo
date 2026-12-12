@@ -48,13 +48,21 @@ const PERIODS: Array<{ id: ContributionPeriodKey; label: string }> = [
 const LIST_ID = "todos-os-aportes";
 
 /** O nome do filtro na resposta: a classe ou o ativo pelo nome, quando é o único; outros, "com esses filtros". */
-function filterNaming(filters: ContributionFilters): FilterNaming {
+function filterNaming(filters: ContributionFilters, assetName: string | null): FilterNaming {
   const any = hasFilter(filters);
   const others = filters.min !== undefined || filters.max !== undefined || (filters.origin?.length ?? 0) > 0;
   if (others) return { name: null, any };
   if (filters.symbol) return { name: filters.symbol, any };
+  if (filters.asset_id) return { name: assetName, any };
   if (filters.asset_class) return { name: CLASS_META[filters.asset_class].label, any };
   return { name: null, any };
+}
+
+/** O nome do ativo do filtro por id (o ativo sem símbolo): o do explorador ou o da carteira; `null` sem filtro ou sem nome. */
+function filteredAssetName(filters: ContributionFilters, overview: ContributionsOverview | undefined, portfolio: Portfolio): string | null {
+  const id = filters.asset_id;
+  if (!id) return null;
+  return overview?.by_asset.find((a) => a.asset_id === id)?.display_name ?? portfolio.assets.find((a) => a.id === id)?.display_name ?? null;
 }
 
 /**
@@ -133,6 +141,7 @@ export function ContributionsScreen({ portfolio }: Readonly<{ portfolio: Portfol
   };
   const panelsPortfolios = showPortfolio ? { names: (id: string) => nameOf(id) ?? "Carteira", colorOf } : null;
   const context = itemContext(portfolio, portfolioName, objectives.data?.objectives ?? []);
+  const assetName = filteredAssetName(filters, data, portfolio);
 
   const emptyBook = data?.first_buy === null && data.opening === null;
   const openingOnly = data?.first_buy === null && data.opening !== null;
@@ -144,7 +153,7 @@ export function ContributionsScreen({ portfolio }: Readonly<{ portfolio: Portfol
         title="Quanto você tem aportado?"
         info="Um aporte é o dia de compras numa carteira, pelo valor das compras com as taxas. As vendas, resgates e amortizações do mesmo período entram como retiradas, no aporte líquido. O saldo inicial e as transferências entre carteiras ficam fora. A página informa o que você fez; não diz quanto aportar."
         infoLabel="Sobre a tela Aportes"
-        summary={<Answer overview={data} filters={filters} openingOnly={openingOnly} money={money} />}
+        summary={<Answer overview={data} naming={filterNaming(filters, assetName)} openingOnly={openingOnly} money={money} />}
         actions={
           <>
             <Segmented className="period-picker contrib-period" label="Período" options={PERIODS} value={filters.period} onChange={choosePeriod} />
@@ -157,7 +166,7 @@ export function ContributionsScreen({ portfolio }: Readonly<{ portfolio: Portfol
         }
       />
 
-      {!emptyBook && <ContributionsFilters filters={filters} onChange={changeFilters} overview={data} />}
+      {!emptyBook && <ContributionsFilters filters={filters} onChange={changeFilters} overview={data} assetName={assetName} />}
 
       <div className="contributions__body" aria-busy={busy || undefined}>
         {overview.isPending && !data && datesError === null && <Loading />}
@@ -199,7 +208,7 @@ export function ContributionsScreen({ portfolio }: Readonly<{ portfolio: Portfol
         open={launching}
         onClose={() => setLaunching(false)}
         portfolio={single}
-        preferred={filters.symbol}
+        preferred={filters.symbol ?? filters.asset_id}
         onBeforeSelect={() => window.history.replaceState(null, "", addressOf(filters, true))}
       />
     </Page>
@@ -272,14 +281,14 @@ function Loaded({ overview, filters, onFilter, portfolioName, portfolios }: Read
   );
 }
 
-type AnswerProps = { overview: ContributionsOverview | undefined; filters: ContributionFilters; openingOnly: boolean; money: ReturnType<typeof useMoney> };
+type AnswerProps = { overview: ContributionsOverview | undefined; naming: FilterNaming; openingOnly: boolean; money: ReturnType<typeof useMoney> };
 
 /** A resposta do topo: só com o dado (nunca frase inventada); "14 aportes" leva à lista. */
-function Answer({ overview, filters, openingOnly, money }: Readonly<AnswerProps>) {
+function Answer({ overview, naming, openingOnly, money }: Readonly<AnswerProps>) {
   if (!overview) return null;
   if (overview.first_buy === null && overview.opening === null) return null;
   if (openingOnly && overview.opening) return <>{openingOnlyAnswer(overview.opening)}</>;
-  const pieces: AnswerPiece[] = contributionsAnswer(overview, filterNaming(filters), money);
+  const pieces: AnswerPiece[] = contributionsAnswer(overview, naming, money);
   return (
     <>
       {pieces.map((piece, index) =>
