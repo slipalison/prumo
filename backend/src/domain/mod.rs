@@ -18,6 +18,7 @@ pub mod cash;
 pub mod ceiling;
 pub mod class_returns;
 pub mod compare;
+pub mod contribution_days;
 pub mod defaults;
 pub mod entitlement;
 pub mod etf_metrics;
