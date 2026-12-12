@@ -104,7 +104,7 @@ async fn one_token_does_not_open_the_other_door() {
     .await;
     assert_eq!(other_host.status, StatusCode::FORBIDDEN);
 
-    // O catálogo: as vinte e cinco ferramentas, leitura marcada como leitura
+    // O catálogo: as vinte e sete ferramentas, leitura marcada como leitura
     // e destrutivas só as escritas que trocam uma escolha ou apagam.
     let list = rpc(
         &f.router,
@@ -142,6 +142,8 @@ async fn one_token_does_not_open_the_other_door() {
             "delete_transaction",
             "register_contribution",
             "transfer_position",
+            "preview_b3_import",
+            "commit_b3_import",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -167,6 +169,7 @@ async fn one_token_does_not_open_the_other_door() {
         ("delete_transaction", true),
         ("register_contribution", false),
         ("transfer_position", false),
+        ("commit_b3_import", true),
     ] {
         assert_eq!(hint(name, "destructiveHint"), destructive, "{name}");
     }
@@ -185,6 +188,7 @@ const READS: &[&str] = &[
     "screen_assets",
     "get_cash",
     "list_transactions",
+    "preview_b3_import",
 ];
 
 /// As escritas do catálogo.
@@ -203,6 +207,7 @@ const WRITES: &[&str] = &[
     "delete_transaction",
     "register_contribution",
     "transfer_position",
+    "commit_b3_import",
 ];
 
 #[tokio::test]

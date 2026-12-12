@@ -118,9 +118,11 @@ pub(super) async fn record_book(
     Ok(())
 }
 
+/// Um lançamento como a conta do livro lê (`owner`: a ação, ou o próprio
+/// lançamento no livro de hoje). Também o da importação da B3 ([`super::imports`]).
 #[derive(FromRow)]
-struct LineRow {
-    owner: Uuid,
+pub(super) struct LineRow {
+    pub(super) owner: Uuid,
     id: Uuid,
     asset_id: Uuid,
     seq: i64,
@@ -133,7 +135,7 @@ struct LineRow {
 }
 
 impl LineRow {
-    fn line(&self) -> Result<BookLine, StoreError> {
+    pub(super) fn line(&self) -> Result<BookLine, StoreError> {
         Ok(BookLine {
             id: self.id,
             asset_id: self.asset_id,

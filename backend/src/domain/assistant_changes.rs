@@ -47,10 +47,13 @@ pub enum ChangeAction {
     RegisterContribution,
     /// Cotas de uma carteira para outra (as duas pernas).
     TransferPosition,
+    /// As planilhas da Área do Investidor da B3 (0082): os ativos, os
+    /// lançamentos, os proventos e as ligações de corretora que a gravação fez.
+    B3Import,
 }
 
 impl ChangeAction {
-    pub const ALL: [ChangeAction; 12] = [
+    pub const ALL: [ChangeAction; 13] = [
         ChangeAction::Follow,
         ChangeAction::Unfollow,
         ChangeAction::AddAsset,
@@ -63,6 +66,7 @@ impl ChangeAction {
         ChangeAction::DeleteTransaction,
         ChangeAction::RegisterContribution,
         ChangeAction::TransferPosition,
+        ChangeAction::B3Import,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -79,6 +83,7 @@ impl ChangeAction {
             ChangeAction::DeleteTransaction => "delete_transaction",
             ChangeAction::RegisterContribution => "register_contribution",
             ChangeAction::TransferPosition => "transfer_position",
+            ChangeAction::B3Import => "b3_import",
         }
     }
 
@@ -298,13 +303,16 @@ fn by_state(
             Some(b) if b.as_left && b.fits => None,
             _ => Some(Blocked::ChangedLater),
         },
-        // Tirar o que o assistente gravou: um lançamento depois que depende
-        // dele é registro da pessoa.
-        (action, Today::Book(book)) if action.writes_book() => match book {
-            Some(b) if !b.as_left => Some(Blocked::ChangedLater),
-            Some(b) => (!b.fits).then_some(Blocked::HasRecords),
-            None => Some(Blocked::ChangedLater),
-        },
+        // Tirar o que o assistente gravou (no livro, ou o que a importação da
+        // B3 gravou): um lançamento depois que depende dele é registro da
+        // pessoa.
+        (action, Today::Book(book)) if action.writes_book() || action == ChangeAction::B3Import => {
+            match book {
+                Some(b) if !b.as_left => Some(Blocked::ChangedLater),
+                Some(b) => (!b.fits).then_some(Blocked::HasRecords),
+                None => Some(Blocked::ChangedLater),
+            }
+        }
         // Estado que não é da ação: ninguém mexe no que não conhece.
         _ => Some(Blocked::ChangedLater),
     }

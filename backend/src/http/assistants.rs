@@ -329,8 +329,9 @@ fn outcome_rank(outcome: &str) -> usize {
 /// O tipo de mudança na ordem em que as frases da tela começam: "Entrou na
 /// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…" e, depois, a
 /// gestão da carteira: "Carteira criada", "Carteira editada", "Metas por
-/// classe", "Lançamento…", "Aporte registrado", "Transferência".
-const ACTION_ORDER: [ChangeAction; 12] = [
+/// classe", "Lançamento…", "Aporte registrado", "Transferência" e
+/// "Importação da B3".
+const ACTION_ORDER: [ChangeAction; 13] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
     ChangeAction::Unfollow,
@@ -343,6 +344,7 @@ const ACTION_ORDER: [ChangeAction; 12] = [
     ChangeAction::DeleteTransaction,
     ChangeAction::RegisterContribution,
     ChangeAction::TransferPosition,
+    ChangeAction::B3Import,
 ];
 
 fn client_key(name: Option<&str>) -> Option<TextKey> {

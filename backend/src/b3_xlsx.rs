@@ -163,8 +163,9 @@ fn convert(value: &DataRef<'_>) -> RawCell {
 }
 
 /// O Excel guarda número em ponto flutuante (`10.120000000000001`): arredonda
-/// em 8 casas, que cobre preço e quantidade fracionária de cripto.
-fn float_cell(number: f64) -> RawCell {
+/// em 8 casas, que cobre preço e quantidade fracionária de cripto. O número
+/// das linhas que o assistente transcreve (JSON) passa pelo mesmo corte.
+pub(crate) fn float_cell(number: f64) -> RawCell {
     let text = number.to_string();
     match text
         .parse::<Decimal>()
@@ -175,7 +176,9 @@ fn float_cell(number: f64) -> RawCell {
     }
 }
 
-fn text_cell(text: &str) -> RawCell {
+/// O texto da célula, sem as pontas em branco e cortado (o da planilha e o
+/// das linhas transcritas).
+pub(crate) fn text_cell(text: &str) -> RawCell {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return RawCell::Empty;

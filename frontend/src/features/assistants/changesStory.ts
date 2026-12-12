@@ -5,6 +5,7 @@ import type {
   ChangeBlock,
   ChangeCeiling,
   ChangeContribution,
+  ChangeImport,
   ChangePortfolioFields,
   ChangeTargets,
   ChangeTransaction,
@@ -15,7 +16,7 @@ import type {
 import type { AssetClass } from "../../api/types";
 import { CLASS_META, nounOf } from "../../lib/assetClasses";
 import { METHOD_LABEL, methodPhrase } from "../../lib/ceilingText";
-import { formatPercent, formatUSD, plural } from "../../lib/format";
+import { formatPercent, formatUSD, joinNames, plural } from "../../lib/format";
 import { MASK_QUANTITY, type Money } from "../../lib/money";
 import { assetPath } from "../market/marketText";
 import { kindLabel } from "../ledger/kinds";
@@ -24,7 +25,8 @@ import { dayAtTime, dayTime, originLabel, shortDayAtTime } from "../answers/answ
 /*
  * O texto das mudanças que um assistente fez fora do questionário (seguir,
  * deixar de seguir, adicionar à carteira, escolher teto, criar e editar
- * carteira, metas por classe, lançamentos, aporte e transferência), em Ajustes
+ * carteira, metas por classe, lançamentos, aporte, transferência e importação
+ * da B3), em Ajustes
  * › Assistentes de IA › Mudanças e na faixa da Página do ativo. Funções puras,
  * testadas. O ativo da mudança é o sujeito da frase (nas de carteira, a
  * carteira); o valor do dinheiro passa sempre pelo olho (`Money`), e o nome do
@@ -76,6 +78,7 @@ const targetsOf = (change: AssistantChange, side: "before" | "after") => detail<
 const lineOf = (change: AssistantChange, side: "before" | "after") => detail<ChangeTransaction>(change, side, BOOK_LINES);
 const contributionOf = (change: AssistantChange) => detail<ChangeContribution>(change, "after", ["register_contribution"]);
 const transferOf = (change: AssistantChange) => detail<ChangeTransfer>(change, "after", ["transfer_position"]);
+const importOf = (change: AssistantChange) => detail<ChangeImport>(change, "after", ["b3_import"]);
 
 /** "01/12/2026", da data AAAA-MM-DD do lançamento (sem passar por fuso). */
 function tradeDay(date: string): string {
@@ -92,6 +95,7 @@ export function changeSubject(change: AssistantChange): string {
   const line = lineOf(change, "after") ?? lineOf(change, "before");
   if (line) return line.name;
   if (change.action === "register_contribution") return "Aporte";
+  if (change.action === "b3_import") return "Importação da B3";
   return change.portfolio?.name ?? fieldsOf(change, "after").name ?? "Carteira";
 }
 
@@ -212,6 +216,43 @@ function transferAmount(change: AssistantChange, money: Money): string {
   return transfer ? quantityText(Number(transfer.quantity), change, money) : "";
 }
 
+/** Uma contagem com o nome no singular ou no plural ("1 provento novo", "3 proventos novos"). */
+const counted = (count: number, words: [string, string]) => `${count} ${plural(count, words)}`;
+
+/** Os códigos dos ativos criados, entre parênteses; os que não couberam na lista viram "e N outros". */
+function createdSymbols(summary: ChangeImport): string {
+  const listed = summary.created_symbols;
+  if (listed.length === 0) return "";
+  const rest = summary.assets_created - listed.length;
+  const names = rest > 0 ? [...listed, counted(rest, ["outro", "outros"])] : listed;
+  return ` (${joinNames(names)})`;
+}
+
+/**
+ * O que a importação gravou: "2 lançamentos novos · 1 lançamento reconhecido ·
+ * 1 saldo inicial ou ajuste trocado · 1 provento atualizado · 1 ativo criado
+ * (BOVA11) · 1 corretora ligada". Só entra o que aconteceu; são contagens de
+ * registros, não valores, e ficam à vista com o olho fechado.
+ */
+export function importDetail(summary: ChangeImport | null): string {
+  if (summary === null) return "sem detalhe";
+  const parts: string[] = [];
+  if (summary.transactions > 0) parts.push(counted(summary.transactions, ["lançamento novo", "lançamentos novos"]));
+  if (summary.adopted > 0) parts.push(counted(summary.adopted, ["lançamento reconhecido", "lançamentos reconhecidos"]));
+  if (summary.replaced_entries > 0) parts.push(counted(summary.replaced_entries, ["saldo inicial ou ajuste trocado", "saldos iniciais ou ajustes trocados"]));
+  if (summary.income > 0) parts.push(counted(summary.income, ["provento novo", "proventos novos"]));
+  if (summary.income_replaced > 0) parts.push(counted(summary.income_replaced, ["provento atualizado", "proventos atualizados"]));
+  if (summary.assets_created > 0) parts.push(counted(summary.assets_created, ["ativo criado", "ativos criados"]) + createdSymbols(summary));
+  if (summary.linked_institutions > 0) parts.push(counted(summary.linked_institutions, ["corretora ligada", "corretoras ligadas"]));
+  return parts.length === 0 ? "nada novo" : parts.join(" · ");
+}
+
+/** Onde a importação gravou: "na carteira Aposentadoria" ou, quando a B3 levou a mais de uma, "em 2 carteiras". */
+function importWhere(change: AssistantChange): string {
+  const portfolios = importOf(change)?.portfolios ?? 0;
+  return portfolios > 1 ? `em ${portfolios} carteiras` : inPortfolio(change);
+}
+
 type LineText = (change: AssistantChange, money: Money) => Phrase;
 
 const plainPhrase = (text: string): Phrase => ({ text, strong: null });
@@ -233,6 +274,7 @@ const BOOK_LINE: Partial<Record<ChangeAction, LineText>> = {
     return plainPhrase(`Aporte registrado ${inPortfolio(change)}: ${detailText}.`);
   },
   transfer_position: (change, money) => plainPhrase(`Transferido ${fromPortfolio(change)} ${transferTarget(change)}: ${transferAmount(change, money)}.`),
+  b3_import: (change) => plainPhrase(`Extrato da B3 importado ${importWhere(change)}: ${importDetail(importOf(change))}.`),
 };
 
 function bookDetail(line: ChangeTransaction | null, change: AssistantChange, money: Money): string {
@@ -281,6 +323,7 @@ const BOOK_PAGE: Partial<Record<ChangeAction, PageText>> = {
   delete_transaction: (change, s) => `O assistente apagou um lançamento de ${s} ${inPortfolio(change)}`,
   register_contribution: (change, s) => `O assistente registrou um aporte com ${s} ${inPortfolio(change)}`,
   transfer_position: (change, s) => `O assistente transferiu ${s} ${fromPortfolio(change)} ${transferTarget(change)}`,
+  b3_import: (change) => `O assistente importou o extrato da B3 ${importWhere(change)}`,
 };
 
 /** A frase de uma linha da faixa da Página do ativo ("O assistente adicionou FORT3 à carteira Aposentadoria em 10/12/2026 às 13:32"). */
@@ -318,6 +361,8 @@ function bookPageDetail(change: AssistantChange, money: Money): Phrase | null {
     }
     case "transfer_position":
       return plainPhrase(transferAmount(change, money));
+    case "b3_import":
+      return plainPhrase(importDetail(importOf(change)));
     default:
       return null;
   }
@@ -346,6 +391,12 @@ function recordsBlock(change: AssistantChange): BlockedText | null {
     return {
       text: `a carteira ${s} já tem registros (ativos, lançamentos, metas ou aportes). Se não for usar, arquive em Gerenciar carteiras.`,
       link: { label: "Abrir Gerenciar carteiras", href: MANAGE_HREF },
+    };
+  }
+  if (change.action === "b3_import") {
+    return {
+      text: "um lançamento posterior depende do que a importação gravou, e a posição ficaria impossível. Ajuste o posterior antes, na folha do ativo.",
+      link: { label: "Abrir na Carteira", href: holdingHref(change) },
     };
   }
   if (!BOOK_ACTIONS.has(change.action)) return null;
@@ -388,6 +439,7 @@ const CHANGED_LATER: Partial<Record<ChangeAction, (s: string) => string>> = {
   delete_transaction: (s) => `o livro de ${s} mudou depois, e o lançamento não volta sem passar por cima.`,
   register_contribution: () => "as compras do aporte já mudaram depois, e as de agora ficam.",
   transfer_position: (s) => `a transferência de ${s} já mudou depois, e a de agora fica.`,
+  b3_import: () => "algo que a importação gravou mudou depois (um lançamento, um provento ou um ativo criado), e o de agora fica.",
 };
 
 /** Neutro de propósito: quem mudou depois pode ter sido a pessoa ou outro assistente. */
@@ -429,6 +481,7 @@ const BOOK_UNDONE: Partial<Record<ChangeAction, (change: AssistantChange, s: str
   delete_transaction: (change, s) => `Desfeito: o lançamento de ${s} voltou ${toPortfolio(change)}.`,
   register_contribution: (change) => `Desfeito: o aporte e as compras saíram ${fromPortfolio(change)}.`,
   transfer_position: (change, s) => `Desfeito: a transferência de ${s} saiu, e as cotas voltaram ${toPortfolio(change)}.`,
+  b3_import: (change) => `Desfeito: a importação da B3 ${importWhere(change)} saiu, com os ativos, lançamentos e proventos que ela gravou; o que ela trocou voltou ao que era.`,
 };
 
 /** "para a carteira Aposentadoria" ou "para uma carteira já apagada". */
@@ -493,9 +546,10 @@ export function addUndoConfirm(change: AssistantChange): string {
   return `Desfazer remove ${s} ${from}, com a quantidade e o preço médio que o assistente pôs.`;
 }
 
-/** O complemento do "Desfazer" para o leitor de tela: " a mudança de FORT3 de 10/12 às 13:32". */
+/** O complemento do "Desfazer" para o leitor de tela: " a mudança de FORT3 de 10/12 às 13:32" ou " a importação da B3 de 10/12 às 13:32". */
 export function undoContext(change: AssistantChange): string {
-  return ` a mudança de ${changeSubject(change)} de ${shortDayAtTime(change.at)}`;
+  const what = change.action === "b3_import" ? "a importação da B3" : `a mudança de ${changeSubject(change)}`;
+  return ` ${what} de ${shortDayAtTime(change.at)}`;
 }
 
 /** O link do cabeçalho: a página do ativo (no teto, direto às referências de preço), a folha dele na Carteira nas do livro, Gerenciar carteiras ou as metas. */
