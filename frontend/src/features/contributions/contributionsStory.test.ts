@@ -24,6 +24,7 @@ import {
   sizeBins,
   sizesReading,
   sizesTitle,
+  type NamedReference,
 } from "./contributionsStory";
 
 /*
@@ -103,7 +104,10 @@ describe("a resposta do topo", () => {
   it("o período, o total, a contagem (que leva à lista), os meses e a média", () => {
     const pieces = contributionsAnswer(overview(), { name: null, any: false }, money);
     expect(say(answerText(pieces))).toBe("Em 12 meses, você aportou R$ 22,2 mil em 14 aportes, em 11 dos 12 meses: R$ 1.585,03 por aporte, em média.");
-    expect(pieces.filter((p) => "count" in p)).toEqual([{ count: "14 aportes" }]);
+    expect(pieces.filter((p) => "count" in p)).toEqual([{ key: "count", count: "14 aportes" }]);
+    // O lugar de cada pedaço é a chave dele na tela: um de cada, com o olho aberto ou fechado.
+    expect(pieces.map((p) => p.key)).toEqual(["lead", "count", "tail"]);
+    expect(contributionsAnswer(overview(), { name: null, any: false }, hidden).map((p) => p.key)).toEqual(["lead", "count", "tail"]);
   });
 
   it("com uma classe, diz o nome; com outros filtros, 'com esses filtros'", () => {
@@ -150,7 +154,7 @@ describe("Mês a mês", () => {
   });
 
   it("contra um objetivo: os meses fechados que chegaram ao valor dele", () => {
-    const objective = { id: "objective_need:o-1", kind: "objective_need" as const, name: "Patrimônio total", monthly: 1_500, notice: null, tag: null };
+    const objective: NamedReference = { id: "objective_need:o-1", kind: "objective_need", name: "Patrimônio total", monthly: 1_500, notice: null, tag: null };
     const buckets = rhythmBuckets(months, "month", "total");
     expect(say(rhythmTitle(buckets, { ...context, reference: { kind: "objective", reference: objective } }, money))).toBe(
       "1 dos 3 meses fechados chegaram aos R$ 1,5 mil por mês que Patrimônio total pede",

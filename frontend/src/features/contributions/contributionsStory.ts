@@ -61,8 +61,12 @@ function filterWords(filter: FilterNaming): string {
   return filter.any ? " com esses filtros" : "";
 }
 
-/** Um pedaço da resposta do topo: texto, ou a contagem que leva à lista. */
-export type AnswerPiece = { text: string } | { count: string };
+/**
+ * Um pedaço da resposta do topo: texto, ou a contagem que leva à lista. O
+ * `key` é o lugar do pedaço na frase (o começo, a contagem, o fim): cada um
+ * aparece uma vez, e a tela o usa como chave.
+ */
+export type AnswerPiece = { key: "lead" | "tail"; text: string } | { key: "count"; count: string };
 
 /**
  * A resposta do topo (`contributionsAnswer`): o período, o total, a contagem,
@@ -76,17 +80,18 @@ export function contributionsAnswer(overview: ContributionsOverview, filter: Fil
     const last = totals.last;
     const lastValue = last && !money.hidden ? ", de " + money.brl(last.value) : "";
     const lastText = last ? ` O último foi em ${isoDay(last.date, true)}${lastValue}.` : "";
-    return [{ text: `Nenhum aporte ${when}${where}.${lastText}` }];
+    return [{ key: "lead", text: `Nenhum aporte ${when}${where}.${lastText}` }];
   }
   const monthsText = totals.months_total > 1 ? `, em ${totals.months_with} dos ${meses(totals.months_total)}` : "";
+  const count: AnswerPiece = { key: "count", count: aportes(totals.contributions) };
   if (money.hidden) {
-    return [{ text: `${capital(when)}, você fez ` }, { count: aportes(totals.contributions) }, { text: `${where}${monthsText}.` }];
+    return [{ key: "lead", text: `${capital(when)}, você fez ` }, count, { key: "tail", text: `${where}${monthsText}.` }];
   }
   const mean = totals.contributions > 1 && totals.mean !== null ? `: ${money.brl(totals.mean)} por aporte, em média` : "";
   return [
-    { text: `${capital(when)}, você aportou ${money.compact(totals.bought)}${where} em ` },
-    { count: aportes(totals.contributions) },
-    { text: `${monthsText}${mean}.` },
+    { key: "lead", text: `${capital(when)}, você aportou ${money.compact(totals.bought)}${where} em ` },
+    count,
+    { key: "tail", text: `${monthsText}${mean}.` },
   ];
 }
 
@@ -100,6 +105,9 @@ export function openingOnlyAnswer(opening: NonNullable<ContributionsOverview["op
 
 // ---------------------------------------------------------------- Mês a mês
 
+/** O id de uma referência: o tipo e o objetivo ("objective_need:<id>"). */
+export type ReferenceId = `${ContributionReference["kind"]}:${string}`;
+
 /**
  * Uma referência de objetivo do "Comparar com". `id` junta o tipo e o
  * objetivo: o mesmo objetivo pode vir com "pede" e com "informado".
@@ -109,7 +117,7 @@ export function openingOnlyAnswer(opening: NonNullable<ContributionsOverview["op
  * `tag`: o mesmo, curto, no nome da opção.
  */
 export type NamedReference = {
-  id: string;
+  id: ReferenceId;
   kind: ContributionReference["kind"];
   name: string;
   monthly: number | null;
@@ -157,7 +165,7 @@ function referenceLine(reference: ContributionReference, name: string): Referenc
  * mês para desenhar entra com o aviso em texto no lugar da linha.
  */
 export function namedReferences(references: readonly ContributionReference[], nameOf: (reference: ContributionReference) => string): NamedReference[] {
-  return references.map((r) => {
+  return references.map((r): NamedReference => {
     const name = nameOf(r);
     return { id: `${r.kind}:${r.objective_id}`, kind: r.kind, name, ...referenceLine(r, name) };
   });

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type { ContributionsOverview } from "../../api/contributionsTypes";
 import type { AssetClass } from "../../api/types";
 import { LineChart } from "../../components/chart/LineChart";
@@ -25,6 +25,7 @@ import {
   type RhythmGrouping,
   type RhythmInterval,
   type NamedReference,
+  type ReferenceId,
   type RhythmReference,
   namedReferences,
   referenceName,
@@ -44,10 +45,16 @@ const INTERVALS = [
   { id: "year", label: "Ano" },
 ] as const;
 
-/** "mean", "none" ou o id do objetivo. */
-type CompareId = string;
 const MEAN = "mean";
 const NONE = "none";
+/** O "Comparar com": a média do período, nenhum, ou a referência de um objetivo. */
+type CompareId = typeof MEAN | typeof NONE | ReferenceId;
+
+/** A escolha pelo valor da opção: a média, nenhum ou uma referência da lista; outro valor volta à média. */
+function compareOf(value: string, references: readonly NamedReference[]): CompareId {
+  if (value === NONE) return NONE;
+  return references.find((r) => r.id === value)?.id ?? MEAN;
+}
 
 type RhythmPanelProps = {
   overview: ContributionsOverview;
@@ -108,7 +115,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
   const money = useMoney();
   const ids = { view: useId(), cut: useId(), compare: useId(), group: useId() };
   const [view, setView] = useViewChoice<View>("aportes.mes-a-mes", VIEW_IDS, "bars");
-  const [interval, setBucketSize] = useState<RhythmInterval>("month");
+  const [bucketSize, setBucketSize] = useState<RhythmInterval>("month");
   const [grouping, setGrouping] = useState<RhythmGrouping>("total");
   const [compare, setCompare] = useState<CompareId>(MEAN);
   const groupings = [
@@ -117,7 +124,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
     ...(portfolios ? [{ id: "portfolio", label: "Carteira" }] : []),
   ] as const;
   const activeGrouping: RhythmGrouping = grouping === "portfolio" && !portfolios ? "total" : grouping;
-  const buckets = useMemo(() => rhythmBuckets(overview.months, interval, activeGrouping), [overview.months, interval, activeGrouping]);
+  const buckets = useMemo(() => rhythmBuckets(overview.months, bucketSize, activeGrouping), [overview.months, bucketSize, activeGrouping]);
   const when = periodPhrase(overview);
   const references = namedReferences(overview.references, (r) => referenceName(r, overview.references, money));
   const compareId = compare === MEAN || compare === NONE || references.some((r) => r.id === compare) ? compare : MEAN;
@@ -125,10 +132,10 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
   const groupName = (key: string) => (activeGrouping === "class" ? CLASS_META[key as AssetClass].label : (portfolios?.names(key) ?? key));
   const series = seriesOf(buckets, activeGrouping, portfolios);
   const line = objectiveMonthly(reference);
-  const reached = new Set(line !== null && interval === "month" ? buckets.filter((b) => !b.partial && b.bought >= line).map((b) => b.key) : []);
+  const reached = new Set(line !== null && bucketSize === "month" ? buckets.filter((b) => !b.partial && b.bought >= line).map((b) => b.key) : []);
   const empty = overview.totals.contributions === 0;
 
-  let title = rhythmTitle(buckets, { reference, grouping: activeGrouping, interval, when, groupName }, money);
+  let title = rhythmTitle(buckets, { reference, grouping: activeGrouping, interval: bucketSize, when, groupName }, money);
   if (view === "accumulated") title = accumulatedTitle(overview.totals, when, money);
   const rolling = rollingInPeriod(overview.rolling_12m, overview.period.from, overview.period.to);
   if (view === "rolling") title = rollingTitle(rolling, money);
@@ -136,7 +143,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
   return (
     <Panel
       title={title}
-      subtitle={view === "rolling" ? "O aportado nos 12 meses que terminam em cada mês; usa o livro inteiro, para trás do período" : subtitleOf(overview, interval)}
+      subtitle={view === "rolling" ? "O aportado nos 12 meses que terminam em cada mês; usa o livro inteiro, para trás do período" : subtitleOf(overview, bucketSize)}
       className="contrib-rhythm"
       info="As compras de cada mês, com as taxas, acima do zero; as vendas, os resgates e as amortizações abaixo. Onde houve retirada, o traço marca o líquido do mês. A média do período conta os meses sem aporte. Os objetivos entram com o que pedem por mês para chegar no prazo (o número de Planejar › Objetivos) ou com o aporte por mês que você informou neles. O objetivo sem valor por mês para desenhar entra com o motivo em texto, no lugar da linha."
       infoLabel="Como ler o Mês a mês"
@@ -156,7 +163,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
             <div className="contrib-controls__fields">
               <span className="contrib-controls__field">
                 <span className="contrib-controls__field-label">Intervalo</span>
-                <Segmented label="Intervalo" options={INTERVALS} value={interval} onChange={setBucketSize} className="contrib-segmented" />
+                <Segmented label="Intervalo" options={INTERVALS} value={bucketSize} onChange={setBucketSize} className="contrib-segmented" />
               </span>
               <span className="contrib-controls__field">
                 <span id={ids.group} className="contrib-controls__field-label">
@@ -169,7 +176,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
                   <label htmlFor={ids.compare} className="contrib-controls__field-label">
                     Comparar com
                   </label>
-                  <select id={ids.compare} className="text-input contrib-select" value={compareId} onChange={(event) => setCompare(event.target.value)}>
+                  <select id={ids.compare} className="text-input contrib-select" value={compareId} onChange={(event) => setCompare(compareOf(event.target.value, references))}>
                     <option value={MEAN}>Média do período</option>
                     {references.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -191,10 +198,10 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
           <ContributionBars
             buckets={buckets}
             series={series}
-            reference={barReference(reference, interval)}
+            reference={barReference(reference, bucketSize)}
             reached={reached}
             summary={title}
-            caption={`Compras, retiradas e líquido por ${interval === "month" ? "mês" : "ano"}, ${when}`}
+            caption={`Compras, retiradas e líquido por ${bucketSize === "month" ? "mês" : "ano"}, ${when}`}
           />
           <BarsLegend buckets={buckets} series={series} reference={reference} reached={reached.size > 0} />
         </>
@@ -214,42 +221,28 @@ function BarsLegend({ buckets, series, reference, reached }: Readonly<LegendProp
     <ul className="contrib-legend" aria-label="Legenda">
       {series.length > 0 ? (
         series.map((s) => (
-          <li key={s.key}>
-            <span className="contrib-legend__swatch" style={{ background: s.color }} aria-hidden="true" />
+          <LegendItem key={s.key} mark="contrib-legend__swatch" color={s.color}>
             {s.label}
-          </li>
+          </LegendItem>
         ))
       ) : (
-        <li>
-          <span className="contrib-legend__swatch contrib-legend__swatch--bought" aria-hidden="true" />
-          Compras
-        </li>
+        <LegendItem mark="contrib-legend__swatch contrib-legend__swatch--bought">Compras</LegendItem>
       )}
-      {reached && (
-        <li>
-          <span className="contrib-legend__swatch contrib-legend__swatch--reached" aria-hidden="true" />
-          Chegou ao valor do objetivo
-        </li>
-      )}
-      {withdrawals && (
-        <li>
-          <span className="contrib-legend__swatch contrib-legend__swatch--withdrawn" aria-hidden="true" />
-          Retiradas
-        </li>
-      )}
-      {withdrawals && series.length === 0 && (
-        <li>
-          <span className="contrib-legend__tick" aria-hidden="true" />
-          Líquido do mês
-        </li>
-      )}
-      {reference && hasLine(reference) && (
-        <li>
-          <span className="contrib-legend__dash" aria-hidden="true" />
-          {referenceLegend(reference)}
-        </li>
-      )}
+      {reached && <LegendItem mark="contrib-legend__swatch contrib-legend__swatch--reached">Chegou ao valor do objetivo</LegendItem>}
+      {withdrawals && <LegendItem mark="contrib-legend__swatch contrib-legend__swatch--withdrawn">Retiradas</LegendItem>}
+      {withdrawals && series.length === 0 && <LegendItem mark="contrib-legend__tick">Líquido do mês</LegendItem>}
+      {reference && hasLine(reference) && <LegendItem mark="contrib-legend__dash">{referenceLegend(reference)}</LegendItem>}
     </ul>
+  );
+}
+
+/** Um item da legenda: a amostra (só para quem vê; a distância até o nome é do CSS) e o nome. */
+function LegendItem({ mark, color, children }: Readonly<{ mark: string; color?: string; children: ReactNode }>) {
+  return (
+    <li>
+      <span className={mark} style={color ? { background: color } : undefined} aria-hidden="true" />
+      {children}
+    </li>
   );
 }
 

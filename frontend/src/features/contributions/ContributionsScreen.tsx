@@ -291,13 +291,13 @@ function Answer({ overview, naming, openingOnly, money }: Readonly<AnswerProps>)
   const pieces: AnswerPiece[] = contributionsAnswer(overview, naming, money);
   return (
     <>
-      {pieces.map((piece, index) =>
-        "text" in piece ? (
-          <span key={index}>{piece.text}</span>
-        ) : (
-          <button key={index} type="button" className="link-btn contrib-answer__count" onClick={() => jumpTo(LIST_ID)}>
+      {pieces.map((piece) =>
+        piece.key === "count" ? (
+          <button key={piece.key} type="button" className="link-btn contrib-answer__count" onClick={() => jumpTo(LIST_ID)}>
             {piece.count}
           </button>
+        ) : (
+          <span key={piece.key}>{piece.text}</span>
         ),
       )}
     </>

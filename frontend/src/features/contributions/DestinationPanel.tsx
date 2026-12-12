@@ -140,7 +140,7 @@ type DestinationProps = {
 };
 
 function rowsOf(overview: ContributionsOverview, cut: Cut, portfolios: DestinationProps["portfolios"]): Row[] {
-  if (cut === "asset") return overview.by_asset.map(assetRow);
+  if (cut === "asset") return overview.by_asset.map((asset, index) => assetRow(asset, index));
   if (cut === "portfolio" && portfolios) {
     return (overview.by_portfolio ?? []).map((p) => portfolioRow(p, portfolios.names(p.portfolio_id), portfolios.colorOf(p.portfolio_id)));
   }
