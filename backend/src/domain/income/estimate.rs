@@ -96,6 +96,9 @@ impl GrossNet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnitPayment {
     pub ex_date: Date,
+    /// A data com, quando a fonte diz (a B3 diz; o Yahoo e o cupom de
+    /// Treasury, não).
+    pub record_date: Option<Date>,
     /// A data de pagamento, quando a fonte diz (a B3 diz; o Yahoo não).
     pub pay_date: Option<Date>,
     pub gross: Decimal,
@@ -165,6 +168,7 @@ pub fn b3_unit_payments(
             let net = gross * (Decimal::ONE - withholding_rate(kind, c.pay_date, today));
             Some(UnitPayment {
                 ex_date: ex_date_after(c.record_date),
+                record_date: Some(c.record_date),
                 pay_date: c.pay_date,
                 gross,
                 net,
@@ -189,6 +193,7 @@ pub fn yahoo_unit_payments(
             let gross = p.amount * rate;
             UnitPayment {
                 ex_date: p.ex_date,
+                record_date: None,
                 pay_date: None,
                 gross,
                 net: gross * (Decimal::ONE - withholding),
@@ -208,6 +213,57 @@ pub fn trailing(payments: &[UnitPayment], today: Date) -> GrossNet {
                 net: p.net,
             })
         })
+}
+
+/// O último pagamento por cota de hoje nos 12 meses: o valor de **um**
+/// pagamento, ao lado da soma do ano (`per_unit_12m`), que se lê errado como
+/// "o que ele paga".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastPayment {
+    pub ex_date: Date,
+    /// `None` quando a fonte não diz (Yahoo, cupom de Treasury).
+    pub record_date: Option<Date>,
+    /// `None` quando a fonte não diz (Yahoo) ou alguma parcela está "a definir".
+    pub pay_date: Option<Date>,
+    /// Bruto e líquido do IR retido na fonte, pela mesma regra da estimativa.
+    pub per_unit: GrossNet,
+}
+
+/// O último pagamento da janela de [`trailing`]: as linhas da data ex mais
+/// nova somadas — o JCP e o dividendo de uma data com são um pagamento só,
+/// como na agenda (`domain::agenda::unusual::by_ex_date`), e as parcelas de um
+/// anúncio também (a data de pagamento é a da última parcela). Linha de valor
+/// zero não conta. `None`: nenhum pagamento na janela.
+pub fn last_payment(payments: &[UnitPayment], today: Date) -> Option<LastPayment> {
+    let ex_date = payments
+        .iter()
+        .filter(|p| in_window(p.ex_date, today) && p.gross > Decimal::ZERO)
+        .map(|p| p.ex_date)
+        .max()?;
+    let lines: Vec<&UnitPayment> = payments
+        .iter()
+        .filter(|p| p.ex_date == ex_date && p.gross > Decimal::ZERO)
+        .collect();
+    let per_unit = lines
+        .iter()
+        .fold(GrossNet::default(), |acc, p| {
+            acc.add(GrossNet {
+                gross: p.gross,
+                net: p.net,
+            })
+        })
+        .round_dp(8);
+    let pay_date = lines
+        .iter()
+        .map(|p| p.pay_date)
+        .collect::<Option<Vec<Date>>>()
+        .and_then(|days| days.into_iter().max());
+    Some(LastPayment {
+        ex_date,
+        record_date: lines.iter().find_map(|p| p.record_date),
+        pay_date,
+        per_unit,
+    })
 }
 
 /// A média anual por cota do que o ativo costuma pagar.
@@ -283,6 +339,8 @@ pub struct AssetEstimate {
     pub monthly: GrossNet,
     pub usual: Option<UsualEstimate>,
     pub above_usual: bool,
+    /// O último pagamento dos mesmos 12 meses ([`last_payment`]).
+    pub last_payment: Option<LastPayment>,
 }
 
 /// A estimativa de um ativo: os 12 meses da fonte (`payments`), a média do
@@ -328,6 +386,7 @@ pub fn asset_estimate(
         // Sem cotas hoje, a marca não diz nada sobre a carteira: não marca, e o
         // ativo não entra na contagem nem na soma de "acima do habitual".
         above_usual: quantity > Decimal::ZERO && above_usual(per_unit_12m.gross, found.as_ref()),
+        last_payment: last_payment(payments, today),
     }
 }
 

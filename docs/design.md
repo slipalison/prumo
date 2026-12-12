@@ -2797,10 +2797,19 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    ícone, texto e borda tracejada — no painel o texto visível é "acima" —, ou
    quantos anos entraram, ou "histórico curto"). Os papéis sem nenhuma fonte
    ficam listados embaixo. Com mais de quatro, **"Ver todos os N ativos"** abre a
-   folha **"Estimativa por ativo"** com a lista inteira (Ativo, Cotas, Por
-   cota, Por mês e Média 5 anos; no rodapé, o total). No ⓘ do título: de onde
-   vem cada número e que não é extrato. Com o olho fechado, tudo isso sai
-   mascarado, inclusive o título e o subtítulo.
+   folha **"Estimativa por ativo"** com a lista inteira (Ativo, Cotas,
+   **Último, por cota**, **Por cota em 12 meses**, Por mês e Média 5 anos; no
+   rodapé, o total). A coluna que se chamava só "Por cota" era a soma do ano e
+   se lia como o valor de cada pagamento ("o fundo paga 0,10, não 1,19"): agora
+   as duas visões ficam à vista, cada uma com o nome dela e um ⓘ. **Último,
+   por cota** é o valor de um pagamento (o mais recente dos 12 meses: líquido,
+   o bruto embaixo quando difere) com quando, por extenso: "pago em 14/11", "a
+   pagar em 15/12", "data com 31/10, pagamento a definir" ou, no Yahoo, "data
+   ex 20/10"; sem pagamento nos 12 meses, diz isso. **Por cota em 12 meses** é
+   a soma de onde sai o Por mês. As duas ordenam. A descrição da folha diz o
+   que é cada uma. No ⓘ do título: de onde vem cada número e que não é
+   extrato. Com o olho fechado, tudo isso sai mascarado, inclusive o título e
+   o subtítulo.
 6. **Histórico** (página Renda › Histórico; sem provento no livro, um painel
    diz que o histórico começa no primeiro provento, com os links para lançar e
    para importar da B3). Quatro visões — **Barras** (a principal), **Mapa de

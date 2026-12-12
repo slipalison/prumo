@@ -355,6 +355,16 @@ async fn estimate_uses_the_b3_net_of_jcp_and_falls_back_to_yahoo() {
     assert_eq!(stock["above_usual"], true);
     // Com o livro (120 cotas na data com): 122,40 de JCP menos 17,5% + 120,00.
     assert_eq!(money(&stock["trailing_12m"]), dec!(220.98));
+    // O último pagamento é um só, não a soma do ano: o dividendo de 1,00.
+    let last = &stock["last_payment"];
+    assert_eq!(last["per_unit"], 1.0, "{stock}");
+    assert_eq!(last["per_unit_gross"], 1.0);
+    assert_eq!(last["record_date"], days_ago(100).to_string());
+    assert_eq!(
+        last["ex_date"],
+        prumo::domain::income_auto::ex_date_after(days_ago(100)).to_string()
+    );
+    assert_eq!(last["pay_date"], days_ago(90).to_string());
 
     let reit = find(&estimate["assets"], "asset_id", &fict);
     assert_eq!(reit["source"], "b3", "{reit}");
@@ -363,12 +373,22 @@ async fn estimate_uses_the_b3_net_of_jcp_and_falls_back_to_yahoo() {
     // Sem histórico longo: sem média e sem marca.
     assert_eq!(reit["usual"], Value::Null);
     assert_eq!(reit["above_usual"], false);
+    // Paga 1,00 por mês: 12,00 no ano, 1,00 de cada vez.
+    assert_eq!(reit["per_unit_12m"], 12.0);
+    assert_eq!(reit["last_payment"]["per_unit"], 1.0, "{reit}");
+    assert_eq!(reit["last_payment"]["pay_date"], days_ago(5).to_string());
 
     let reserve = find(&estimate["assets"], "asset_id", &wxyz);
     assert_eq!(reserve["source"], "yahoo", "{reserve}");
     // 2,40 por cota × 100 ÷ 12; o Yahoo não separa o JCP: líquido = bruto.
     assert_eq!(money(&reserve["monthly"]), dec!(20.00));
     assert_eq!(money(&reserve["monthly_gross"]), dec!(20.00));
+    // O Yahoo diz a data ex e o valor; data com e pagamento, não.
+    assert_eq!(
+        reserve["last_payment"],
+        json!({ "per_unit": 0.6, "per_unit_gross": 0.6, "record_date": null,
+                "ex_date": days_ago(20).to_string(), "pay_date": null })
+    );
 
     assert_eq!(money(&estimate["monthly"]), dec!(48.25));
     assert_eq!(money(&estimate["monthly_gross"]), dec!(50.00));

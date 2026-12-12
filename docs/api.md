@@ -3183,13 +3183,17 @@ O que a tela Renda precisa, numa chamada.
         "monthly": 18.25, "monthly_gross": 20.0,
         "usual": { "years": 5, "per_unit_year": 1.095, "per_unit_year_gross": 1.2, "monthly": 10.95, "monthly_gross": 12.0 },
         "above_usual": true,
-        "trailing_12m": 220.98
+        "trailing_12m": 220.98,
+        "last_payment": { "per_unit": 0.765, "per_unit_gross": 0.8, "record_date": "2026-10-15",
+                          "ex_date": "2026-10-16", "pay_date": "2026-11-10" }
       },
       {
         "asset_id": "…", "symbol": "KNRI11", "display_name": "Kinea", "quantity": 10,
         "source": "b3",
         "per_unit_12m": 12.6, "per_unit_12m_gross": 12.6, "monthly": 10.5, "monthly_gross": 10.5,
-        "usual": null, "above_usual": false, "trailing_12m": 126.0
+        "usual": null, "above_usual": false, "trailing_12m": 126.0,
+        "last_payment": { "per_unit": 1.05, "per_unit_gross": 1.05, "record_date": "2026-10-31",
+                          "ex_date": "2026-11-03", "pay_date": "2026-11-14" }
       }
     ],
     "missing": ["XPTO3"]
@@ -3271,6 +3275,21 @@ de FII mensal, bonificação, limiar) está em
 - `above_usual`: `true` quando os 12 meses passam de **1,5 ×** `usual`
   (bruto) e há cotas hoje (ativo com quantidade zero nunca é marcado). É só uma marca: nada é cortado. `above_usual_monthly` é a parte do
   `monthly` total que vem de ativos marcados.
+- `last_payment`: o **último pagamento** dos mesmos 12 meses, por cota de hoje:
+  `{ per_unit, per_unit_gross, record_date, ex_date, pay_date }`, da mesma
+  fonte e com a mesma regra de IR de `per_unit_12m` (`per_unit` líquido,
+  `per_unit_gross` bruto). `per_unit_12m` é a **soma** do ano — um fundo que
+  paga R$ 0,10 por mês tem `per_unit_12m` perto de R$ 1,20 —; `last_payment` é
+  o valor de **um** pagamento. É o da data ex mais nova da janela, com as linhas
+  dela somadas: o JCP e o dividendo da mesma data com são um pagamento só (como
+  na agenda), e as parcelas de um anúncio também, com `pay_date` da última
+  parcela. Linha de valor zero não conta. `record_date` é `null` quando a fonte
+  não diz (Yahoo, cupom de Treasury); `pay_date` é `null` no Yahoo (ele só tem
+  a data ex) e quando alguma parcela está "a definir". No Treasury é o último
+  cupom pago nos 365 dias até hoje (o dia do cupom é a data ex e a de
+  pagamento), mesmo que `per_unit_12m` lá seja o contrato dos próximos 12
+  meses. `null` sem pagamento na janela. Regra em
+  `domain::income::estimate::last_payment`.
 
 `trailing_12m` é a outra conta, a que olha para trás: o que a posição teria
 rendido nos últimos 365 dias (em reais) com as cotas que o **livro tinha na
