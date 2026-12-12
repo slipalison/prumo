@@ -165,10 +165,6 @@ export const api = {
     return study === undefined ? plan : { ...plan, study: study.map(studyOf) };
   },
   contribute: (body: ContributionRequest) => request<Contribution>("POST", scoped("/contributions"), body),
-  contributions: () => request<Contribution[]>("GET", scoped("/contributions")),
-  /** O histórico de aportes na ordem pedida, ordenado no servidor antes do teto de 200 (`sort` + `direction`). */
-  contributionHistory: (order: ListOrder) =>
-    request<Contribution[]>("GET", `${scoped("/contributions")}?${new URLSearchParams(order).toString()}`),
   searchSymbols: (query: string, signal?: AbortSignal) =>
     request<SymbolSuggestion[]>("GET", `/symbols?query=${encodeURIComponent(query)}`, undefined, signal),
   refreshQuotes: () => request<QuotesRefreshResult>("POST", "/quotes/refresh"),

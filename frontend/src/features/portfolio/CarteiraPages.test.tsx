@@ -1,11 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { PORTFOLIO_STORAGE_KEY } from "../../app/portfolioScope";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { useTwoPortfolios } from "../../test/scope";
-import { getDb, server } from "../../test/server";
+import { getDb } from "../../test/server";
 
 /** Qualquer R$ seguido de dígito é valor vazando. */
 const MONEY = /R\$\s*\d/;
@@ -58,19 +57,22 @@ describe("Carteira › Posições: a resposta primeiro", () => {
     expect(summary.compareDocumentPosition(firstClass) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("nada recolhido: nem setores, nem histórico, nem composição; o que saiu daqui está em Composição", async () => {
+  it("nada recolhido: nem setores, nem composição; o que saiu daqui está em Composição e em Aportes", async () => {
     await openPositions();
-    await screen.findByRole("region", { name: "Histórico de aportes" });
+    await screen.findByRole("region", { name: "Altas e baixas de hoje" });
     expect(document.querySelector("main details")).toBeNull();
     expect(screen.queryByRole("region", { name: "Composição da carteira" })).toBeNull();
+    // O histórico de aportes mudou para Carteira › Aportes, com nome na navegação.
+    expect(screen.queryByRole("region", { name: "Histórico de aportes" })).toBeNull();
     const pages = screen.getByRole("navigation", { name: "Páginas de Carteira" });
     expect(within(pages).getByRole("link", { name: "Posições" })).toHaveAttribute("aria-current", "page");
     expect(within(pages).getByRole("link", { name: "Composição" })).toHaveAttribute("href", "#/carteira/composicao");
+    expect(within(pages).getByRole("link", { name: "Aportes" })).toHaveAttribute("href", "#/carteira/aportes");
   });
 
   it("uma ação primária: Adicionar ativo", async () => {
     await openPositions();
-    await screen.findByRole("region", { name: "Histórico de aportes" });
+    await screen.findByRole("region", { name: "Altas e baixas de hoje" });
     expect(primaryButtons().map((b) => b.textContent?.trim())).toEqual(["Adicionar ativo"]);
   });
 
@@ -88,28 +90,13 @@ describe("Carteira › Posições: a resposta primeiro", () => {
     expect(pm.closest(".toggletip")?.querySelector("output")).toHaveTextContent("preço médio");
   });
 
-  it("vazio do histórico diz o que fazer, com o link; com erro, tenta de novo", async () => {
-    let fail = true;
-    server.use(
-      http.get("/api/v1/contributions", () => (fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json([]))),
-    );
-    const { user } = await openPositions();
-    const history = screen.getByRole("region", { name: "Histórico de aportes" });
-    const retry = await within(history).findByRole("button", { name: "Tentar de novo" }, { timeout: 4000 });
-    fail = false;
-    await user.click(retry);
-    expect(await within(history).findByText(/Nenhum aporte registrado ainda/)).toBeInTheDocument();
-    expect(within(history).getByRole("link", { name: "Aportar" })).toHaveAttribute("href", "#/aportar");
-  });
-
-  it("em Todas: a soma sem meta, sem a ação de adicionar, e o histórico de todas", async () => {
+  it("em Todas: a soma sem meta e sem a ação de adicionar", async () => {
     useTwoPortfolios();
     window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, "all");
     renderScopedApp("carteira");
     await screen.findByRole("heading", { level: 1, name: "Como está a soma das carteiras?" });
     expect(screen.getByText(/A soma das carteiras, sem meta/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Adicionar ativo" })).toBeNull();
-    expect(await screen.findByRole("region", { name: "Histórico de aportes" })).toBeInTheDocument();
   });
 });
 

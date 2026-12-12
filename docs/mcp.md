@@ -2,11 +2,14 @@
 
 O Prumo tem um servidor [MCP](https://modelcontextprotocol.io) em `/mcp`: um
 assistente de IA da própria pessoa (Claude, ChatGPT, um agente de linha de
-comando) lê a carteira dela (posições, preço médio, valores, aportes,
-proventos e IR), busca ativos, usa o Rastreador, lê o questionário de cada
-ativo e, com a confirmação da pessoa, responde perguntas, segue e deixa de
-seguir, adiciona um ativo à carteira e escolhe o teto. Toda escrita fica no
-histórico do Prumo e se desfaz. O que a tela mostra e controla está em
+comando) lê a carteira dela (posições, preço médio, valores, lançamentos,
+aportes, caixa, proventos e IR), busca ativos, usa o Rastreador, lê o
+questionário de cada ativo e, com a confirmação da pessoa, responde perguntas,
+segue e deixa de seguir, adiciona um ativo à carteira, escolhe o teto e gere as
+carteiras: cria e edita carteira, muda as metas por classe, lança, edita e
+apaga lançamentos, registra o aporte feito, transfere entre carteiras e
+importa o extrato da B3 (as planilhas da Área do Investidor). Toda
+escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 [api.md](api.md#assistentes-de-ia-mcp) (Ajustes › Assistentes de IA) e em
 [api.md](api.md#respostas-do-questionário-estudo-histórico-e-desfazer)
 (respostas de estudo, histórico e Desfazer).
@@ -14,9 +17,11 @@ histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 **Um interruptor só.** O acesso da pessoa (Ajustes › Assistentes de IA, nasce
 desligado) liga tudo o que o MCP oferece; não há permissão por grupo.
 
-**O que fica fora**: registrar compra, venda, aporte ou provento; tirar ativo
-da carteira (só o desfazer de uma adição feita por assistente); editar dado do
-IR; criar ou editar pergunta; apagar histórico; notícia. Nenhum documento sai
+**O que fica fora**: apagar carteira (só arquivar); registrar ou editar
+provento à mão (os do extrato da B3 entram pela importação); mudar o caixa à mão (ele é calculado: não há
+lançamento de caixa); tirar ativo da carteira (só o desfazer de uma adição
+feita por assistente); editar dado do IR; criar ou editar pergunta; apagar
+histórico; notícia. Nenhum documento sai
 pelo MCP: nem CPF, nem CNPJ, nem conta de corretora, nem e-mail; o titular do
 IR aparece só pelo nome que a pessoa deu.
 
@@ -114,9 +119,12 @@ O nome é texto do assistente: entra cortado em 100 caracteres, numa linha.
 ## Ferramentas
 
 Nomes em inglês, descrições em português. As de leitura têm
-`readOnlyHint: true`; as escritas, `readOnlyHint: false`, e só
-`unfollow_asset` e `set_ceiling` têm `destructiveHint: true` (desfazem uma
-escolha da pessoa). `market` é `b3` ou `us`; sem ele, código no formato da B3 é
+`readOnlyHint: true`; as escritas, `readOnlyHint: false`, e
+`destructiveHint: true` só nas que trocam uma escolha da pessoa ou apagam
+(`unfollow_asset`, `set_ceiling`, `update_portfolio`, `set_class_targets`,
+`update_transaction`, `delete_transaction` e `commit_b3_import`, que troca
+saldos iniciais e proventos provisionados). `market` é `b3` ou `us` (no
+livro, também `crypto`, `treasury`, `us_treasury` e `manual`); sem ele, código no formato da B3 é
 da B3 e o resto, dos EUA. `portfolio` é o nome (sem diferença de maiúsculas) ou
 o id de uma carteira ativa; nas leituras, sem ele, valem todas as carteiras
 ativas juntas, como "Todas" no app. Dinheiro e quantidade saem como número
@@ -130,10 +138,13 @@ JSON, como no resto da API (a não ser o `after` da adição no histórico, abai
 | `get_asset_profile` | `symbol`, `market?` | Qualquer ativo do universo público (ação ou FII do rastreador da B3, ou um código dos EUA): nome, classe, tipo, questionário, `followed`, `in_portfolio`; na B3, emissor, setor, subsetor, segmento, preço e data do fechamento, recuperação judicial, os indicadores do rastreador e `returns { ytd, "12m" }`: em cada período, a janela (`base_date`, `end_date`), as datas efetivas (`base_price_date`, `price_date`), `price_return`, `total_return`, `excess_return` (fração; contra o benchmark da classe), `dividends`, `dividends_used`, `split_factor`, `gaps` (o motivo de cada número que falta) e `benchmark { code, label, kind, total_return, value_as_of, gap }` (Ibovespa nas ações e units, IFIX nos FIIs). `dividends_used { total, items }`: os proventos que a conta do retorno total usou, a mesma lista que deu a soma (`total` = `dividends`, por cota do fim), em ordem de data ex; cada item com `source` (`b3` ou `yahoo`), `label` (o tipo como a B3 escreve), `record_date` (data com), `ex_date`, `rate` (o valor publicado, por cota da época), `amount` (por cota do fim, o que soma) e `pay_date`; o Yahoo não dá tipo, data com nem pagamento (`null`). Uma linha por parcela (a B3 publica o provento parcelado em uma linha por pagamento); a linha idêntica conta uma vez; a janela é a da data ex, nunca a do pagamento ([mercado.md](mercado.md#as-contas)). `null` sem a soma ou com o retorno gravado antes da lista. Fora do universo da B3: `refused_not_found`. |
 | `get_questionnaire` | `symbol`, `market?` | Só ativo permitido (seguido, da lista de estudo ou da carteira). Cada pergunta: `question_id`, ordem, texto, regra ligada, resposta do dado (`yes`/`no`/`null`, evidência, quando calculou), resposta da pessoa (`yes`/`no`, origem `app`/`mcp`, cliente, nota, hora) e a que vale; o andamento, `score_so_far`, `full_score_range`, `answers_go_to` (`study` ou `portfolio`) e o link da página. |
 | `get_portfolio` | `portfolio?` | `portfolios` (id, nome), `scope`, `classes` (valor, % atual, meta, diferença, quantos ativos), `positions` (símbolo, mercado, nome, classe, quantidade, preço médio, custo, preço, moeda da cotação, valor (tudo em reais), `weight_percent` na carteira, % da classe e meta, ganho não realizado, rentabilidade, nota e teto: método, valor de hoje ou motivo de não haver; em "Todas", a parte de cada carteira) e `totals` (valor, custo conhecido, ganho não realizado e realizado, proventos recebidos, lucro total). Em "Todas", a meta por classe é zero, como no app. |
-| `list_contributions` | `portfolio?`, `limit?` (padrão 30, até 200) | Os aportes, do mais novo: data, carteira, valor, investido, caixa usado e os itens (símbolo, nome, quantidade, preço, valor); `more` diz se há mais. |
+| `list_contributions` | `portfolio?`, `from?`, `to?` (AAAA-MM-DD; sem datas, os últimos 12 meses do calendário; só `to`, os 12 meses até o mês dele; `to` até hoje), `limit?` (padrão 20, até 100) | Os aportes lidos do livro, com a definição da página Carteira › Aportes ([`docs/api.md`](api.md#aportes-do-livro-carteira--aportes)): aporte = as compras de um dia numa carteira, com taxas; venda, resgate e amortização são retiradas (só no líquido); saldo inicial, transferências, eventos, ajustes e ativos removidos ficam fora. `summary` (aportes, aportado, taxas, retirado, líquido, média e mediana por aporte, média mensal, meses com aporte, meses, sequência, maior e último aporte, período anterior quando o livro chega lá e aportado por classe), `contributions` (aportes e retiradas do mais novo: dia, carteira, `kind`, aportado, retirado, líquido, venda no dia, origens e os itens com símbolo, nome, tipo, quantidade, preço, moeda, valor e origem), `more`, `opening` (o saldo inicial à parte, com o valor pelo preço do dia) e `note` (a diferença para o "Aportes" do Desempenho e o aporte médio dos Objetivos). |
 | `get_income` | `portfolio?`, `from?`, `to?` (AAAA-MM-DD), `symbol?` | Os proventos da janela por data de pagamento (padrão: os últimos 12 meses até hoje; até 500, com `truncated`): pagamento, data ex, símbolo, tipo, valor por cota, quantidade, bruto, IR retido, líquido, situação. Os totais: da janela (líquido e bruto, sem amortização), de 12 meses e dos 12 anteriores, média mensal, a receber, por pagador e a estimativa mensal — os mesmos da Renda do app. |
 | `get_taxes` | `year?`, `portfolio?` | O IR do titular (o da carteira pedida; sem ela, o da pessoa): por mês, vendas, isenção, ganho ou prejuízo por tipo, ganho de capital, IR retido e DARFs (código, valor, vencimento, pago); prejuízo a compensar e DARF abaixo do mínimo em 31/12; `unpaid_darfs`; o resumo do exterior do ano (ou o motivo de não haver). |
 | `search_assets` | `query` (1 a 40 caracteres) | A busca da Página do ativo, até 20: símbolo, nome, bolsa, mercado, classe sugerida, `listed_on_b3`, `treasury`, `followed`, `in_portfolio`. `openWorldHint: true` (consulta o provedor de cotações). |
+| `get_cash` | `portfolio?` | O caixa do Aportar, como `GET /cash` ([api.md](api.md#caixa)): `balance`, `since`, `income` e `sales` (o que entrou), `used` (o que os aportes tiraram), os movimentos recentes (`recent`, do mais novo, cada um com o nome da carteira) e `how`. Calculado: não há lançamento de caixa; o que o muda é provento, venda, resgate e aporte com caixa usado. |
+| `list_transactions` | `portfolio?`, `symbol?`, `kind?`, `from?`, `to?` (AAAA-MM-DD), `direction?` (`desc`, padrão, ou `asc`), `limit?` (padrão 50, até 200) | Os lançamentos do livro com o `id` de cada um (para editar ou apagar): carteira, símbolo, nome, classe, tipo, data, quantidade, preço, taxa, moeda, câmbio, origem, `contribution_id` e `transfer_id`. Ordem pela data (e a ordem de entrada) antes do corte; `total`, `shown` e `truncated`. Renda fixa sem código: `symbol` é o nome. |
+| `preview_b3_import` | `files?` (`[{ name, content_base64 }]`) e/ou `sheets?` (`[{ name?, headers, rows }]`), `decisions?`, `portfolio?` | A prévia da importação do extrato da B3, a mesma do app ([importacao-b3.md](importacao-b3.md#pelo-assistente)): cada arquivo (`files`: lido, tipo, linhas), o que foi lido (`read`), cada corretora e a carteira dela (`institutions`, `needs_portfolio`), por carteira os ativos (todos os com conflito ou classe por confirmar, e até 100 outros; `omitted_assets` conta o resto) e o resumo, as linhas não reconhecidas (até 20, com a contagem), `ready` e o `digest` que a gravação confere. Detalhe em [Importação da B3](#importação-da-b3). |
 | `screen_assets` | `universe` (`stocks`\|`funds`), `period?` (`ytd`\|`12m`, padrão `12m`), `benchmark?` ou `beat?` (1 a 6), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `sort?`, `direction?` (padrão `asc`), `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela ([api.md](api.md#post-apiv1marketscreen)): `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, `indicators` com `price_return`, `total_return` e `excess_return`, `gaps` com o motivo de cada número que falta, `return_dates`, `is_benchmark`, `stale_price` (`true` quando o fechamento, `price_date`, ficou mais de 5 pregões atrás do pregão da tabela, `as_of`, pelo calendário da B3), recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa), as facetas (com `returns_pending`), `period { code, base_date, base_session, end_date }` (`null` antes da primeira montagem da tabela) e `benchmarks [{ code, label, kind, total_return, base_date, end_date, value_as_of, gap }]`. Faixas na unidade da resposta: percentuais e retornos em fração (`0.06` = 6%; `excess_return` `0.04` = 4 p.p.). `benchmark`: `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker de uma ação, unit, FII ou ETF da B3; sem ele nem `beat`, `IBOV` nas ações e `IFIX` nos FIIs; com `beat`, o excesso mede contra o maior. Exemplo: `{universe:"stocks", period:"ytd", sectors:["Financeiro"], benchmark:"ITUB4", ranges:{excess_return:{min:0}}}`. Com faixa no `excess_return` (`min` ou `max`), o papel escolhido como benchmark sai do resultado e do `total`; sem ela, vem na lista com `is_benchmark`. Benchmark escolhido sem número: `refused_invalid` com o motivo. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem (`benchmark` ou `beat` no pedido troca os dois do filtro). |
 
 ### Escrita
@@ -149,6 +160,15 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
 | `unfollow_asset` | `symbol`, `market?` | Sai dos seguidos ou da lista de estudo. Não seguido: `changed: false`. O que é da carteira fica. |
 | `add_to_portfolio` | `symbol`, `market?`, `asset_class?`, `portfolio?`, `quantity?`, `average_price?`, `ceiling?`, `bring_study_answers?` (padrão: sim) | A validação de `POST /assets` (a mesma função), com as buscas de proventos, logo e fundamentos. Sem compra: só o saldo inicial. Classe: a pedida; sem ela, a do rastreador (B3) ou da lista de estudo (EUA, padrão `intl_stocks`). `portfolio` é obrigatório com mais de uma carteira ativa (recusa com os nomes); já na carteira: `refused_duplicate`. Renda fixa por valor e Tesouro: `refused_out_of_scope` ("adicione pelo app"). Devolve classe, carteira, quantidade, preço médio, teto de hoje e `answers_copied`. |
 | `set_ceiling` | `symbol`, `market?`, `portfolio?`, `ceiling: { method: none\|manual\|bazin\|graham\|combined\|nav\|fund_yield, value? }` | Num ativo da carteira, com a validação do teto da tela (o valor próprio com as 8 casas que o banco guarda, como na tela). Em mais de uma carteira sem `portfolio`: recusa com os nomes. O mesmo teto: `changed: false`. Devolve `before` (lido com o ativo travado), `after` (o gravado) e o teto de hoje (`today`). |
+| `create_portfolio` | `name`, `taxpayer?` (o nome ou o id de um titular do IR, ou `none`; padrão: o titular "Eu") | A regra de `POST /portfolios` (a mesma função): nome de 1 a 60 caracteres, único na pessoa (`refused_duplicate`), até 20 carteiras, arquivadas inclusive (`refused_invalid`). Devolve a carteira (`id`, `name`, `position`, `archived`, `taxpayer`) e `change_id`. Nasce vazia. |
+| `update_portfolio` | `portfolio` (nome ou id, arquivada inclusive), `name?`, `position?`, `taxpayer?` (nome, id ou `none`), `archived?` | A regra de `PATCH /portfolios/{id}` (a mesma função): a primeira carteira não se arquiva; carteira nunca se apaga pelo MCP. Sem nenhum campo: `refused_invalid`. Devolve a carteira, `before` e `after` (só os campos trocados) e `changed`; igual ao de hoje, `changed: false`, sem registro. |
+| `set_class_targets` | `portfolio?` (obrigatório com mais de uma carteira ativa), `targets: { classe: percentual }` | As metas por classe da carteira, como `PUT /goals` (a mesma validação e a mesma escrita, com a versão para o histórico das metas): 0 a 100, soma 100, classe fora da lista vale zero. Devolve `before` e `after` (percentual de cada classe) e `changed`. |
+| `add_transaction` | `symbol`, `market?`, `asset_class?`, `portfolio?`, `kind` (`opening`, `buy`, `sell`, `split`, `reverse_split`, `bonus`, `amortization`, `redemption`, `adjustment`), `quantity`, `trade_date?` (padrão: hoje em Brasília), `unit_price?`, `fees?`, `currency?`, `fx_rate?` | A regra de `POST /transactions` (a mesma função, com a posição refeita na mesma transação): preço exigido ou proibido pelo tipo, taxa só onde cabe, data não futura, venda que passa da posição recusada. O ativo tem de estar na carteira (`refused_not_held`, que aponta `add_to_portfolio`); em mais de uma carteira sem `portfolio`, recusa com os nomes; transferência é `transfer_position`. Devolve o lançamento, a posição (`quantity`, `average_price`) e `change_id`. |
+| `update_transaction` | `transaction_id`, e os campos que mudam: `kind?`, `trade_date?`, `quantity?`, `unit_price?`, `fees?`, `currency?`, `fx_rate?` (`null` em `unit_price` e `fx_rate` limpa) | A regra de `PATCH /transactions/{id}` (a mesma função): a posição se refaz do começo e a edição que a deixaria impossível é recusada. Na perna de uma transferência, só `trade_date` e `quantity`, nas duas pernas. Devolve `before`, o lançamento, a posição e `changed`; igual ao de hoje, `changed: false`, sem registro. |
+| `delete_transaction` | `transaction_id` | A regra de `DELETE /transactions/{id}` (a mesma função): a perna de uma transferência leva a outra; apagar a compra que sustenta uma venda depois é recusado. Devolve o lançamento apagado, `both_transfer_legs` e `change_id`. |
+| `register_contribution` | `portfolio?` (obrigatório com mais de uma carteira ativa), `items`: `{ symbol, market?, asset_class?, quantity, unit_price }` (cada ativo uma vez, já na carteira), `amount?` (padrão: a soma das compras), `cash_used?` (padrão 0) | O "Registrar comprados" do Aportar, a mesma função de `POST /contributions`: o aporte e uma compra no livro por item, datados hoje, e o caixa usado conferido contra o saldo. Devolve o aporte (`id`, `amount`, `cash_used`, itens) e `change_id`. |
+| `transfer_position` | `symbol`, `market?`, `asset_class?`, `from_portfolio?`, `to_portfolio`, `quantity`, `trade_date?` (padrão: hoje) | A mesma função de `POST /transfers`: as duas pernas pelo custo médio da origem (não é venda nem aporte); o ativo entra no destino se ainda não estava. Devolve `transfer_id`, as duas pernas, `created_asset` e `change_id`. |
+| `commit_b3_import` | o mesmo envio da prévia (`files?`, `sheets?`, `decisions?`, `portfolio?`) e `digest` (obrigatório) | A mesma função de `POST /imports/b3/commit`, tudo ou nada, com a linha do histórico na mesma transação: cria os ativos, lança, troca saldos iniciais e ajustes pelo histórico, grava e troca proventos e liga as corretoras escolhidas. Devolve `change_id` (nulo quando não havia nada a gravar: sem registro), `summary`, `portfolios`, as linhas não importadas (até 100, com a contagem), os ativos pulados e as corretoras ligadas. Detalhe em [Importação da B3](#importação-da-b3). |
 
 - **Uma chamada de `answer_questions` é um lote.** Pergunta repetida, resposta
   fora de `yes`/`no`/`clear`, nota com mais de 280 caracteres ou pergunta de
@@ -165,8 +185,14 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
   diferença de maiúsculas, se só uma carteira se chama assim. Os nomes só são
   únicos com as maiúsculas ("Renda" e "renda" podem coexistir): sem o exato,
   as duas viram `refused_ambiguous` com os nomes, nunca uma escolha calada.
-- **Ação e histórico numa transação só.** Seguir, deixar de seguir, adicionar e
-  escolher teto gravam a mudança e a linha do histórico juntas: se uma falha,
+- **A regra e a escrita da tela.** As ferramentas de carteira, metas e livro
+  chamam a mesma validação e a mesma função de escrita das rotas da tela
+  (`http::portfolios`, `PUT /goals`, `http::ledger`, `POST /contributions`,
+  `POST /transfers`), com uma linha de histórico a mais; nenhuma regra é
+  repetida. A recusa da regra volta com o texto da API.
+- **Ação e histórico numa transação só.** Seguir, deixar de seguir, adicionar,
+  escolher teto e as escritas de carteira, metas e livro gravam a mudança e a
+  linha do histórico juntas: se uma falha,
   nada muda (e a nova tentativa não esbarra num `refused_duplicate`). A
   cotação na hora, as buscas de proventos, logo e fundamentos e as respostas de
   estudo levadas ao ativo vêm depois de gravado. O limite de seguidos da B3,
@@ -177,19 +203,70 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
   assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
   própria pessoa.
 
+### Importação da B3
+
+`preview_b3_import` e `commit_b3_import` são a importação do app
+([importacao-b3.md](importacao-b3.md)) por outra porta: a entrada vira as
+mesmas tabelas e passa pela mesma leitura, detecção do tipo, prévia, plano,
+`digest` e gravação (`http::b3_import::preview_import` e `commit_import`, as
+funções das rotas). Nenhuma regra é repetida.
+
+- **Duas formas de mandar, misturáveis:** `files`, os `.xlsx` como a Área do
+  Investidor exporta, em base64 (aceita o prefixo `data:…;base64,` e quebras de
+  linha); e `sheets`, as linhas transcritas de uma planilha — `headers` como
+  estão na linha de cabeçalho e cada linha de `rows` na ordem das colunas, com
+  célula texto, número JSON ou `null` (data `dd/mm/aaaa`, número com vírgula ou
+  número). O tipo de cada uma sai dos cabeçalhos, como num arquivo: a mesma
+  Negociação por arquivo ou transcrita dá o mesmo plano e o mesmo `digest`.
+- **Os tetos da tela:** até 10 planilhas por envio e 10 MiB juntas (contadas
+  depois de decodificar o base64), as decisões até 256 KiB, e na transcrição
+  os mesmos limites de linhas, colunas e células da leitura do `.xlsx`. O
+  pedido inteiro ao `/mcp` cabe em 16 MiB (10 MiB em base64 são 13,4 MiB);
+  acima disso, `413 payload_too_large` com o motivo em português, antes de ler
+  o corpo quando o tamanho vem declarado e parando a leitura no teto quando
+  não vem.
+- **Planilha que não é lida recusa o envio inteiro** (`refused_invalid`, "Nada
+  foi gravado"), com o nome e o motivo de cada uma: base64 inválido, arquivo que
+  não abre como `.xlsx`, cabeçalho de nenhum dos quatro extratos (ou da
+  Posição), célula transcrita que não é texto, número nem `null`. A tela mostra
+  a planilha não lida na prévia e segue com as outras; o assistente não grava
+  pela metade sem a pessoa ver.
+- **A gravação recusa como a rota:** `preview_stale` (a carteira ou as
+  planilhas mudaram desde a prévia: chame a prévia de novo), `import_blocked`
+  (conflito, classe por confirmar ou corretora sem carteira, com o detalhe),
+  `asset_already_exists` (`refused_duplicate`: um ativo da prévia apareceu
+  entre a prévia e a gravação) e a trava `b3_import:{carteira}`, que deixa uma
+  importação por vez em cada carteira (a da tela e a do assistente esperam uma
+  pela outra). O `digest` vai no campo próprio; o de `decisions`, se vier, tem
+  de ser o mesmo.
+- **As travas do MCP valem:** interruptor, cliente bloqueado e limite de
+  escritas. A prévia é leitura; a gravação conta uma escrita, seja qual for o
+  tamanho.
+- **O conteúdo nunca sai:** nem no registro, nem na mensagem de erro, nem em
+  disco; a recusa cita o nome do arquivo e o motivo, nunca o conteúdo. A
+  prévia devolvida é a mesma que a tela vê (os dados da própria pessoa).
+- **Depois de gravar**, como na tela: o streamer volta a olhar a lista e as
+  buscas de proventos, logos e fundamentos dos ativos novos correm fora da
+  transação.
+
 ## Desfazer
 
 Toda escrita aceita que mudou alguma coisa fica no histórico: as respostas em
 `answer_events` (um lote por chamada) e as ações (seguir, deixar de seguir,
-adicionar, teto) em `assistant_changes` (migração 0073), com o cliente, a hora,
-o antes e o depois. A regra é a mesma das respostas: o desfazer nunca passa por
+adicionar, teto; e, desde a migração 0081, criar e editar carteira, metas por
+classe, lançar, editar e apagar lançamento, registrar aporte e transferir; e,
+desde a 0082, importar da B3) em
+`assistant_changes` (migração 0073), com o cliente, a hora, o antes e o
+depois. Nas ações de carteira e de metas, `market` e `symbol` vêm nulos; no
+aporte, também quando ele tem mais de um ativo. A regra é a mesma das respostas: o desfazer nunca passa por
 cima do que a pessoa mudou depois.
 
 - **Nunca por cima de uma mais nova.** Uma mudança mais antiga não se desfaz
   enquanto uma mais nova do assistente, ainda não desfeita, mexeu no mesmo
   alvo — o mesmo papel (seguir e deixar de seguir), o mesmo ativo (adicionar e
   teto; a adição e um teto depois nesse ativo), a mesma pergunta do mesmo
-  lugar (respostas) —, mesmo que o estado de hoje bata com o depois da antiga:
+  lugar (respostas), a mesma carteira (a criação e qualquer ação depois nela;
+  duas edições; duas trocas de metas), o mesmo lançamento (no livro) —, mesmo que o estado de hoje bata com o depois da antiga:
   a pessoa pode ter voltado a esse valor depois da mais nova. A ação pula com
   `changed_later`; nas respostas, a pergunta fica como está e conta em
   `skipped`. Desfeita a mais nova, a antiga volta a se desfazer. Vale para a
@@ -219,6 +296,45 @@ cima do que a pessoa mudou depois.
   migração futura não fazer toda adição antiga parecer mudada.
 - **Teto** → volta ao de antes, só se o teto de hoje ainda é o que o assistente
   escolheu (o valor exato, guardado em texto); senão, `changed_later`.
+- **Criar carteira** → apaga a carteira, só se ela está vazia — nenhum ativo,
+  lançamento, aporte, provento, objetivo, regra, meta acima de zero nem
+  corretora da importação (senão, `has_records`) — e como foi criada: o mesmo
+  nome e titular, não arquivada (senão, `changed_later`). As outras carteiras
+  fecham a ordem.
+- **Editar carteira** → cada campo que o assistente trocou volta ao de antes,
+  só se todos ainda estão como ele deixou e se o de antes ainda cabe (o nome
+  livre nas outras carteiras, o titular existindo); senão, `changed_later`.
+- **Metas por classe** → voltam às de antes (exatas, em pontos-base), só se as
+  de hoje são as que o assistente gravou; senão, `changed_later`.
+- **Lançar, editar, apagar, registrar aporte, transferir** → o livro volta ao
+  de antes da ação: o lançamento lançado sai; o editado volta aos campos de
+  antes; o apagado volta igual (o mesmo id, a mesma ordem de entrada, o mesmo
+  aporte se ele ainda existe); o aporte sai com as compras; a transferência
+  sai com as duas pernas, e o ativo que ela criou no destino sai se ficou
+  vazio. Só se os lançamentos ainda estão como a ação os deixou (um retrato
+  de colunas nomeadas, guardado na ação) e nenhum outro tomou o lugar do
+  apagado (senão, `changed_later`), e se o livro de cada ativo tocado ainda
+  fecha sem eles — sem venda maior que a posição em nenhum dia (senão,
+  `has_records`: um lançamento posterior depende deste). A posição se refaz
+  na mesma transação.
+- **Importar da B3** → volta exatamente ao antes, numa transação só: os
+  lançamentos e proventos que ela gravou saem; os lançamentos que ela trocou
+  (saldo inicial, ajuste) voltam iguais, com o mesmo id e a mesma ordem; os que
+  ela reconheceu no extrato (`external_ref`) voltam sem a marca; os proventos
+  que ela atualizou (o "a receber" que virou recebido, o automático que virou
+  da B3) voltam ao que eram; os ativos que ela criou saem; as corretoras voltam
+  à carteira de antes (ou a nenhuma). A linha do histórico guarda os ids do
+  que ela gravou, as linhas inteiras do que ela trocou e um resumo (`digest`)
+  de colunas nomeadas do que ela deixou. Recusa com `changed_later`, sem mexer
+  em nada, se alguma coisa que ela tocou mudou depois (um lançamento, um
+  provento, um ativo criado, a corretora), se um ativo criado ganhou lançamento,
+  provento (fora os automáticos dos anúncios) ou aporte de outra fonte, ou se
+  o que volta esbarra num registro novo com a mesma identidade; e com
+  `has_records` se o livro de algum ativo não fecha sem ela (uma venda
+  posterior depende do que ela lançou). A posição de cada ativo tocado se
+  refaz na mesma transação; o desempenho fica marcado para refazer desde o
+  lançamento mais antigo tocado; o caixa, que é calculado, volta junto.
+  Importação gravada pela tela não entra no histórico (não é de assistente).
 - **Já desfeita** → nada (`already_undone`).
 - **Ação de uma versão mais nova do Prumo** (depois de uma volta de versão, o
   histórico pode ter ações que esta versão não conhece, com mercado e símbolo
@@ -227,7 +343,11 @@ cima do que a pessoa mudou depois.
   ativo (`changed_later`).
 
 O desfazer é uma transação só: trava o que a ação mudou (a pessoa, nos
-seguidos e na lista; o ativo, na adição e no teto) e a própria ação, confere a
+seguidos, na lista e na carteira criada ou editada; o ativo, na adição e no
+teto; a carteira, nas metas; os ativos tocados, em ordem, no livro; na
+importação, as carteiras com a trava da importação e as dos proventos
+automáticos, e depois os ativos, os proventos e as corretoras tocados) e a
+própria ação, confere a
 regra com o estado travado, volta e marca desfeita. Pulada, nada muda e a ação
 segue aberta; dois desfazer ao mesmo tempo desfazem uma vez (o outro diz
 `already_undone`).
@@ -256,16 +376,24 @@ Em toda chamada de ferramenta, nesta ordem:
 3. **Limite de escritas** (`refused_rate_limit`): `MCP_WRITES_PER_MINUTE`
    escritas aceitas no último minuto, contadas no banco (valem as duas
    réplicas). Escritas são `answer_questions`, `undo_last_batch`,
-   `follow_asset`, `unfollow_asset`, `add_to_portfolio` e `set_ceiling`.
-   Leitura não conta.
+   `follow_asset`, `unfollow_asset`, `add_to_portfolio`, `set_ceiling`,
+   `create_portfolio`, `update_portfolio`, `set_class_targets`,
+   `add_transaction`, `update_transaction`, `delete_transaction`,
+   `register_contribution`, `transfer_position` e `commit_b3_import` (uma
+   escrita por gravação, seja qual for o tamanho). Leitura não conta.
+
+Antes delas, o tamanho: o corpo do pedido ao `/mcp` vai até 16 MiB (cabem as
+10 planilhas da importação em base64); acima, `413 payload_too_large`, com o
+motivo em português e sem registro (o pedido não chega a ser lido).
 
 A recusa volta como erro da ferramenta (`isError: true`), com a frase em
 português para o assistente repassar. Os motivos no registro: os das travas,
 `refused_not_followed` (questionário de ativo não permitido),
-`refused_not_found` (fora do universo, carteira ou filtro guardado que não
-existe), `refused_not_held` (teto de ativo fora da carteira),
-`refused_ambiguous` (falta dizer a carteira), `refused_duplicate` (já na
-carteira), `refused_limit` (seguidos ou lista de estudo cheios),
+`refused_not_found` (fora do universo, carteira, lançamento ou filtro guardado
+que não existe), `refused_not_held` (teto ou lançamento de ativo fora da
+carteira), `refused_ambiguous` (falta dizer a carteira, ou a classe do mesmo
+código duas vezes na carteira), `refused_duplicate` (já na carteira; carteira
+com esse nome), `refused_limit` (seguidos ou lista de estudo cheios),
 `refused_out_of_scope` (renda fixa por valor e Tesouro), `refused_invalid`
 (argumento ou regra da tela) e `failed`. Toda chamada fica registrada
 (ferramenta, ativo, resultado, quantas mudanças), por 90 dias, e aparece na
@@ -295,8 +423,8 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as quinze ferramentas na ordem, com a leitura marcada e
-só deixar de seguir e escolher teto como destrutivas; o interruptor desligado
+recusado; o catálogo tem as vinte e sete ferramentas na ordem, com a leitura
+marcada e destrutivas só as que trocam uma escolha ou apagam; o interruptor desligado
 recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
 o lote do assistente aparece na página com origem, cliente e nota; o desfazer
@@ -343,6 +471,58 @@ com resposta mais nova do assistente), a leitura da carteira pedida
 (nome exato antes, sem palpite entre maiúsculas), o arredondamento do teto de
 valor próprio, a lista do que ficou como está, o mercado pelo símbolo, a
 janela dos proventos, os critérios com filtro guardado e a classe pedida para
-cada mercado. `backend/tests/study_answers.rs` cobre as rotas
+cada mercado.
+
+`backend/tests/mcp_manage.rs` cobre a gestão: criar carteira (com titular,
+sem titular, nome repetido, vazio, titular que não existe), editar (renomear e
+arquivar numa chamada, o mesmo de novo sem registro, a primeira carteira que
+não se arquiva, a que não existe, a chamada sem campo); a criação com uma
+edição mais nova não se desfaz, desfeitas na ordem pelo `undo_last_batch` ela
+sai, e com ativo dentro (`has_records`) ou renomeada pela pessoa
+(`changed_later`) fica. Metas: soma diferente de 100, fora de 0 a 100 e classe
+desconhecida recusam; a mesma não registra; trocadas pela tela, o desfazer
+pula; com duas carteiras, pedem a carteira; o caixa lê o saldo e o "como".
+Livro: venda acima da posição, data futura, compra sem preço, transferência
+pelo `add_transaction` e ativo fora da carteira recusam; a lista traz os ids;
+`limit` acima de 200 recusa; a edição registra o antes e o depois e, com uma
+venda posterior que depende dela, não se desfaz (`has_records`); o apagado
+volta com o mesmo id e na mesma ordem, e de novo diz `already_undone`; o
+lançamento editado pela pessoa pula com `changed_later`. Aporte e
+transferência: sem carteira com duas ativas, ativo fora da carteira, caixa
+acima do saldo e sem item recusam; a transferência acima da posição e para
+carteira que não existe recusam; o aporte do qual a transferência depende não
+se desfaz; desfeita a transferência (o ativo criado no destino sai), o aporte
+sai com as compras. O limite de escritas conta as novas, e as leituras não.
+Os testes de unidade cobrem as regras puras do desfazer do livro (o retrato
+como a ação deixou, o livro que fecha sem o que o assistente gravou), da
+carteira criada e editada e das metas em pontos-base.
+
+`backend/tests/mcp_b3_import.rs` cobre a importação, com planilhas fictícias
+montadas no teste: a mesma Negociação por arquivo e transcrita dá o mesmo plano
+e o mesmo `digest`, e a transcrita grava com o `digest` da prévia do arquivo;
+sem a classe de um ativo só com código, a prévia diz o que falta e a gravação
+recusa (`import_blocked`); sem `digest`, com outro (`preview_stale`), com
+base64 inválido, arquivo que não é `.xlsx`, cabeçalho de nada ou célula que
+não é texto nem número, recusa sem gravar e sem ecoar o conteúdo; a mesma
+importação de novo não grava nem registra. Dez planilhas de quase 1 MB cabem;
+onze, mais de 10 MiB juntas ou um pedido acima de 16 MiB (declarado ou não)
+recusam com o motivo. Desligado, nem a prévia; a prévia não conta no limite de
+escritas e a gravação conta uma. O caminho inteiro: uma importação que troca o
+saldo inicial digitado, reconhece a compra do "Já comprei", cria um ativo só
+com código (classe pela decisão), troca o provento "a receber" de uma
+importação anterior pelo recebido e liga a corretora; a Atividade mostra o
+resumo, a anterior fica com `changed_later`, e o `undo_last_batch` volta as
+tabelas da pessoa (ativos, lançamentos, proventos, corretoras, aportes) e o
+caixa exatamente ao antes, com o desempenho marcado desde 2020; de novo,
+`already_undone`; e a anterior volta a se desfazer. Um lançamento importado
+editado pela pessoa, ou uma compra de fora no ativo criado, recusam o
+desfazer com `changed_later` sem mexer em nada; desfeita a mudança da pessoa,
+o desfazer tira o ativo criado. A compra lançada pelo assistente e
+reconhecida no extrato por uma importação mais nova não se desfaz por cima
+dela (`changed_later`); desfeita a importação, ela sai. Os testes de unidade cobrem a leitura das
+células transcritas, o base64, a mensagem sem eco, os códigos de recusa, o
+resumo do histórico e o 413.
+
+`backend/tests/study_answers.rs` cobre as rotas
 da tela (respostas de estudo, histórico, Desfazer e Refazer, levar e devolver
 as respostas ao entrar e sair da carteira).

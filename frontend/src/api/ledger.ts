@@ -38,6 +38,8 @@ function refresh(client: QueryClient) {
     // Uma venda entra no caixa; custo novo muda o yield on cost.
     client.invalidateQueries({ queryKey: cashKeys.all }),
     client.invalidateQueries({ queryKey: incomeKeys.yield }),
+    // Carteira › Aportes lê o livro: a compra lançada entra na página.
+    client.invalidateQueries({ queryKey: keys.contributions }),
   ]);
 }
 

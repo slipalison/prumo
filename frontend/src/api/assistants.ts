@@ -9,6 +9,7 @@ import { studyListKeys } from "./studyList";
 import type { AnswerMarket } from "./answersTypes";
 import {
   KNOWN_CHANGE_ACTIONS,
+  KNOWN_CHANGE_MARKETS,
   type ActivityPeriod,
   type ActivityView,
   type AssistantChange,
@@ -17,20 +18,21 @@ import {
   type AssistantsActivity,
   type AssistantsActivityWire,
   type AssistantsSettings,
+  type ChangeMarket,
   type UndoChangeResult,
 } from "./assistantsTypes";
 
 const enc = encodeURIComponent;
 
-/** B3 e EUA; outro mercado (de uma versão mais nova) ou nenhum, `null`. */
-function readMarket(market: string | null): AnswerMarket | null {
-  return market === "b3" || market === "us" ? market : null;
+/** Um mercado que esta versão conhece; outro (de uma versão mais nova) ou nenhum, `null`. */
+function readMarket(market: string | null): ChangeMarket | null {
+  return KNOWN_CHANGE_MARKETS.find((known) => known === market) ?? null;
 }
 
 /**
  * Uma mudança como a tela lê: a ação que esta versão não conhece (gravada por
  * uma mais nova do Prumo) vira `unknown`, sem antes nem depois, e o mercado
- * fora de B3 e EUA vira `null`. Nenhuma linha quebra a lista.
+ * que esta não conhece vira `null`. Nenhuma linha quebra a lista.
  */
 export function readChange(change: AssistantChangeWire): AssistantChange {
   const market = readMarket(change.market);

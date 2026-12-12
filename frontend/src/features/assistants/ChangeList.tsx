@@ -14,7 +14,7 @@ import { useChangeUndo, useUndoConfirm } from "./useChangeUndo";
 /*
  * Ajustes › Assistentes de IA › Atividade › Mudanças (mcp2 § 2.4.1): cada
  * mudança na forma do lote de respostas da visão ao lado — cabeçalho com
- * quando, quem e qual ativo, e embaixo a frase com o ativo como sujeito. Uma
+ * quando, quem e qual ativo (ou carteira), e embaixo a frase com ele como sujeito. Uma
  * forma só nas duas visões. Bloqueada é texto atenuado, sem ícone nem cor de
  * erro: é a proteção de não apagar o que mudou depois.
  */

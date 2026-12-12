@@ -636,6 +636,15 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     auto: false,
   },
   {
+    id: "aporte-liquido",
+    term: "Aporte líquido",
+    what: "O que você comprou menos o que voltou de vendas, resgates e amortizações no período.",
+    how: "Em Carteira › Aportes, o aportado soma só as compras (com as taxas); o aporte líquido desconta as retiradas e diz quanto ficou na carteira.",
+    group: "carteira",
+    aliases: ["aportes líquidos"],
+    auto: false,
+  },
+  {
     id: "saldo-inicial",
     term: "Saldo inicial",
     what: "O lançamento que diz quanto você já tinha de um ativo antes de começar a registrar as compras no Prumo.",

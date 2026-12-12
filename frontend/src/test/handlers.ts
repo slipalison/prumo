@@ -15,6 +15,7 @@ import type {
   UpdateAssetRequest,
 } from "../api/types";
 import { ASSET_CLASSES } from "../api/types";
+import { unitOf } from "../lib/assetClasses";
 import type { AdoptRequest, AdoptResult } from "../api/autoAnswersTypes";
 import { sampleAutoRules } from "./autoAnswersFixtures";
 import type { AllocationSettings } from "../api/allocationTypes";
@@ -56,6 +57,8 @@ import { orderedByRoute } from "./sortQuery";
 import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
 import { performanceHandlers } from "./performanceHandlers";
+import { contributionsHandlers } from "./contributionsHandlers";
+import type { ContributionSources, LedgerSource } from "./contributionsFake";
 import { projectionHandlers } from "./projectionHandlers";
 import { taxAbroadHandlers } from "./taxAbroadHandlers";
 import { taxHandlers } from "./taxHandlers";
@@ -236,6 +239,26 @@ export function allPortfolio(): Portfolio {
     ...view,
     scope: ALL_PORTFOLIOS,
     assets: view.assets.map((a) => ({ ...a, portfolios: holdings.get(positionKey(a)) ?? [] })),
+  };
+}
+
+/** O livro de uma carteira para Carteira › Aportes. */
+function ledgerOf(pid: string): LedgerSource {
+  const db = getDb(pid);
+  return { portfolioId: pid, transactions: db.transactions, assets: db.assets, registrations: db.contributions };
+}
+
+/** Carteira › Aportes: a carteira do pedido, ou as ativas em "Todas". */
+function contributionSources(request: Request): ContributionSources {
+  const pid = portfolioOf(request);
+  const all = pid === ALL_PORTFOLIOS;
+  const everyone = activePortfolios().map((p) => ledgerOf(p.id));
+  const own = everyone.find((l) => l.portfolioId === pid) ?? ledgerOf(pid);
+  return {
+    all,
+    ledgers: all ? everyone : [own],
+    everyone,
+    names: new Map(getScopeState().portfolios.map((p) => [p.id, p.name])),
   };
 }
 
@@ -728,6 +751,30 @@ const handlers = [
         : {}),
     };
     db.contributions.unshift(contribution);
+    // Como o servidor: cada compra entra no livro do ativo, do Aportar e com o registro (renda fixa por valor: o valor a preço 1).
+    for (const item of items) {
+      const stored = db.assets.find((a) => a.id === item.asset_id);
+      if (!stored) continue;
+      const byValue = unitOf(stored.asset_class, stored.listed_on_b3 ?? false, stored.treasury ?? false) === "value";
+      db.transactions.push({
+        id: `t-${contribution.id}-${item.asset_id}`,
+        asset_id: stored.id,
+        symbol: stored.symbol,
+        display_name: stored.display_name,
+        asset_class: stored.asset_class,
+        kind: "buy",
+        trade_date: contribution.created_at.slice(0, 10),
+        quantity: byValue ? item.value : item.quantity,
+        unit_price: byValue ? 1 : item.unit_price,
+        fees: 0,
+        currency: "BRL",
+        fx_rate: null,
+        source: "plan",
+        external_ref: null,
+        contribution_id: contribution.id,
+        created_at: contribution.created_at,
+      });
+    }
     return HttpResponse.json(contribution, { status: 201 });
   }),
 
@@ -963,6 +1010,7 @@ setPortfolioSource({
 export const allHandlers: HttpHandler[] = [
   ...scopeHandlers,
   ...handlers,
+  ...contributionsHandlers(contributionSources),
   ...agendaHandlers,
   ...allocationHistoryHandlers(
     (request) => {

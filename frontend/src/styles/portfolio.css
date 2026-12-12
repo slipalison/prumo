@@ -908,54 +908,6 @@
   font-size: var(--text-sm);
 }
 
-/* O histórico de aportes em linhas com filete, não em caixas dentro do
-   painel (separar por espaço e linha antes de superfície). */
-.history__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.history__item {
-  padding: var(--space-2) 0;
-}
-
-.history__item + .history__item {
-  border-top: 1px solid var(--border);
-}
-
-.history__head {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.history__date {
-  color: var(--text-muted);
-  font-size: var(--text-md);
-}
-
-.history__value {
-  color: var(--gold-text);
-  font-family: var(--font-display);
-}
-
-.history__items {
-  margin-top: 2px;
-  color: var(--text-subtle);
-  font-size: var(--text-sm);
-}
-
-/* O caminho e o objetivo do aporte, um tom abaixo dos ativos. */
-.history__path {
-  margin-top: 2px;
-  color: var(--text-subtle);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ================= Folha do ativo ================= */
 
 .asset-form__picked {

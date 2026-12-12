@@ -16,11 +16,17 @@ use sqlx::{Postgres, Transaction as DbTransaction};
 use time::Date;
 use uuid::Uuid;
 
+use serde_json::json;
+
+use super::super::assistant_changes::{
+    record_change, rows_before, transaction_value, BookUndo, NewChange,
+};
 use super::super::{insert_asset_row, Asset, AssetRow, NewAsset, Store, StoreError};
 use super::{
-    check_date, insert_entry, rebuild, NewTransaction, Transaction, TransactionFields,
+    book_change, check_date, insert_entry, rebuild, NewTransaction, Transaction, TransactionFields,
     TransactionRow,
 };
+use crate::domain::assistant_changes::decimal_text;
 use crate::domain::ledger::{check_for_unit, Kind};
 use crate::domain::portfolio::PortfolioId;
 
@@ -50,7 +56,7 @@ pub struct Transfer {
 }
 
 /// Trava os ativos (na ordem do id) até o fim da transação.
-async fn lock_all(
+pub(super) async fn lock_all(
     tx: &mut DbTransaction<'_, Postgres>,
     ids: &[Option<Uuid>],
 ) -> Result<(), StoreError> {
@@ -216,6 +222,7 @@ impl Store {
         user: Uuid,
         from: PortfolioId,
         new: &NewTransfer,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Transfer, StoreError> {
         if new.to == from {
             return Err(StoreError::Invalid(
@@ -223,26 +230,26 @@ impl Store {
             ));
         }
         let mut tx = self.pool.begin().await?;
-        let destination: Option<(bool,)> = sqlx::query_as(
-            "select archived_at is not null from portfolios where id = $1 and user_id = $2",
+        let destination: Option<(bool, String)> = sqlx::query_as(
+            "select archived_at is not null, name from portfolios where id = $1 and user_id = $2",
         )
         .bind(new.to.as_uuid())
         .bind(user)
         .fetch_optional(&mut *tx)
         .await?;
-        match destination {
+        let destination_name = match destination {
             None => {
                 return Err(StoreError::Invalid(
                     "A carteira de destino nao existe.".into(),
                 ))
             }
-            Some((true,)) => {
+            Some((true, _)) => {
                 return Err(StoreError::Invalid(
                     "A carteira de destino esta arquivada.".into(),
                 ))
             }
-            Some((false,)) => {}
-        }
+            Some((false, name)) => name,
+        };
         let source = self
             .asset(&crate::domain::portfolio::Scope::One(from), new.asset_id)
             .await?
@@ -268,6 +275,24 @@ impl Store {
         rebuild(&mut tx, source.id).await?;
         rebuild(&mut tx, target.id).await?;
         let (out, into) = legs(&mut tx, id).await?;
+        if let Some(change) = change {
+            let book = BookUndo {
+                ids: vec![out.id, into.id],
+                rows_before: "[]".to_owned(),
+                contribution_id: None,
+                created_asset_id: created_asset.then_some(target.id),
+            };
+            let after = json!({
+                "transfer_id": id,
+                "to_portfolio_id": new.to.as_uuid(),
+                "to_portfolio": destination_name,
+                "trade_date": transaction_value(&out)["trade_date"],
+                "quantity": decimal_text(new.quantity),
+                "created_asset": created_asset,
+            });
+            let change = book_change(change, from, Some(&source), &out, (None, Some(after)), book);
+            record_change(&mut tx, &change).await?;
+        }
         tx.commit().await?;
         Ok(Transfer {
             id,
@@ -286,6 +311,7 @@ impl Store {
         leg_id: Uuid,
         trade_date: Option<Date>,
         quantity: Option<Decimal>,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Option<Transfer>, StoreError> {
         let mut tx = self.pool.begin().await?;
         let found: Option<(Option<Uuid>,)> = sqlx::query_as(
@@ -314,6 +340,12 @@ impl Store {
             .await?;
             check_unit(&Asset::try_from(asset)?, quantity)?;
         }
+        let rows = rows_before(&mut tx, &[out.id, into.id]).await?;
+        let before = if out.id == leg_id {
+            out.clone()
+        } else {
+            into.clone()
+        };
         sqlx::query(
             "update transactions set trade_date = $2, quantity = $3 where transfer_id = $1",
         )
@@ -326,6 +358,25 @@ impl Store {
             rebuild(&mut tx, asset).await?;
         }
         let (out, into) = legs(&mut tx, id).await?;
+        let changed = (date, quantity) != (before.fields.trade_date, before.fields.quantity);
+        if let Some(change) = change.filter(|_| changed) {
+            let shown = if out.id == leg_id { &out } else { &into };
+            let asset = match shown.asset_id {
+                Some(asset_id) => super::lock_asset(&mut tx, portfolio, asset_id).await?,
+                None => None,
+            };
+            let book = BookUndo {
+                ids: vec![out.id, into.id],
+                rows_before: rows,
+                ..BookUndo::default()
+            };
+            let values = (
+                Some(transaction_value(&before)),
+                Some(transaction_value(shown)),
+            );
+            let change = book_change(change, portfolio, asset.as_ref(), shown, values, book);
+            record_change(&mut tx, &change).await?;
+        }
         tx.commit().await?;
         Ok(Some(Transfer {
             id,

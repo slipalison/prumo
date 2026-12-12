@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { shouldRetry } from "../app/queryClient";
 import { getDb, server } from "../test/server";
 import { api, ApiError, errorMessage } from "./client";
+import { contributionsApi } from "./contributions";
 
 describe("api client", () => {
   it("lê JSON e manda corpo com Content-Type", async () => {
@@ -44,13 +45,13 @@ describe("api client", () => {
   it("deduz o código pelo status quando a resposta não é JSON", async () => {
     server.use(
       http.get("/api/v1/me", () => new HttpResponse("nope", { status: 401 })),
-      http.get("/api/v1/contributions", () => new HttpResponse("<html>", { status: 503, headers: { "Content-Type": "text/html" } })),
+      http.get("/api/v1/contributions/days", () => new HttpResponse("<html>", { status: 503, headers: { "Content-Type": "text/html" } })),
       http.get("/api/v1/portfolio", () =>
         new HttpResponse("{quebrado", { status: 404, headers: { "Content-Type": "application/json" } }),
       ),
     );
     await expect(api.me()).rejects.toMatchObject({ code: "unauthenticated", status: 401 });
-    await expect(api.contributions()).rejects.toMatchObject({ code: "internal" });
+    await expect(contributionsApi.last()).rejects.toMatchObject({ code: "internal" });
     await expect(api.portfolio()).rejects.toMatchObject({ code: "not_found" });
   });
 
@@ -90,7 +91,8 @@ describe("api client", () => {
     expect(plan.items).toHaveLength(4);
     const contribution = await api.contribute({ amount: 100, items: [{ asset_id: "a-trxf", quantity: 1, unit_price: 53.81 }] });
     expect(contribution.invested).toBe(53.81);
-    expect(await api.contributions()).toHaveLength(1);
+    // O registro entra no livro: o último aporte é a compra de hoje.
+    expect((await contributionsApi.last()).days[0]).toMatchObject({ bought: 53.81, origins: ["aportar"] });
     expect((await api.refreshQuotes()).failed).toEqual([]);
     const updated = await api.updateAsset("a-trxf", { quantity: 40 });
     expect(updated.quantity).toBe(40);

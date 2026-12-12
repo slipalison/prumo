@@ -64,11 +64,11 @@ export const ADDRESS_HINT = "Cole este endereço no seu assistente. Ele vai pedi
  * toque, e ouvido pelo `aria-describedby`). Sem diálogo de confirmação.
  */
 export const ACCESS_SCOPE_OFF =
-  "Ligue o acesso para o assistente conseguir entrar. Ligado, ele lê a sua carteira com valores (quantidades, preço médio, aportes, proventos recebidos e impostos) e pode seguir ativos, adicioná-los a uma carteira e escolher o teto. Cada mudança fica marcada via MCP, com Desfazer aqui. O que ele ler vai para a empresa que oferece o assistente.";
+  "Ligue o acesso para o assistente conseguir entrar. Ligado, ele lê a sua carteira com valores (quantidades, preço médio, lançamentos, aportes, caixa, proventos recebidos e impostos) e pode seguir ativos, adicioná-los a uma carteira, escolher o teto e gerir as carteiras: criar e editar carteira, mudar as metas, lançar, editar e apagar lançamentos, registrar aporte e transferir entre carteiras. Cada mudança fica marcada via MCP, com Desfazer aqui. O que ele ler vai para a empresa que oferece o assistente.";
 
 /** O mesmo, com o acesso ligado: onde ver e desfazer cada mudança. */
 export const ACCESS_SCOPE_ON =
-  "O assistente lê a sua carteira com valores e pode seguir ativos, adicioná-los a uma carteira e escolher o teto. Cada mudança aparece em Atividade › Mudanças, com Desfazer.";
+  "O assistente lê a sua carteira com valores e pode seguir ativos, adicioná-los a uma carteira, escolher o teto e gerir as carteiras e os lançamentos. Cada mudança aparece em Atividade › Mudanças, com Desfazer.";
 export const NO_CLIENTS = "Nenhum assistente entrou ainda. Escolha o seu em Como conectar e siga os passos.";
 export const CLIENT_NAME_INFO = "O nome é o que o próprio assistente informou ao se conectar.";
 
@@ -85,7 +85,7 @@ export function serverOffSteps(missing: readonly string[]): string[] {
 /** O que o assistente lê (MCP 2: a carteira com valores, a busca e o Rastreador). */
 export const CAN_READ = [
   "A sua carteira com valores: cada posição com quantidade, preço médio, valor de hoje, peso na carteira e na classe, ganho, nota e teto.",
-  "Os aportes, os proventos recebidos e os impostos: a apuração de cada mês, os DARFs, o prejuízo a compensar e o resumo dos EUA.",
+  "Os lançamentos, os aportes, o caixa, os proventos recebidos e os impostos: a apuração de cada mês, os DARFs, o prejuízo a compensar e o resumo dos EUA.",
   "Os seus seguidos, a sua lista de estudo e o questionário deles e dos ativos da carteira, com a sua resposta e a do dado público.",
   "A ficha pública de qualquer ação ou FII da B3 e de ações e REITs dos EUA; a busca de ativos e o Rastreador, inclusive com os seus filtros salvos.",
 ] as const;
@@ -99,11 +99,16 @@ export const CAN_CHANGE = [
   "Seguir e deixar de seguir ativos da B3; pôr e tirar ativos dos EUA da lista de estudo.",
   "Adicionar um ativo a uma carteira, com a quantidade e o preço médio que você já tem.",
   "Escolher o teto de um ativo da carteira: sem teto, um valor seu ou um método (Bazin, Graham, VP, Rendimento).",
+  "Criar carteira e mudar nome, ordem, titular do IR ou arquivar. Apagar carteira, nunca: só arquivar.",
+  "Mudar as metas por classe de uma carteira.",
+  "Lançar, editar e apagar lançamentos (compra, saldo inicial, desdobramento e os outros tipos) de um ativo que já está na carteira, com as regras do formulário.",
+  "Registrar um aporte feito, com as compras e o que veio do caixa, e transferir cotas entre as suas carteiras.",
   "Desfazer a mudança mais nova que um assistente fez, seja resposta ou ação.",
 ] as const;
 
 export const CANNOT = [
-  "Registrar compras, vendas, aportes ou proventos.",
+  "Registrar ou mudar proventos, e importar da B3.",
+  "Apagar uma carteira.",
   "Tirar um ativo da carteira. A exceção é desfazer um ativo que um assistente adicionou e que ainda não tem lançamento.",
   "Adicionar renda fixa ou Tesouro: esses entram só pelo app.",
   "Mudar dados de impostos.",
@@ -267,7 +272,8 @@ export function periodChip(period: ActivityPeriod, count: ActivityCount | null, 
 
 /** O vazio de cada visão: o título já diz "Nenhuma…"; aqui, o que vem. */
 export const EMPTY_ANSWERS = "Quando um assistente responder o questionário, o lote aparece aqui, com Desfazer.";
-export const EMPTY_CHANGES = "Quando um assistente seguir um ativo, adicioná-lo a uma carteira ou escolher um teto, a mudança aparece aqui, com Desfazer.";
+export const EMPTY_CHANGES =
+  "Quando um assistente seguir um ativo, adicioná-lo a uma carteira, escolher um teto, mexer numa carteira, nas metas ou nos lançamentos, a mudança aparece aqui, com Desfazer.";
 export const EMPTY_ACCESS = "Quando um assistente usar o Prumo, cada pedido aparece aqui, aceito ou recusado.";
 
 type ToolContext = {
@@ -284,6 +290,12 @@ type ToolContext = {
 type ToolPhrase = { done: (c: ToolContext) => string; asked: (c: ToolContext) => string };
 
 const fixed = (done: string, asked: string): ToolPhrase => ({ done: () => done, asked: () => asked });
+
+/** "Importou da B3: 12 lançamentos e proventos" (a contagem soma os dois); sem nada novo, "Importou da B3". */
+function importedText(c: ToolContext): string {
+  if (c.count === null || c.count < 1) return "Importou da B3";
+  return `Importou da B3: ${c.count} ${plural(c.count, ["lançamento ou provento", "lançamentos e proventos"])}`;
+}
 
 /** As ferramentas do MCP (docs/mcp.md § Ferramentas; o nome é código, em inglês). */
 const TOOL_TEXT: Record<string, ToolPhrase> = {
@@ -314,6 +326,18 @@ const TOOL_TEXT: Record<string, ToolPhrase> = {
   },
   add_to_portfolio: { done: (c) => `Adicionou ${c.s} a uma carteira`, asked: (c) => `Pediu para adicionar ${c.s} a uma carteira` },
   set_ceiling: { done: (c) => `Mudou o teto de ${c.s}`, asked: (c) => `Pediu para mudar o teto de ${c.s}` },
+  get_cash: fixed("Leu o caixa", "Pediu para ler o caixa"),
+  create_portfolio: fixed("Criou uma carteira", "Pediu para criar uma carteira"),
+  update_portfolio: fixed("Editou uma carteira", "Pediu para editar uma carteira"),
+  set_class_targets: fixed("Mudou as metas por classe", "Pediu para mudar as metas por classe"),
+  list_transactions: { done: (c) => `Leu os lançamentos${c.of}`, asked: (c) => `Pediu para ler os lançamentos${c.of}` },
+  add_transaction: { done: (c) => `Lançou em ${c.s}`, asked: (c) => `Pediu para lançar em ${c.s}` },
+  update_transaction: { done: (c) => `Editou um lançamento${c.of}`, asked: (c) => `Pediu para editar um lançamento${c.of}` },
+  delete_transaction: { done: (c) => `Apagou um lançamento${c.of}`, asked: (c) => `Pediu para apagar um lançamento${c.of}` },
+  register_contribution: fixed("Registrou um aporte", "Pediu para registrar um aporte"),
+  transfer_position: { done: (c) => `Transferiu ${c.s} entre carteiras`, asked: (c) => `Pediu para transferir ${c.s} entre carteiras` },
+  preview_b3_import: fixed("Fez a prévia da importação da B3", "Pediu a prévia da importação da B3"),
+  commit_b3_import: { done: importedText, asked: () => "Pediu para importar da B3" },
 };
 
 /**
@@ -346,10 +370,11 @@ const OUTCOME_TEXT: Record<string, (entry: OutcomeEntry) => string> = {
   refused_not_followed: (e) => (e.symbol ? `Recusado: ${e.symbol} não é seguido` : "Recusado: ativo não seguido"),
   refused_not_held: (e) => (e.symbol ? `Recusado: ${e.symbol} não está na carteira` : "Recusado: ativo fora da carteira"),
   refused_ambiguous: () => "Recusado: faltou dizer qual carteira",
-  refused_not_found: (e) => (e.symbol ? `Recusado: ${e.symbol} não encontrado` : "Recusado: ativo não encontrado"),
+  // Sem símbolo, a recusa pode ser de carteira ou de lançamento: o texto não diz qual.
+  refused_not_found: (e) => (e.symbol ? `Recusado: ${e.symbol} não encontrado` : "Recusado: não encontrado"),
   refused_invalid: () => "Recusado: pedido inválido",
   // Os nomes que o backend pode criar (mcp2 § 8.4): já traduzidos, para não aparecerem como código.
-  refused_duplicate: (e) => (e.symbol ? `Recusado: ${e.symbol} já está nessa carteira` : "Recusado: o ativo já está nessa carteira"),
+  refused_duplicate: (e) => (e.symbol ? `Recusado: ${e.symbol} já está nessa carteira` : "Recusado: já existe"),
   refused_limit: (e) => (e.market === "us" ? "Recusado: lista de estudo cheia" : "Recusado: seguidos no limite"),
   refused_out_of_scope: () => "Recusado: esse ativo entra só pelo app",
   failed: () => "Falhou",

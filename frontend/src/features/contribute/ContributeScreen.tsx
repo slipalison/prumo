@@ -5,7 +5,8 @@ import { errorMessage } from "../../api/client";
 import { cashKeys } from "../../api/cashQueries";
 import { incomeKeys } from "../../api/incomeQueries";
 import { objectivesKeys, useObjectives } from "../../api/objectivesQueries";
-import { useContributions, usePlan } from "../../api/queries";
+import { useLastContribution } from "../../api/contributions";
+import { usePlan } from "../../api/queries";
 import { strategyKeys } from "../../api/strategy";
 import { useStrategies } from "../../api/strategyQueries";
 import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
@@ -43,6 +44,7 @@ import { hashQuery } from "../../lib/route";
 import { StrategyPicker } from "./StrategyPicker";
 import { notPayingClasses, planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
 import { COPY } from "../strategy/strategyCopy";
+import { contributionsLink } from "../contributions/contributionsAddress";
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000];
 
@@ -183,7 +185,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   // O cadastro: a classe e, vindo de "Para estudar", o ticker do membro da cesta.
   const [adding, setAdding] = useState<{ assetClass: AssetClass; symbol?: string } | null>(null);
   const planMutation = usePlan();
-  const contributions = useContributions();
+  const last = useLastContribution();
   const objectivesQuery = useObjectives();
   const activeObjectives = (objectivesQuery.data?.objectives ?? []).filter((o) => o.status === "active");
   const pathProblemId = useId();
@@ -205,7 +207,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const money = useMoney();
   const queryClient = useQueryClient();
 
-  const lastAmount = contributions.data?.[0]?.amount;
+  const lastAmount = last.data?.value;
   const quick = quickAmounts(lastAmount);
   const noGoals = goalsMissing;
 
@@ -426,6 +428,10 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               <div>
                 <h2 className="registered__title">Aporte registrado!</h2>
                 <p className="field__hint">A carteira já está atualizada. Até o próximo.</p>
+                {/* O registro entra em Carteira › Aportes com a origem Aportar. */}
+                <a className="link-btn registered__link" href={contributionsLink.aportar()}>
+                  Ver em Aportes
+                </a>
               </div>
             </motion.output>
           )}

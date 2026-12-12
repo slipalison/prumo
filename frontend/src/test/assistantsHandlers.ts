@@ -7,6 +7,7 @@ import type {
   AssistantChange,
   AssistantClient,
   AssistantsSettings,
+  ChangeCeiling,
   UndoChangeResult,
 } from "../api/assistantsTypes";
 import { mcpBatches, undoneByOf } from "./answersFake";
@@ -187,7 +188,8 @@ function count(period: ActivityPeriod) {
 function revert(change: AssistantChange): void {
   const b3 = change.market === "b3";
   const symbol = change.symbol;
-  // Sem ativo (ação de versão mais nova): o servidor nunca desfaz.
+  // As de carteira, metas e livro não tocam o mundo falso destes testes; a de
+  // versão mais nova, sem ativo, o servidor nunca desfaz.
   if (symbol === null) return;
   switch (change.action) {
     case "follow":
@@ -202,7 +204,7 @@ function revert(change: AssistantChange): void {
       releaseSymbol(symbol);
       return;
     case "set_ceiling":
-      setFakeCeiling(symbol, change.before);
+      setFakeCeiling(symbol, change.before as ChangeCeiling | null);
       return;
     case "unknown":
       return;

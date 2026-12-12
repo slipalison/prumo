@@ -83,6 +83,9 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/market/assets/{symbol}/references"],
   ["GET", "/market/us/{symbol}/references"],
   ["GET", "/contributions"],
+  ["GET", "/contributions/overview"],
+  ["GET", "/contributions/days"],
+  ["GET", "/contributions/entries"],
   ["GET", "/transactions"],
   ["GET", "/income"],
   ["GET", "/income/summary"],
@@ -139,7 +142,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
- * não tem. Mesma regra das pendentes da pessoa. Hoje, nenhuma.
+ * não tem. Mesma regra das pendentes da pessoa. Hoje: nenhuma.
  */
 export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [];
 

@@ -24,6 +24,7 @@ import { useOtherPortfolios } from "../../app/portfolioScope";
 import { TransferForm } from "../portfolios/TransferForm";
 import { TransactionForm } from "./TransactionForm";
 import "./ledger.css";
+import { contributionsLink } from "../contributions/contributionsAddress";
 
 /** Valor na moeda do lançamento; com os valores ocultos, a máscara. */
 function inCurrency(money: Money, value: number, currency: string): string {
@@ -186,6 +187,10 @@ export function TransactionsSection({ asset }: Readonly<TransactionsSectionProps
             <IconArrowRight width={16} height={16} /> Transferir para outra carteira
           </button>
         )}
+        {/* As compras deste ativo como aportes, desde o começo (Carteira › Aportes com o filtro do ativo; sem símbolo, pelo id). */}
+        <a className="link-btn" href={contributionsLink.asset(asset)}>
+          Ver nos aportes
+        </a>
       </div>
 
       <dl className="ledger__summary">

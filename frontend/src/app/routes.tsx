@@ -27,6 +27,7 @@ import { NewsScreen } from "../features/news/NewsScreen";
 import { ObjectivesScreen } from "../features/objectives/ObjectivesScreen";
 import { PerformanceScreen } from "../features/performance/PerformanceScreen";
 import { CompositionScreen } from "../features/portfolio/CompositionScreen";
+import { ContributionsScreen } from "../features/contributions/ContributionsScreen";
 import { PortfolioScreen } from "../features/portfolio/PortfolioScreen";
 import { PortfoliosSettings } from "../features/portfolios/PortfoliosSettings";
 import { ResultsScreen } from "../features/results/ResultsScreen";
@@ -78,7 +79,7 @@ export const NAV_AREAS = [
       {
         id: "posicoes",
         label: "Posições",
-        description: "A carteira está na meta? A distância de cada classe, o resumo do patrimônio e do dia, os ativos com quantidade, preço médio e nota, as altas e baixas de hoje e o histórico de aportes.",
+        description: "A carteira está na meta? A distância de cada classe, o resumo do patrimônio e do dia, os ativos com quantidade, preço médio e nota e as altas e baixas de hoje.",
         keywords: [
           "ativos",
           "adicionar ativo",
@@ -92,7 +93,6 @@ export const NAV_AREAS = [
           "distância da meta",
           "patrimônio",
           "altas e baixas",
-          "histórico de aportes",
           "compartilhar",
           "transferir para outra carteira",
           "fundamentos",
@@ -121,6 +121,27 @@ export const NAV_AREAS = [
           "histórico da meta",
         ],
         Screen: CompositionScreen,
+      },
+      {
+        id: "aportes",
+        label: "Aportes",
+        description: "Quanto você tem aportado: a média por aporte e por mês, o ritmo mês a mês, para onde foi o dinheiro, o tamanho de cada aporte, o calendário e todos os aportes, com filtros e o botão de lançar uma compra.",
+        keywords: [
+          "aportes",
+          "histórico de aportes",
+          "aporte médio",
+          "média por aporte",
+          "quanto aportei",
+          "aporte por mês",
+          "aporte líquido",
+          "regularidade",
+          "calendário de aportes",
+          "compras",
+          "lançar compra",
+          "para onde foi",
+          "registros do aportar",
+        ],
+        Screen: ContributionsScreen,
       },
       {
         id: "importar-b3",
@@ -473,7 +494,7 @@ export const NAV_AREAS = [
         id: "assistentes",
         label: "Assistentes de IA",
         description:
-          "Conecte o Claude, o ChatGPT, o Copilot, o Gemini ou outro assistente com MCP para ler a sua carteira com valores, buscar ativos, seguir, adicionar à carteira, escolher teto e responder o questionário; veja e desfaça o que ele mudou, e desconecte.",
+          "Conecte o Claude, o ChatGPT, o Copilot, o Gemini ou outro assistente com MCP para ler a sua carteira com valores, buscar ativos, seguir, adicionar à carteira, escolher teto, gerir carteiras, metas e lançamentos e responder o questionário; veja e desfaça o que ele mudou, e desconecte.",
         keywords: [
           "MCP",
           "Model Context Protocol",
@@ -493,6 +514,7 @@ export const NAV_AREAS = [
           "desconectar",
           "bloquear",
           "carteira com valores",
+          "lançamentos pela IA",
           "aportes",
           "proventos",
           "impostos",

@@ -14,6 +14,7 @@ import { useViewChoice } from "../../lib/viewChoice";
 import { bridgeMonths } from "./bridgeMonths";
 import { MonthlyBridgeChart } from "./MonthlyBridgeChart";
 import { bridgeLabel, bridgeTitle, marketTitle } from "./performanceStory";
+import { contributionsLink } from "../contributions/contributionsAddress";
 
 type View = "lines" | "months";
 
@@ -95,7 +96,7 @@ export function NetWorthPanel({ worth, period }: Readonly<{ worth: NetWorth; per
         </StatGroup>
         {worth.summary && (
           <StatGroup label={bridgeLabel(worth.summary, period)}>
-            <StatStrip inset className="worth-bridge" items={bridgeStats(worth.summary, money)} />
+            <StatStrip inset className="worth-bridge" items={bridgeStats(worth.summary, period, money)} />
           </StatGroup>
         )}
       </div>
@@ -214,7 +215,7 @@ function todayStats(last: NetWorthPoint, money: Money): Stat[] {
  * período não começa do zero), os aportes, o mercado e os proventos. Com o
  * olho fechado, valor e sentido somem.
  */
-function bridgeStats(bridge: NetWorthBridge, money: Money): Stat[] {
+function bridgeStats(bridge: NetWorthBridge, period: PerformancePeriod, money: Money): Stat[] {
   const tone = (value: number): Pick<Stat, "tone"> =>
     money.hidden || direction(value) === "flat" ? {} : { tone: direction(value) as "up" | "down" };
   const since = bridge.from ? isoDay(bridge.from, true) : null;
@@ -227,8 +228,16 @@ function bridgeStats(bridge: NetWorthBridge, money: Money): Stat[] {
       id: "contributions",
       label: since ? "Aportes" : "Aportado",
       value: signedMoney(money, bridge.contributions),
-      detail: since ? "no período" : "desde o começo",
-      info: "Compras com taxas menos vendas, resgates e amortizações.",
+      // O atalho leva o período junto: Carteira › Aportes abre no mesmo trecho, com cada aporte.
+      detail: (
+        <>
+          {since ? "no período" : "desde o começo"} ·{" "}
+          <a href={contributionsLink.period(period)}>
+            ver em Aportes
+          </a>
+        </>
+      ),
+      info: "Compras com taxas menos vendas, resgates e amortizações. Aqui o saldo inicial e as transferências entram pelo preço do dia; em Carteira › Aportes, cada aporte, sem eles.",
     },
     {
       id: "market",

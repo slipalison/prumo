@@ -11,6 +11,8 @@ aperta **Importar**, grava tudo de uma vez.
   conflita, o saldo inicial sugerido). Nada é gravado.
 - `POST /api/v1/imports/b3/commit` grava o plano conferido, tudo ou nada.
   Reimportar o mesmo arquivo não duplica. Detalhes em [Gravar](#gravar).
+- Pelo assistente de IA, `preview_b3_import` e `commit_b3_import` no MCP fazem
+  o mesmo, com o Desfazer do histórico. Ver [Pelo assistente](#pelo-assistente).
 
 ## As quatro planilhas
 
@@ -396,6 +398,41 @@ carteira à outra, use a transferência (`POST /transfers`).
 em ordem (a da carteira 1 é a chave de antes, o id da pessoa), e espera a
 rodada dos proventos automáticos (a chave da pessoa e a de cada carteira).
 
+## Pelo assistente
+
+O assistente de IA da pessoa importa pelo MCP ([mcp.md](mcp.md#importação-da-b3)),
+com a confirmação dela: `preview_b3_import` devolve a prévia (só lê) e
+`commit_b3_import` grava com o `digest` dela. É a mesma importação, não uma
+cópia das regras:
+
+- **A mesma entrada.** O assistente manda os `.xlsx` em base64 (`files`) ou as
+  linhas transcritas de cada planilha (`sheets`: os cabeçalhos e as linhas, na
+  ordem das colunas). As duas formas viram as mesmas tabelas que o leitor do
+  `.xlsx` produz, e daí em diante o caminho é um só: a detecção do tipo pelos
+  cabeçalhos, a normalização de cada linha, a prévia, o plano por carteira, o
+  `digest` e a gravação (`preview_import` e `commit_import` em
+  `http::b3_import`, que as rotas também chamam). A Negociação transcrita dá o
+  mesmo `digest` que o arquivo dela.
+- **As mesmas decisões** (`decisions`, o JSON da rota: classe, pular, saldo
+  inicial, carteira de cada corretora) e a mesma carteira da importação
+  (`portfolio`, obrigatória com mais de uma ativa), que leva as corretoras sem
+  outra escolha.
+- **As mesmas recusas** (`preview_stale`, `import_blocked`,
+  `asset_already_exists`, a trava `b3_import:{carteira}`) e os mesmos tetos
+  (10 planilhas, 10 MiB depois do base64). A diferença: planilha que não é
+  lida recusa o envio inteiro, com o nome e o motivo, em vez de seguir sem ela.
+- **No histórico, e se desfaz.** A gravação pelo assistente escreve a linha do
+  histórico (`b3_import`, migração 0082) na mesma transação da importação, com
+  o antes de tudo o que ela toca: os ids dos ativos criados, dos lançamentos e
+  proventos gravados e dos lançamentos reconhecidos; as linhas inteiras dos
+  saldos iniciais e ajustes trocados e dos proventos atualizados; e as
+  corretoras ligadas, com a carteira de antes. O Desfazer (da tela ou do
+  `undo_last_batch`) volta tudo isso numa transação, com as carteiras
+  travadas, e recusa sem mexer em nada se algo que ela gravou mudou depois ou
+  se um ativo criado ganhou registro de outra fonte
+  ([mcp.md](mcp.md#desfazer)). A importação pela tela não entra nesse
+  histórico.
+
 ## Privacidade
 
 Os arquivos são a carteira inteira da pessoa:
@@ -413,13 +450,16 @@ Os arquivos são a carteira inteira da pessoa:
   às vezes cita o dado;
 - as rotas exigem autenticação (`401` sem credencial), cada pessoa só vê e
   grava o próprio livro (o `external_ref` é único por pessoa), e a resposta
-  sai com `Cache-Control: no-store`.
+  sai com `Cache-Control: no-store`;
+- pelo assistente, vale o mesmo: o base64 é decodificado na memória, a recusa
+  cita o nome e o motivo, nunca o conteúdo, e o registro de acesso guarda só a
+  ferramenta, o resultado e a contagem do que entrou.
 
 ## Limites
 
 | Limite | Valor |
 |---|---|
-| Corpo do envio (todos os arquivos juntos) | 10 MiB; acima, `413 payload_too_large`. O resto da API continua em 64 KiB |
+| Corpo do envio (todos os arquivos juntos) | 10 MiB; acima, `413 payload_too_large`. O resto da API continua em 64 KiB. Pelo MCP, os mesmos 10 MiB depois de decodificar o base64, num pedido de até 16 MiB |
 | Arquivos por envio | 10 |
 | Descompactado (soma declarada no zip) | 64 MiB; acima, o arquivo é recusado antes de abrir (bomba de descompressão) |
 | Entradas no zip | 1.000 |

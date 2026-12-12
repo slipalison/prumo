@@ -8,10 +8,11 @@ mod analysis;
 mod answers;
 pub(crate) mod assistants;
 mod auto_answers;
-mod b3_import;
+pub(crate) mod b3_import;
 mod benchmark_objectives;
-mod cash;
+pub(crate) mod cash;
 mod compare;
+pub(crate) mod contribution_days;
 mod contributions;
 mod criteria;
 pub mod dto;
@@ -24,7 +25,7 @@ mod icons;
 pub(crate) mod income;
 mod income_auto;
 mod income_history;
-mod ledger;
+pub(crate) mod ledger;
 mod live;
 pub(crate) mod market;
 mod market_references;
@@ -387,6 +388,9 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/contributions",
             get(contributions::list).post(handlers::record_contribution),
         )
+        .route("/contributions/overview", get(contribution_days::overview))
+        .route("/contributions/days", get(contribution_days::days))
+        .route("/contributions/entries", get(contribution_days::entries))
         .route("/analysis", get(analysis::analysis))
         .route(
             "/analysis/rules",

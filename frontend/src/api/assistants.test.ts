@@ -45,4 +45,13 @@ describe("a leitura de uma mudança", () => {
     expect(read.symbol).toBe("CDB-FICTICIO");
     expect(readChange(newer({ action: "future_book_action", market: "b3", symbol: "FORT3" })).market).toBe("b3");
   });
+
+  it("as ações e os mercados do livro e da importação da B3 são desta versão", () => {
+    const book = readChange(newer({ action: "add_transaction", market: "crypto", symbol: "BTC" }));
+    expect(book.action).toBe("add_transaction");
+    expect(book.market).toBe("crypto");
+    expect(book.after).not.toBeNull();
+    expect(readChange(newer({ action: "b3_import", market: "b3" })).action).toBe("b3_import");
+    expect(readChange(newer({ action: "transfer_position", market: "us_treasury", symbol: "T-BILL" })).market).toBe("us_treasury");
+  });
 });

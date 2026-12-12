@@ -61,6 +61,7 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
     showWhere: false,
     features: [
       inAsset("lancamentos", "lancamentos", "Lançamentos", "Compras, vendas e saldo inicial do ativo, com preço médio, custo, resultado e lucro realizado.", ["compra", "venda", "livro", "preço médio", "saldo inicial"]),
+      inAsset("aportes", "lancamentos", "Ver nos aportes", "As compras do ativo como aportes, desde o começo: Carteira › Aportes abre com o filtro do ativo.", ["aportes do ativo", "histórico de compras"]),
       inAsset("transferir", "lancamentos", "Transferir para outra carteira", "Leva parte da posição para outra carteira com o preço médio junto; não é venda para o imposto.", ["transferência", "mudar de carteira"]),
       inAsset("nota", "nota", "Nota e checklist", "Responda às suas perguntas e veja a nota que reparte o aporte; ou digite a nota.", ["critérios", "peso", "avaliar"]),
       inAsset("teto", "posicao", "Teto de preço", "Sem teto, um valor seu ou um método que acompanha o preço (Bazin, Graham, valor patrimonial); de todos os ativos de uma vez em Análise › Referências de preço.", ["preço máximo", "Bazin", "Graham", "referências de preço"]),
@@ -142,6 +143,14 @@ export const INNER_FEATURES: readonly FeatureGroup[] = [
         description: "Grava as compras do plano no livro de cada ativo, com a quantidade e o preço que você pagou de verdade.",
         href: "#/aportar",
         keywords: ["comprei", "confirmar compra", "gravar aporte", "lançar compra"],
+      },
+      {
+        key: "botoes.lancar-compra",
+        label: "Lançar compra",
+        where: "Carteira › Aportes, botão Lançar compra",
+        description: "Escolha o ativo da carteira e preencha a compra no formulário do livro dele; a página dos aportes lê de novo em seguida.",
+        href: "#/carteira/aportes",
+        keywords: ["nova compra", "registrar compra", "comprei", "lançamento"],
       },
       {
         key: "botoes.compartilhar",

@@ -8,6 +8,7 @@ import { resetAgenda } from "./agendaHandlers";
 import { resetAnalysis } from "./analysisHandlers";
 import { resetAssetPage } from "./assetPageHandlers";
 import { resetCompare } from "./compareHandlers";
+import { resetContributions } from "./contributionsHandlers";
 import { FakeEventSource } from "./eventSource";
 import { resetFundamentals } from "./fundamentalsHandlers";
 import { resetFundProperties } from "./fundPropertiesHandlers";
@@ -70,6 +71,7 @@ afterEach(() => {
   resetAgenda();
   resetAnalysis();
   resetCompare();
+  resetContributions();
   resetFundamentals();
   resetFundProperties();
   resetFundamentalsHistory();

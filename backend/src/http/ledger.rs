@@ -21,8 +21,10 @@ use crate::domain::asset_class::{AssetClass, UnitKind};
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError, PriceRule};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::{ApiError, ApiResult};
+use crate::store::assistant_changes::NewChange;
 use crate::store::{
-    Asset, NewTransaction, NewTransfer, Transaction, TransactionFields, TransactionFilter, Transfer,
+    Asset, NewTransaction, NewTransfer, Store, Transaction, TransactionFields, TransactionFilter,
+    Transfer,
 };
 
 /// Teto de quantidade, preço e taxa (10^15), como no resto da API.
@@ -33,7 +35,7 @@ fn max_number() -> Decimal {
 const DATE: &[time::format_description::BorrowedFormatItem<'static>] =
     format_description!("[year]-[month]-[day]");
 
-fn parse_date(text: &str) -> Result<Date, String> {
+pub(crate) fn parse_date(text: &str) -> Result<Date, String> {
     Date::parse(text.trim(), DATE).map_err(|_| format!("data invalida: {text} (use AAAA-MM-DD)"))
 }
 
@@ -384,14 +386,16 @@ pub async fn list(
     Ok(Json(list.iter().map(TransactionDto::from).collect()))
 }
 
-pub async fn create(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    WritablePortfolio(portfolio): WritablePortfolio,
-    ApiJson(body): ApiJson<CreateTransactionRequest>,
-) -> ApiResult<impl IntoResponse> {
-    let asset = state
-        .store
+/// Lança na carteira, com a validação da tela. Com `change`, a ação do
+/// assistente entra no histórico na mesma transação (`add_transaction`).
+pub(crate) async fn create_in(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+    body: &CreateTransactionRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Transaction> {
+    let asset = store
         .asset(&Scope::One(portfolio), body.asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -407,25 +411,31 @@ pub async fn create(
             fx_rate: body.fx_rate,
         },
     )?;
-    let stored = state
-        .store
-        .insert_transaction(
-            user.id,
-            portfolio,
-            &NewTransaction::manual(asset.id, fields),
-        )
-        .await?;
+    let new = NewTransaction::manual(asset.id, fields);
+    Ok(store
+        .insert_transaction(user, portfolio, &new, change)
+        .await?)
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiJson(body): ApiJson<CreateTransactionRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let stored = create_in(&state.store, user.id, portfolio, &body, None).await?;
     Ok((StatusCode::CREATED, Json(TransactionDto::from(&stored))))
 }
 
 /// A edição de uma perna de transferência: só a data e a quantidade, que
 /// mudam nas duas pernas. O resto (preço, taxa, moeda, tipo) é do livro.
 async fn update_transfer_leg(
-    state: &AppState,
+    store: &Store,
     portfolio: PortfolioId,
     current: &Transaction,
     body: &UpdateTransactionRequest,
-) -> ApiResult<Json<TransactionDto>> {
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Transaction> {
     let other_fields = body.unit_price.is_some()
         || body.fees.is_some()
         || body.currency.is_some()
@@ -437,38 +447,44 @@ async fn update_transfer_leg(
     if let Some(quantity) = body.quantity {
         transfer_quantity(quantity)?;
     }
-    let transfer = state
-        .store
-        .update_transfer(portfolio, current.id, body.trade_date, body.quantity)
+    let transfer = store
+        .update_transfer(
+            portfolio,
+            current.id,
+            body.trade_date,
+            body.quantity,
+            change,
+        )
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let leg = if transfer.out.id == current.id {
-        &transfer.out
+    Ok(if transfer.out.id == current.id {
+        transfer.out
     } else {
-        &transfer.into
-    };
-    Ok(Json(TransactionDto::from(leg)))
+        transfer.into
+    })
 }
 
-pub async fn update(
-    State(state): State<AppState>,
-    WritablePortfolio(portfolio): WritablePortfolio,
-    ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<UpdateTransactionRequest>,
-) -> ApiResult<Json<TransactionDto>> {
-    let current = state
-        .store
+/// Edita um lançamento da carteira, com a validação da tela (a perna de
+/// transferência, só data e quantidade). Com `change`, a ação do assistente
+/// entra no histórico na mesma transação (`update_transaction`).
+pub(crate) async fn update_in(
+    store: &Store,
+    portfolio: PortfolioId,
+    id: Uuid,
+    body: &UpdateTransactionRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Transaction> {
+    let current = store
         .transaction(portfolio, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     if current.transfer_id.is_some() {
-        return update_transfer_leg(&state, portfolio, &current, &body).await;
+        return update_transfer_leg(store, portfolio, &current, body, change).await;
     }
     let asset_id = current.asset_id.ok_or_else(|| {
         ApiError::validation("O ativo deste lancamento foi removido; so da para apagar.")
     })?;
-    let asset = state
-        .store
+    let asset = store
         .asset(&Scope::One(portfolio), asset_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -495,12 +511,36 @@ pub async fn update(
         fields.fx_rate = rate;
     }
     let fields = validated(&asset, fields)?;
-    let stored = state
-        .store
-        .update_transaction(portfolio, id, &fields)
+    store
+        .update_transaction(portfolio, id, &fields, change)
         .await?
-        .ok_or_else(ApiError::not_found)?;
+        .ok_or_else(ApiError::not_found)
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateTransactionRequest>,
+) -> ApiResult<Json<TransactionDto>> {
+    let stored = update_in(&state.store, portfolio, id, &body, None).await?;
     Ok(Json(TransactionDto::from(&stored)))
+}
+
+/// Apaga um lançamento da carteira (a perna de transferência leva a outra).
+/// Com `change`, a ação do assistente entra no histórico na mesma transação
+/// (`delete_transaction`).
+pub(crate) async fn delete_in(
+    store: &Store,
+    portfolio: PortfolioId,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    if store.delete_transaction(portfolio, id, change).await? {
+        Ok(())
+    } else {
+        Err(ApiError::not_found())
+    }
 }
 
 pub async fn delete(
@@ -508,11 +548,8 @@ pub async fn delete(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_transaction(portfolio, id).await? {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found())
-    }
+    delete_in(&state.store, portfolio, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn transfer_quantity(quantity: Decimal) -> ApiResult<Decimal> {
@@ -524,6 +561,26 @@ fn transfer_quantity(quantity: Decimal) -> ApiResult<Decimal> {
     Ok(quantity)
 }
 
+/// Transfere da carteira `portfolio` para outra da pessoa, com a validação
+/// da tela. Com `change`, a ação do assistente entra no histórico na mesma
+/// transação (`transfer_position`). Quem chama ressincroniza o streamer se o
+/// ativo do destino foi criado.
+pub(crate) async fn transfer_in(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+    body: &CreateTransferRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Transfer> {
+    let new = NewTransfer {
+        asset_id: body.asset_id,
+        to: PortfolioId(body.to_portfolio_id),
+        trade_date: body.trade_date,
+        quantity: transfer_quantity(body.quantity)?,
+    };
+    Ok(store.transfer(user, portfolio, &new, change).await?)
+}
+
 /// `POST /transfers`: transfere cotas do ativo da carteira da rota para outra
 /// carteira da pessoa, pelo custo médio. Não é venda nem aporte.
 pub async fn create_transfer(
@@ -532,13 +589,7 @@ pub async fn create_transfer(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateTransferRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    let new = NewTransfer {
-        asset_id: body.asset_id,
-        to: PortfolioId(body.to_portfolio_id),
-        trade_date: body.trade_date,
-        quantity: transfer_quantity(body.quantity)?,
-    };
-    let transfer = state.store.transfer(user.id, portfolio, &new).await?;
+    let transfer = transfer_in(&state.store, user.id, portfolio, &body, None).await?;
     if transfer.created_asset {
         // O papel novo no destino: o streamer já o tem (mesmo símbolo).
         state.quotes.live().resync();

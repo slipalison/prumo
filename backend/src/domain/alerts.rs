@@ -387,19 +387,6 @@ fn brl(value: Decimal) -> String {
     format!("{}R$ {grouped},{cents}", if negative { "-" } else { "" })
 }
 
-/// O nome da classe como a pessoa o lê (o mesmo da tela).
-fn class_name(class: AssetClass) -> &'static str {
-    match class {
-        AssetClass::BrStocks => "Ações Nacionais",
-        AssetClass::BrReits => "Fundos Imobiliários",
-        AssetClass::IntlStocks => "Ações Internacionais",
-        AssetClass::UsReits => "REITs",
-        AssetClass::Crypto => "Criptomoedas",
-        AssetClass::FixedIncome => "Renda Fixa",
-        AssetClass::IntlFixedIncome => "Renda Fixa Internacional",
-    }
-}
-
 /// `12,5` (sem zeros à direita).
 fn number(value: Decimal) -> String {
     value.round_dp(2).normalize().to_string().replace('.', ",")
@@ -427,7 +414,7 @@ fn describe(item: &Item, hide_values: bool) -> String {
             let side = if current > target { "acima" } else { "abaixo" };
             format!(
                 "{} está com {} da carteira (meta {}), {} p.p. {side}.",
-                class_name(*class),
+                class.screen_name(),
                 pct(*current),
                 pct(*target),
                 number(gap)
@@ -528,14 +515,14 @@ fn describe_health(warning: &Warning, hide_values: bool) -> String {
         ),
         (RuleId::MaxSector, Subject::Sector { class, sector }) => format!(
             "O setor {sector} tem {current}% de {} (limite {limit}%).",
-            class_name(*class)
+            class.screen_name()
         ),
         (RuleId::MinAssets, Subject::Class(class)) => format!(
             "{} tem {current} ativo(s); o mínimo que você definiu é {limit}.",
-            class_name(*class)
+            class.screen_name()
         ),
         (RuleId::EmptyClass, Subject::Class(class)) => {
-            format!("{} tem meta e nenhum ativo.", class_name(*class))
+            format!("{} tem meta e nenhum ativo.", class.screen_name())
         }
         (RuleId::IncomeEveryMonth, Subject::IncomeGaps { empty_months, .. }) => {
             format!(

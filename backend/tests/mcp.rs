@@ -11,210 +11,10 @@
 
 mod common;
 
-use std::sync::Arc;
-
-use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::rsa::{KeyPair, KeySize, PublicKeyComponents};
-use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_SHA256};
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
-use axum::Router;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
+use axum::http::StatusCode;
+use common::mcp::*;
 use common::*;
-use http_body_util::BodyExt;
-use prumo::auth::{AccessAuthenticator, Authenticator};
-use prumo::mcp::McpSettings;
 use serde_json::{json, Value};
-use tower::ServiceExt;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
-
-const SITE_AUD: &str = "aud-do-site";
-const MCP_AUD: &str = "aud-do-mcp";
-const HOST: &str = "mcp.prumo.test";
-const EMAIL: &str = "eu@prumo.test";
-
-struct Key {
-    pair: KeyPair,
-    jwk: Value,
-}
-
-fn key() -> Key {
-    let pair = KeyPair::generate(KeySize::Rsa2048).unwrap();
-    let public = PublicKeyComponents::<Vec<u8>>::from(pair.public_key());
-    Key {
-        jwk: json!({
-            "kid": "k1", "kty": "RSA", "alg": "RS256", "use": "sig",
-            "n": URL_SAFE_NO_PAD.encode(&public.n),
-            "e": URL_SAFE_NO_PAD.encode(&public.e),
-        }),
-        pair,
-    }
-}
-
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64
-}
-
-/// Um JWT RS256 do Access com o AUD dado (e as claims extras).
-fn token(key: &Key, issuer: &str, aud: &str, extra: Value) -> String {
-    let mut claims = json!({
-        "aud": [aud], "iss": issuer, "email": EMAIL,
-        "exp": now() + 600, "iat": now(), "sub": "123",
-    });
-    if let (Some(claims), Some(extra)) = (claims.as_object_mut(), extra.as_object()) {
-        claims.extend(extra.clone());
-    }
-    let header = json!({ "alg": "RS256", "typ": "JWT", "kid": "k1" });
-    let input = format!(
-        "{}.{}",
-        URL_SAFE_NO_PAD.encode(header.to_string()),
-        URL_SAFE_NO_PAD.encode(claims.to_string())
-    );
-    let mut signature = vec![0u8; key.pair.public_modulus_len()];
-    key.pair
-        .sign(
-            &RSA_PKCS1_SHA256,
-            &SystemRandom::new(),
-            input.as_bytes(),
-            &mut signature,
-        )
-        .unwrap();
-    format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature))
-}
-
-async fn jwks(key: &Key) -> MockServer {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/cdn-cgi/access/certs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "keys": [key.jwk] })))
-        .mount(&server)
-        .await;
-    server
-}
-
-fn access(server: &MockServer, aud: &str) -> AccessAuthenticator {
-    AccessAuthenticator::with_endpoints(
-        &server.uri(),
-        &format!("{}/cdn-cgi/access/certs", server.uri()),
-        aud,
-        reqwest::Client::new(),
-    )
-}
-
-/// O app com o site no AUD do site e o MCP no AUD do MCP.
-struct Fixture {
-    router: Router,
-    key: Key,
-    issuer: String,
-    _jwks: MockServer,
-    _dir: tempfile_dir::Dir,
-}
-
-impl Fixture {
-    fn site(&self) -> String {
-        token(&self.key, &self.issuer, SITE_AUD, json!({}))
-    }
-
-    fn mcp(&self) -> String {
-        token(&self.key, &self.issuer, MCP_AUD, json!({}))
-    }
-}
-
-async fn fixture(db: &Database, writes_per_minute: u32) -> Fixture {
-    let key = key();
-    let server = jwks(&key).await;
-    let dir = tempfile_dir::Dir::new();
-    let site: Arc<dyn Authenticator> = Arc::new(access(&server, SITE_AUD));
-    let app = app_with_auth(&db.store, site, FakeQuotes::with_market(), &dir.path());
-    let settings = McpSettings {
-        auth: Some(Arc::new(access(&server, MCP_AUD).header_only())),
-        public_url: Some(format!("https://{HOST}/mcp")),
-        public_host: Some(HOST.to_owned()),
-        app_url: Some("https://app.prumo.test".to_owned()),
-        writes_per_minute,
-        missing: Vec::new(),
-    };
-    let router = prumo::http::public_router(app.state.with_mcp(settings), &dir.path());
-    Fixture {
-        router,
-        issuer: server.uri(),
-        key,
-        _jwks: server,
-        _dir: dir,
-    }
-}
-
-/// Um pedido HTTP com o token no cabeçalho do Access (ou no cookie).
-async fn send(router: &Router, request: Request<Body>) -> Reply {
-    let response = router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    Reply {
-        status,
-        headers,
-        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        text,
-    }
-}
-
-fn site_request(method: &str, uri: &str, token: &str, body: Option<Value>) -> Request<Body> {
-    let builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("cf-access-jwt-assertion", token)
-        .header("content-type", "application/json");
-    builder
-        .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))
-        .unwrap()
-}
-
-fn rpc_request(host: &str, auth: Option<(&str, &str)>, message: &Value) -> Request<Body> {
-    let mut builder = Request::builder()
-        .method("POST")
-        .uri("/mcp")
-        .header("host", host)
-        .header("accept", "application/json, text/event-stream")
-        .header("content-type", "application/json");
-    if let Some((name, value)) = auth {
-        builder = builder.header(name, value);
-    }
-    builder.body(Body::from(message.to_string())).unwrap()
-}
-
-async fn rpc(router: &Router, token: &str, message: Value) -> Reply {
-    send(
-        router,
-        rpc_request(HOST, Some(("cf-access-jwt-assertion", token)), &message),
-    )
-    .await
-}
-
-/// `tools/call`: devolve o `result` (com `isError` e `structuredContent`).
-async fn tool(router: &Router, token: &str, name: &str, arguments: Value) -> Value {
-    let reply = rpc(
-        router,
-        token,
-        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-                "params": { "name": name, "arguments": arguments } }),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
-    reply.body["result"].clone()
-}
-
-fn tool_text(result: &Value) -> String {
-    result["content"][0]["text"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned()
-}
 
 fn initialize(name: &str, title: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -232,10 +32,6 @@ async fn screen(url: &str, symbol: &str) {
     .execute(&pool)
     .await
     .unwrap();
-}
-
-async fn site(f: &Fixture, method: &str, uri: &str, body: Option<Value>) -> Reply {
-    send(&f.router, site_request(method, uri, &f.site(), body)).await
 }
 
 async fn question(f: &Fixture, prompt: &str) -> String {
@@ -308,8 +104,8 @@ async fn one_token_does_not_open_the_other_door() {
     .await;
     assert_eq!(other_host.status, StatusCode::FORBIDDEN);
 
-    // O catálogo: as quinze ferramentas, leitura marcada como leitura e só
-    // deixar de seguir e escolher teto como destrutivas.
+    // O catálogo: as vinte e sete ferramentas, leitura marcada como leitura
+    // e destrutivas só as escritas que trocam uma escolha ou apagam.
     let list = rpc(
         &f.router,
         &f.mcp(),
@@ -336,6 +132,18 @@ async fn one_token_does_not_open_the_other_door() {
             "unfollow_asset",
             "add_to_portfolio",
             "set_ceiling",
+            "get_cash",
+            "create_portfolio",
+            "update_portfolio",
+            "set_class_targets",
+            "list_transactions",
+            "add_transaction",
+            "update_transaction",
+            "delete_transaction",
+            "register_contribution",
+            "transfer_position",
+            "preview_b3_import",
+            "commit_b3_import",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -353,6 +161,15 @@ async fn one_token_does_not_open_the_other_door() {
         ("add_to_portfolio", false),
         ("unfollow_asset", true),
         ("set_ceiling", true),
+        ("create_portfolio", false),
+        ("update_portfolio", true),
+        ("set_class_targets", true),
+        ("add_transaction", false),
+        ("update_transaction", true),
+        ("delete_transaction", true),
+        ("register_contribution", false),
+        ("transfer_position", false),
+        ("commit_b3_import", true),
     ] {
         assert_eq!(hint(name, "destructiveHint"), destructive, "{name}");
     }
@@ -369,6 +186,9 @@ const READS: &[&str] = &[
     "get_taxes",
     "search_assets",
     "screen_assets",
+    "get_cash",
+    "list_transactions",
+    "preview_b3_import",
 ];
 
 /// As escritas do catálogo.
@@ -379,6 +199,15 @@ const WRITES: &[&str] = &[
     "unfollow_asset",
     "add_to_portfolio",
     "set_ceiling",
+    "create_portfolio",
+    "update_portfolio",
+    "set_class_targets",
+    "add_transaction",
+    "update_transaction",
+    "delete_transaction",
+    "register_contribution",
+    "transfer_position",
+    "commit_b3_import",
 ];
 
 #[tokio::test]
@@ -635,64 +464,6 @@ async fn the_assistant_answers_with_history_switch_block_and_limit() {
     }
 }
 
-/// Liga o acesso de assistentes da pessoa.
-async fn switch_on(f: &Fixture) {
-    let on = site(
-        f,
-        "PUT",
-        "/api/v1/settings/assistants",
-        Some(json!({ "access_enabled": true })),
-    )
-    .await;
-    assert_eq!(on.body["access"]["enabled"], true, "{}", on.text);
-}
-
-/// O `structuredContent` de uma chamada que deu certo.
-async fn ok(f: &Fixture, name: &str, arguments: Value) -> Value {
-    let result = tool(&f.router, &f.mcp(), name, arguments).await;
-    assert_eq!(result["isError"], false, "{name}: {result}");
-    result["structuredContent"].clone()
-}
-
-/// O texto de uma chamada recusada.
-async fn refused(f: &Fixture, name: &str, arguments: Value) -> String {
-    let result = tool(&f.router, &f.mcp(), name, arguments).await;
-    assert_eq!(result["isError"], true, "{name}: {result}");
-    tool_text(&result)
-}
-
-/// A data de hoje no Brasil mais `offset` dias: a mesma régua do servidor
-/// (a data UTC já é amanhã das 21h às 24h de Brasília, e o lançamento de
-/// "hoje" seria recusado como futuro).
-fn day(offset: i64) -> String {
-    (prumo::domain::income::today_in_brazil(time::OffsetDateTime::now_utc())
-        + time::Duration::days(offset))
-    .to_string()
-}
-
-/// Um ativo da carteira, pela tela.
-async fn add_by_app(f: &Fixture, body: Value) -> String {
-    let created = site(f, "POST", "/api/v1/assets", Some(body)).await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
-    created.body["id"].as_str().unwrap().to_owned()
-}
-
-async fn outcomes(f: &Fixture) -> Vec<String> {
-    let log = site(
-        f,
-        "GET",
-        "/api/v1/assistants/activity?view=access&period=all",
-        None,
-    )
-    .await;
-    log.body["accesses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["outcome"].as_str().unwrap().to_owned())
-        .collect()
-}
-
 #[tokio::test]
 async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     let db = database().await;
@@ -764,14 +535,39 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     );
 
     // Aportes.
+    // Aportes, lidos do livro: a compra do Aportar é um aporte; o saldo
+    // inicial dos dois ativos fica à parte.
     let contributions = ok(&f, "list_contributions", json!({ "limit": 5 })).await;
     let first = &contributions["contributions"][0];
-    assert_eq!(first["amount"], 1420.0, "{contributions}");
+    assert_eq!(first["kind"], "contribution", "{contributions}");
+    assert_eq!(first["bought"], 1420.0);
+    assert_eq!(first["origins"], json!(["aportar"]));
     assert_eq!(first["items"][0]["symbol"], "KNRI11");
+    assert_eq!(first["items"][0]["kind"], "buy");
     assert!(first["portfolio"].is_string());
+    let summary = &contributions["summary"];
+    assert_eq!(summary["contributions"], 1);
+    assert_eq!(summary["bought"], 1420.0);
+    assert_eq!(summary["mean_per_contribution"], 1420.0);
+    assert_eq!(contributions["opening"]["assets"], 2);
+    assert_eq!(contributions["more"], false);
+    assert!(contributions["note"]
+        .as_str()
+        .unwrap()
+        .contains("Desempenho"));
+    let before = ok(
+        &f,
+        "list_contributions",
+        json!({ "from": day(-400), "to": day(-200) }),
+    )
+    .await;
+    assert_eq!(before["summary"]["contributions"], 0, "{before}");
     assert!(refused(&f, "list_contributions", json!({ "limit": 500 }))
         .await
         .contains("limite"));
+    assert!(refused(&f, "list_contributions", json!({ "to": day(1) }))
+        .await
+        .contains("depois de hoje"));
 
     // Proventos, com o filtro por símbolo.
     let paid = ok(&f, "get_income", json!({})).await;
@@ -1209,27 +1005,6 @@ async fn the_switch_and_the_write_limit_cover_the_new_tools() {
     let log = outcomes(&f).await;
     assert!(log.iter().any(|o| o == "refused_rate_limit"), "{log:?}");
     assert!(log.iter().any(|o| o == "refused_disabled"), "{log:?}");
-}
-
-/// O desfazer de uma ação pela tela.
-async fn undo_by_app(f: &Fixture, id: &str) -> Reply {
-    let reply = site(
-        f,
-        "POST",
-        &format!("/api/v1/assistants/changes/{id}/undo"),
-        None,
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
-    reply
-}
-
-/// O id da ação que a ferramenta devolveu.
-fn change_id(result: &Value) -> String {
-    result["change_id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("sem change_id: {result}"))
-        .to_owned()
 }
 
 /// Escrita e histórico numa transação só: se o registro falha, nada muda (e a

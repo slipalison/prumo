@@ -327,13 +327,25 @@ fn outcome_rank(outcome: &str) -> usize {
 }
 
 /// O tipo de mudança na ordem em que as frases da tela começam: "Entrou na
-/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…". A ação de uma
-/// versão mais nova (fora da lista) vai para o fim.
-const ACTION_ORDER: [ChangeAction; 4] = [
+/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…" e, depois, a
+/// gestão da carteira: "Carteira criada", "Carteira editada", "Metas por
+/// classe", "Lançamento…", "Aporte registrado", "Transferência" e
+/// "Importação da B3". A ação de uma versão mais nova (fora da lista) vai
+/// para o fim.
+const ACTION_ORDER: [ChangeAction; 13] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
     ChangeAction::Unfollow,
     ChangeAction::SetCeiling,
+    ChangeAction::CreatePortfolio,
+    ChangeAction::UpdatePortfolio,
+    ChangeAction::SetClassTargets,
+    ChangeAction::AddTransaction,
+    ChangeAction::UpdateTransaction,
+    ChangeAction::DeleteTransaction,
+    ChangeAction::RegisterContribution,
+    ChangeAction::TransferPosition,
+    ChangeAction::B3Import,
 ];
 
 fn client_key(name: Option<&str>) -> Option<TextKey> {
@@ -450,10 +462,13 @@ struct UndoneDto {
     origin: &'static str,
 }
 
-/// Uma ação de assistente, como a tela e o assistente a leem. `before` só no
-/// teto; `after` é o teto escolhido ou o saldo inicial da adição. A ação de
-/// uma versão mais nova vem com o código dela, o mercado e o símbolo como
-/// estão (talvez nulos), sem antes nem depois, e nunca se desfaz.
+/// Uma ação de assistente, como a tela e o assistente a leem. `before` no
+/// teto e nas ações que trocam o que havia (editar carteira, metas, editar e
+/// apagar lançamento); `after` é o teto escolhido, o saldo inicial da adição
+/// ou o que a ação deixou. Sem mercado e símbolo: a ação na carteira e o
+/// aporte de mais de um ativo.
+/// A ação de uma versão mais nova vem com o código dela, o mercado e o
+/// símbolo como estão (talvez nulos), sem antes nem depois, e nunca se desfaz.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChangeDto {
     id: Uuid,
@@ -497,10 +512,15 @@ impl ChangeDto {
                     id: id.as_uuid(),
                     name: name.clone(),
                 }),
-            before: change
-                .before
-                .clone()
-                .filter(|_| change.action == ChangeAction::SetCeiling),
+            before: change.before.clone().filter(|_| {
+                !matches!(
+                    change.action,
+                    ChangeAction::Follow
+                        | ChangeAction::Unfollow
+                        | ChangeAction::AddAsset
+                        | ChangeAction::Unknown
+                )
+            }),
             after: change.after.clone().filter(|_| known),
             can_undo: undone.is_none() && blocked.is_none(),
             undone,
@@ -785,12 +805,8 @@ mod tests {
         assert_eq!(outcome_rank("failed"), 0);
         assert!(outcome_rank("refused_invalid") < outcome_rank("refused_new_code"));
         assert!(outcome_rank("refused_new_code") < outcome_rank("ok"));
-        let mut changes = vec![
-            change(ChangeAction::SetCeiling),
-            change(ChangeAction::Follow),
-            change(ChangeAction::AddAsset),
-            change(ChangeAction::Unfollow),
-        ];
+        let mut changes: Vec<AssistantChange> =
+            ChangeAction::ALL.into_iter().rev().map(change).collect();
         changes = sorted_changes(
             changes,
             Order {
@@ -836,6 +852,7 @@ mod tests {
             before: Some(serde_json::json!({ "method": "none", "value": null })),
             after: None,
             ceiling: None,
+            state: None,
             undone: None,
         }
     }
@@ -861,6 +878,15 @@ mod tests {
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["undone"]["origin"], "app");
         assert_eq!(json["market"], "b3");
+        // A ação na carteira não tem ativo: mercado e símbolo nulos; o antes
+        // vai junto.
+        let mut targets = change(ChangeAction::SetClassTargets);
+        targets.market = None;
+        targets.symbol = None;
+        let json = serde_json::to_value(ChangeDto::new(&targets, None)).unwrap();
+        assert_eq!(json["market"], serde_json::Value::Null);
+        assert_eq!(json["symbol"], serde_json::Value::Null);
+        assert!(json["before"].is_object());
     }
 
     #[test]

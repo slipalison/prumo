@@ -132,6 +132,7 @@ async fn the_allocation_history_end_to_end() {
             prumo::domain::portfolio::PortfolioId::first_of(user),
             first,
             date!(2026 - 08 - 20),
+            None,
         )
         .await
         .unwrap();
@@ -141,6 +142,7 @@ async fn the_allocation_history_end_to_end() {
             prumo::domain::portfolio::PortfolioId::first_of(user),
             first,
             date!(2026 - 08 - 25),
+            None,
         )
         .await
         .unwrap();
@@ -158,6 +160,7 @@ async fn the_allocation_history_end_to_end() {
             prumo::domain::portfolio::PortfolioId::first_of(user),
             draft,
             date!(2026 - 10 - 05),
+            None,
         )
         .await
         .unwrap();
@@ -167,6 +170,7 @@ async fn the_allocation_history_end_to_end() {
             prumo::domain::portfolio::PortfolioId::first_of(user),
             last,
             date!(2026 - 10 - 05),
+            None,
         )
         .await
         .unwrap();

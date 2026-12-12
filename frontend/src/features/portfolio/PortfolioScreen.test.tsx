@@ -28,7 +28,8 @@ describe("Carteira", () => {
     expect(within(intl).getByText(/Tem meta e nenhum ativo/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Outras classes" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" })).toBeInTheDocument();
-    expect(screen.getByText("Nenhum aporte registrado ainda.", { exact: false })).toBeInTheDocument();
+    // O histórico de aportes mora em Carteira › Aportes.
+    expect(screen.queryByRole("region", { name: "Histórico de aportes" })).toBeNull();
   });
 
   it("a pergunta da tela tem a resposta no topo, e as classes vêm da mais longe da meta para a mais perto", async () => {
@@ -86,22 +87,6 @@ describe("Carteira", () => {
     expect(screen.getByText(/Sem metas por classe ainda/, { selector: ".page-header__summary" })).toBeInTheDocument();
     const panel = screen.getByRole("region", { name: "Distância da meta" });
     expect(within(panel).getByRole("link", { name: "Defina em Metas" })).toHaveAttribute("href", "#/ajustes/metas");
-  });
-
-  it("o histórico de aportes fica aberto e diz quantos há", async () => {
-    getDb().contributions.push({
-      id: "c-2",
-      created_at: "2026-11-20T15:00:00Z",
-      amount: 1000,
-      cash_used: 0,
-      invested: 990.3,
-      items: [{ asset_id: "a-trxf", symbol: "TRXF11", display_name: "TRX Real Estate", quantity: 10, unit_price: 53.81, value: 538.1 }],
-    });
-    await openPortfolio();
-    const history = screen.getByRole("region", { name: "Histórico de aportes" });
-    expect(await within(history).findByText("1 aporte registrado, do mais novo para o mais antigo")).toBeInTheDocument();
-    expect(history.querySelector("details")).toBeNull();
-    expect(within(history).getByText("10 TRXF11")).toBeVisible();
   });
 
   it("o texto explicativo da folha mora nos ⓘ: abre no clique e fecha com Esc", async () => {
@@ -567,29 +552,5 @@ describe("Carteira", () => {
     await user.click(within(dialog).getByRole("button", { name: "Aumentar quantidade" }));
     await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Não encontrei esse item");
-  });
-
-  it("lista o histórico de aportes", async () => {
-    getDb().contributions.push({
-      id: "c-1",
-      created_at: "2026-11-20T15:00:00Z",
-      amount: 1000,
-      cash_used: 0,
-      invested: 990.3,
-      items: [
-        { asset_id: "a-trxf", symbol: "TRXF11", display_name: "TRX Real Estate", quantity: 10, unit_price: 53.81, value: 538.1 },
-        { asset_id: "a-btc", symbol: "BTC", display_name: "Bitcoin", quantity: 0.0013, unit_price: 347846, value: 452.2 },
-      ],
-    });
-    await openPortfolio();
-    const history = screen.getByRole("region", { name: "Histórico de aportes" });
-    expect(await within(history).findByText(/R\$\s990,30/)).toBeInTheDocument();
-    expect(within(history).getByText("10 TRXF11 · 0,0013 BTC")).toBeInTheDocument();
-  });
-
-  it("histórico com erro diz que não carregou", async () => {
-    server.use(http.get("/api/v1/contributions", () => new HttpResponse(null, { status: 500 })));
-    await openPortfolio();
-    expect(await screen.findByText("Não consegui carregar o histórico agora.", {}, { timeout: 4000 })).toBeInTheDocument();
   });
 });

@@ -236,8 +236,8 @@ pub(super) async fn add(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome
         return Err(Refusal::new(
             "refused_duplicate",
             format!(
-                "{symbol} já está na carteira {}. Quantidade e compras se lançam no app; o teto \
-                 muda com set_ceiling.",
+                "{symbol} já está na carteira {}. Compras, vendas e ajustes de quantidade se \
+                 lançam com add_transaction; o teto muda com set_ceiling.",
                 portfolio.name
             ),
         ));

@@ -47,7 +47,7 @@ export function useB3Commit() {
     mutationFn: commitB3Import,
     onSuccess: () =>
       Promise.all(
-        [keys.portfolio, ledgerKeys.all, incomeKeys.all, cashKeys.all, analysisKeys.all, ["net-worth"], ["performance"]].map(
+        [keys.portfolio, ledgerKeys.all, keys.contributions, incomeKeys.all, cashKeys.all, analysisKeys.all, ["net-worth"], ["performance"]].map(
           (queryKey) => client.invalidateQueries({ queryKey }),
         ),
       ),
