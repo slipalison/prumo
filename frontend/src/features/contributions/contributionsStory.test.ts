@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ContributionHistoryMonth, ContributionMonth, ContributionsOverview } from "../../api/contributionsTypes";
 import { createMoney } from "../../lib/money";
 import { objectiveReference } from "../../test/contributionsHandlers";
-import { sampleIncomeObjective } from "../../test/objectivesHandlers";
 import {
   answerText,
   calendarTitle,
@@ -17,7 +16,7 @@ import {
   performanceBridge,
   periodPhrase,
   previousReference,
-  referenceObjectiveName,
+  referenceName,
   regularityLine,
   rhythmBuckets,
   rhythmTitle,
@@ -155,14 +154,23 @@ describe("Mês a mês", () => {
     expect(say(rhythmTitle(buckets, { ...context, reference }, money))).toBe("1 dos 3 meses fechados chegaram aos R$ 1,5 mil por mês que Patrimônio total pede");
   });
 
-  it("as referências dos objetivos: nomeadas pela tela, sem as fora de alcance nem as já atingidas", () => {
+  it("as referências dos objetivos: o nome do servidor, com a meta só entre objetivos de mesmo nome", () => {
     const need = objectiveReference("o-1", 2_950);
     const informed = objectiveReference("o-1", 2_400, { kind: "objective_informed", deadline: null });
-    const income = objectiveReference("o-2", 610.5, { objective_kind: "monthly_income", target: 3_000 });
+    const income = objectiveReference("o-2", 610.5, { objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 3_000 });
     const out = objectiveReference("o-3", null);
     const done = objectiveReference("o-4", 0, { already_enough: true });
-    const objectives = [sampleIncomeObjective({ id: "o-2", income_mode: "floor" })];
-    const named = namedReferences([need, informed, income, out, done], (r) => referenceObjectiveName(r, objectives, money));
+    const references = [need, informed, income, out, done];
+    // A necessidade e o informado do mesmo objetivo não são degraus; o o-3 é.
+    expect(referenceName(need, [need, informed, income], money)).toBe("Patrimônio total");
+    expect(referenceName(income, references, money)).toBe("Renda mensal (todo mês)");
+    expect(referenceName(out, references, money)).toBe("Patrimônio total · R$\u00a01.000.000,00");
+    // Degraus de renda: a meta por mês junto; o "todo mês" é outro nome.
+    const step = objectiveReference("g-2", 100, { objective_kind: "monthly_income", target: 800 });
+    const steps = [income, step, objectiveReference("g-3", 50, { objective_kind: "monthly_income", target: 900 })];
+    expect(referenceName(step, steps, money)).toBe("Renda mensal (média) · R$\u00a0800,00 por mês");
+    expect(referenceName(income, steps, money)).toBe("Renda mensal (todo mês)");
+    const named = namedReferences(references, (r) => referenceName(r, references, money));
     expect(named).toEqual([
       { id: "objective_need:o-1", kind: "objective_need", name: "Patrimônio total · R$\u00a01.000.000,00", monthly: 2_950 },
       { id: "objective_informed:o-1", kind: "objective_informed", name: "Patrimônio total · R$\u00a01.000.000,00", monthly: 2_400 },

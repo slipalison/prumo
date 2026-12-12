@@ -1446,9 +1446,9 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
 - **Painéis**, em duas grades com `alignStart` (o painel mais baixo não
   estica): **Mês a mês** (Barras, Acumulado, 12 meses móveis; intervalo Mês ou
   Ano; agrupar por classe ou carteira; comparar com a média do período ou um
-  objetivo; barras mais altas com o painel ≥ 720 px; o servidor não manda o
-  nome do objetivo: a tela usa o da lista de objetivos, com a meta quando dois
-  têm o mesmo nome, ou o tipo e a meta; objetivo fora de alcance ou já atingido
+  objetivo; barras mais altas com o painel ≥ 720 px; o nome do objetivo vem
+  pronto do servidor (`label`, o mesmo da tela de Objetivos), e a tela só
+  junta a meta quando dois têm o mesmo nome; objetivo fora de alcance ou já atingido
   não entra, porque não tem valor por mês para desenhar) ao lado de **Para onde
   foi** (Classe, Ativo, Carteira; Barras ou Rosca; o nome filtra a página, com
   ✓ e `aria-pressed`; o ativo sem símbolo também, pelo id, e aparece pelo nome
@@ -4286,3 +4286,4 @@ Página nova pelo `aportes-design.md` do designer, com as decisões da pessoa
 |---|---|
 | A frase de Todos os aportes ("25 aportes e 1 retirada") vem da contagem de blocos do servidor e vale com qualquer recorte; antes, fora do padrão ela virava "N dias com lançamento". | A tela só sabia separar aporte de retirada com a lista no padrão; a frase que some conta como funcionalidade tirada. |
 | O ativo sem símbolo (CDB, renda fixa por valor) filtra a página pelo id (`asset_id`, `ativo_id` no endereço): clicável em Para onde foi, escolhível no campo Ativo pelo nome e alcançável pelo "Ver nos aportes" da folha. Com símbolo, o filtro continua `symbol` (em "Todas" junta as carteiras). | A linha sem símbolo era a única de Para onde foi que não filtrava, e a folha desses ativos não tinha o caminho para os aportes. |
+| O nome do objetivo em "Comparar com" vem pronto do servidor (`references[].label`, o da tela de Objetivos); a tela só junta a meta entre objetivos de mesmo nome. | Uma regra só para o nome: antes a tela montava o nome pela lista de objetivos ou, sem ela, pelo tipo com a meta, e o mesmo objetivo podia sair com dois nomes. |

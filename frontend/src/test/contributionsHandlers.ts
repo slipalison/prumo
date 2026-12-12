@@ -1,5 +1,6 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import type { ContributionReference } from "../api/contributionsTypes";
+import { objectiveName } from "../lib/objectives";
 import { QUOTES_AT } from "./fixtures";
 import { daysOfRequest, entriesOfRequest, overviewOf, type ContributionSources, type FakeContext } from "./contributionsFake";
 import { validationProblem } from "./sortQuery";
@@ -29,10 +30,10 @@ export function resetContributions() {
 
 /**
  * Uma referência de objetivo (o teste e a demonstração), como o servidor manda:
- * sem nome; a tela nomeia pelo objetivo da lista ou pelo tipo e a meta.
+ * com o nome pronto pelo tipo e a classe (a renda "todo mês" passa o `label`).
  */
 export function objectiveReference(objectiveId: string, monthly: number | null, overrides: Partial<ContributionReference> = {}): ContributionReference {
-  return {
+  const reference: Omit<ContributionReference, "label"> = {
     kind: "objective_need",
     objective_id: objectiveId,
     objective_kind: "net_worth",
@@ -44,6 +45,7 @@ export function objectiveReference(objectiveId: string, monthly: number | null, 
     reason: monthly === null ? "out_of_reach" : null,
     ...overrides,
   };
+  return { ...reference, label: overrides.label ?? objectiveName({ kind: reference.objective_kind, asset_class: reference.asset_class }) };
 }
 
 function answer<T extends object>(result: T | { error: string }) {

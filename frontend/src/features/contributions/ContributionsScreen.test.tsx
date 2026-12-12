@@ -5,7 +5,7 @@ import type { Transaction } from "../../api/ledgerTypes";
 import type { Contribution } from "../../api/types";
 import { PORTFOLIO_STORAGE_KEY } from "../../app/portfolioScope";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { contributionRequests } from "../../test/contributionsHandlers";
+import { contributionRequests, objectiveReference, setContributionsContext } from "../../test/contributionsHandlers";
 import { fakeObjectives, sampleIncomeObjective } from "../../test/objectivesHandlers";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { FIRST_PORTFOLIO_ID, SECOND_PORTFOLIO_ID, useTwoPortfolios } from "../../test/scope";
@@ -264,6 +264,39 @@ describe("Carteira › Aportes: os filtros moram no endereço", () => {
     await user.click(screen.getByRole("button", { name: "Ver o período inteiro" }));
     await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=all"));
     expect(await screen.findByRole("region", { name: "Resumo dos aportes" })).toBeInTheDocument();
+  });
+});
+
+describe("Carteira › Aportes: Mês a mês comparado com um objetivo", () => {
+  const compareOptions = async () => {
+    const select = await screen.findByRole("combobox", { name: "Comparar com" });
+    return { select, texts: within(select).getAllByRole("option").map((o) => o.textContent) };
+  };
+
+  it("o nome do objetivo vem pronto do servidor; a meta só entra entre objetivos de mesmo nome", async () => {
+    resetDb({ transactions: sampleBook() });
+    // Nenhum desses objetivos está na lista de Objetivos do teste: o nome é o do servidor.
+    setContributionsContext({
+      references: [
+        objectiveReference("o-fii", 900, { objective_kind: "class_value", asset_class: "fixed_income", target: 50_000 }),
+        objectiveReference("o-1", 2_000, { kind: "objective_informed", deadline: null }),
+        objectiveReference("o-2", 3_000, { kind: "objective_informed", target: 2_000_000, deadline: null }),
+        objectiveReference("g-1", 400, { kind: "objective_informed", objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500, deadline: null }),
+      ],
+    });
+    const { user } = await openPage();
+    const { select, texts } = await compareOptions();
+    expect(texts).toEqual([
+      "Média do período",
+      "O que Valor em Renda Fixa pede",
+      "O informado em Patrimônio total · R$\u00a01.000.000,00",
+      "O informado em Patrimônio total · R$\u00a02.000.000,00",
+      "O informado em Renda mensal (todo mês)",
+      "Nenhum",
+    ]);
+    await user.selectOptions(select, "O que Valor em Renda Fixa pede");
+    expect(await screen.findByRole("heading", { name: /por mês que Valor em Renda Fixa pede$/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Legenda" })).toHaveTextContent("O que Valor em Renda Fixa pede por mês");
   });
 });
 

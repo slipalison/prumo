@@ -234,7 +234,7 @@ export function seedDemoContributions(): void {
     today: DEMO_CONTRIBUTIONS_TODAY,
     references: [
       objectiveReference("o-1", 2950, { deadline: "2034-12" }),
-      objectiveReference("g-1", 600, { kind: "objective_informed", objective_kind: "monthly_income", target: 500, deadline: null }),
+      objectiveReference("g-1", 600, { kind: "objective_informed", objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500, deadline: null }),
     ],
   });
 }

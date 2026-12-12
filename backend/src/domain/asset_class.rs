@@ -112,6 +112,20 @@ impl AssetClass {
         AssetClass::ALL.into_iter().find(|c| c.as_str() == value)
     }
 
+    /// O nome da classe como a pessoa o lê na tela, com acento (o
+    /// `CLASS_META` da interface). Para log e erro, [`AssetClass::label`].
+    pub fn screen_name(self) -> &'static str {
+        match self {
+            AssetClass::BrStocks => "Ações Nacionais",
+            AssetClass::BrReits => "Fundos Imobiliários",
+            AssetClass::IntlStocks => "Ações Internacionais",
+            AssetClass::UsReits => "REITs",
+            AssetClass::Crypto => "Criptomoedas",
+            AssetClass::FixedIncome => "Renda Fixa",
+            AssetClass::IntlFixedIncome => "Renda Fixa Internacional",
+        }
+    }
+
     /// Rótulo que a pessoa lê (sem acento: atravessa log e JSON de erro).
     pub fn label(self) -> &'static str {
         match self {
@@ -293,7 +307,11 @@ mod tests {
             let json = serde_json::to_string(&class).unwrap();
             assert_eq!(json, format!("\"{}\"", class.as_str()));
             assert!(!class.label().is_empty());
+            assert!(!class.screen_name().is_empty());
         }
+        // O nome da tela leva os acentos que o rótulo de log tira.
+        assert_eq!(AssetClass::BrStocks.screen_name(), "Ações Nacionais");
+        assert_eq!(AssetClass::BrReits.screen_name(), "Fundos Imobiliários");
         assert_eq!(AssetClass::parse("acoes"), None);
     }
 

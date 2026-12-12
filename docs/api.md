@@ -1557,10 +1557,12 @@ período e os filtros.
   "by_portfolio": null,
   "origins": { "b3": 25, "manual": 4, "aportar": 2 },
   "references": [
-    { "kind": "objective_need", "objective_id": "…", "objective_kind": "net_worth", "asset_class": null,
-      "target": 1000000.0, "monthly": 2950.0, "deadline": "2036-12", "already_enough": false, "reason": null },
-    { "kind": "objective_informed", "objective_id": "…", "objective_kind": "net_worth", "asset_class": null,
-      "target": 1000000.0, "monthly": 2400.0, "deadline": null, "already_enough": false, "reason": null }
+    { "kind": "objective_need", "objective_id": "…", "label": "Patrimônio total", "objective_kind": "net_worth",
+      "asset_class": null, "target": 1000000.0, "monthly": 2950.0, "deadline": "2036-12",
+      "already_enough": false, "reason": null },
+    { "kind": "objective_informed", "objective_id": "…", "label": "Patrimônio total", "objective_kind": "net_worth",
+      "asset_class": null, "target": 1000000.0, "monthly": 2400.0, "deadline": null,
+      "already_enough": false, "reason": null }
   ],
   "opening": { "entries": 14, "assets": 12, "first": "2024-03-01", "last": "2024-03-01",
                "value_at_day_price": 48300.0, "unpriced_assets": 0, "unknown_cost_assets": 2 },
@@ -1613,9 +1615,11 @@ período e os filtros.
   de [`GET /objectives/{id}/need`](#get-apiv1objectivesidneed)), só de
   objetivo com prazo; `monthly` `null` com `reason` (`no_yield`,
   `uncovered_month`, `out_of_reach`) quando não há aporte que chegue.
-  `objective_informed`: o aporte que a pessoa informou nas premissas. O
-  objetivo não tem nome: a tela nomeia por `objective_kind`, `asset_class` e
-  `target`.
+  `objective_informed`: o aporte que a pessoa informou nas premissas.
+  `label`: o nome pronto do objetivo, o mesmo da tela de Objetivos
+  ("Patrimônio total", "Renda mensal (média)", "Renda mensal (todo mês)",
+  "Valor em Fundos Imobiliários"); dois objetivos do mesmo tipo têm o mesmo
+  `label`, e quem lista os dois junta a meta (`target`).
 - `opening`: o saldo inicial do livro inteiro (fora do período e dos
   filtros); `null` sem saldo inicial. `value_at_day_price`: o valor pelo
   preço do dia em que entrou (o que o Desempenho usa), só dos ativos com

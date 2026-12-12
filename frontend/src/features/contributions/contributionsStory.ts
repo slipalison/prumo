@@ -11,12 +11,11 @@ import type {
   ContributionRollingMonth,
   ContributionsOverview,
 } from "../../api/contributionsTypes";
-import type { Objective } from "../../api/objectivesTypes";
 import { CLASS_META } from "../../lib/assetClasses";
 import { niceScale } from "../../lib/chartScale";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, joinNames, plural } from "../../lib/format";
-import { listedName, objectiveName, targetText } from "../../lib/objectives";
+import { targetText } from "../../lib/objectives";
 import type { Money } from "../../lib/money";
 
 /*
@@ -121,14 +120,15 @@ export function namedReferences(references: readonly ContributionReference[], na
 }
 
 /**
- * O nome do objetivo de uma referência: o da lista de objetivos (com a meta
- * quando há outro de mesmo nome) ou, sem ela, pelo tipo e a classe com a meta.
+ * O nome do objetivo de uma referência: o `label` do servidor (o mesmo da
+ * tela de Objetivos) e, com outro objetivo de mesmo nome entre as referências
+ * (degraus do mesmo tipo), a meta junto, como no `listedName`:
+ * "Patrimônio total · R$ 1.000.000,00". A meta sai pelo `money` (o olho).
  */
-export function referenceObjectiveName(reference: ContributionReference, objectives: readonly Objective[], money: Money): string {
-  const objective = objectives.find((o) => o.id === reference.objective_id);
-  if (objective) return listedName(objective, objectives, money);
-  const named = { kind: reference.objective_kind, asset_class: reference.asset_class };
-  return `${objectiveName(named)} · ${targetText({ kind: reference.objective_kind, target: reference.target }, money)}`;
+export function referenceName(reference: ContributionReference, references: readonly ContributionReference[], money: Money): string {
+  const twin = references.some((r) => r.objective_id !== reference.objective_id && r.label === reference.label);
+  if (!twin) return reference.label;
+  return `${reference.label} · ${targetText({ kind: reference.objective_kind, target: reference.target }, money)}`;
 }
 
 export type RhythmInterval = "month" | "year";

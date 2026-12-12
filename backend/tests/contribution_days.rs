@@ -7,6 +7,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -835,6 +836,47 @@ async fn references_are_what_the_objectives_ask() {
     );
     assert_eq!(asked["deadline"], deadline.as_str());
     assert_eq!(asked["target"], 1000000.0);
+    // O nome pronto, o mesmo da tela de Objetivos, nas duas referências.
+    assert_eq!(informed["label"], "Patrimônio total");
+    assert_eq!(asked["label"], "Patrimônio total");
+    for body in [
+        json!({ "kind": "monthly_income", "target": 500, "income_mode": "floor",
+                "monthly_contribution": 300 }),
+        json!({ "kind": "class_value", "asset_class": "br_reits", "target": 50000,
+                "monthly_contribution": 200 }),
+    ] {
+        let created = post(env.router(), "/api/v1/objectives", body).await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    }
+    let overview = env
+        .read(&env.one(env.first, "/contributions/overview"))
+        .await;
+    let labels: BTreeMap<String, String> = overview["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == "objective_informed")
+        .map(|r| {
+            (
+                r["objective_kind"].as_str().unwrap().to_owned(),
+                r["label"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        BTreeMap::from([
+            (
+                "class_value".to_owned(),
+                "Valor em Fundos Imobiliários".to_owned()
+            ),
+            (
+                "monthly_income".to_owned(),
+                "Renda mensal (todo mês)".to_owned()
+            ),
+            ("net_worth".to_owned(), "Patrimônio total".to_owned()),
+        ])
+    );
     // A outra carteira não tem objetivo.
     let other = env
         .read(&env.one(env.second, "/contributions/overview"))

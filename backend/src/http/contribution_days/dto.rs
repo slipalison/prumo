@@ -16,6 +16,7 @@ use crate::domain::contribution_days::{
     Origin, OutsideFlows, Point, Rolling, Totals,
 };
 use crate::domain::income::{ObjectiveKind, YearMonth};
+use crate::domain::objectives::objective_label;
 use crate::domain::portfolio::PortfolioId;
 use crate::domain::projection::need::{NoContribution, Required};
 use crate::http::dto::decimal_out;
@@ -330,6 +331,10 @@ pub struct OriginsDto {
 pub struct ReferenceDto {
     kind: &'static str,
     objective_id: Uuid,
+    /// O nome do objetivo, o mesmo da tela de Objetivos ("Patrimônio
+    /// total", "Renda mensal (todo mês)", "Valor em Renda Fixa"); dois do
+    /// mesmo tipo têm o mesmo nome, e a tela junta a meta.
+    label: String,
     objective_kind: ObjectiveKind,
     asset_class: Option<AssetClass>,
     #[serde(with = "decimal_out")]
@@ -346,11 +351,16 @@ pub struct ReferenceDto {
     reason: Option<NoContribution>,
 }
 
+fn label_of(objective: &Objective) -> String {
+    objective_label(objective.kind, objective.asset_class, objective.income_mode)
+}
+
 impl ReferenceDto {
     pub(super) fn informed(objective: &Objective, monthly: Decimal) -> Self {
         Self {
             kind: "objective_informed",
             objective_id: objective.id,
+            label: label_of(objective),
             objective_kind: objective.kind,
             asset_class: objective.asset_class,
             target: objective.target,
@@ -373,6 +383,7 @@ impl ReferenceDto {
         Self {
             kind: "objective_need",
             objective_id: objective.id,
+            label: label_of(objective),
             objective_kind: objective.kind,
             asset_class: objective.asset_class,
             target: objective.target,

@@ -138,11 +138,13 @@ export type ContributionReferenceReason = "no_yield" | "uncovered_month" | "out_
 /**
  * O que um objetivo ativo pede por mês: `objective_need` (o "Para chegar no
  * prazo", só de objetivo com prazo) ou `objective_informed` (o aporte das
- * premissas). O objetivo não tem nome: a tela nomeia pelo tipo, classe e meta.
+ * premissas).
  */
 export type ContributionReference = {
   kind: "objective_need" | "objective_informed";
   objective_id: string;
+  /** O nome do objetivo, o mesmo da tela de Objetivos ("Renda mensal (todo mês)"); dois do mesmo tipo têm o mesmo. */
+  label: string;
   objective_kind: ObjectiveKind;
   asset_class: AssetClass | null;
   target: number;

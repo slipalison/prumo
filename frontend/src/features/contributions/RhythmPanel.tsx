@@ -1,6 +1,5 @@
 import { useId, useMemo, useState } from "react";
 import type { ContributionsOverview } from "../../api/contributionsTypes";
-import { useObjectives } from "../../api/objectivesQueries";
 import type { AssetClass } from "../../api/types";
 import { LineChart } from "../../components/chart/LineChart";
 import { HowToRead } from "../../components/HowToRead";
@@ -26,7 +25,7 @@ import {
   type NamedReference,
   type RhythmReference,
   namedReferences,
-  referenceObjectiveName,
+  referenceName,
 } from "./contributionsStory";
 
 type View = "bars" | "accumulated" | "rolling";
@@ -110,8 +109,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
   const activeGrouping: RhythmGrouping = grouping === "portfolio" && !portfolios ? "total" : grouping;
   const buckets = useMemo(() => rhythmBuckets(overview.months, interval, activeGrouping), [overview.months, interval, activeGrouping]);
   const when = periodPhrase(overview);
-  const objectives = useObjectives();
-  const references = namedReferences(overview.references, (r) => referenceObjectiveName(r, objectives.data?.objectives ?? [], money));
+  const references = namedReferences(overview.references, (r) => referenceName(r, overview.references, money));
   const compareId = compare === MEAN || compare === NONE || references.some((r) => r.id === compare) ? compare : MEAN;
   const reference = activeGrouping === "total" ? referenceOf(compareId, buckets, references) : null;
   const groupName = (key: string) => (activeGrouping === "class" ? CLASS_META[key as AssetClass].label : (portfolios?.names(key) ?? key));
