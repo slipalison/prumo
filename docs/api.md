@@ -5867,10 +5867,16 @@ classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
   questionnaire }], computed_at }`, com `asset` no formato de `GET
   /market/assets/{symbol}` (ou `null` se o papel saiu da tabela) e
   `questionnaire` o andamento do questionário (abaixo).
-  - `questionnaire`: `{ answered, total, last_answer: { origin: "app" | "mcp",
-    at } | null }` — `answered` conta as respostas de estudo da pessoa e as do
-    dado público, `total` as perguntas do questionário do papel. `null` quando
-    o papel está em alguma carteira (lá vale a aba Nota) ou saiu da tabela.
+  - `questionnaire`: `{ answered, total, unanswered, score_so_far,
+    full_score_range: { min, max }, last_answer: { origin: "app" | "mcp", at }
+    | null }` — `answered` conta as respostas de estudo da pessoa e as do dado
+    público, `total` as perguntas do questionário do papel, `unanswered` as sem
+    resposta. `score_so_far` é a nota (sins menos nãos das que valem) e
+    `full_score_range` até onde ela pode ir com as que faltam: os mesmos
+    números de `GET /market/assets/{symbol}/answers`, da mesma conta. Com
+    `answered == total`, `score_so_far` é a nota completa; com `answered == 0`
+    vem `0`, e a tela diz "sem respostas" (não é nota). `null` quando o papel
+    está em alguma carteira (lá vale a aba Nota) ou saiu da tabela.
 - `PUT /market/follows/{symbol}` → `204` (seguir de novo não muda nada). Fora do
   universo, ou mais de 200 seguidos: `422`. O símbolo passa a ser cotado na
   rodada de 15 minutos e entra na assinatura do preço ao vivo.

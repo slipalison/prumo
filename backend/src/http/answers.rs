@@ -215,11 +215,16 @@ pub struct AnswersDto {
     events: Vec<EventDto>,
 }
 
-/// O andamento do questionário nas listas (seguidos e lista de estudo).
+/// O andamento do questionário nas listas (seguidos e lista de estudo), com
+/// a nota: o mesmo número e o mesmo intervalo da página do ativo
+/// (`Tally::score` e `Tally::full_range`, os de [`AnswersDto`]).
 #[derive(Debug, Serialize)]
 pub struct QuestionnaireProgressDto {
     answered: u32,
     total: u32,
+    unanswered: u32,
+    score_so_far: i32,
+    full_score_range: RangeDto,
     last_answer: Option<LastAnswerDto>,
 }
 
@@ -232,9 +237,13 @@ struct LastAnswerDto {
 
 impl From<&Progress> for QuestionnaireProgressDto {
     fn from(p: &Progress) -> Self {
+        let (min, max) = p.tally.full_range();
         Self {
             answered: p.tally.answered,
             total: p.tally.total,
+            unanswered: p.tally.unanswered,
+            score_so_far: p.tally.score(),
+            full_score_range: RangeDto { min, max },
             last_answer: p.last.map(|(origin, at)| LastAnswerDto { origin, at }),
         }
     }

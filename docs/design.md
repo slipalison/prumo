@@ -1713,6 +1713,15 @@ O painel "Seus critérios" da Página do ativo (B3 e papel dos EUA) lê só
 - **Coluna Questionário** em Seguidos e na lista de estudo dos EUA: "5 de 8" com
   barra fina neutra (link para a Página do ativo) e o detalhe embaixo ("via MCP
   09/12", "nenhuma resposta"); na carteira, "na carteira: aba Nota".
+- **Coluna Nota**, ao lado, nas mesmas duas listas: a nota do questionário com o
+  nome e o número da Página do ativo. Com todas respondidas, "nota completa +6";
+  com parte, "nota até agora +2" e embaixo "pode ir de −4 a +8 com as 6 que
+  faltam"; sem nenhuma resposta, "sem respostas" escrito (nunca um "+0" que não
+  é nota); na carteira, o link "ver na aba Nota". Só texto e sinal, sem cor de
+  bom ou ruim. O ⓘ do cabeçalho diz de onde vem o número (sins menos nãos das
+  respondidas, por você ou pelo dado público; a mesma da página do ativo).
+  Ordena pela nota; quem está sem respostas (ou na carteira) vai para o fim nos
+  dois sentidos.
 - **Cadastrar leva as respostas**: em Adicionar ativo, com respostas de estudo
   do símbolo digitado, o interruptor "Levar as minhas N respostas do
   questionário" (ligado) manda `bring_study_answers`; o toast diz quantas foram.

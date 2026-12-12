@@ -1,6 +1,6 @@
 import type { StudyItem } from "../../api/studyListTypes";
 import type { SortSpec } from "../../lib/sort";
-import { answeredShare } from "../answers/answersStory";
+import { answeredShare, listScoreValue } from "../answers/answersStory";
 
 /*
  * A ordem da lista de estudo dos EUA (docs/design.md, "Ordenar tabelas e
@@ -19,5 +19,6 @@ export const STUDY_SORT: SortSpec<StudyItem> = {
     { key: "yield_12m", label: "Rendimento, 12 meses", kind: "number", value: (item) => item.income?.yield_12m_percent ?? null },
     { key: "price", label: "Preço", kind: "number", value: (item) => item.price?.price_brl ?? null },
     { key: "questionnaire", label: "Questionário", kind: "number", value: (item) => answeredShare(item.questionnaire) },
+    { key: "score", label: "Nota", kind: "number", value: (item) => listScoreValue(item.questionnaire) },
   ],
 };

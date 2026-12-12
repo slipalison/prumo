@@ -6,6 +6,7 @@ import type { StudyClass, StudyItem, StudyList } from "../../api/studyListTypes"
 import type { SymbolSuggestion } from "../../api/types";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { IconInfo } from "../../components/icons";
+import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
@@ -13,7 +14,8 @@ import { moneyIn } from "../../lib/currency";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useSort, useStableOrder } from "../../lib/useSort";
-import { QuestionnaireCell } from "../answers/QuestionnaireCell";
+import { QuestionnaireCell, QuestionnaireScoreCell } from "../answers/QuestionnaireCell";
+import { SCORE_COLUMN_INFO } from "../answers/answersStory";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { assetPath } from "./marketText";
 import { STUDY_SORT } from "./studyListSort";
@@ -180,6 +182,13 @@ function studyColumns(money: Money, onRemove: (symbol: string) => void): DataCol
       label: "Questionário",
       sortBy: "questionnaire",
       cell: (item) => <QuestionnaireCell symbol={item.symbol} progress={item.questionnaire} inPortfolio={item.in_portfolio} />,
+    },
+    {
+      key: "score",
+      label: "Nota",
+      sortBy: "score",
+      headerInfo: <InfoTip label="Sobre a nota do questionário">{SCORE_COLUMN_INFO}</InfoTip>,
+      cell: (item) => <QuestionnaireScoreCell symbol={item.symbol} progress={item.questionnaire} inPortfolio={item.in_portfolio} />,
     },
     {
       key: "remove",

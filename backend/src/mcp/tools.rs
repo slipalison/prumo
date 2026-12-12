@@ -182,8 +182,10 @@ fn questionnaire_tools() -> Vec<Tool> {
             ToolName::ListFollowedAssets.as_str(),
             "Lista os ativos que a pessoa segue (B3), os da lista de estudo (EUA) e os da \
              carteira que têm questionário, com o andamento do questionário de cada um \
-             (respondidas pela pessoa, pelo dado público e sem resposta). Não traz \
-             quantidade, valor nem nada da carteira.",
+             (respondidas pela pessoa, pelo dado público e sem resposta) e a nota: \
+             score_so_far (sins menos nãos das que valem; com todas respondidas, a nota \
+             completa) e full_score_range (até onde ela pode ir com as que faltam), os \
+             mesmos do get_questionnaire. Não traz quantidade, valor nem nada da carteira.",
             schema(json!({ "type": "object", "properties": {} })),
         )
         .with_title("Ativos seguidos")
@@ -529,11 +531,17 @@ async fn list_followed(ctx: &Ctx<'_>) -> Result<Value, Refusal> {
     }))
 }
 
+/// Um ativo da lista: o andamento e a nota, o mesmo número e o mesmo
+/// intervalo do `get_questionnaire` e da página do ativo (`Tally::score`,
+/// `Tally::full_range`).
 fn followed_json(symbol: &str, market: Market, name: Option<String>, progress: &Progress) -> Value {
+    let (min, max) = progress.tally.full_range();
     json!({
         "symbol": symbol, "market": market_text(market), "name": name,
         "in_portfolio": false, "questionnaire": progress.questionnaire.code(),
         "progress": tally_json(&progress.tally),
+        "score_so_far": progress.tally.score(),
+        "full_score_range": { "min": min, "max": max },
         "last_answer": last_json(progress.last),
     })
 }

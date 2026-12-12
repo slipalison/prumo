@@ -421,7 +421,14 @@ export function progressOf(market: AnswerMarket, symbol: string, assetClass: Ass
   if (held) return null;
   const view = answersView({ market, symbol, assetClass, followed: true, held: false, assetId: null });
   const last = state.events.filter((e) => e.market === market && e.symbol === symbol && e.scope === "study").at(-1);
-  return { answered: view.counts.answered, total: view.counts.total, last_answer: last ? { origin: last.origin, at: last.at } : null };
+  return {
+    answered: view.counts.answered,
+    total: view.counts.total,
+    unanswered: view.counts.unanswered,
+    score_so_far: view.score_so_far,
+    full_score_range: view.full_score_range,
+    last_answer: last ? { origin: last.origin, at: last.at } : null,
+  };
 }
 
 /** Os lotes do assistente de todos os papéis, do mais novo (a atividade de Ajustes › Assistentes de IA). */

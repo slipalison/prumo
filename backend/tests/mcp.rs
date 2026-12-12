@@ -448,10 +448,18 @@ async fn the_assistant_answers_with_history_switch_block_and_limit() {
         .any(|q| q["question_id"] == q1.as_str()));
     assert_eq!(sheet["structuredContent"]["answers_go_to"], "study");
     let listed = tool(&f.router, &service, "list_followed_assets", json!({})).await;
+    let fort = find(&listed["structuredContent"]["assets"], "symbol", "FORT3");
+    assert_eq!(fort["in_portfolio"], false);
+    // A nota da lista é a do questionário: o mesmo número e o mesmo intervalo.
     assert_eq!(
-        find(&listed["structuredContent"]["assets"], "symbol", "FORT3")["in_portfolio"],
-        false
+        fort["score_so_far"],
+        sheet["structuredContent"]["score_so_far"]
     );
+    assert_eq!(
+        fort["full_score_range"],
+        sheet["structuredContent"]["full_score_range"]
+    );
+    assert!(fort["score_so_far"].is_i64(), "{listed}");
     let profile = tool(
         &f.router,
         &service,

@@ -143,13 +143,22 @@ export function studyHeadline(data: Pick<AssetAnswers, "counts" | "calculable" |
   return `${counts.answered} de ${counts.total} ${perguntas(counts.total)} respondidas${byWhom(counts)}: ${counts.yes} sim e ${counts.no} não.`;
 }
 
+/** "nota até agora +6": a nota com parte das perguntas respondida. */
+function scoreSoFarText(score: number): string {
+  return `nota até agora ${signedScore(score)}`;
+}
+
+/** "pode ir de −2 a +14 com as 8 que faltam". */
+function scoreRangeText(range: { min: number; max: number }, unanswered: number): string {
+  const left = unanswered === 1 ? "com a que falta" : `com as ${unanswered} que faltam`;
+  return `pode ir de ${signedScore(range.min)} a ${signedScore(range.max)} ${left}`;
+}
+
 /** "nota até agora +6", "pode ir de −2 a +14 com as 8 que faltam" (as partes quebram entre si, nunca no meio). */
 export function scoreParts(data: Pick<AssetAnswers, "counts" | "score_so_far" | "full_score_range">): string[] {
   const { counts } = data;
   if (counts.answered === 0 || counts.unanswered === 0) return [];
-  const range = `de ${signedScore(data.full_score_range.min)} a ${signedScore(data.full_score_range.max)}`;
-  const left = counts.unanswered === 1 ? "com a que falta" : `com as ${counts.unanswered} que faltam`;
-  return [`nota até agora ${signedScore(data.score_so_far)}`, `pode ir ${range} ${left}`];
+  return [scoreSoFarText(data.score_so_far), scoreRangeText(data.full_score_range, counts.unanswered)];
 }
 
 /** "7 sim · 1 não · 1 sem dado": a parte calculável, com a palavra (nunca só o traço). */
@@ -288,6 +297,40 @@ export function progressDetail(progress: QuestionnaireProgress): string {
 
 /** O papel da carteira, na coluna "Questionário". */
 export const IN_PORTFOLIO_PROGRESS = "na carteira: aba Nota";
+
+/** O papel da carteira, na coluna "Nota": a nota dele mora na Carteira. */
+export const IN_PORTFOLIO_SCORE = "ver na aba Nota";
+
+/** O ⓘ da coluna "Nota": de onde vem o número, nas palavras da página do ativo. */
+export const SCORE_COLUMN_INFO =
+  "A nota do seu questionário para o ativo: os sins menos os nãos das perguntas respondidas, por você ou pelo dado público. Com todas respondidas, é a nota completa; com parte, a nota até agora e até onde ela pode ir com as que faltam. É a mesma da página do ativo.";
+
+/** A nota de um papel nas listas: o número e as palavras da página do ativo, e embaixo até onde pode ir. */
+export type ListScore = { main: string; detail: string | null };
+
+/**
+ * A coluna "Nota" de Seguidos e da lista de estudo: o mesmo número e o mesmo
+ * nome da página do ativo (`studyHeadline`, `scoreParts`). Com todas
+ * respondidas, "nota completa +6"; com parte, "nota até agora +6" e "pode ir
+ * de −2 a +14 com as 8 que faltam"; sem resposta, "sem respostas", escrito.
+ * `null`: servidor de antes da nota.
+ */
+export function listScore(progress: QuestionnaireProgress): ListScore | null {
+  const score = progress.score_so_far;
+  if (score === undefined) return null;
+  if (progress.total === 0) return { main: "sem perguntas", detail: null };
+  if (progress.answered === 0) return { main: "sem respostas", detail: null };
+  if (progress.answered >= progress.total) return { main: `nota completa ${signedScore(score)}`, detail: null };
+  const unanswered = progress.unanswered ?? progress.total - progress.answered;
+  const range = progress.full_score_range;
+  return { main: scoreSoFarText(score), detail: range ? scoreRangeText(range, unanswered) : null };
+}
+
+/** A nota como número que ordena (a coluna "Nota"): sem resposta (ou sem a nota), nenhum, e vai para o fim. */
+export function listScoreValue(progress: QuestionnaireProgress | null | undefined): number | null {
+  if (!progress || progress.answered === 0 || progress.score_so_far === undefined) return null;
+  return progress.score_so_far;
+}
 
 /** O interruptor do cadastro: "Levar as minhas 12 respostas do questionário". */
 export function bringLabel(count: number): string {

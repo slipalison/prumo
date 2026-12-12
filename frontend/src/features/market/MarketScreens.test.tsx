@@ -15,6 +15,7 @@ import { INDICATOR } from "./marketText";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { setStudyItems } from "../../test/studyListHandlers";
+import { writeAnswers } from "../../test/answersFake";
 import { choiceOf, criteriaOf, EMPTY } from "./criteria";
 
 const lastCriteria = () => screenRequests.at(-1);
@@ -267,6 +268,11 @@ describe("Seguidos", () => {
     expect(within(fort).getByRole("link", { name: "2 de 8 perguntas respondidas de FORT3" })).toHaveAttribute("href", "#/mercado/ativo/FORT3?secao=seus-criterios");
     expect(within(fort).getByText("nenhuma resposta")).toBeInTheDocument();
     expect(within(fake).getByRole("link", { name: "na carteira: aba Nota de FAKE11" })).toHaveAttribute("href", "#/carteira?ativo=FAKE11&aba=nota");
+    // A coluna Nota: o número e as palavras da página do ativo, e até onde pode ir; da carteira, o caminho da aba Nota.
+    const fortScore = fort.querySelector('td[data-label="Nota"]');
+    expect(fortScore).toHaveTextContent("nota até agora +2");
+    expect(fortScore).toHaveTextContent("pode ir de −4 a +8 com as 6 que faltam");
+    expect(within(fake).getByRole("link", { name: "ver na aba Nota de FAKE11" })).toHaveAttribute("href", "#/carteira?ativo=FAKE11&aba=nota");
     await user.click(within(fort).getByRole("button", { name: /Deixar de seguir/ }));
     await waitFor(() => expect(screen.queryByRole("row", { name: /FORT3/ })).not.toBeInTheDocument());
   });
@@ -307,6 +313,35 @@ describe("Seguidos", () => {
     const bar = followsPick(table).closest(".sort-bar");
     expect(bar?.textContent).not.toMatch(/melhor|pior|1º/i);
     expect(table.querySelector("tbody tr:first-child")?.className ?? "").not.toMatch(/first|top|highlight/);
+  });
+
+  it("a coluna Nota diz a nota completa com o nome, explica no ⓘ e ordena pela nota", async () => {
+    followSymbols(["FORT3", "ALFA4", "DELT3"]);
+    const study = { market: "b3" as const, assetClass: "br_stocks" as const, followed: true, held: false, assetId: null };
+    const meta = { origin: "app" as const, action: "answer" as const, clientName: null, note: null };
+    const rest = ["q-s3", "q-s4", "q-s5", "q-s6", "q-s7", "q-s8"];
+    // ALFA4 com todas respondidas (8 sins: +8); DELT3 com quatro nãos (2 sins − 4 nãos: −2, faltam 2).
+    writeAnswers({ ...study, symbol: "ALFA4" }, rest.map((questionId) => ({ questionId, answer: true })), meta);
+    writeAnswers({ ...study, symbol: "DELT3" }, rest.slice(2).map((questionId) => ({ questionId, answer: false })), meta);
+    const { user } = renderApp("analise/seguidos");
+    const table = await screen.findByRole("table", { name: /^Ativos seguidos/ });
+    const scoreOf = (symbol: string) => within(table).getByRole("row", { name: new RegExp(symbol) }).querySelector('td[data-label="Nota"]');
+    expect(scoreOf("ALFA4")).toHaveTextContent(/^nota completa \+8$/);
+    expect(scoreOf("DELT3")).toHaveTextContent("nota até agora −2");
+    expect(scoreOf("DELT3")).toHaveTextContent("pode ir de −4 a 0 com as 2 que faltam");
+    expect(scoreOf("FORT3")).toHaveTextContent("nota até agora +2");
+
+    // O ⓘ do cabeçalho diz de onde vem o número.
+    await user.click(within(table).getByRole("button", { name: "Sobre a nota do questionário" }));
+    expect(await screen.findByText(/os sins menos os nãos das perguntas respondidas/)).toBeInTheDocument();
+
+    const symbols = () => within(table).getAllByRole("rowheader").map((cell) => /[A-Z]{4}\d{1,2}/.exec(cell.textContent ?? "")?.[0]);
+    const score = within(table).getByRole("button", { name: "Nota" });
+    await user.click(score);
+    expect(within(table).getByRole("columnheader", { name: /^Nota/ })).toHaveAttribute("aria-sort", "descending");
+    expect(symbols()).toEqual(["ALFA4", "FORT3", "DELT3"]);
+    await user.click(score);
+    expect(symbols()).toEqual(["DELT3", "FORT3", "ALFA4"]);
   });
 
   it("ordenando por uma coluna só das telas largas, a célula aparece na linha empilhada", async () => {
