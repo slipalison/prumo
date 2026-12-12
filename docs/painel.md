@@ -29,8 +29,8 @@ Tudo sai da série diária (`portfolio_snapshots`, mais a foto parcial de hoje).
   eles, a tela diz "x% do CDI no mês" no cartão de rentabilidade (`percentOf`, só com o CDI positivo; com
   ele parado, a diferença).
 - Proventos e aporte do mês (`current.income`, `current.contribution`) seguem
-  na resposta, mas **saíram da Carteira** (decisão do dono): estão na Renda e no
-  histórico de aportes.
+  na resposta, mas **saíram da Carteira** (decisão do dono): estão na Renda e em
+  Carteira › Aportes.
 
 Mês em andamento contra mês fechado tende a mostrar menos; o ⓘ avisa. O sentido
 vem escrito ("acima", "abaixo", "igual"), nunca só pela seta ou cor. Com os

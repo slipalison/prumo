@@ -1,9 +1,9 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { allocationHistoryKeys } from "./allocationHistory";
 import { analysisKeys } from "./analysis";
 import { cashKeys } from "./cashQueries";
-import { api, type ListOrder } from "./client";
+import { api } from "./client";
 import type { StrategyChoice } from "./strategyTypes";
 import type {
   Asset,
@@ -35,20 +35,6 @@ export function usePortfolio() {
 
 export function useContributions() {
   return useQuery({ queryKey: keys.contributions, queryFn: api.contributions });
-}
-
-/**
- * O histórico de aportes na ordem escolhida (o servidor ordena antes de cortar
- * nos 200). A ordem vai na chave; trocar de ordem deixa a lista anterior na
- * tela até a nova chegar. A mesma raiz de `useContributions`: registrar um
- * aporte atualiza as duas.
- */
-export function useContributionHistory(order: ListOrder) {
-  return useQuery({
-    queryKey: [...keys.contributions, order.sort, order.direction] as const,
-    queryFn: () => api.contributionHistory(order),
-    placeholderData: keepPreviousData,
-  });
 }
 
 export function useInfo() {

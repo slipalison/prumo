@@ -76,9 +76,8 @@ describe("Ocultar valores", () => {
   });
 
   it("mascara patrimônio, ativos, quantidades e preços na Carteira", async () => {
-    getDb().contributions = [history];
     const { user } = await openPortfolio();
-    await screen.findByText(/R\$\s2\.987,50/);
+    await screen.findByRole("region", { name: "Fundos Imobiliários" });
     await user.click(eye());
 
     expect(eye()).toHaveAttribute("aria-pressed", "true");
@@ -89,10 +88,6 @@ describe("Ocultar valores", () => {
     const knri = within(fiis).getByRole("button", { name: /KNRI11/ });
     expect(knri).toHaveTextContent(`•• cotas · ${MASK}`);
     expect(knri).not.toHaveTextContent(/\d+ cotas/);
-    // O histórico: o valor investido e as quantidades.
-    const historyCard = screen.getByRole("region", { name: "Histórico de aportes" });
-    expect(historyCard).toHaveTextContent(MASK);
-    expect(historyCard).toHaveTextContent("•• KNRI11 · •• BTC");
     // O que não é valor segue: percentuais, nomes, notas.
     expect(knri).toHaveTextContent("da classe");
     expect(screen.getByRole("region", { name: /p\.p\. acima da meta/ })).toBeInTheDocument();

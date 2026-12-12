@@ -4,6 +4,7 @@ import { treasuryAsset, usTreasuryHandlers } from "../test/usTreasuryHandlers";
 import { seedDemoAssistants } from "./demoAssistants";
 import { demoExtraAssets, demoHandlers, seedDemoAutoAnswers } from "./demoHandlers";
 import { demoIconsHandlers } from "./demoIcons";
+import { seedDemoContributions } from "./demoContributions";
 import { demoPrices, seedDemoPortfolios } from "./demoPortfolios";
 
 /**
@@ -52,6 +53,7 @@ export async function startDemo(): Promise<void> {
   getDb().assets.push(treasuryAsset());
   seedDemoAutoAnswers(getDb().assets);
   seedDemoPortfolios();
+  seedDemoContributions();
   seedDemoAssistants();
   const worker = setupWorker(...demoIconsHandlers, ...demoHandlers, ...allHandlers, ...usTreasuryHandlers);
   await worker.start({ onUnhandledRequest: "bypass", quiet: true });

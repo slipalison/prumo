@@ -43,6 +43,7 @@ import { hashQuery } from "../../lib/route";
 import { StrategyPicker } from "./StrategyPicker";
 import { notPayingClasses, planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
 import { COPY } from "../strategy/strategyCopy";
+import { contributionsLink } from "../contributions/contributionsAddress";
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000];
 
@@ -426,6 +427,10 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
               <div>
                 <h2 className="registered__title">Aporte registrado!</h2>
                 <p className="field__hint">A carteira já está atualizada. Até o próximo.</p>
+                {/* O registro entra em Carteira › Aportes com a origem Aportar. */}
+                <a className="link-btn registered__link" href={contributionsLink.aportar()}>
+                  Ver em Aportes
+                </a>
               </div>
             </motion.output>
           )}

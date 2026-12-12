@@ -56,6 +56,8 @@ import { orderedByRoute } from "./sortQuery";
 import { resultsHandlers } from "./resultsHandlers";
 import { riskHandlers } from "./riskHandlers";
 import { performanceHandlers } from "./performanceHandlers";
+import { contributionsHandlers } from "./contributionsHandlers";
+import type { ContributionSources, LedgerSource } from "./contributionsFake";
 import { projectionHandlers } from "./projectionHandlers";
 import { taxAbroadHandlers } from "./taxAbroadHandlers";
 import { taxHandlers } from "./taxHandlers";
@@ -236,6 +238,26 @@ export function allPortfolio(): Portfolio {
     ...view,
     scope: ALL_PORTFOLIOS,
     assets: view.assets.map((a) => ({ ...a, portfolios: holdings.get(positionKey(a)) ?? [] })),
+  };
+}
+
+/** O livro de uma carteira para Carteira › Aportes. */
+function ledgerOf(pid: string): LedgerSource {
+  const db = getDb(pid);
+  return { portfolioId: pid, transactions: db.transactions, assets: db.assets, registrations: db.contributions };
+}
+
+/** Carteira › Aportes: a carteira do pedido, ou as ativas em "Todas". */
+function contributionSources(request: Request): ContributionSources {
+  const pid = portfolioOf(request);
+  const all = pid === ALL_PORTFOLIOS;
+  const everyone = activePortfolios().map((p) => ledgerOf(p.id));
+  const own = everyone.find((l) => l.portfolioId === pid) ?? ledgerOf(pid);
+  return {
+    all,
+    ledgers: all ? everyone : [own],
+    everyone,
+    names: new Map(getScopeState().portfolios.map((p) => [p.id, p.name])),
   };
 }
 
@@ -963,6 +985,7 @@ setPortfolioSource({
 export const allHandlers: HttpHandler[] = [
   ...scopeHandlers,
   ...handlers,
+  ...contributionsHandlers(contributionSources),
   ...agendaHandlers,
   ...allocationHistoryHandlers(
     (request) => {

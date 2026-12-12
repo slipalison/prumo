@@ -901,7 +901,7 @@ export function backLine(effect: GoalEffect, money: Money): string {
   return `${money.brl(effect.back_to_target_before)} → ${money.brl(effect.back_to_target_after)}.`;
 }
 
-type NamedObjective = { kind: ObjectiveKind; asset_class: AssetClass | null; income_mode?: IncomeMode | null };
+export type NamedObjective = { kind: ObjectiveKind; asset_class: AssetClass | null; income_mode?: IncomeMode | null };
 
 /** Embaixo do "com R$ X" do plano: o caminho e o objetivo do aporte. */
 export function planStrategyLine(params: StrategyParams, objective: NamedObjective | null): string {
@@ -915,7 +915,7 @@ export function registeredLine(params: StrategyParams, objective: NamedObjective
 }
 
 /** Os parâmetros de um aporte gravado (`strategy` do `GET /contributions`). */
-export function contributionParams(contribution: Contribution): StrategyParams | null {
+export function contributionParams(contribution: Pick<Contribution, "strategy">): StrategyParams | null {
   return paramsOf(contribution.strategy);
 }
 
@@ -929,7 +929,7 @@ function measurePair(objective: NamedObjective, before: number, after: number, m
 }
 
 /** A linha do caminho no histórico de aportes (telas-f1 § 3.4). */
-export function contributionStrategyLine(contribution: Contribution, objective: NamedObjective | null, money: Money): string {
+export function contributionStrategyLine(contribution: Pick<Contribution, "strategy">, objective: NamedObjective | null, money: Money): string {
   const params = contributionParams(contribution);
   if (!params) return "Sem caminho registrado";
   const parts = [pathName(params)];

@@ -39,7 +39,6 @@ import { AddAssetSheet } from "./AddAssetSheet";
 import { assetSortSpec, dayReadings, type DayReading } from "./assetSort";
 import { ASSET_TAB_LABEL, parseAssetTab, type AssetTab } from "./assetTabs";
 import { ClassGoalPanel } from "./ClassGoalPanel";
-import { ContributionHistory } from "./ContributionHistory";
 import { DayChange } from "./DayChange";
 import { EditAssetSheet } from "./EditAssetSheet";
 import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./portfolioStory";
@@ -166,7 +165,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
       )}
 
       {/* A resposta primeiro (a distância da meta), o resumo dos números ao lado; embaixo, as classes com os ativos
-          e, na coluna da direita, o dia e o histórico de aportes. No celular, a mesma ordem do DOM. */}
+          e, na coluna da direita, o dia (os aportes moram em Carteira › Aportes). No celular, a mesma ordem do DOM. */}
       <Grid cols="main-aside" alignStart className="portfolio__layout">
         <div className="portfolio__goal">
           <ClassGoalPanel classes={portfolio.classes} assetCount={portfolio.assets.length} withGoals={!all} />
@@ -213,9 +212,8 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         </div>
 
         <div className="portfolio__aside">
-          {/* O dia (altas e baixas) muda de um pregão para o outro; o histórico de aportes, aberto, vem depois. */}
+          {/* O dia (altas e baixas) muda de um pregão para o outro. */}
           <TodayPanel movers={movers} ready={references.isSuccess} />
-          <ContributionHistory />
         </div>
       </Grid>
 
