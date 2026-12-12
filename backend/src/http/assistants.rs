@@ -327,7 +327,8 @@ fn outcome_rank(outcome: &str) -> usize {
 }
 
 /// O tipo de mudança na ordem em que as frases da tela começam: "Entrou na
-/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…".
+/// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…". A ação de uma
+/// versão mais nova (fora da lista) vai para o fim.
 const ACTION_ORDER: [ChangeAction; 4] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
@@ -369,7 +370,9 @@ fn sorted_changes(list: Vec<AssistantChange>, order: Order<ChangeSort>) -> Vec<A
     match order.key {
         ChangeSort::At => sorted(list, direction, |c| Some(c.at)),
         ChangeSort::Client => sorted(list, direction, |c| client_key(c.client_name.as_deref())),
-        ChangeSort::Symbol => sorted(list, direction, |c| TextKey::of(&c.symbol)),
+        ChangeSort::Symbol => sorted(list, direction, |c| {
+            c.symbol.as_deref().and_then(TextKey::of)
+        }),
         ChangeSort::Action => sorted(list, direction, |c| rank(&ACTION_ORDER, &c.action)),
     }
 }
@@ -448,16 +451,18 @@ struct UndoneDto {
 }
 
 /// Uma ação de assistente, como a tela e o assistente a leem. `before` só no
-/// teto; `after` é o teto escolhido ou o saldo inicial da adição.
+/// teto; `after` é o teto escolhido ou o saldo inicial da adição. A ação de
+/// uma versão mais nova vem com o código dela, o mercado e o símbolo como
+/// estão (talvez nulos), sem antes nem depois, e nunca se desfaz.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChangeDto {
     id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
     client_name: Option<String>,
-    action: &'static str,
-    market: &'static str,
-    symbol: String,
+    action: String,
+    market: Option<String>,
+    symbol: Option<String>,
     asset_class: Option<&'static str>,
     portfolio: Option<ChangePortfolioDto>,
     before: Option<Value>,
@@ -476,16 +481,13 @@ impl ChangeDto {
             origin: origin.as_str(),
         });
         let blocked = blocked.filter(|_| undone.is_none());
+        let known = change.action != ChangeAction::Unknown;
         Self {
             id: change.id,
             at: change.at,
             client_name: change.client_name.clone(),
-            action: change.action.as_str(),
-            market: if change.market() == Market::Us {
-                "us"
-            } else {
-                "b3"
-            },
+            action: change.code.clone(),
+            market: change.market.clone(),
             symbol: change.symbol.clone(),
             asset_class: change.asset_class.map(AssetClass::as_str),
             portfolio: change
@@ -499,7 +501,7 @@ impl ChangeDto {
                 .before
                 .clone()
                 .filter(|_| change.action == ChangeAction::SetCeiling),
-            after: change.after.clone(),
+            after: change.after.clone().filter(|_| known),
             can_undo: undone.is_none() && blocked.is_none(),
             undone,
             blocked: blocked.map(Blocked::as_str),
@@ -798,6 +800,25 @@ mod tests {
         );
         let actions: Vec<ChangeAction> = changes.iter().map(|c| c.action).collect();
         assert_eq!(actions, ACTION_ORDER);
+        // A de uma versão mais nova vai para o fim, e sem símbolo também.
+        let mut newer = change(ChangeAction::Unknown);
+        newer.symbol = None;
+        let sorted = sorted_changes(
+            vec![newer.clone(), change(ChangeAction::Follow)],
+            Order {
+                key: ChangeSort::Action,
+                direction: Direction::Asc,
+            },
+        );
+        assert_eq!(sorted[1].action, ChangeAction::Unknown);
+        let sorted = sorted_changes(
+            vec![newer, change(ChangeAction::Follow)],
+            Order {
+                key: ChangeSort::Symbol,
+                direction: Direction::Asc,
+            },
+        );
+        assert_eq!(sorted[1].symbol, None);
     }
 
     fn change(action: ChangeAction) -> AssistantChange {
@@ -806,8 +827,9 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             client_name: Some("Assistente".to_owned()),
             action,
-            market: "b3".to_owned(),
-            symbol: "FORT3".to_owned(),
+            code: action.as_str().to_owned(),
+            market: Some("b3".to_owned()),
+            symbol: Some("FORT3".to_owned()),
             asset_class: None,
             portfolio: None,
             asset_id: None,
@@ -839,5 +861,23 @@ mod tests {
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["undone"]["origin"], "app");
         assert_eq!(json["market"], "b3");
+    }
+
+    #[test]
+    fn a_change_of_a_newer_version_reads_with_its_code_and_never_undoes() {
+        let mut newer = change(ChangeAction::Unknown);
+        newer.code = "create_portfolio".to_owned();
+        newer.market = None;
+        newer.symbol = None;
+        newer.after = Some(serde_json::json!({ "name": "Reserva" }));
+        let dto = ChangeDto::new(&newer, Some(Blocked::NewerVersion));
+        assert!(!dto.can_undo);
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["action"], "create_portfolio");
+        assert_eq!(json["market"], Value::Null);
+        assert_eq!(json["symbol"], Value::Null);
+        assert_eq!(json["before"], Value::Null);
+        assert_eq!(json["after"], Value::Null, "o depois é de outra versão");
+        assert_eq!(json["blocked"], "newer_version");
     }
 }

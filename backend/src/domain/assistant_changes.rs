@@ -7,6 +7,11 @@
 //! Aqui só a regra pura: os nomes, o formato do antes e do depois (o mesmo que
 //! a tela lê), o teto exato que o desfazer confere e restaura
 //! ([`ceiling_code`]) e quando o "Desfazer" pula a mudança ([`blocked`]).
+//!
+//! Uma versão mais nova do Prumo pode gravar ações que esta não conhece (e sem
+//! mercado nem símbolo); depois de uma volta de versão, elas continuam no
+//! histórico. Esta versão as lê como [`ChangeAction::Unknown`]: aparecem com
+//! texto genérico e nunca se desfazem aqui ([`Blocked::NewerVersion`]).
 
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
@@ -22,6 +27,10 @@ pub enum ChangeAction {
     Unfollow,
     AddAsset,
     SetCeiling,
+    /// Gravada por uma versão mais nova do Prumo, com um código que esta não
+    /// conhece. Só se lê (o código fica com quem leu a linha); nunca se grava
+    /// nem se desfaz aqui. Fora de [`ChangeAction::ALL`].
+    Unknown,
 }
 
 impl ChangeAction {
@@ -38,11 +47,18 @@ impl ChangeAction {
             ChangeAction::Unfollow => "unfollow",
             ChangeAction::AddAsset => "add_asset",
             ChangeAction::SetCeiling => "set_ceiling",
+            ChangeAction::Unknown => "unknown",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
         ChangeAction::ALL.into_iter().find(|a| a.as_str() == text)
+    }
+
+    /// A ação de uma linha do histórico: a que esta versão conhece, ou
+    /// [`ChangeAction::Unknown`].
+    pub fn read(text: &str) -> Self {
+        Self::parse(text).unwrap_or(ChangeAction::Unknown)
     }
 }
 
@@ -57,6 +73,9 @@ pub enum Blocked {
     ChangedLater,
     /// Voltar a seguir passaria do limite de seguidos ou da lista de estudo.
     Limit,
+    /// A ação foi gravada por uma versão mais nova do Prumo: só ela sabe
+    /// desfazer (nada muda aqui).
+    NewerVersion,
 }
 
 impl Blocked {
@@ -65,6 +84,7 @@ impl Blocked {
             Blocked::HasRecords => "has_records",
             Blocked::ChangedLater => "changed_later",
             Blocked::Limit => "limit",
+            Blocked::NewerVersion => "newer_version",
         }
     }
 }
@@ -144,6 +164,8 @@ pub enum Today {
     Asset(Option<AssetToday>),
     /// Teto: a escolha de agora; `None`: o ativo saiu.
     Ceiling(Option<CeilingChoice>),
+    /// Uma ação que esta versão não conhece: nada a conferir.
+    Unknown,
 }
 
 /// Por que desfazer a mudança `action`, feita em `at`, pularia, ou `None` se
@@ -160,6 +182,10 @@ pub fn blocked(
     newer: bool,
     today: &Today,
 ) -> Option<Blocked> {
+    // A ação de uma versão mais nova nunca se desfaz aqui, com ou sem estado.
+    if action == ChangeAction::Unknown {
+        return Some(Blocked::NewerVersion);
+    }
     match by_state(action, at, after_ceiling, today) {
         // Um lançamento depois é o motivo mais claro, mesmo com ação mais nova.
         Some(Blocked::HasRecords) => Some(Blocked::HasRecords),
@@ -274,8 +300,40 @@ mod tests {
     fn actions_go_both_ways() {
         for action in ChangeAction::ALL {
             assert_eq!(ChangeAction::parse(action.as_str()), Some(action));
+            assert_eq!(ChangeAction::read(action.as_str()), action);
         }
         assert_eq!(ChangeAction::parse("delete_asset"), None);
+        // O código de uma versão mais nova se lê, como desconhecido.
+        assert_eq!(ChangeAction::read("add_transaction"), ChangeAction::Unknown);
+        assert_eq!(ChangeAction::parse("unknown"), None);
+        assert!(!ChangeAction::ALL.contains(&ChangeAction::Unknown));
+    }
+
+    #[test]
+    fn an_action_of_a_newer_version_never_undoes_here() {
+        let today = [
+            Today::Unknown,
+            follow(Some(AT)),
+            Today::Asset(None),
+            Today::Ceiling(None),
+        ];
+        for state in today {
+            for newer in [false, true] {
+                assert_eq!(
+                    blocked(ChangeAction::Unknown, AT, None, newer, &state),
+                    Some(Blocked::NewerVersion),
+                    "{state:?}"
+                );
+            }
+        }
+        let skip = UndoSkip::Blocked(Blocked::NewerVersion);
+        assert_eq!(skip.as_str(), "newer_version");
+        assert_eq!(skip.blocked(), Some(Blocked::NewerVersion));
+        // Estado desconhecido numa ação conhecida: ninguém mexe.
+        assert_eq!(
+            blocked(ChangeAction::Follow, AT, None, false, &Today::Unknown),
+            Some(Blocked::ChangedLater)
+        );
     }
 
     #[test]

@@ -9,6 +9,11 @@
 //! que a ação mudou, confere a regra com o estado travado, volta e marca
 //! desfeita. A tela e o assistente leem o estado de hoje pela mesma conta
 //! ([`Store::assistant_changes_blocked`]).
+//!
+//! A leitura aceita as linhas de uma versão mais nova (depois de uma volta de
+//! versão): ação que esta não conhece ([`ChangeAction::Unknown`], com o código
+//! guardado) e mercado ou símbolo nulos ou de outro mercado. Elas aparecem e
+//! nunca se desfazem aqui.
 
 use std::collections::{HashMap, HashSet};
 
@@ -109,9 +114,14 @@ pub struct AssistantChange {
     pub at: OffsetDateTime,
     pub client_name: Option<String>,
     pub action: ChangeAction,
-    /// `b3` ou `us`.
-    pub market: String,
-    pub symbol: String,
+    /// O código como está no banco: o de `action` ou, numa ação de versão
+    /// mais nova, o que ela gravou.
+    pub code: String,
+    /// `b3` ou `us` nas ações desta versão; numa de versão mais nova, outro
+    /// mercado ou nulo.
+    pub market: Option<String>,
+    /// Nulo só numa ação de versão mais nova.
+    pub symbol: Option<String>,
     pub asset_class: Option<AssetClass>,
     pub portfolio: Option<(PortfolioId, String)>,
     pub asset_id: Option<Uuid>,
@@ -124,11 +134,17 @@ pub struct AssistantChange {
 }
 
 impl AssistantChange {
-    pub fn market(&self) -> Market {
-        if self.market == "us" {
-            Market::Us
-        } else {
-            Market::B3
+    /// O mercado gravado; `None` sem mercado ou com um que esta versão não
+    /// conhece.
+    pub fn market(&self) -> Option<Market> {
+        match self.market.as_deref()? {
+            "b3" => Some(Market::B3),
+            "us" => Some(Market::Us),
+            "crypto" => Some(Market::Crypto),
+            "treasury" => Some(Market::Treasury),
+            "us_treasury" => Some(Market::UsTreasury),
+            "manual" => Some(Market::Manual),
+            _ => None,
         }
     }
 
@@ -143,8 +159,8 @@ struct ChangeRow {
     at: OffsetDateTime,
     client_name: Option<String>,
     action: String,
-    market: String,
-    symbol: String,
+    market: Option<String>,
+    symbol: Option<String>,
     asset_class: Option<String>,
     portfolio_id: Option<Uuid>,
     portfolio_name: Option<String>,
@@ -161,8 +177,7 @@ impl TryFrom<ChangeRow> for AssistantChange {
     type Error = StoreError;
 
     fn try_from(r: ChangeRow) -> Result<Self, Self::Error> {
-        let action = ChangeAction::parse(&r.action)
-            .ok_or_else(|| StoreError::Invalid(format!("acao do assistente: {}", r.action)))?;
+        let action = ChangeAction::read(&r.action);
         let undone = match (
             r.undone_at,
             r.undone_origin.as_deref().and_then(Origin::parse),
@@ -182,6 +197,7 @@ impl TryFrom<ChangeRow> for AssistantChange {
             at: r.at,
             client_name: r.client_name,
             action,
+            code: r.action,
             market: r.market,
             symbol: r.symbol,
             asset_class: r.asset_class.as_deref().and_then(AssetClass::parse),
@@ -280,32 +296,36 @@ impl Lists {
         if follows.is_empty() {
             return Ok(lists);
         }
-        if follows.iter().any(|c| c.market() == Market::B3) {
+        if follows.iter().any(|c| c.market() == Some(Market::B3)) {
             lists.b3 = followed_since(conn, user).await?;
             let symbols: Vec<String> = follows
                 .iter()
-                .filter(|c| c.market() == Market::B3)
-                .map(|c| c.symbol.clone())
+                .filter(|c| c.market() == Some(Market::B3))
+                .filter_map(|c| c.symbol.clone())
                 .collect();
             lists.universe = in_universe(conn, &symbols).await?;
         }
-        if follows.iter().any(|c| c.market() == Market::Us) {
+        if follows.iter().any(|c| c.market() == Some(Market::Us)) {
             lists.us = study_since(conn, user).await?;
         }
         Ok(lists)
     }
 
     fn today(&self, change: &AssistantChange) -> FollowToday {
+        // Sem símbolo não há papel a conferir: nem seguido, nem disponível.
+        let Some(symbol) = change.symbol.as_ref() else {
+            return FollowToday {
+                since: None,
+                full: false,
+                available: false,
+            };
+        };
         let (list, limit, available) = match change.market() {
-            Market::B3 => (
-                &self.b3,
-                MAX_FOLLOWS,
-                self.universe.contains(&change.symbol),
-            ),
+            Some(Market::B3) => (&self.b3, MAX_FOLLOWS, self.universe.contains(symbol)),
             _ => (&self.us, STUDY_LIST_LIMIT, true),
         };
         FollowToday {
-            since: list.get(&change.symbol).copied(),
+            since: list.get(symbol).copied(),
             full: list.len() >= limit,
             available,
         }
@@ -314,7 +334,8 @@ impl Lists {
 
 /// Das ações `ids`, as que têm uma ação do assistente mais nova, ainda não
 /// desfeita, no mesmo alvo: o mesmo papel, em seguir e deixar de seguir; o
-/// mesmo ativo, em adicionar e teto.
+/// mesmo ativo, em adicionar e teto. Uma ação de versão mais nova no mesmo
+/// ativo também segura: esta versão não sabe o que ela mudou.
 async fn newer_on_target(
     conn: &mut PgConnection,
     user: Uuid,
@@ -323,6 +344,7 @@ async fn newer_on_target(
     if ids.is_empty() {
         return Ok(HashSet::new());
     }
+    let known: Vec<&str> = ChangeAction::ALL.iter().map(|a| a.as_str()).collect();
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "select c.id from assistant_changes c
           where c.user_id = $1 and c.id = any($2)
@@ -333,10 +355,12 @@ async fn newer_on_target(
                                  and n.market = c.market and n.symbol = c.symbol)
                              or (c.action in ('add_asset', 'set_ceiling')
                                  and n.action in ('add_asset', 'set_ceiling')
-                                 and n.asset_id = c.asset_id)))",
+                                 and n.asset_id = c.asset_id)
+                             or (n.action <> all($3) and n.asset_id = c.asset_id)))",
     )
     .bind(user)
     .bind(ids)
+    .bind(&known)
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(|(id,)| id).collect())
@@ -439,6 +463,7 @@ async fn blocked_on(
                 ChangeAction::Follow | ChangeAction::Unfollow => Today::Follow(lists.today(change)),
                 ChangeAction::AddAsset => Today::Asset(assets.get(&change.id).copied()),
                 ChangeAction::SetCeiling => Today::Ceiling(ceilings.get(&change.id).copied()),
+                ChangeAction::Unknown => Today::Unknown,
             };
             let after = change.ceiling.map(|c| c.after);
             let newer = newer.contains(&change.id);
@@ -457,6 +482,10 @@ async fn lock_target(
     user: Uuid,
     change: &AssistantChange,
 ) -> Result<(), StoreError> {
+    // A de versão mais nova não se desfaz aqui: nada a travar além dela.
+    if change.action == ChangeAction::Unknown {
+        return Ok(());
+    }
     if change.follows() {
         return lock_user(tx, user).await;
     }
@@ -478,15 +507,13 @@ async fn revert(
     change: &AssistantChange,
     now: OffsetDateTime,
 ) -> Result<bool, StoreError> {
-    let symbol = change.symbol.as_str();
     let portfolio = change.portfolio.as_ref().map(|(id, _)| *id);
     match (change.action, change.market()) {
-        (ChangeAction::Follow, Market::B3) => delete_follow(tx, user, symbol).await,
-        (ChangeAction::Follow, _) => Ok(delete_study(tx, user, symbol).await?.is_some()),
-        (ChangeAction::Unfollow, Market::B3) => insert_follow(tx, user, symbol, now).await,
-        (ChangeAction::Unfollow, _) => {
-            let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
-            insert_study(tx, user, symbol, class, now).await
+        (ChangeAction::Follow | ChangeAction::Unfollow, market) => {
+            let Some(symbol) = change.symbol.as_deref() else {
+                return Ok(false);
+            };
+            revert_follow(tx, user, change, market, symbol, now).await
         }
         (ChangeAction::AddAsset, _) => {
             let (Some(portfolio), Some(asset)) = (portfolio, change.asset_id) else {
@@ -516,6 +543,30 @@ async fn revert(
             };
             update_locked(tx, user, portfolio, &current, &patch).await?;
             Ok(true)
+        }
+        // A regra já pula a de versão mais nova; aqui, nada se faz.
+        (ChangeAction::Unknown, _) => Ok(false),
+    }
+}
+
+/// Volta o seguir ou o deixar de seguir: na B3, os seguidos; fora, a lista de
+/// estudo (com a classe que o deixar de seguir guardou).
+async fn revert_follow(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    change: &AssistantChange,
+    market: Option<Market>,
+    symbol: &str,
+    now: OffsetDateTime,
+) -> Result<bool, StoreError> {
+    let b3 = market == Some(Market::B3);
+    match change.action {
+        ChangeAction::Follow if b3 => delete_follow(tx, user, symbol).await,
+        ChangeAction::Follow => Ok(delete_study(tx, user, symbol).await?.is_some()),
+        _ if b3 => insert_follow(tx, user, symbol, now).await,
+        _ => {
+            let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
+            insert_study(tx, user, symbol, class, now).await
         }
     }
 }

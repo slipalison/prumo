@@ -2155,3 +2155,196 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     );
     assert_eq!(novo["returns"]["12m"]["total_return"], Value::Null);
 }
+
+/// Depois de uma volta de versão, o histórico pode ter linhas que esta versão
+/// não conhece: uma ação nova, com mercado e símbolo nulos ou de outro
+/// mercado. A Atividade (com as ordens), a página do ativo, o desfazer pela
+/// tela e o `undo_last_batch` respondem: elas aparecem com o código, sem antes
+/// nem depois, e nunca se desfazem aqui (`newer_version`); a ação mais nova de
+/// outra versão no mesmo ativo segura a adição mais antiga; o resto segue se
+/// desfazendo.
+#[tokio::test]
+async fn changes_of_a_newer_version_are_read_and_never_undone() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    screen(&db.url, "FORT3").await;
+    let follow = change_id(&ok(&f, "follow_asset", json!({ "symbol": "FORT3" })).await);
+    let add = change_id(&ok(&f, "add_to_portfolio", json!({ "symbol": "FORT3" })).await);
+
+    // O banco como a migração de uma versão mais nova o deixaria, com as
+    // linhas que ela grava.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    for sql in [
+        "alter table assistant_changes drop constraint assistant_changes_action_check",
+        "alter table assistant_changes drop constraint assistant_changes_market_check",
+        "alter table assistant_changes alter column market drop not null",
+        "alter table assistant_changes alter column symbol drop not null",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let (user, portfolio, asset): (uuid::Uuid, uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "select user_id, portfolio_id, asset_id from assistant_changes where id = $1",
+    )
+    .bind(uuid::Uuid::parse_str(&add).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let book = uuid::Uuid::new_v4();
+    let wallet = uuid::Uuid::new_v4();
+    let fixed = uuid::Uuid::new_v4();
+    for (id, action, market, symbol, asset_id, seconds) in [
+        (
+            book,
+            "add_transaction",
+            Some("b3"),
+            Some("FORT3"),
+            Some(asset),
+            1,
+        ),
+        (wallet, "create_portfolio", None, None, None, 2),
+        (fixed, "add_transaction", Some("manual"), None, None, 3),
+    ] {
+        sqlx::query(
+            "insert into assistant_changes (id, user_id, client_key, client_name, action,
+                                            market, symbol, portfolio_id, asset_id, after,
+                                            undo_state, at)
+             values ($1, $2, 'cliente-novo', 'Claude', $3, $4, $5, $6, $7,
+                     '{\"name\": \"Reserva\", \"kind\": \"buy\"}'::jsonb,
+                     '{\"transaction_ids\": []}'::jsonb,
+                     now() + make_interval(secs => $8))",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(action)
+        .bind(market)
+        .bind(symbol)
+        .bind(portfolio)
+        .bind(asset_id)
+        .bind(f64::from(seconds))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let newer = [book.to_string(), wallet.to_string(), fixed.to_string()];
+
+    // A Atividade lê todas, em qualquer ordem; as de outra versão vêm com o
+    // código, sem antes nem depois e sem Desfazer.
+    for query in [
+        "",
+        "&sort=action&direction=asc",
+        "&sort=symbol",
+        "&sort=client",
+    ] {
+        let uri = format!("/api/v1/assistants/activity?view=changes&period=all{query}");
+        let activity = site(&f, "GET", &uri, None).await;
+        assert_eq!(
+            activity.status,
+            StatusCode::OK,
+            "{query}: {}",
+            activity.text
+        );
+        assert_eq!(
+            activity.body["changes"].as_array().unwrap().len(),
+            5,
+            "{query}"
+        );
+    }
+    let sorted = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/activity?view=changes&period=all&sort=action&direction=asc",
+        None,
+    )
+    .await;
+    let actions: Vec<&str> = sorted.body["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &actions[..2],
+        ["add_asset", "follow"],
+        "as conhecidas antes"
+    );
+    let activity = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/activity?view=changes&period=all",
+        None,
+    )
+    .await;
+    assert_eq!(activity.body["counts"]["all"]["changes"], 5);
+    let changes = &activity.body["changes"];
+    let created = find(changes, "id", &wallet.to_string());
+    assert_eq!(created["action"], "create_portfolio");
+    assert_eq!(created["market"], Value::Null);
+    assert_eq!(created["symbol"], Value::Null);
+    assert_eq!(created["after"], Value::Null);
+    assert_eq!(created["can_undo"], false);
+    assert_eq!(created["blocked"], "newer_version");
+    let manual = find(changes, "id", &fixed.to_string());
+    assert_eq!(manual["market"], "manual");
+    assert_eq!(manual["blocked"], "newer_version");
+    // A adição mais antiga não passa por cima do lançamento da outra versão.
+    assert_eq!(find(changes, "id", &add)["blocked"], "changed_later");
+    assert_eq!(find(changes, "id", &follow)["can_undo"], true);
+
+    // A página do ativo também.
+    let on_asset = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/changes?market=b3&symbol=FORT3",
+        None,
+    )
+    .await;
+    assert_eq!(on_asset.status, StatusCode::OK, "{}", on_asset.text);
+    assert_eq!(on_asset.body.as_array().unwrap().len(), 3);
+    assert_eq!(
+        find(&on_asset.body, "id", &book.to_string())["blocked"],
+        "newer_version"
+    );
+
+    // Desfazer pela tela recusa com o motivo, sem mudar nada.
+    for id in &newer {
+        let reply = undo_by_app(&f, id).await;
+        assert_eq!(reply.body["undone"], false, "{}", reply.text);
+        assert_eq!(reply.body["reason"], "newer_version");
+        assert_eq!(reply.body["change"]["undone"], Value::Null);
+    }
+    let (open,): (i64,) = sqlx::query_as(
+        "select count(*) from assistant_changes where undone_at is null and id = any($1)",
+    )
+    .bind(vec![book, wallet, fixed])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(open, 3);
+
+    // O assistente passa por elas (e pela adição presa) e desfaz o seguir.
+    let undone = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(undone["change"]["id"], follow.as_str(), "{undone}");
+    assert_eq!(undone["undone"], 1);
+    let passed: Vec<(&str, &str)> = undone["passed_over"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["action"].as_str().unwrap(), p["reason"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        passed,
+        [
+            ("add_transaction", "newer_version"),
+            ("create_portfolio", "newer_version"),
+            ("add_transaction", "newer_version"),
+            ("add_asset", "changed_later"),
+        ]
+    );
+    let message = undone["message"].as_str().unwrap();
+    assert!(message.contains("versão mais nova do Prumo"), "{message}");
+    // De novo: nada mais se desfaz, e a resposta diz isso com a lista.
+    let nothing = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(nothing["undone"], 0, "{nothing}");
+    assert_eq!(nothing["passed_over"].as_array().unwrap().len(), 4);
+}

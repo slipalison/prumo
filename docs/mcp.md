@@ -220,6 +220,11 @@ cima do que a pessoa mudou depois.
 - **Teto** → volta ao de antes, só se o teto de hoje ainda é o que o assistente
   escolheu (o valor exato, guardado em texto); senão, `changed_later`.
 - **Já desfeita** → nada (`already_undone`).
+- **Ação de uma versão mais nova do Prumo** (depois de uma volta de versão, o
+  histórico pode ter ações que esta versão não conhece, com mercado e símbolo
+  nulos ou de outro mercado) → nada (`newer_version`): só a versão que a gravou
+  sabe desfazê-la. Aberta, ela segura a adição e o teto mais antigos no mesmo
+  ativo (`changed_later`).
 
 O desfazer é uma transação só: trava o que a ação mudou (a pessoa, nos
 seguidos e na lista; o ativo, na adição e no teto) e a própria ação, confere a
@@ -232,10 +237,12 @@ Pela tela, `POST /assistants/changes/{id}/undo` desfaz uma ação qualquer
 olha as mudanças abertas da mais nova para a mais antiga (até 100 lotes e 100
 ações) e desfaz a primeira que se desfaz. As mais novas que não se desfazem
 mais — a ação que a regra pula, o lote em que a pessoa mudou todas as
-respostas — ficam como estão e voltam em `passed_over`, cada uma com `kind`
-(`change` ou `answers`), `id` e `action` (ação) ou `batch_id` (lote),
-`market`, `symbol` e `reason`, e a frase do resultado as cita, para o
-assistente contar à pessoa.
+respostas, a ação de uma versão mais nova — ficam como estão e voltam em
+`passed_over`, cada uma com `kind` (`change` ou `answers`), `id` e `action`
+(ação, o código como está no banco) ou `batch_id` (lote), `market`, `symbol`
+(`null` quando a ação não tem) e `reason`, e a frase do resultado as cita,
+para o assistente contar à pessoa. Uma delas nunca para o lote: o desfazer
+segue para a próxima.
 
 ## Travas
 
