@@ -628,8 +628,27 @@ fn the_list_shows_blocks_in_the_natural_order() {
         transfers: true,
         ..Shown::default()
     };
+    // Os blocos por tipo seguem o que a lista mostra.
+    assert_eq!(
+        plain.block_counts,
+        BlockCounts {
+            contribution: 2,
+            withdrawal: 1,
+            opening: 0,
+            transfer: 0,
+        }
+    );
     let full = listing(&book, &Filters::default(), window, everything, true, &order);
     assert_eq!(full.blocks.len(), 5);
+    assert_eq!(
+        full.block_counts,
+        BlockCounts {
+            contribution: 2,
+            withdrawal: 1,
+            opening: 1,
+            transfer: 1,
+        }
+    );
     let moved = full
         .blocks
         .iter()
@@ -668,6 +687,8 @@ fn the_list_shows_blocks_in_the_natural_order() {
     let list = listing(&book, &Filters::default(), window, buys_only, true, &order);
     assert_eq!(list.blocks.len(), 2);
     assert_eq!(list.blocks[0].origins(), [Origin::B3]);
+    assert_eq!(list.block_counts.contribution, 2);
+    assert_eq!(list.block_counts.withdrawal, 0);
 }
 
 #[test]

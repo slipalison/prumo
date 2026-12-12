@@ -933,7 +933,11 @@ pub async fn days(
             direction: Direction::Desc,
         });
     let read = read(&state, &scope, &query).await?;
-    let Listing { blocks, counts } = read.listing(&scope);
+    let Listing {
+        blocks,
+        counts,
+        block_counts,
+    } = read.listing(&scope);
     let names = names(&state, user.id, order.key == DaySort::Portfolio).await?;
     let blocks = sorted_blocks(blocks, order, &names);
     let total = blocks.len();
@@ -950,6 +954,7 @@ pub async fn days(
         sort,
         direction: order.direction.as_str(),
         kinds: counts.into(),
+        counts: block_counts.into(),
         days: page
             .iter()
             .map(|b| DayDto::new(b, &registrations))
@@ -974,7 +979,7 @@ pub async fn entries(
             direction: Direction::Desc,
         });
     let read = read(&state, &scope, &query).await?;
-    let Listing { blocks, counts } = read.listing(&scope);
+    let Listing { blocks, counts, .. } = read.listing(&scope);
     let names = names(&state, user.id, order.key == EntrySort::Portfolio).await?;
     let list = sorted_rows(rows(&blocks), order, &names);
     let total = list.len();

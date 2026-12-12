@@ -100,6 +100,26 @@ describe("Carteira › Aportes: a resposta e a lista", () => {
     expect(region).not.toHaveTextContent("10/06/2025");
   });
 
+  it("a frase da lista conta os blocos pelo que são com qualquer recorte: tipo desligado, saldo inicial ligado, filtro de classe", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage();
+    const region = await screen.findByRole("region", { name: "Todos os aportes" });
+    await waitFor(() => expect(region).toHaveTextContent("3 aportes e 1 retirada, de 01/12/2025"));
+    // Sem as compras: a troca de 12/05 continua um aporte (só a venda à vista), e 01/10 uma retirada.
+    await user.click(within(region).getByRole("button", { name: /^Compras/ }));
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("kinds")).toBe("withdrawal,amortization"));
+    await waitFor(() => expect(region).toHaveTextContent("1 aporte e 1 retirada, de 01/12/2025"));
+    await user.click(within(region).getByRole("button", { name: /^Compras/ }));
+    // Com o saldo inicial à vista (Datas desde ele), ele entra na conta.
+    await user.click(await screen.findByRole("button", { name: "Mostrar na lista, desde 10/06/2025" }));
+    await waitFor(() => expect(region).toHaveTextContent("3 aportes, 1 retirada e 1 saldo inicial, de 10/06/2025"));
+    // Com um filtro da página (a origem Manual: a troca de 12/05 e o saldo da migração), a frase segue a lista.
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    await user.click(within(filters).getByRole("button", { name: /^Manual/ }));
+    await waitFor(() => expect(region).toHaveTextContent("1 aporte e 1 saldo inicial, de 10/06/2025"));
+    expect(region).not.toHaveTextContent("dias com lançamento");
+  });
+
   it("'Mostrar na lista' do saldo inicial liga o Saldo inicial; de antes do período, abre Datas desde ele", async () => {
     resetDb({ transactions: sampleBook() });
     // O saldo inicial do exemplo é de jun/2025, antes dos 12 meses (e antes da primeira compra).

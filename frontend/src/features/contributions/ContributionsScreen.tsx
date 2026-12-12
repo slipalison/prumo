@@ -190,7 +190,6 @@ export function ContributionsScreen({ portfolio }: Readonly<{ portfolio: Portfol
           state={openingOnly && list.include.length === 0 ? { ...list, include: ["opening"] } : list}
           onState={setList}
           periodText={periodText(data)}
-          contributions={data.totals.contributions}
           context={context}
         />
       )}

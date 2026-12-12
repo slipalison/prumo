@@ -342,6 +342,66 @@ async fn contributions_are_the_purchases_of_a_day_in_a_portfolio() {
     assert_eq!(plain["totals"], overview["totals"]);
 }
 
+/// Os blocos de cada tipo da lista inteira, com qualquer recorte: é deles que
+/// sai "3 aportes e 1 retirada", e a página não corta a conta.
+#[tokio::test]
+async fn the_list_counts_its_blocks_by_kind_with_any_cut() {
+    let env = env().await;
+    let first = env.first;
+    let counts = |page: &Value| page["counts"].clone();
+    let plain = env
+        .read(&env.one(first, "/contributions/days?period=all"))
+        .await;
+    assert_eq!(
+        counts(&plain),
+        json!({ "contribution": 3, "withdrawal": 1, "opening": 0, "transfer": 0 }),
+        "{plain}"
+    );
+    // Também mostrar: o saldo inicial e a transferência entram na conta.
+    let more = env
+        .read(&env.one(
+            first,
+            "/contributions/days?period=all&include=opening,transfers",
+        ))
+        .await;
+    assert_eq!(
+        counts(&more),
+        json!({ "contribution": 3, "withdrawal": 1, "opening": 1, "transfer": 1 })
+    );
+    // Só as vendas: a troca de 06/04 continua um aporte (com a venda à
+    // vista), e a venda de 04/05 uma retirada.
+    let sales = env
+        .read(&env.one(first, "/contributions/days?period=all&kinds=withdrawal"))
+        .await;
+    assert_eq!(sales["total"], 2, "{sales}");
+    assert_eq!(
+        counts(&sales),
+        json!({ "contribution": 1, "withdrawal": 1, "opening": 0, "transfer": 0 })
+    );
+    // Com filtro de classe e uma página de um: a conta é da lista inteira.
+    let reits = env
+        .read(&env.one(
+            first,
+            "/contributions/days?period=all&asset_class=br_stocks&page_size=1",
+        ))
+        .await;
+    assert_eq!(reits["days"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        counts(&reits),
+        json!({ "contribution": 1, "withdrawal": 1, "opening": 0, "transfer": 0 }),
+        "{reits}"
+    );
+    // Em "Todas", a soma das carteiras; a transferência de dentro, um bloco.
+    let all = env
+        .read(&env.all("/contributions/days?period=all&include=transfers&page_size=2"))
+        .await;
+    assert_eq!(
+        counts(&all),
+        json!({ "contribution": 5, "withdrawal": 1, "opening": 0, "transfer": 1 })
+    );
+    assert_eq!(all["total"], 7);
+}
+
 #[tokio::test]
 async fn all_is_the_sum_of_the_portfolios() {
     let env = env().await;

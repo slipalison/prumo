@@ -1459,8 +1459,11 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
   os itens, um por linha; o dia de um item só não repete o valor) ou Por
   lançamento (tabela). Chips de Tipo (ligados) e de Também mostrar (Saldo
   inicial, Transferências; desligados), com a contagem. O subtítulo conta os
-  blocos pelo que são ("25 aportes e 1 retirada"). Ordenada no servidor antes
-  do corte, de 50 em 50, com "1–50 de N", Anterior e Próxima.
+  blocos pelo que são ("25 aportes e 1 retirada", "1 aporte, 1 saldo inicial
+  e 1 transferência") com qualquer recorte (tipo desligado, Também mostrar
+  ligado, filtro da página), pela contagem que o servidor manda (`counts`); a
+  frase nunca some. Ordenada no servidor antes do corte, de 50 em 50, com
+  "1–50 de N", Anterior e Próxima.
 - **O que entra nesta página**: bloco aberto no fim, com o saldo inicial e o
   "Mostrar na lista" (de antes do período: "Mostrar na lista, desde
   04/03/2024", que abre Datas desde ele), o que conta, o que fica fora e as
@@ -4274,3 +4277,9 @@ Página nova pelo `aportes-design.md` do designer, com as decisões da pessoa
 | "Mostrar na lista" do saldo inicial de antes do período diz a data e abre Datas desde ela. | Ligar o chip sem trazer o período mostraria uma lista sem o saldo inicial. |
 | O nome da referência no Mês a mês ganha halo da cor do painel (como a meta da Renda). | O rótulo corre sobre as barras e sumia em cima da barra dourada do mês que chegou. |
 | A ponte com o Desempenho diz "mais" e "menos" em cada parte e, quando há, o resto que fecha a conta. | Transferência que sai entra com sinal negativo; "mais −R$ 526" não se lê. |
+
+### 2026-12-11 — Carteira › Aportes: complementos (frente aportes-ajustes)
+
+| Decisão | Motivo |
+|---|---|
+| A frase de Todos os aportes ("25 aportes e 1 retirada") vem da contagem de blocos do servidor e vale com qualquer recorte; antes, fora do padrão ela virava "N dias com lançamento". | A tela só sabia separar aporte de retirada com a lista no padrão; a frase que some conta como funcionalidade tirada. |

@@ -276,7 +276,10 @@ export type ContributionListQuery = {
 
 type ListPage = { total: number; page: number; page_size: number; sort: string; direction: "asc" | "desc" };
 
-export type ContributionDaysPage = ListPage & { kinds: ContributionKindCounts; days: ContributionDay[] };
+/** Quantos blocos de cada tipo a lista inteira tem (antes da página), com qualquer recorte. */
+export type ContributionDayCounts = Record<ContributionDayKind, number>;
+
+export type ContributionDaysPage = ListPage & { kinds: ContributionKindCounts; counts: ContributionDayCounts; days: ContributionDay[] };
 
 export type ContributionEntry = ContributionItem & { date: string; portfolio_id: string | null };
 

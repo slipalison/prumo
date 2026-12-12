@@ -1660,6 +1660,7 @@ transferência não têm `bought`/`net` e ficam no fim nos dois sentidos.
 {
   "total": 23, "page": 1, "page_size": 50, "sort": "date", "direction": "desc",
   "kinds": { "buy": 31, "withdrawal": 2, "amortization": 0, "opening": 14, "transfers": 1 },
+  "counts": { "contribution": 22, "withdrawal": 1, "opening": 0, "transfer": 0 },
   "days": [
     {
       "key": "2026-12-04:…", "date": "2026-12-04", "portfolio_id": "…", "kind": "contribution",
@@ -1683,6 +1684,11 @@ transferência não têm `bought`/`net` e ficam no fim nos dois sentidos.
 - `kinds`: quantos lançamentos de cada tipo há no período com os filtros
   (para os chips dizerem quantos há antes de ligar); em "Todas", cada
   transferência de dentro conta uma vez.
+- `counts`: quantos blocos de cada `kind` a lista inteira tem (antes da
+  página), com o período, os filtros, `kinds` e `include` que vieram; somam
+  `total`. É deles que sai "22 aportes e 1 retirada" com qualquer recorte. O
+  bloco continua do tipo do dia: com `kinds=withdrawal`, o dia de troca é um
+  `contribution` com só a venda à vista.
 - Bloco: `key` única (`AAAA-MM-DD:<carteira>`; `…:opening` e `…:transfer`
   nos outros); `kind` `contribution` (teve compra), `withdrawal` (só
   retirada), `opening` ou `transfer`; `bought`, `withdrawn`, `net` e `fees`

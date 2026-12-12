@@ -8,9 +8,9 @@ import {
   calendarTitle,
   changePercent,
   contributionsAnswer,
-  dayKindsOf,
+  daysCountText,
   destinationTitle,
-  listCountText,
+  entriesCountText,
   namedReferences,
   objectivesBridge,
   openingOnlyAnswer,
@@ -264,20 +264,12 @@ describe("os números e as pontes", () => {
     expect(performanceBridge(null, money)).toBeNull();
   });
 
-  it("os blocos da lista pelo que são: aportes e retiradas só com a lista no padrão", () => {
-    const all = { kinds: ["buy", "withdrawal", "amortization"], include: [] };
-    expect(dayKindsOf(all, 26, 25)).toEqual({ contribution: 25, withdrawal: 1 });
-    expect(dayKindsOf({ kinds: ["buy"], include: [] }, 25, 25)).toEqual({ contribution: 25, withdrawal: 0 });
-    expect(dayKindsOf({ ...all, include: ["opening"] }, 30, 25)).toBeUndefined();
-    expect(dayKindsOf({ kinds: ["buy", "withdrawal"], include: [] }, 26, 25)).toBeUndefined();
-    expect(dayKindsOf({ kinds: ["withdrawal"], include: [] }, 3, 25)).toBeUndefined();
-  });
-
-  it("a contagem da lista: os blocos pelo que são", () => {
-    expect(say(listCountText("days", 26, { contribution: 25, withdrawal: 1, opening: 0, transfer: 0 }))).toBe("25 aportes e 1 retirada");
-    expect(say(listCountText("days", 3, { contribution: 1, withdrawal: 0, opening: 1, transfer: 1 }))).toBe("1 aporte, 1 saldo inicial e 1 transferência");
-    expect(say(listCountText("days", 4, undefined))).toBe("4 dias com lançamento");
-    expect(say(listCountText("entries", 41, undefined))).toBe("41 lançamentos");
+  it("a contagem da lista: os blocos pelo que são, com qualquer recorte", () => {
+    expect(say(daysCountText({ contribution: 25, withdrawal: 1, opening: 0, transfer: 0 }))).toBe("25 aportes e 1 retirada");
+    expect(say(daysCountText({ contribution: 1, withdrawal: 0, opening: 1, transfer: 1 }))).toBe("1 aporte, 1 saldo inicial e 1 transferência");
+    expect(say(daysCountText({ contribution: 0, withdrawal: 2, opening: 0, transfer: 0 }))).toBe("2 retiradas");
+    expect(say(daysCountText({ contribution: 0, withdrawal: 0, opening: 0, transfer: 0 }))).toBe("0 aportes");
+    expect(say(entriesCountText(41))).toBe("41 lançamentos");
   });
 });
 

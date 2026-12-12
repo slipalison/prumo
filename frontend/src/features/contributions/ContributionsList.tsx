@@ -3,6 +3,7 @@ import { useContributionDays, useContributionEntries } from "../../api/contribut
 import {
   CONTRIBUTIONS_PAGE_SIZE,
   type ContributionDay,
+  type ContributionDaysPage,
   type ContributionEntry,
   type ContributionFilters,
   type ContributionKindCounts,
@@ -28,7 +29,7 @@ import { useViewChoice } from "../../lib/viewChoice";
 import { DayBlock } from "./ContributionItems";
 import { itemDetail, itemKindLabel, itemValue, originText, type ItemContext } from "./contributionsText";
 import { dayLabel } from "./contributionsDates";
-import { dayKindsOf, listCountText } from "./contributionsStory";
+import { daysCountText, entriesCountText } from "./contributionsStory";
 import type { ListState } from "./listState";
 
 type View = "days" | "entries";
@@ -89,10 +90,14 @@ type ListProps = {
   onState: (next: ListState) => void;
   /** "14 aportes, de 01/01/2026 a 11/12/2026": a contagem e o período do subtítulo. */
   periodText: string;
-  /** Os aportes do recorte (os números): com a lista no padrão, separam os blocos em aportes e retiradas. */
-  contributions: number;
   context: ItemContext;
 };
+
+/** "3 aportes e 1 retirada" (Por aporte, os blocos pelo que são) ou "41 lançamentos" (Por lançamento). */
+function countText(view: View, days: ContributionDaysPage | undefined, total: number): string {
+  if (view === "entries") return entriesCountText(total);
+  return days ? daysCountText(days.counts) : "";
+}
 
 /**
  * Todos os aportes (proposta § 4.8): Por aporte (um bloco por dia × carteira,
@@ -101,7 +106,7 @@ type ListProps = {
  * "Também mostrar" trazem o saldo inicial e as transferências, que nunca
  * entram nos números. O servidor ordena e corta em páginas de 50.
  */
-export function ContributionsList({ filters, enabled, state, onState, periodText, contributions, context }: Readonly<ListProps>) {
+export function ContributionsList({ filters, enabled, state, onState, periodText, context }: Readonly<ListProps>) {
   const all = context.portfolioName !== null;
   const [view, setView] = useViewChoice<View>("aportes.lista", VIEW_IDS, "days");
   const top = useRef<HTMLDivElement>(null);
@@ -135,7 +140,7 @@ export function ContributionsList({ filters, enabled, state, onState, periodText
       id="todos-os-aportes"
       tabIndex={-1}
       title="Todos os aportes"
-      subtitle={active.data ? `${listCountText(view, total, dayKindsOf(state, total, contributions))}, ${periodText}. ${sentence}` : periodText}
+      subtitle={active.data ? `${countText(view, days.data, total)}, ${periodText}. ${sentence}` : periodText}
       className="contrib-list"
       info="Cada aporte é um dia de compras numa carteira; as vendas, resgates e amortizações do mesmo dia aparecem junto, como retiradas. Editar e apagar um lançamento é na folha do ativo (toque no nome dele). O saldo inicial e as transferências entre carteiras não contam como aporte: ligue em Também mostrar para vê-los."
       infoLabel="Sobre Todos os aportes"

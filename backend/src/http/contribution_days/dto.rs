@@ -12,8 +12,8 @@ use super::{day_text, Summary};
 use crate::domain::allocation::round_cents;
 use crate::domain::asset_class::{AssetClass, UnitKind};
 use crate::domain::contribution_days::{
-    Block, BlockKind, Group, Item, KindCounts, MonthRow, OpeningSummary, Origin, OutsideFlows,
-    Point, Rolling, Totals,
+    Block, BlockCounts, BlockKind, Group, Item, KindCounts, MonthRow, OpeningSummary, Origin,
+    OutsideFlows, Point, Rolling, Totals,
 };
 use crate::domain::income::{ObjectiveKind, YearMonth};
 use crate::domain::portfolio::PortfolioId;
@@ -605,6 +605,26 @@ impl From<KindCounts> for KindsDto {
     }
 }
 
+/// Quantos blocos de cada `kind` a lista inteira tem (antes da página).
+#[derive(Debug, Serialize)]
+pub struct BlockCountsDto {
+    contribution: usize,
+    withdrawal: usize,
+    opening: usize,
+    transfer: usize,
+}
+
+impl From<BlockCounts> for BlockCountsDto {
+    fn from(c: BlockCounts) -> Self {
+        Self {
+            contribution: c.contribution,
+            withdrawal: c.withdrawal,
+            opening: c.opening,
+            transfer: c.transfer,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct TransferDto {
     from_portfolio_id: Option<PortfolioId>,
@@ -777,6 +797,8 @@ pub struct DaysDto {
     pub sort: &'static str,
     pub direction: &'static str,
     pub kinds: KindsDto,
+    /// Os blocos de cada tipo da lista inteira ("25 aportes e 1 retirada").
+    pub counts: BlockCountsDto,
     pub days: Vec<DayDto>,
 }
 

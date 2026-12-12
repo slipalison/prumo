@@ -2,6 +2,7 @@ import type {
   ContributionByAsset,
   ContributionByClass,
   ContributionByPortfolio,
+  ContributionDayCounts,
   ContributionDayKind,
   ContributionHistoryMonth,
   ContributionMonth,
@@ -444,28 +445,14 @@ const DAY_KIND_WORDS: ReadonlyArray<[ContributionDayKind, [string, string]]> = [
 ];
 
 /**
- * A contagem do subtítulo da lista: "25 aportes e 1 retirada" (Por aporte,
- * com a contagem por tipo de bloco), "41 lançamentos" (Por lançamento). Sem a
- * contagem por tipo, os blocos pelo que são: dias com lançamento.
+ * A contagem do subtítulo de Por aporte: os blocos pelo que são, "25 aportes e
+ * 1 retirada", "1 aporte, 1 saldo inicial e 1 transferência". A contagem vem
+ * do servidor (`counts`), da lista inteira com o recorte que estiver ligado.
  */
-export function dayKindsOf(state: { kinds: readonly string[]; include: readonly string[] }, total: number, contributions: number): Partial<Record<ContributionDayKind, number>> | undefined {
-  // O servidor conta lançamentos, não blocos; os blocos saem da conta só quando a lista mostra aportes e retiradas, sem saldo inicial nem transferência.
-  if (state.include.length > 0 || !state.kinds.includes("buy")) return undefined;
-  const all = ["withdrawal", "amortization"].every((k) => state.kinds.includes(k));
-  if (!all && state.kinds.length > 1) return undefined;
-  return { contribution: contributions, withdrawal: Math.max(total - contributions, 0) };
-}
-/**
- * A contagem do subtítulo da lista: "25 aportes e 1 retirada" (Por aporte,
- * com a contagem por tipo de bloco), "41 lançamentos" (Por lançamento). Sem a
- * contagem por tipo, os blocos pelo que são: dias com lançamento.
- */
-export function listCountText(view: "days" | "entries", total: number, dayKinds: Partial<Record<ContributionDayKind, number>> | undefined): string {
-  if (view === "entries") return `${total} ${plural(total, ["lançamento", "lançamentos"])}`;
-  if (!dayKinds) return `${total} ${plural(total, ["dia com lançamento", "dias com lançamento"])}`;
-  const parts = DAY_KIND_WORDS.filter(([kind]) => (dayKinds[kind] ?? 0) > 0).map(([kind, words]) => {
-    const count = dayKinds[kind] ?? 0;
-    return `${count} ${plural(count, words)}`;
-  });
+export function daysCountText(counts: ContributionDayCounts): string {
+  const parts = DAY_KIND_WORDS.filter(([kind]) => counts[kind] > 0).map(([kind, words]) => `${counts[kind]} ${plural(counts[kind], words)}`);
   return parts.length > 0 ? joinNames(parts) : "0 aportes";
 }
+
+/** A contagem do subtítulo de Por lançamento: "41 lançamentos". */
+export const entriesCountText = (total: number) => `${total} ${plural(total, ["lançamento", "lançamentos"])}`;
