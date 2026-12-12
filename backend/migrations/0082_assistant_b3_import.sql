@@ -14,7 +14,8 @@
 -- (a 0081 já deixou o símbolo opcional).
 --
 -- Só expande: a regra aceita tudo o que a anterior aceitava. A versão
--- anterior roda com este banco; ela só não lê as linhas da ação nova.
+-- anterior roda com este banco e lê as linhas da ação nova como mudança de
+-- uma versão mais nova (texto genérico, sem Desfazer; PR #31).
 alter table assistant_changes drop constraint assistant_changes_action_check;
 alter table assistant_changes add constraint assistant_changes_action_check check (
     action in (

@@ -21,7 +21,8 @@
 --
 -- Só expande: regras que aceitam tudo o que as anteriores aceitavam e duas
 -- colunas que deixam de ser obrigatórias. A versão anterior roda com este
--- banco; ela só não lê as linhas das ações novas (é o que a nova grava).
+-- banco e lê as linhas das ações novas como mudança de uma versão mais nova
+-- (texto genérico, sem Desfazer; PR #31).
 alter table assistant_changes drop constraint assistant_changes_action_check;
 alter table assistant_changes add constraint assistant_changes_action_check check (
     action in (
