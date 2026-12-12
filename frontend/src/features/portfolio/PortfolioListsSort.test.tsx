@@ -1,21 +1,17 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { Contribution } from "../../api/types";
 import { SECOND_PORTFOLIO_ID } from "../../test/scope";
 import type { CompositionNode } from "../../lib/composition";
 import { NO_SECTOR } from "../../lib/composition";
-import { getDb, seedDb } from "../../test/handlers";
+import { seedDb } from "../../test/handlers";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { useTwoPortfolios } from "../../test/scope";
-import { server } from "../../test/server";
 import { COMPOSITION_SORT, sortTree } from "./compositionSort";
-import { historySortSpec, historySubtitle } from "./historyOrder";
 
 /*
  * Ordenar na Carteira (docs/design.md, "Ordenar tabelas e listas"): a árvore
- * de Composição › Tabela, o Histórico de aportes (o servidor ordena antes do
- * teto de 200) e a quebra de um ativo por carteira, em "Todas". FICTÍCIO.
+ * de Composição › Tabela e a quebra de um ativo por carteira, em "Todas" (a
+ * lista de Carteira › Aportes tem o teste dela). FICTÍCIO.
  */
 
 const node = (id: string, parent: string | null, label: string, value: number, kind: CompositionNode["kind"] = "group"): CompositionNode => ({
@@ -59,80 +55,6 @@ describe("Composição › Tabela: a árvore ordena entre irmãos", () => {
     await user.click(within(table).getByRole("button", { name: "Item" }));
     expect(within(table).getByRole("button", { name: "Item" }).closest("th")).toHaveAttribute("aria-sort", "ascending");
     expect(window.localStorage.getItem("prumo.sort.v1.carteira.composicao")).toBe('{"by":"label","dir":"asc"}');
-  });
-});
-
-const contribution = (id: string, created_at: string, invested: number): Contribution => ({
-  id,
-  created_at,
-  amount: invested,
-  cash_used: 0,
-  invested,
-  items: [],
-});
-
-describe("Histórico de aportes: o servidor ordena antes do teto", () => {
-  function seedHistory() {
-    getDb().contributions = [
-      contribution("c-1", "2026-09-10T12:00:00Z", 500),
-      contribution("c-2", "2026-10-10T12:00:00Z", 2000),
-      contribution("c-3", "2026-11-10T12:00:00Z", 800),
-    ];
-  }
-  /** Os endereços pedidos à rota do histórico. */
-  function watch() {
-    const urls: URL[] = [];
-    server.events.on("request:start", ({ request }) => {
-      const url = new URL(request.url);
-      if (url.pathname.endsWith("/contributions") && request.method === "GET") urls.push(url);
-    });
-    return urls;
-  }
-  const amounts = (history: HTMLElement) => [...history.querySelectorAll("ol > li")].map((li) => li.textContent?.match(/R\$\s?[\d.]+,\d{2}/)?.[0]?.replaceAll(" ", " "));
-
-  it("abre pela data; Valor investido manda sort e direction e mostra a frase da ordem", async () => {
-    seedHistory();
-    const urls = watch();
-    const { user } = renderApp("carteira");
-    const history = await screen.findByRole("region", { name: "Histórico de aportes" });
-    expect(await within(history).findByText("3 aportes registrados, do mais novo para o mais antigo")).toBeInTheDocument();
-    expect(urls.at(-1)?.searchParams.toString()).toBe("sort=created_at&direction=desc");
-
-    await user.selectOptions(within(history).getByRole("combobox", { name: "Ordenar por" }), "Valor investido");
-    await waitFor(() => expect(within(history).getByText("3 aportes registrados, do maior para o menor")).toBeInTheDocument());
-    expect(urls.at(-1)?.searchParams.toString()).toBe("sort=invested&direction=desc");
-    expect(amounts(history)[0]).toBe("R$ 2.000,00");
-    expect(window.localStorage.getItem("prumo.sort.v1.carteira.aportes")).toBe('{"by":"invested","dir":"desc"}');
-  });
-
-  it("ordem que falha: a lista fica, o controle volta e nada é gravado", async () => {
-    seedHistory();
-    let fail = false;
-    server.use(
-      http.get("/api/v1/portfolios/:pid/contributions", ({ request }) =>
-        fail && new URL(request.url).searchParams.get("sort") === "invested" ? new HttpResponse(null, { status: 500 }) : undefined,
-      ),
-    );
-    const { user } = renderApp("carteira");
-    const history = await screen.findByRole("region", { name: "Histórico de aportes" });
-    await within(history).findByText("3 aportes registrados, do mais novo para o mais antigo");
-    fail = true;
-    await user.selectOptions(within(history).getByRole("combobox", { name: "Ordenar por" }), "Valor investido");
-    expect(await within(history).findByText(/Não deu para ordenar agora/, undefined, { timeout: 4000 })).toBeInTheDocument();
-    expect(within(history).getByText("3 aportes registrados, do mais novo para o mais antigo")).toBeInTheDocument();
-    expect(within(history).getByRole("combobox", { name: "Ordenar por" })).toHaveValue("created_at");
-    expect(window.localStorage.getItem("prumo.sort.v1.carteira.aportes")).toBeNull();
-  });
-
-  it("o subtítulo, por ordem e no teto de 200", () => {
-    const spec = historySortSpec(true, () => null);
-    expect(historySubtitle(200, spec, null)).toBe("Os 200 aportes mais recentes");
-    expect(historySubtitle(200, spec, { by: "invested", dir: "asc" })).toBe("Os 200 menores aportes");
-    expect(historySubtitle(200, spec, { by: "portfolio", dir: "desc" })).toBe("Os 200 primeiros pela carteira, de Z a A");
-    expect(historySubtitle(1, spec, { by: "created_at", dir: "asc" })).toBe("1 aporte registrado, do mais antigo para o mais novo");
-    expect(historySubtitle(0, spec, null)).toBeUndefined();
-    // Fora de "Todas", não há o campo Carteira.
-    expect(historySortSpec(false, () => null).fields.map((field) => field.key)).toEqual(["created_at", "invested"]);
   });
 });
 

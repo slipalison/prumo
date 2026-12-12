@@ -4,14 +4,27 @@ import { Page, PageHeader, Panel } from "../../components/Layout";
 import { plural } from "../../lib/format";
 import "./portfolios.css";
 
+type PortfolioChoicesProps = {
+  label: (name: string) => string;
+  /**
+   * Antes de trocar (a tela inteira monta de novo na carteira escolhida): Carteira
+   * › Aportes escreve no endereço que a folha de "Lançar compra" abre de novo lá.
+   */
+  onBeforeSelect?: (id: string) => void;
+};
+
 /** Os botões que trocam para uma carteira, um por carteira ativa. */
-function PortfolioChoices({ label }: Readonly<{ label: (name: string) => string }>) {
+export function PortfolioChoices({ label, onBeforeSelect }: Readonly<PortfolioChoicesProps>) {
   const { portfolios, select } = usePortfolioScope();
+  const choose = (id: string) => {
+    onBeforeSelect?.(id);
+    select(id);
+  };
   return (
     <ul className="scope-choices">
       {portfolios.map((p) => (
         <li key={p.id}>
-          <button type="button" className="chip scope-choices__item" aria-label={label(p.name)} onClick={() => select(p.id)}>
+          <button type="button" className="chip scope-choices__item" aria-label={label(p.name)} onClick={() => choose(p.id)}>
             <IconWallet width={16} height={16} aria-hidden="true" />
             {p.name}
           </button>

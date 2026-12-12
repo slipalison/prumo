@@ -306,7 +306,7 @@ describe("Resultado do dia", () => {
   it("a API fora não derruba a tela: o cartão some", async () => {
     server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
     await openPortfolio();
-    await screen.findByRole("region", { name: "Histórico de aportes" });
+    await screen.findByRole("region", { name: "Fundos Imobiliários" });
     expect(screen.queryByRole("region", { name: "Resultado do dia" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
   });

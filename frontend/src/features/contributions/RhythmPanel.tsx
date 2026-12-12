@@ -1,0 +1,318 @@
+import { useId, useMemo, useState } from "react";
+import type { ContributionsOverview } from "../../api/contributionsTypes";
+import { useObjectives } from "../../api/objectivesQueries";
+import type { AssetClass } from "../../api/types";
+import { LineChart } from "../../components/chart/LineChart";
+import { HowToRead } from "../../components/HowToRead";
+import { Panel } from "../../components/Layout";
+import { Segmented } from "../../components/Segmented";
+import { classColor, CLASS_META } from "../../lib/assetClasses";
+import { isoMonthLabel } from "../../lib/dates";
+import { useMoney } from "../../lib/privacy";
+import { useViewChoice } from "../../lib/viewChoice";
+import { ContributionBars, type BarReference, type BarSeries } from "./ContributionBars";
+import { ROLLING_HOW_TO } from "./contributionsHowTo";
+import {
+  accumulatedTitle,
+  periodPhrase,
+  rhythmBuckets,
+  rhythmTitle,
+  rollingInPeriod,
+  rollingReading,
+  rollingTitle,
+  type RhythmBucket,
+  type RhythmGrouping,
+  type RhythmInterval,
+  type NamedReference,
+  type RhythmReference,
+  namedReferences,
+  referenceObjectiveName,
+} from "./contributionsStory";
+
+type View = "bars" | "accumulated" | "rolling";
+
+const VIEWS = [
+  { id: "bars", label: "Barras" },
+  { id: "accumulated", label: "Acumulado" },
+  { id: "rolling", label: "12 meses móveis" },
+] as const;
+const VIEW_IDS: readonly View[] = VIEWS.map((v) => v.id);
+
+const INTERVALS = [
+  { id: "month", label: "Mês" },
+  { id: "year", label: "Ano" },
+] as const;
+
+/** "mean", "none" ou o id do objetivo. */
+type CompareId = string;
+const MEAN = "mean";
+const NONE = "none";
+
+type RhythmPanelProps = {
+  overview: ContributionsOverview;
+  /** Em "Todas": o agrupar por carteira e o nome de cada uma. */
+  portfolios: { names: (id: string) => string; colorOf: (id: string) => string } | null;
+};
+
+/** "Compras por mês, de jan/2026 a nov/2026". */
+function subtitleOf(overview: ContributionsOverview, interval: RhythmInterval): string {
+  const { from, to } = overview.period;
+  const unit = interval === "month" ? "mês" : "ano";
+  return `Compras por ${unit} acima do zero e retiradas abaixo, de ${isoMonthLabel(from)} a ${isoMonthLabel(to)}`;
+}
+
+function seriesOf(buckets: readonly RhythmBucket[], grouping: RhythmGrouping, portfolios: RhythmPanelProps["portfolios"]): BarSeries[] {
+  if (grouping === "total") return [];
+  const totals = new Map<string, number>();
+  for (const b of buckets) for (const [key, value] of Object.entries(b.parts)) totals.set(key, (totals.get(key) ?? 0) + value);
+  return [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([key]) =>
+      grouping === "class"
+        ? { key, label: CLASS_META[key as AssetClass].label, color: classColor(key as AssetClass) }
+        : { key, label: portfolios?.names(key) ?? key, color: portfolios?.colorOf(key) ?? "var(--cat-1)" },
+    );
+}
+
+function referenceOf(compare: CompareId, buckets: readonly RhythmBucket[], references: readonly NamedReference[]): RhythmReference {
+  if (compare === NONE || buckets.length === 0) return null;
+  const objective = references.find((r) => r.id === compare);
+  if (objective) return { kind: "objective", reference: objective };
+  return { kind: "mean", monthly: buckets.reduce((s, b) => s + b.bought, 0) / buckets.length };
+}
+
+function barReference(reference: RhythmReference, interval: RhythmInterval): BarReference | null {
+  if (!reference) return null;
+  if (reference.kind === "mean") return { value: reference.monthly, label: interval === "month" ? "Média do período" : "Média por ano" };
+  const scale = interval === "month" ? 1 : 12;
+  const { kind, name: objective } = reference.reference;
+  const name = kind === "objective_need" ? `${objective} pede` : `Informado em ${objective}`;
+  return { value: reference.reference.monthly * scale, label: name };
+}
+
+/**
+ * Mês a mês (proposta § 4.4): "quanto por mês, e o ritmo está mudando?". Três
+ * visões no "Ver como" (lembradas): Barras, Acumulado e 12 meses móveis; o
+ * "Recorte" troca o intervalo, o agrupar e a referência das barras.
+ */
+export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>) {
+  const money = useMoney();
+  const ids = { view: useId(), cut: useId(), compare: useId(), group: useId() };
+  const [view, setView] = useViewChoice<View>("aportes.mes-a-mes", VIEW_IDS, "bars");
+  const [interval, setBucketSize] = useState<RhythmInterval>("month");
+  const [grouping, setGrouping] = useState<RhythmGrouping>("total");
+  const [compare, setCompare] = useState<CompareId>(MEAN);
+  const groupings = [
+    { id: "total", label: "Total" },
+    { id: "class", label: "Classe" },
+    ...(portfolios ? [{ id: "portfolio", label: "Carteira" }] : []),
+  ] as const;
+  const activeGrouping: RhythmGrouping = grouping === "portfolio" && !portfolios ? "total" : grouping;
+  const buckets = useMemo(() => rhythmBuckets(overview.months, interval, activeGrouping), [overview.months, interval, activeGrouping]);
+  const when = periodPhrase(overview);
+  const objectives = useObjectives();
+  const references = namedReferences(overview.references, (r) => referenceObjectiveName(r, objectives.data?.objectives ?? [], money));
+  const compareId = compare === MEAN || compare === NONE || references.some((r) => r.id === compare) ? compare : MEAN;
+  const reference = activeGrouping === "total" ? referenceOf(compareId, buckets, references) : null;
+  const groupName = (key: string) => (activeGrouping === "class" ? CLASS_META[key as AssetClass].label : (portfolios?.names(key) ?? key));
+  const series = seriesOf(buckets, activeGrouping, portfolios);
+  const reached = new Set(
+    reference?.kind === "objective" && interval === "month" ? buckets.filter((b) => !b.partial && b.bought >= reference.reference.monthly).map((b) => b.key) : [],
+  );
+  const empty = overview.totals.contributions === 0;
+
+  let title = rhythmTitle(buckets, { reference, grouping: activeGrouping, interval, when, groupName }, money);
+  if (view === "accumulated") title = accumulatedTitle(overview.totals, when, money);
+  const rolling = rollingInPeriod(overview.rolling_12m, overview.period.from, overview.period.to);
+  if (view === "rolling") title = rollingTitle(rolling, money);
+
+  return (
+    <Panel
+      title={title}
+      subtitle={view === "rolling" ? "O aportado nos 12 meses que terminam em cada mês; usa o livro inteiro, para trás do período" : subtitleOf(overview, interval)}
+      className="contrib-rhythm"
+      info="As compras de cada mês, com as taxas, acima do zero; as vendas, os resgates e as amortizações abaixo. Onde houve retirada, o traço marca o líquido do mês. A média do período conta os meses sem aporte. Os objetivos entram com o que pedem por mês para chegar no prazo (o número de Planejar › Objetivos) ou com o aporte por mês que você informou neles."
+      infoLabel="Como ler o Mês a mês"
+    >
+      <div className="contrib-controls">
+        <fieldset aria-labelledby={ids.view} className="contrib-controls__group">
+          <span id={ids.view} className="contrib-controls__label">
+            Ver como
+          </span>
+          <Segmented label="Visão do Mês a mês" options={VIEWS} value={view} onChange={setView} className="contrib-segmented" />
+        </fieldset>
+        {view === "bars" && (
+          <fieldset aria-labelledby={ids.cut} className="contrib-controls__group">
+            <span id={ids.cut} className="contrib-controls__label">
+              Recorte
+            </span>
+            <div className="contrib-controls__fields">
+              <span className="contrib-controls__field">
+                <span className="contrib-controls__field-label">Intervalo</span>
+                <Segmented label="Intervalo" options={INTERVALS} value={interval} onChange={setBucketSize} className="contrib-segmented" />
+              </span>
+              <span className="contrib-controls__field">
+                <span id={ids.group} className="contrib-controls__field-label">
+                  Agrupar por
+                </span>
+                <Segmented label="Agrupar por" options={groupings} value={activeGrouping} onChange={(next) => setGrouping(next as RhythmGrouping)} className="contrib-segmented" />
+              </span>
+              {activeGrouping === "total" && (
+                <span className="contrib-controls__field">
+                  <label htmlFor={ids.compare} className="contrib-controls__field-label">
+                    Comparar com
+                  </label>
+                  <select id={ids.compare} className="text-input contrib-select" value={compareId} onChange={(event) => setCompare(event.target.value)}>
+                    <option value={MEAN}>Média do período</option>
+                    {references.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.kind === "objective_need" ? `O que ${r.name} pede` : `O informado em ${r.name}`}
+                      </option>
+                    ))}
+                    <option value={NONE}>Nenhum</option>
+                  </select>
+                </span>
+              )}
+            </div>
+          </fieldset>
+        )}
+      </div>
+      {empty && <p className="field__hint">Nenhum aporte nesse período.</p>}
+      {!empty && view === "bars" && (
+        <>
+          <ContributionBars
+            buckets={buckets}
+            series={series}
+            reference={barReference(reference, interval)}
+            reached={reached}
+            summary={title}
+            caption={`Compras, retiradas e líquido por ${interval === "month" ? "mês" : "ano"}, ${when}`}
+          />
+          <BarsLegend buckets={buckets} series={series} reference={reference} reached={reached.size > 0} />
+        </>
+      )}
+      {!empty && view === "accumulated" && <Accumulated overview={overview} title={title} />}
+      {!empty && view === "rolling" && <Rolling overview={overview} title={title} />}
+    </Panel>
+  );
+}
+
+type LegendProps = { buckets: readonly RhythmBucket[]; series: readonly BarSeries[]; reference: RhythmReference; reached: boolean };
+
+/** A legenda das barras, embaixo: as partes não têm ponta para rótulo direto. */
+function BarsLegend({ buckets, series, reference, reached }: Readonly<LegendProps>) {
+  const withdrawals = buckets.some((b) => b.withdrawn > 0);
+  return (
+    <ul className="contrib-legend" aria-label="Legenda">
+      {series.length > 0 ? (
+        series.map((s) => (
+          <li key={s.key}>
+            <span className="contrib-legend__swatch" style={{ background: s.color }} aria-hidden="true" />
+            {s.label}
+          </li>
+        ))
+      ) : (
+        <li>
+          <span className="contrib-legend__swatch contrib-legend__swatch--bought" aria-hidden="true" />
+          Compras
+        </li>
+      )}
+      {reached && (
+        <li>
+          <span className="contrib-legend__swatch contrib-legend__swatch--reached" aria-hidden="true" />
+          Chegou ao valor do objetivo
+        </li>
+      )}
+      {withdrawals && (
+        <li>
+          <span className="contrib-legend__swatch contrib-legend__swatch--withdrawn" aria-hidden="true" />
+          Retiradas
+        </li>
+      )}
+      {withdrawals && series.length === 0 && (
+        <li>
+          <span className="contrib-legend__tick" aria-hidden="true" />
+          Líquido do mês
+        </li>
+      )}
+      {reference && (
+        <li>
+          <span className="contrib-legend__dash" aria-hidden="true" />
+          {referenceLegend(reference)}
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** O nome da linha tracejada na legenda. */
+function referenceLegend(reference: NonNullable<RhythmReference>): string {
+  if (reference.kind === "mean") return "Média do período";
+  const { name, kind } = reference.reference;
+  return kind === "objective_need" ? `O que ${name} pede por mês` : `O aporte por mês informado em ${name}`;
+}
+
+/** Acumulado: o aportado (a linha da mensagem, dourada) e o líquido (cinza, tracejado), mês a mês. */
+function Accumulated({ overview, title }: Readonly<{ overview: ContributionsOverview; title: string }>) {
+  const money = useMoney();
+  let bought = 0;
+  let net = 0;
+  const dates: string[] = [];
+  const boughtLine: number[] = [];
+  const netLine: number[] = [];
+  for (const m of overview.months) {
+    bought += m.bought;
+    net += m.net;
+    dates.push(`${m.month}-01`);
+    boughtLine.push(bought);
+    netLine.push(net);
+  }
+  return (
+    <LineChart
+      dates={dates}
+      series={[
+        { key: "bought", label: "Aportado", color: "var(--series-focus)", weight: "focus", values: boughtLine },
+        { key: "net", label: "Líquido", color: "var(--series-context)", dash: "5 4", weight: "context", values: netLine },
+      ]}
+      format={money.brl}
+      formatTick={money.axis}
+      label={`${title}. Aportado e líquido acumulados mês a mês, ${periodPhrase(overview)}.`}
+      fromZero
+      endLabels
+      formatDate={isoMonthLabel}
+    />
+  );
+}
+
+/** 12 meses móveis: o aportado nos 12 meses até cada mês, com o "Como ler". */
+function Rolling({ overview, title }: Readonly<{ overview: ContributionsOverview; title: string }>) {
+  const money = useMoney();
+  const points = rollingInPeriod(overview.rolling_12m, overview.period.from, overview.period.to);
+  const first = overview.history[0];
+  if (points.length === 0) {
+    const when = first ? ` (a partir de ${isoMonthLabel(addYear(first.month))})` : "";
+    return <p className="field__hint">A soma de 12 meses aparece quando o livro completa o primeiro ano de compras{when}.</p>;
+  }
+  return (
+    <>
+      <LineChart
+        dates={points.map((p) => `${p.month}-01`)}
+        series={[{ key: "rolling", label: "Aportado em 12 meses", color: "var(--series-focus)", weight: "focus", values: points.map((p) => p.bought) }]}
+        format={money.brl}
+        formatTick={money.axis}
+        label={`${title}. O aportado nos 12 meses até cada mês.`}
+        fromZero
+        endLabels
+        formatDate={isoMonthLabel}
+      />
+      <HowToRead measures={ROLLING_HOW_TO.measures} scale={ROLLING_HOW_TO.scale} yours={rollingReading(overview.rolling_12m, money) ?? undefined} />
+    </>
+  );
+}
+
+/** `2024-03` → `2025-02`: o mês em que a primeira janela de 12 fecha. */
+function addYear(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  const index = (y ?? 0) * 12 + (m ?? 1) - 1 + 11;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}

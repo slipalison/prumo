@@ -822,10 +822,10 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | Área (a pergunta) | Páginas | Endereço |
 |---|---|---|
 | **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
-| **Carteira** — o que eu tenho, e está na meta? | Posições · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
+| **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Aportes · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/aportes` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
 | **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
 | **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
-| **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
+| **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Aportes · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/aportes` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
 | **Renda** — quanto a carteira paga? | Proventos | `#/renda` |
 | **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
@@ -1012,7 +1012,9 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
    - Com o valor zerado, uma frase sob o campo diz por que "Calcular" está
      desligado ("Digite quanto vai aportar para ver o que comprar"; é a
      descrição acessível do botão) e sai assim que há valor.
-3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte.
+3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte (o
+   aporte mais recente do livro, o mesmo de Carteira › Aportes:
+   `GET /contributions/days?period=all&kinds=buy&page_size=1`).
 4. Botão **Calcular** (Enter também calcula). Com o plano na tela, ele vira
    **Recalcular**, secundário (contorno, sem dourado): a ação principal passa a
    ser registrar o que foi comprado, e a tela tem um único botão dourado cheio
@@ -1133,13 +1135,12 @@ nenhuma, o resumo diz isso e leva às Metas.
 - **Duas páginas** (revisão de usabilidade, F1; decisão do dono: tela longa
   vira página com nome, nada recolhido): **Carteira › Posições** (`#/carteira`)
   responde "está na meta?" — a distância da meta, o resumo dos números, as
-  classes com os ativos, as altas e baixas de hoje e o histórico de aportes;
+  classes com os ativos e as altas e baixas de hoje;
   **Carteira › Composição** (`#/carteira/composicao`) responde "do que a carteira
   é feita?" — o diagrama da composição (aberto), os setores de cada classe, a
   concentração, o lucro × prejuízo por posição e a distância da meta no tempo.
-  O histórico de aportes fica em Posições (aberto, no fim da coluna da direita):
-  é o livro dos aportes e ainda é curto; se crescer a ponto de pesar, vira a
-  página `Carteira › Aportes`.
+  O livro dos aportes saiu de Posições e virou a página **Carteira › Aportes**
+  (§ 2.1): o "Histórico de aportes" do fim da coluna da direita deixou de existir.
 - Layout de Posições (docs/layout.md § 7.3 e § 22): `<Page>` com a pergunta e os botões
   **Compartilhar** (secundário: abre a folha do cartão da carteira, em imagem ou
   PDF, `docs/painel.md`) e **Adicionar ativo** (o único primário) no cabeçalho e, abaixo,
@@ -1147,8 +1148,8 @@ nenhuma, o resumo diz isso e leva às Metas.
   **Distância da meta**, à esquerda — e, ao lado, **o resumo** (os cinco números
   num bloco só, com a mesma altura); embaixo, um painel por classe à esquerda
   (com as classes sem meta e sem ativo em chips no fim) e, à direita, as
-  **altas e baixas de hoje** e o **histórico de aportes**, abertos. No DOM e no
-  celular a ordem é a mesma: resposta, resumo, classes, o dia, o histórico.
+  **altas e baixas de hoje**, abertas. No DOM e no celular a ordem é a mesma:
+  resposta, resumo, classes, o dia.
   Em 1440×900 a tela mede ~1,9 (antes ~2,6 com a história e a composição
   embaixo); no celular ~3,8 (antes ~7,0).
 - **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
@@ -1169,7 +1170,7 @@ nenhuma, o resumo diz isso e leva às Metas.
   - **Análise**: os pontos a ver e, embaixo, "2 ativos abaixo do ideal" (com o ⓘ
     do ideal; some sem nenhum ativo que receba aporte).
   - "Proventos no mês" e "Aporte no mês" **saíram** (decisão do dono): estão na
-    Renda e no histórico de aportes.
+    Renda e em Carteira › Aportes.
   - No celular, o mesmo bloco, logo abaixo da resposta: o patrimônio na linha
     inteira e os outros quatro dois a dois.
 - **Distância da meta** (`ClassGoalPanel`, `GoalDistance`): o título é a mesma
@@ -1399,6 +1400,89 @@ nenhuma, o resumo diz isso e leva às Metas.
   preço.
 - No cadastro, com quantidade, um campo opcional de **preço médio** (renda
   fixa: "quanto você aplicou"). Sem ele, o ativo entra e a tela pede depois.
+
+### 2.1 Carteira › Aportes (`#/carteira/aportes`)
+
+Quanto a pessoa tem aportado, com que regularidade, para onde foi e o livro dos
+aportes. Estrutura do designer (`aportes-design.md`), decisões da pessoa (D1 a
+D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
+
+- **O que é um aporte**: o dia de compras numa carteira (dia × carteira), pelo
+  valor das compras com as taxas. Venda, resgate e amortização do período são
+  **retiradas**: descontam no **aporte líquido** (termo `aporte-liquido`), nunca
+  na média. Venda no dia de uma compra fica no aporte, com a marca "com venda no
+  dia" e o líquido escrito. O saldo inicial fica à parte (fora das médias, num
+  bloco próprio, na lista só a pedido); transferência entre carteiras,
+  desdobramento, grupamento, bonificação, ajuste de quantidade e o livro de
+  ativo removido ficam fora.
+- **Endereço**: período e filtros moram no endereço
+  (`?periodo=2y&classe=br_reits&ativo=KNRI11&origem=b3,aportar&min=500&max=3000`;
+  Datas: `periodo=custom&de=…&ate=…`). O padrão (12 meses, sem filtro) não se
+  escreve; a troca usa `replaceState`, sem entrada nova no histórico. Nada é
+  lembrado no aparelho. `lancar=1` abre o "Lançar compra" (a volta da escolha
+  de carteira em "Todas") e sai do endereço depois.
+- **Entradas de outras telas**: Desempenho (o número "Aportes" leva "ver em
+  Aportes", com o mesmo período), a folha do ativo ("Ver nos aportes": Tudo,
+  com o ativo) e o Aportar ("Ver em Aportes" depois de registrar: a origem
+  Aportar).
+- **Cabeçalho**: "Quanto você tem aportado?" e a resposta em frase ("Em 12
+  meses, você aportou R$ 75,7 mil em 25 aportes, em 12 dos 12 meses: R$ 3.027,39
+  por aporte, em média."). A contagem é link sublinhado dentro da frase e leva
+  à lista (texto corrido: isenta do alvo de 44 px). Ações: o período (Mês · Ano
+  atual · 12 meses · 2 anos · 5 anos · Tudo · Datas), Como ler e o único
+  primário, **Lançar compra**.
+- **Filtros** numa faixa (Classe, Ativo, Origem em chips com a contagem, Valor
+  do aporte De/Até com "zero é sem limite"). Com filtro, "N de M aportes com
+  esses filtros" e "Limpar filtros". Campos de 40 px no ponteiro fino e 44 no
+  toque; abaixo de 560 px, dois a dois.
+- **Números** (`StatStrip`, seis): Por aporte em média (o dourado, com a mediana
+  e a comparação), Por mês em média, Aportado, Aporte líquido, Aportes (a
+  regularidade e a sequência) e Maior aporte. A comparação é um `Delta` neutro
+  (`better="none"`: aportar menos não é bom nem ruim) e abaixo de meio ponto
+  diz "no mesmo nível". Seis numa linha onde cabem; três e três com o bloco
+  entre 561 e 1019 px; no celular, a média na linha inteira, o resto dois a
+  dois e o último sozinho também na linha inteira.
+- **Painéis**, em duas grades com `alignStart` (o painel mais baixo não
+  estica): **Mês a mês** (Barras, Acumulado, 12 meses móveis; intervalo Mês ou
+  Ano; agrupar por classe ou carteira; comparar com a média do período ou um
+  objetivo; barras mais altas com o painel ≥ 720 px; o servidor não manda o
+  nome do objetivo: a tela usa o da lista de objetivos, com a meta quando dois
+  têm o mesmo nome, ou o tipo e a meta; objetivo fora de alcance ou já atingido
+  não entra, porque não tem valor por mês para desenhar) ao lado de **Para onde
+  foi** (Classe, Ativo, Carteira; Barras ou Rosca; o nome filtra a página, com
+  ✓ e `aria-pressed`); **Tamanho** (faixas de valor com a média e a mediana
+  tracejadas e rotuladas em duas alturas; "Cada aporte" em pontos) ao lado do
+  **Calendário** (mapa de calor ou ano por mês; Valor ou Aportes; a série
+  inteira, que não segue o período).
+- **Todos os aportes**: Por aporte (um bloco por dia × carteira: a data com o
+  dia da semana, a carteira em "Todas", as origens, a linha "Pelo Aportar: …" e
+  os itens, um por linha; o dia de um item só não repete o valor) ou Por
+  lançamento (tabela). Chips de Tipo (ligados) e de Também mostrar (Saldo
+  inicial, Transferências; desligados), com a contagem. O subtítulo conta os
+  blocos pelo que são ("25 aportes e 1 retirada"). Ordenada no servidor antes
+  do corte, de 50 em 50, com "1–50 de N", Anterior e Próxima.
+- **O que entra nesta página**: bloco aberto no fim, com o saldo inicial e o
+  "Mostrar na lista" (de antes do período: "Mostrar na lista, desde
+  04/03/2024", que abre Datas desde ele), o que conta, o que fica fora e as
+  pontes com o Desempenho e com os Objetivos, com os números.
+- **Lançar compra** (folha): escolher o ativo da carteira (agrupado por classe;
+  o do filtro já vem escolhido) abre o `TransactionForm` do livro do ativo, sem
+  cópia. Em "Todas", primeiro "Em qual carteira?"; a escolha troca a carteira
+  e a folha volta aberta. Carteira sem ativo: o caminho para Posições. Ao
+  salvar, a página pergunta de novo.
+- **Estados**: carregando (esqueleto no formato dos blocos); falha (aviso com
+  Tentar de novo); livro vazio ("Nenhum aporte ainda", com três caminhos); só
+  saldo inicial ("Os números chegam com a primeira compra"); período ou filtro
+  sem aporte (um aviso só, com "Ver o período inteiro" e "Limpar filtros", e o
+  Calendário, no lugar de cada painel repetir "Nenhum aporte"); olho fechado
+  (as frases trocam de forma, nenhum R$ com número).
+- **Visões lembradas** (`useViewChoice`): `aportes.mes-a-mes`,
+  `aportes.destino`, `aportes.tamanho`, `aportes.calendario`, `aportes.lista`.
+  **Ordens** (`prumo.sort.v1.<id>`): `aportes.destino` (no aparelho),
+  `aportes.por-aporte` e `aportes.por-lancamento` (no servidor).
+- **Cor**: Mês a mês em cinza de contexto com a média tracejada; agrupado, as
+  classes nas cores delas e as carteiras em `--cat-N` pela ordem da lista. O
+  dourado fica com o número da pergunta, a ação e o foco.
 
 ### 3. Ajustes › Metas por classe
 
@@ -3214,9 +3298,10 @@ Na tela **Aportar**, antes do "Calcular":
   suave e borda). Quatro colunas no computador; no celular, empilha com o
   rótulo à esquerda. Olho fechado mascara os R$; os p.p. ficam. Se a conta
   falha, o painel some e o plano segue.
-- **Carteira › Posições, Histórico de aportes**: cada aporte diz o caminho, o
-  objetivo e a distância antes → depois. Os de antes da versão dizem "Sem
-  caminho registrado".
+- **Carteira › Aportes, Todos os aportes**: o aporte registrado pelo Aportar
+  leva a linha "Pelo Aportar: direcionado a FIIs · Renda mensal (média) ·
+  distância 5,00 → 4,41 p.p. · …" (o caminho, o objetivo e a distância antes →
+  depois). Os de antes da versão dizem "Pelo Aportar: sem caminho registrado".
 
 ### 9.2 Planejar › Ganhar de um índice
 
@@ -3774,8 +3859,9 @@ independente e "Todas" é a soma, só de leitura.
   nele abre a **quebra por carteira** (quantidade, valor, fatia, preço médio e
   "Abrir", que troca para aquela carteira; vem de `portfolios[]` de cada ativo,
   com o nome da lista de carteiras). A distância da meta no tempo diz que em
-  "Todas" não há meta (`has_targets: false`). O histórico de aportes e os
-  proventos dizem a carteira de cada um. Na Análise, "Ver as regras" no lugar de
+  "Todas" não há meta (`has_targets: false`). Carteira › Aportes e os
+  proventos dizem a carteira de cada um; em Aportes, "Lançar compra" pergunta
+  a carteira primeiro. Na Análise, "Ver as regras" no lugar de
   "Ajustar as regras" e sem a coluna de escolher o teto.
 - **Carteira › Gerenciar carteiras** (`PortfoliosSettings`; o título da tela é
   o nome da aba, "Gerenciar carteiras", para dizer onde se está), em hierarquia:
@@ -3841,8 +3927,9 @@ independente e "Todas" é a soma, só de leitura.
 
 ### Histórico
 
-Dentro de Carteira (ou do Aportar): lista dos aportes registrados com data,
-valor e itens.
+Carteira › Aportes (§ 2.1): o livro dos aportes, um por dia × carteira, com os
+itens. Os registros do Aportar aparecem ali com a origem "Aportar" e a linha do
+caminho.
 
 ## Painel da Carteira
 
@@ -4168,3 +4255,22 @@ Carteira (com "No dia"), Rastreador, Caminhos, Risco › Por ativo e Agenda.
 | Carteira em três larguras (≥ 840 coluna própria; 740–840 "No dia" embaixo do valor; estreito embaixo do valor com "hoje"), em vez de "≥ 640 em colunas". | Com "No dia", sete colunas não cabem em 755 px (o painel a 1280 px de janela); embaixo do valor, o dia fica junto do número que ele move. |
 | Risco › Por ativo: sai o segmentado "Ordem da tabela"; o subtítulo diz a ordem em frase ("por Peso, maior primeiro"). | As duas ordens viraram campos do "Ordenar por"; o subtítulo continua dizendo como a tabela está. |
 | Agenda: o "Ordenar por" fecha a linha dos filtros; por Ativo, Tipo ou Valor os dias viram uma lista com a data (ou o selo "hoje") no começo de cada linha. | Grupo de tempo cede à ordem; a data escrita na linha mantém o que o cabeçalho do dia dizia. |
+
+### 2026-12-11 — Carteira › Aportes (frente aportes-tela)
+
+Página nova pelo `aportes-design.md` do designer, com as decisões da pessoa
+(D6: "Lançar compra"). Medido na demonstração, 390 a 2560 px, claro e escuro.
+
+| Decisão | Motivo |
+|---|---|
+| Um aviso só para o período ou filtro sem aporte, com o Calendário embaixo, em vez de cada painel dizer "Nenhum aporte". | Cinco painéis vazios repetiam a mesma frase; o Calendário é a série inteira e continua dizendo alguma coisa. |
+| A contagem da resposta ("25 aportes") é link sublinhado dentro da frase, sem a altura de botão. | O botão de 44 px quebrava a frase; link em texto corrido é isento do alvo e o sublinhado diz que é link. |
+| Números em três e três entre 561 e 1019 px de bloco; no celular, o último sozinho ocupa a linha. | Cinco e um, ou meia linha vazia, parecem erro de grade. |
+| Comparação com o período anterior em tom neutro, sem casa decimal, e "no mesmo nível" abaixo de meio ponto. | "▼ 0% abaixo" não diz nada; aportar menos não é perda. |
+| Histograma com a média e a mediana tracejadas, rótulos em duas alturas e o eixo com rótulos espaçados pela largura. | Os rótulos se cobriam quando a média ficava perto da mediana. |
+| Grades dos painéis com `alignStart`; Mês a mês mais alto com o painel ≥ 720 px. | O painel curto esticava ao lado do mais alto e deixava um vão embaixo do gráfico. |
+| Para onde foi estreito (contêiner ≤ 640 px): nome e valor na linha de cima, o resto embaixo sem pontos separadores. | A tabela de seis colunas quebrava palavra por palavra a 390 px. |
+| Grupo de controles com nome ("Ver como", "Recorte") em `fieldset` sem moldura. | O agrupamento fica no HTML, sem `role` e sem caixa a mais na tela. |
+| "Mostrar na lista" do saldo inicial de antes do período diz a data e abre Datas desde ela. | Ligar o chip sem trazer o período mostraria uma lista sem o saldo inicial. |
+| O nome da referência no Mês a mês ganha halo da cor do painel (como a meta da Renda). | O rótulo corre sobre as barras e sumia em cima da barra dourada do mês que chegou. |
+| A ponte com o Desempenho diz "mais" e "menos" em cada parte e, quando há, o resto que fecha a conta. | Transferência que sai entra com sinal negativo; "mais −R$ 526" não se lê. |

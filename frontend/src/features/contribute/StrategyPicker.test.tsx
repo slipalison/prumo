@@ -3,12 +3,11 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { objectivesKeys } from "../../api/objectivesQueries";
 import type { StrategyChoice } from "../../api/strategyTypes";
-import type { Contribution } from "../../api/types";
 import { samplePlan } from "../../test/fixtures";
 import { planAssetsOf } from "../../test/handlers";
 import { fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { renderApp } from "../../test/render";
-import { getDb, resetDb, server } from "../../test/server";
+import { getDb, server } from "../../test/server";
 import { planWithStrategy } from "../../test/strategyPlan";
 import { buildStrategies, exampleModel } from "../../test/strategyFake";
 import { fakeStrategies } from "../../test/strategyHandlers";
@@ -224,32 +223,5 @@ describe("Aportar: Valor e Tempo do caminho escolhido", () => {
     await user.selectOptions(await screen.findByRole("combobox", { name: "Para qual objetivo?" }), "g-1");
     await screen.findByText("Para Renda mensal (média), por este caminho:");
     expect(within(headlineBox() as HTMLElement).queryByText(/^Aporte por mês até/)).toBeNull();
-  });
-});
-
-describe("Carteira › Posições: o caminho no histórico", () => {
-  it("cada aporte diz o caminho, a distância e o objetivo; os de antes dizem que não têm", async () => {
-    const base = { portfolio_id: "p-1", amount: 1500, invested: 1490, change: 10, items: [] };
-    const old = { ...base, id: "c-old", created_at: "2026-10-01T12:00:00Z" } as unknown as Contribution;
-    const directed = {
-      ...base,
-      id: "c-new",
-      created_at: "2026-12-01T12:00:00Z",
-      strategy: {
-        kind: "directed",
-        classes: [{ asset_class: "br_reits", share: 100 }],
-        objective_id: "g-1",
-        goal_distance_before: 5,
-        goal_distance_after: 4.41,
-        objective_before: 390.83,
-        objective_after: 402.83,
-      },
-    } as unknown as Contribution;
-    resetDb({ contributions: [directed, old] });
-    server.use(...fakeObjectives([sampleIncomeObjective({ id: "g-1" })]).handlers);
-    renderApp("carteira");
-    const history = await screen.findByRole("region", { name: "Histórico de aportes" });
-    expect(await within(history).findByText(/^Direcionado a FIIs · Renda mensal \(média\) · distância 5,00 → 4,41 p\.p\. · renda R\$\s390,83 → R\$\s402,83$/)).toBeInTheDocument();
-    expect(within(history).getByText("Sem caminho registrado")).toBeInTheDocument();
   });
 });

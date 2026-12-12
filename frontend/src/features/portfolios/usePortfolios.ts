@@ -135,6 +135,7 @@ export function useTransfer() {
       Promise.all([
         client.invalidateQueries({ queryKey: keys.portfolio }),
         client.invalidateQueries({ queryKey: ledgerKeys.all }),
+        client.invalidateQueries({ queryKey: keys.contributions }),
       ]),
   });
 }

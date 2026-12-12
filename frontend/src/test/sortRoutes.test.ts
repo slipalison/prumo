@@ -26,7 +26,7 @@ async function ids(path: string): Promise<string[]> {
 }
 
 describe("sort e direction no banco falso, como o servidor", () => {
-  it.each(["/income", "/news", "/cash", "/contributions"])("%s: as mensagens do servidor, e o sentido lido antes da chave", async (route) => {
+  it.each(["/income", "/news", "/cash", "/contributions", "/contributions/days", "/contributions/entries"])("%s: as mensagens do servidor, e o sentido lido antes da chave", async (route) => {
     server.use(serveIncomeEvents([sampleEvent()]), cashRoute(sampleCash));
     expect(await ask(`${route}?direction=asc`)).toEqual({ status: 422, code: "validation_failed", detail: "direction vai junto com sort." });
     expect(await ask(`${route}?sort=preco`)).toEqual({ status: 422, code: "validation_failed", detail: "Valor desconhecido em sort: preco." });
@@ -34,7 +34,7 @@ describe("sort e direction no banco falso, como o servidor", () => {
     expect(await ask(`${route}?sort=preco&direction=up`)).toEqual({ status: 422, code: "validation_failed", detail: "Valor desconhecido em direction: up." });
   });
 
-  it.each(["/income", "/news", "/cash", "/contributions"])("%s: parâmetro que a rota não conhece dá 422", async (route) => {
+  it.each(["/income", "/news", "/cash", "/contributions", "/contributions/days", "/contributions/entries"])("%s: parâmetro que a rota não conhece dá 422", async (route) => {
     server.use(serveIncomeEvents([sampleEvent()]), cashRoute(sampleCash));
     const refused = await ask(`${route}?ordem=preco`);
     expect(refused).toMatchObject({ status: 422, code: "validation_failed" });
