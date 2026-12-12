@@ -473,12 +473,14 @@ mod tests {
         let payments = [
             UnitPayment {
                 ex_date: date!(2026 - 03 - 02),
+                record_date: None,
                 pay_date: Some(date!(2026 - 04 - 15)),
                 gross: dec!(1),
                 net: dec!(1),
             },
             UnitPayment {
                 ex_date: date!(2026 - 09 - 01),
+                record_date: None,
                 pay_date: None,
                 gross: dec!(1),
                 net: dec!(1),

@@ -264,7 +264,8 @@ pub fn verdict(criterion: Criterion, facts: &Facts) -> Option<bool> {
 /// O resultado de uma regra ponderada por valor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Weighted {
-    /// Percentual do valor (de quem tem o dado) que passa; duas casas.
+    /// Percentual do valor (de quem tem o dado) que passa; duas casas
+    /// ([`passing_share`]: 100 só se todos passam, 0 só se nenhum passa).
     pub share: Decimal,
     /// Ativos que entraram na conta e quantos o grupo tem.
     pub covered: u32,
@@ -278,6 +279,22 @@ pub struct Weighted {
 
 fn is_company(a: &QualityAsset) -> bool {
     matches!(a.facts, Facts::Company(_))
+}
+
+/// A fatia de `whole` que passa, em percentual com duas casas. O
+/// arredondamento nunca diz "todos" nem "nenhum" quando não é verdade: com um
+/// papel minúsculo reprovado ao lado de um grande aprovado (99,995%), a fatia
+/// fica em 99,99, não em 100; com o contrário (0,004%), em 0,01, não em 0.
+fn passing_share(passing: Decimal, whole: Decimal) -> Decimal {
+    let share = percent(passing, whole);
+    let step = Decimal::new(1, 2);
+    if passing < whole && share >= Decimal::ONE_HUNDRED {
+        Decimal::ONE_HUNDRED - step
+    } else if passing > Decimal::ZERO && share <= Decimal::ZERO {
+        step
+    } else {
+        share
+    }
 }
 
 /// Pondera o critério pelo valor. `None` quando nenhum ativo do grupo tem o dado.
@@ -303,7 +320,7 @@ pub fn weighted(assets: &[QualityAsset], criterion: Criterion) -> Option<Weighte
         .map(|(a, _)| a.value)
         .sum();
     Some(Weighted {
-        share: percent(passing, whole),
+        share: passing_share(passing, whole),
         covered: u32::try_from(judged.len()).unwrap_or(u32::MAX),
         total: u32::try_from(group.len()).unwrap_or(u32::MAX),
         failing: judged

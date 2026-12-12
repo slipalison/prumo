@@ -188,7 +188,8 @@ function count(period: ActivityPeriod) {
 function revert(change: AssistantChange): void {
   const b3 = change.market === "b3";
   const symbol = change.symbol;
-  // As de carteira, metas e livro não tocam o mundo falso destes testes.
+  // As de carteira, metas e livro não tocam o mundo falso destes testes; a de
+  // versão mais nova, sem ativo, o servidor nunca desfaz.
   if (symbol === null) return;
   switch (change.action) {
     case "follow":
@@ -204,6 +205,9 @@ function revert(change: AssistantChange): void {
       return;
     case "set_ceiling":
       setFakeCeiling(symbol, change.before as ChangeCeiling | null);
+      return;
+    case "unknown":
+      return;
   }
 }
 

@@ -110,6 +110,19 @@ async fn study_answers_follow_have_history_and_undo() {
     assert_eq!(item["questionnaire"]["last_answer"]["origin"], "app");
 
     let page = get(r, "/api/v1/market/assets/FORT3/answers").await;
+    // A nota nos seguidos é a da página do ativo: o mesmo número e o mesmo
+    // intervalo (um sim: +1; cada uma sem resposta abre um para cada lado).
+    let progress = &item["questionnaire"];
+    assert_eq!(progress["score_so_far"], page.body["score_so_far"]);
+    assert_eq!(progress["full_score_range"], page.body["full_score_range"]);
+    assert_eq!(progress["unanswered"], page.body["counts"]["unanswered"]);
+    assert_eq!(progress["score_so_far"], 1, "{}", follows.text);
+    let unanswered = progress["unanswered"].as_i64().unwrap();
+    assert!(unanswered >= 1, "{}", follows.text);
+    assert_eq!(
+        progress["full_score_range"],
+        json!({ "min": 1 - unanswered, "max": 1 + unanswered })
+    );
     assert_eq!(page.body["followed"], true);
     assert_eq!(mine(&page.body, &q1)["answer"], true);
     assert_eq!(mine(&page.body, &q1)["origin"], "app");
@@ -357,6 +370,16 @@ async fn a_us_paper_goes_to_the_study_list_when_answered() {
     let item = find(&list.body["items"], "symbol", "XMPL");
     assert_eq!(item["questionnaire"]["answered"], 1, "{}", list.text);
     let page = get(r, "/api/v1/market/us/XMPL/answers").await;
+    // Na lista de estudo, a mesma nota da página: um não, −1.
+    assert_eq!(
+        item["questionnaire"]["score_so_far"],
+        page.body["score_so_far"]
+    );
+    assert_eq!(
+        item["questionnaire"]["full_score_range"],
+        page.body["full_score_range"]
+    );
+    assert_eq!(item["questionnaire"]["score_so_far"], -1, "{}", list.text);
     assert_eq!(page.body["followed"], true);
     assert_eq!(mine(&page.body, &q1)["answer"], false);
     assert_eq!(page.body["market"], "us");

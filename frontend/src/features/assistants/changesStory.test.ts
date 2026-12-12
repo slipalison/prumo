@@ -14,6 +14,7 @@ import {
   changeHref,
   changeLine,
   changeSubject,
+  NEWER_VERSION_LINE,
   isInForce,
   isRecent,
   noticeRows,
@@ -221,6 +222,50 @@ describe("o bloqueio, o retorno e o estado desfeito", () => {
   it("o link do ativo; no teto, direto às referências de preço", () => {
     expect(changeHref(assistantChange())).toBe("#/mercado/ativo/FORT3");
     expect(changeHref(ceiling())).toBe("#/mercado/ativo/FAKE11?secao=referencias-de-preco");
+  });
+});
+
+describe("a mudança de uma versão mais nova do Prumo", () => {
+  /** Como `readChange` a deixa: ação desconhecida, sem antes nem depois, e sem Desfazer. */
+  const newer = (overrides: Partial<AssistantChange> = {}) =>
+    assistantChange({ action: "unknown", can_undo: false, blocked: "newer_version", ...overrides });
+  const noAsset = newer({ market: null, symbol: null });
+
+  it("a linha diz só que veio de uma versão mais nova, com ou sem ativo", () => {
+    expect(changeLine(newer(), money)).toEqual({ text: NEWER_VERSION_LINE, strong: null });
+    expect(changeLine(noAsset, hidden).text).toBe("Mudança feita por uma versão mais nova do Prumo.");
+    expect(pageChangeText(newer())).toBe("O assistente fez uma mudança em FORT3 em 10/12/2026 às 13:32, por uma versão mais nova do Prumo");
+    expect(pageChangeDetail(newer(), money)).toBeNull();
+  });
+
+  it("o assunto: o ativo, a carteira ou Sem ativo; o link só com ativo", () => {
+    expect(changeSubject(newer())).toBe("FORT3");
+    expect(changeSubject(newer({ symbol: null, portfolio: RETIREMENT }))).toBe("Aposentadoria");
+    expect(changeSubject(noAsset)).toBe("Sem ativo");
+    expect(changeHref(noAsset)).toBeNull();
+    expect(changeHref(newer())).toBe("#/mercado/ativo/FORT3");
+    expect(undoContext(noAsset)).toBe(" a mudança de Sem ativo de 10/12 às 13:32");
+  });
+
+  it("sem Desfazer, com o motivo claro; desfazer pelo servidor recusa com o mesmo motivo", () => {
+    const reason = "Não dá para desfazer: ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.";
+    expect(blockedText(newer())).toEqual({ text: reason, link: null });
+    expect(blockedText(newer({ blocked: null }))?.text).toBe(reason);
+    expect(blockedText(noAsset)?.text).toBe(reason);
+    expect(undoResultText({ undone: false, reason: "newer_version", change: noAsset }, money)).toBe(
+      "Não deu para desfazer: ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.",
+    );
+    // Uma ação conhecida que o servidor recusa pelo mesmo motivo diz o mesmo.
+    expect(undoResultText({ undone: false, reason: "newer_version", change: assistantChange() }, money)).toBe(
+      "Não deu para desfazer: ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.",
+    );
+  });
+
+  it("vale na faixa enquanto não for desfeita, e nenhuma palavra soa como recomendação", () => {
+    expect(isInForce(newer())).toBe(true);
+    expect(isInForce(noAsset)).toBe(true);
+    const texts = [newer(), noAsset].flatMap((c) => [pageChangeText(c), changeLine(c, money).text, blockedText(c)?.text ?? ""]);
+    expect(offending(texts)).toEqual([]);
   });
 });
 

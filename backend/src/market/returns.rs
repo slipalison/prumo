@@ -14,14 +14,14 @@
 //! vence). Duas linhas do mesmo ticker violariam a chave de `market_returns`
 //! e derrubariam a troca inteira.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rust_decimal::Decimal;
 use time::{Date, Duration};
 
 use super::{HISTORY_DAYS, RETURN_INDEXES};
 use crate::domain::income::today_in_brazil;
-use crate::domain::market::ScreenRow;
+use crate::domain::market::{universe_version_of, CashDividend, ScreenRow};
 use crate::domain::returns::{
     asset_return, etf_return, level_return, rate_return, AssetInput, ReturnPeriod, Sessions,
     Window, YahooDividends,
@@ -124,11 +124,22 @@ pub async fn build_returns(
             });
         }
     }
-    let sessions = store.market_session_statuses(from, end, false).await?;
+    // Os pregões de cada versão do universo que os papéis pedem: o lido com
+    // uma versão anterior à do papel (a unit UNT, antes da releitura) não tem
+    // o papel e conta, para ele, como ainda não lido.
+    let versions: BTreeSet<i16> = rows.iter().map(|r| universe_version_of(&r.isin)).collect();
+    let mut sessions_of: HashMap<i16, Sessions> = HashMap::with_capacity(versions.len());
+    for version in versions {
+        let sessions = store
+            .market_session_statuses(from, end, false, version)
+            .await?;
+        sessions_of.insert(version, sessions);
+    }
+    let no_sessions = Sessions::default();
     let issuers: Vec<String> = rows.iter().map(|r| r.issuer.clone()).collect();
     let coverage = store.market_dividend_coverage(&issuers).await?;
     let mut assets = Vec::with_capacity(rows.len() * windows.len());
-    let no_dividends: Vec<(Date, Decimal)> = Vec::new();
+    let no_dividends: Vec<CashDividend> = Vec::new();
     for batch in rows.chunks(BATCH) {
         let isins: Vec<String> = batch.iter().map(|r| r.isin.clone()).collect();
         let trades = store.market_closes_by_isin(&isins, from).await?;
@@ -137,6 +148,9 @@ pub async fn build_returns(
         let symbols: Vec<String> = batch.iter().map(|r| format!("{}.SA", r.symbol)).collect();
         let yahoo = yahoo_dividends(store, &symbols).await?;
         for row in batch {
+            let sessions = sessions_of
+                .get(&universe_version_of(&row.isin))
+                .unwrap_or(&no_sessions);
             let read = coverage.get(&row.issuer);
             let input = AssetInput {
                 trades: trades.get(&row.isin).map_or(&[], Vec::as_slice),
@@ -158,12 +172,12 @@ pub async fn build_returns(
                 assets.push(MarketReturn {
                     symbol: row.symbol.clone(),
                     isin: Some(row.isin.clone()),
-                    value: asset_return(&input, window, &sessions),
+                    value: asset_return(&input, window, sessions),
                 });
             }
         }
     }
-    let etf_sessions = store.market_session_statuses(from, end, true).await?;
+    let etf_sessions = store.market_session_statuses(from, end, true, 1).await?;
     let in_table: HashSet<&str> = rows.iter().map(|r| r.symbol.as_str()).collect();
     assets.extend(etf_returns(store, from, &windows, &etf_sessions, &in_table).await?);
     Ok(ReturnsSnapshot { assets, benchmarks })

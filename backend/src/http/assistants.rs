@@ -330,7 +330,8 @@ fn outcome_rank(outcome: &str) -> usize {
 /// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…" e, depois, a
 /// gestão da carteira: "Carteira criada", "Carteira editada", "Metas por
 /// classe", "Lançamento…", "Aporte registrado", "Transferência" e
-/// "Importação da B3".
+/// "Importação da B3". A ação de uma versão mais nova (fora da lista) vai
+/// para o fim.
 const ACTION_ORDER: [ChangeAction; 13] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
@@ -466,13 +467,15 @@ struct UndoneDto {
 /// apagar lançamento); `after` é o teto escolhido, o saldo inicial da adição
 /// ou o que a ação deixou. Sem mercado e símbolo: a ação na carteira e o
 /// aporte de mais de um ativo.
+/// A ação de uma versão mais nova vem com o código dela, o mercado e o
+/// símbolo como estão (talvez nulos), sem antes nem depois, e nunca se desfaz.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChangeDto {
     id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
     client_name: Option<String>,
-    action: &'static str,
+    action: String,
     market: Option<String>,
     symbol: Option<String>,
     asset_class: Option<&'static str>,
@@ -493,11 +496,12 @@ impl ChangeDto {
             origin: origin.as_str(),
         });
         let blocked = blocked.filter(|_| undone.is_none());
+        let known = change.action != ChangeAction::Unknown;
         Self {
             id: change.id,
             at: change.at,
             client_name: change.client_name.clone(),
-            action: change.action.as_str(),
+            action: change.code.clone(),
             market: change.market.clone(),
             symbol: change.symbol.clone(),
             asset_class: change.asset_class.map(AssetClass::as_str),
@@ -511,10 +515,13 @@ impl ChangeDto {
             before: change.before.clone().filter(|_| {
                 !matches!(
                     change.action,
-                    ChangeAction::Follow | ChangeAction::Unfollow | ChangeAction::AddAsset
+                    ChangeAction::Follow
+                        | ChangeAction::Unfollow
+                        | ChangeAction::AddAsset
+                        | ChangeAction::Unknown
                 )
             }),
-            after: change.after.clone(),
+            after: change.after.clone().filter(|_| known),
             can_undo: undone.is_none() && blocked.is_none(),
             undone,
             blocked: blocked.map(Blocked::as_str),
@@ -809,6 +816,25 @@ mod tests {
         );
         let actions: Vec<ChangeAction> = changes.iter().map(|c| c.action).collect();
         assert_eq!(actions, ACTION_ORDER);
+        // A de uma versão mais nova vai para o fim, e sem símbolo também.
+        let mut newer = change(ChangeAction::Unknown);
+        newer.symbol = None;
+        let sorted = sorted_changes(
+            vec![newer.clone(), change(ChangeAction::Follow)],
+            Order {
+                key: ChangeSort::Action,
+                direction: Direction::Asc,
+            },
+        );
+        assert_eq!(sorted[1].action, ChangeAction::Unknown);
+        let sorted = sorted_changes(
+            vec![newer, change(ChangeAction::Follow)],
+            Order {
+                key: ChangeSort::Symbol,
+                direction: Direction::Asc,
+            },
+        );
+        assert_eq!(sorted[1].symbol, None);
     }
 
     fn change(action: ChangeAction) -> AssistantChange {
@@ -817,6 +843,7 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             client_name: Some("Assistente".to_owned()),
             action,
+            code: action.as_str().to_owned(),
             market: Some("b3".to_owned()),
             symbol: Some("FORT3".to_owned()),
             asset_class: None,
@@ -860,5 +887,23 @@ mod tests {
         assert_eq!(json["market"], serde_json::Value::Null);
         assert_eq!(json["symbol"], serde_json::Value::Null);
         assert!(json["before"].is_object());
+    }
+
+    #[test]
+    fn a_change_of_a_newer_version_reads_with_its_code_and_never_undoes() {
+        let mut newer = change(ChangeAction::Unknown);
+        newer.code = "future_wallet_action".to_owned();
+        newer.market = None;
+        newer.symbol = None;
+        newer.after = Some(serde_json::json!({ "name": "Reserva" }));
+        let dto = ChangeDto::new(&newer, Some(Blocked::NewerVersion));
+        assert!(!dto.can_undo);
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["action"], "future_wallet_action");
+        assert_eq!(json["market"], Value::Null);
+        assert_eq!(json["symbol"], Value::Null);
+        assert_eq!(json["before"], Value::Null);
+        assert_eq!(json["after"], Value::Null, "o depois é de outra versão");
+        assert_eq!(json["blocked"], "newer_version");
     }
 }

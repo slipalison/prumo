@@ -4,7 +4,8 @@
 //! - **A série diária da B3 (COTAHIST).** Um arquivo de texto por pregão, uma
 //!   linha de 245 caracteres por papel e mercado, com campos de largura fixa.
 //!   [`parse_cotahist`] fica só com o universo: ações (ISIN com `ACN`), units
-//!   (`CDA`) e FIIs (código BDI 12, ISIN com `CTF`), do mercado à vista. O preço
+//!   (`CDA` ou `UNT`) e FIIs (código BDI 12, ISIN com `CTF`), do mercado à
+//!   vista ([`classify`], [`UNIVERSE_VERSION`]). O preço
 //!   é o do **lote padrão**, dividido pelo **fator de cotação** (o papel cotado
 //!   por lote de mil vale o preço ÷ 1000 por unidade); o fracionário só soma o
 //!   volume, nunca o preço.
@@ -20,7 +21,7 @@ use time::{Date, Duration};
 
 use super::fundamentals::{AssetFundamentals, Figure};
 use super::income::estimate::shares_after;
-use super::income_auto::{parse_ticker, StockAnnouncement};
+use super::income_auto::{parse_ticker, trading_session, StockAnnouncement};
 use super::returns::{AssetReturn, Benchmark, Gap, Measure, ReturnPeriod, BENCHMARK_UNAVAILABLE};
 use super::sorting::OrderError;
 
@@ -146,19 +147,52 @@ fn ymd(text: &str) -> Option<Date> {
     Date::from_calendar_date(year, time::Month::try_from(month).ok()?, day).ok()
 }
 
+/// A versão da regra do universo ([`classify`]). Sobe quando a regra passa a
+/// aceitar papel que ela deixava de fora: `market_quotes` só guarda os papéis
+/// do universo, então o pregão lido por uma versão anterior
+/// (`market_sessions.universe_version`; nulo, lido antes da coluna, é a 1)
+/// não tem o papel novo e é lido de novo pela tarefa (docs/mercado.md).
+///
+/// 1. Ações (ISIN `ACN`), units (`CDA`) e FIIs (`CTF`).
+/// 2. Units também com a classe `UNT` no ISIN (a BPAC11, `BRBPACUNT006`).
+pub const UNIVERSE_VERSION: i16 = 2;
+
+/// A classe do ISIN (posições 7 a 9) de um papel de companhia: ação (`ACN`)
+/// ou unit (`CDA`, e `UNT` na BPAC11). Vale para o lote padrão ([`classify`],
+/// que confere também o código BDI e o mercado) e para o papel que só
+/// negociou no fracionário (o BDI do fracionário é sempre 96: quem diz é o
+/// ISIN).
+pub fn share_kind(isin: &str) -> Option<Kind> {
+    match isin.get(6..9)? {
+        "ACN" => Some(Kind::Stock),
+        "CDA" | "UNT" => Some(Kind::Unit),
+        _ => None,
+    }
+}
+
+/// A primeira versão do universo ([`UNIVERSE_VERSION`]) que tem o papel deste
+/// ISIN: a unit `UNT` entrou na 2; o resto já estava na 1. O pregão lido com
+/// uma versão anterior conta, para esse papel, como ainda não lido.
+pub fn universe_version_of(isin: &str) -> i16 {
+    if isin.get(6..9) == Some("UNT") {
+        2
+    } else {
+        1
+    }
+}
+
 /// O que o papel é, pelo código BDI, o tipo de mercado e o ISIN; `None` fora
-/// do universo (opção, termo, BDR, ETF, FIAGRO, direito, recibo...).
+/// do universo (opção, termo, BDR, ETF, FIAGRO, direito, recibo...). A unit
+/// de BDR (classe `UNT` com o BDI 35 do segmento de BDR) fica fora pelo BDI.
 pub fn classify(bdi: &str, market: &str, isin: &str) -> Option<Kind> {
     if !isin.starts_with("BR") || isin.len() != 12 {
         return None;
     }
-    let class = &isin[6..9];
-    match (market, bdi, class) {
+    match (market, bdi) {
         // Lote padrão e os regimes especiais (recuperação judicial e
         // extrajudicial, concordata, intervenção): a ação continua no universo.
-        ("010", "02" | "05" | "06" | "07" | "08" | "09" | "11", "ACN") => Some(Kind::Stock),
-        ("010", "02" | "05" | "06" | "07" | "08" | "09" | "11", "CDA") => Some(Kind::Unit),
-        ("010", "12", "CTF") => Some(Kind::Fund),
+        ("010", "02" | "05" | "06" | "07" | "08" | "09" | "11") => share_kind(isin),
+        ("010", "12") if isin.get(6..9) == Some("CTF") => Some(Kind::Fund),
         _ => None,
     }
 }
@@ -274,10 +308,8 @@ pub fn parse_cotahist(
         }
         // Só o fracionário negociou: entra o volume, sem preço, se o papel é do
         // universo (o ISIN diz; o BDI do fracionário é sempre 96).
-        let kind = match isin.get(6..9) {
-            Some("ACN") => Kind::Stock,
-            Some("CDA") => Kind::Unit,
-            _ => continue,
+        let Some(kind) = share_kind(&isin) else {
+            continue;
         };
         if parse_ticker(&symbol).is_none_or(|t| t.code != symbol) {
             continue;
@@ -406,6 +438,38 @@ pub fn liquidity_over_sessions(traded: &[(Date, Decimal)], sessions: &[Date]) ->
     average_liquidity(&days, sessions.len())
 }
 
+/// Uma linha de provento em dinheiro que a B3 publica para um ISIN
+/// (`market_dividends`): a data com, o tipo como a B3 escreve (`DIVIDENDO`,
+/// `JRS CAP PROPRIO`, `RENDIMENTO`...), o valor bruto por cota da época e a
+/// data de pagamento. A B3 publica o provento pago em parcelas em uma linha
+/// por parcela (mesma data com, datas de pagamento diferentes): cada parcela
+/// é um pagamento e conta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CashDividend {
+    pub record_date: Date,
+    pub label: String,
+    pub rate: Decimal,
+    pub pay_date: Option<Date>,
+}
+
+/// As linhas sem repetição: a idêntica (mesma data com, tipo, valor e data de
+/// pagamento; o ISIN é o da lista) conta uma vez só, a primeira; a parcela,
+/// que difere na data de pagamento, fica. A ordem é a de `lines`.
+pub fn distinct_dividends(lines: &[CashDividend]) -> Vec<&CashDividend> {
+    let mut seen = BTreeSet::new();
+    lines
+        .iter()
+        .filter(|d| {
+            seen.insert((
+                d.record_date,
+                d.label.as_str(),
+                d.rate.normalize(),
+                d.pay_date,
+            ))
+        })
+        .collect()
+}
+
 /// Os proventos com data com nos 365 dias até `today`, por cota **de hoje**.
 ///
 /// O valor que a B3 publica é por cota da época. Cada provento é dividido
@@ -426,6 +490,32 @@ pub fn dividends_12m(
         .filter(|(record, _)| *record > since && *record <= today)
         .filter_map(|(record, rate)| rate.checked_div(shares_after(*record, stock, today)))
         .sum()
+}
+
+/// Quantos pregões o fechamento de um papel pode ficar atrás do pregão da
+/// tabela antes de a linha do Rastreador ser marcada (`stale_price`).
+pub const STALE_PRICE_SESSIONS: usize = 5;
+
+/// O fechamento de `price_date` ficou mais de [`STALE_PRICE_SESSIONS`]
+/// pregões atrás de `as_of` (o pregão da tabela): os pregões de
+/// `(price_date, as_of]` pelo calendário da B3 (`trading_session`), não dias
+/// corridos. Feriado e fim de semana não contam.
+pub fn stale_price(price_date: Date, as_of: Date) -> bool {
+    let mut sessions = 0;
+    let mut day = price_date;
+    while day < as_of {
+        let Some(next) = day.next_day() else {
+            return false;
+        };
+        day = next;
+        if trading_session(day) {
+            sessions += 1;
+            if sessions > STALE_PRICE_SESSIONS {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// A variação de `previous` a `price` (fração); `None` sem base.
@@ -1090,6 +1180,17 @@ impl Criteria {
         Ok(out)
     }
 
+    /// Se o pedido filtra pelo `excess_return` (faixa com mínimo ou máximo):
+    /// aí o papel escolhido como benchmark sai do resultado, antes da contagem
+    /// e da página. A diferença dele para si mesmo é 0 por construção e não
+    /// responde à pergunta "quem ficou acima (ou abaixo) dele". Sem esse
+    /// filtro, ele fica na lista, marcado.
+    pub fn filters_excess_return(&self) -> bool {
+        self.ranges
+            .get(&Indicator::ExcessReturn)
+            .is_some_and(|r| r.min.is_some() || r.max.is_some())
+    }
+
     /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
     /// tabela inteira antes de paginar.
     pub fn personal(&self) -> bool {
@@ -1369,6 +1470,74 @@ mod tests {
         assert_eq!(only.traded_value, dec!(100));
     }
 
+    /// O preço é antigo com mais de 5 pregões entre ele e o da tabela, pelo
+    /// calendário da B3: o feriado e o fim de semana não contam.
+    #[test]
+    fn a_price_more_than_five_sessions_behind_is_stale() {
+        // Pregão da tabela: segunda, 30/11/2026.
+        let as_of = date!(2026 - 11 - 30);
+        assert!(!stale_price(as_of, as_of));
+        assert!(!stale_price(date!(2026 - 11 - 27), as_of));
+        // 23/11: 5 pregões depois dele (24, 25, 26, 27 e 30/11), no limite.
+        assert!(!stale_price(date!(2026 - 11 - 23), as_of));
+        // 19/11: o sexto (20/11 é feriado; não conta).
+        assert!(stale_price(date!(2026 - 11 - 19), as_of));
+        assert!(stale_price(date!(2026 - 06 - 01), as_of));
+        // Terça, 24/11: de 16/11 (seg) até ela são 5 pregões (17, 18, 19, 23 e
+        // 24), porque 20/11 é feriado; por dias úteis seriam 6.
+        let after_holiday = date!(2026 - 11 - 24);
+        assert!(!stale_price(date!(2026 - 11 - 16), after_holiday));
+        assert!(stale_price(date!(2026 - 11 - 13), after_holiday));
+    }
+
+    /// A unit com a classe `UNT` no ISIN (a BPAC11) entra como a de `CDA`: no
+    /// lote padrão, com o fracionário somado, e quando só o fracionário
+    /// negociou. A unit de BDR (classe `UNT`, BDI 35 do segmento de BDR) fica
+    /// fora pelo BDI. Antes, só a `CDA` era unit e a BPAC11 sumia do universo.
+    #[test]
+    fn a_unit_with_the_unt_class_is_in_the_universe_and_a_bdr_unit_is_not() {
+        let unit = Paper {
+            spec: "UNT     N2",
+            close_cents: 5_210,
+            trades: 300,
+            volume_cents: 90_000_000,
+            ..paper("02", "FICU11", "BRFICUUNT006")
+        };
+        let unit_odd = Paper {
+            market: "020",
+            spec: "UNT     N2",
+            trades: 7,
+            volume_cents: 52_100,
+            ..paper("96", "FICU11F", "BRFICUUNT006")
+        };
+        let only_odd = Paper {
+            market: "020",
+            spec: "UNT     N2",
+            volume_cents: 10_000,
+            ..paper("96", "FICV11F", "BRFICVUNT001")
+        };
+        let bdr_unit = Paper {
+            spec: "UNT",
+            ..paper("35", "FICP11", "BRFICPUNT007")
+        };
+        let lines: Vec<String> = [unit, unit_odd, only_odd, bdr_unit]
+            .iter()
+            .map(line)
+            .collect();
+        let (_, quotes) = parse_cotahist(&file(&lines), Some(date!(2026 - 11 - 27))).unwrap();
+        let by = |s: &str| quotes.iter().find(|q| q.symbol == s).cloned();
+        let fict = by("FICU11").expect("a unit UNT entra no universo");
+        assert_eq!(fict.kind, Kind::Unit);
+        assert_eq!(fict.isin, "BRFICUUNT006");
+        assert_eq!(fict.close, Some(dec!(52.10)));
+        assert_eq!(fict.traded_value, dec!(900000) + dec!(521));
+        assert_eq!(fict.trades, 307);
+        let only = by("FICV11").expect("o fracionário sozinho entra sem preço");
+        assert_eq!((only.kind, only.close), (Kind::Unit, None));
+        assert_eq!(by("FICP11"), None, "a unit de BDR fica fora");
+        assert_eq!(quotes.len(), 2);
+    }
+
     #[test]
     fn a_file_of_another_day_or_without_header_is_refused() {
         assert_eq!(
@@ -1448,6 +1617,21 @@ mod tests {
         assert_eq!(classify("08", "010", "BRFICTACNOR1"), Some(Kind::Stock));
         assert_eq!(classify("12", "010", "BRFICTACNOR1"), None);
         assert_eq!(classify("02", "010", "USFICTACNOR1"), None);
+        // Unit pela classe do ISIN: CDA ou UNT, no lote padrão e nos regimes
+        // especiais; a de BDR (BDI 35) e a de outro mercado, fora.
+        assert_eq!(classify("02", "010", "BRFICTCDAM10"), Some(Kind::Unit));
+        assert_eq!(classify("02", "010", "BRFICTUNT006"), Some(Kind::Unit));
+        assert_eq!(classify("06", "010", "BRFICTUNT006"), Some(Kind::Unit));
+        assert_eq!(classify("35", "010", "BRFICPUNT007"), None);
+        assert_eq!(classify("02", "070", "BRFICTUNT006"), None);
+        assert_eq!(classify("12", "010", "BRFICTUNT006"), None);
+        assert_eq!(share_kind("BRFICTUNT006"), Some(Kind::Unit));
+        assert_eq!(share_kind("BRFICTBDR004"), None);
+        // A unit UNT entrou na versão 2 do universo; o resto já estava na 1.
+        assert_eq!(universe_version_of("BRFICTUNT006"), 2);
+        assert_eq!(universe_version_of("BRFICTCDAM10"), 1);
+        assert_eq!(universe_version_of("BRFAKECTF007"), 1);
+        assert!(UNIVERSE_VERSION >= universe_version_of("BRFICTUNT006"));
         for indicator in Indicator::ALL {
             assert_eq!(Indicator::parse(indicator.column()), Some(indicator));
         }
@@ -1921,6 +2105,24 @@ mod tests {
         }
     }
 
+    /// Só a faixa no `excess_return` com mínimo ou máximo tira o benchmark do
+    /// resultado; a faixa vazia e a de outro indicador, não.
+    #[test]
+    fn only_a_bound_on_the_excess_return_filters_by_it() {
+        let read =
+            |value: serde_json::Value| -> Criteria { serde_json::from_value(value).unwrap() };
+        assert!(!read(serde_json::json!({ "universe": "stocks" })).filters_excess_return());
+        assert!(!read(serde_json::json!({ "universe": "stocks",
+            "ranges": { "excess_return": {}, "total_return": { "min": 0 } } }))
+        .filters_excess_return());
+        assert!(read(serde_json::json!({ "universe": "stocks",
+            "ranges": { "excess_return": { "min": 0 } } }))
+        .filters_excess_return());
+        assert!(read(serde_json::json!({ "universe": "funds",
+            "ranges": { "excess_return": { "max": -0.02 } } }))
+        .filters_excess_return());
+    }
+
     fn stored(total: Option<Decimal>, gaps: &[(Measure, ReturnGap)]) -> AssetReturn {
         let window = ReturnPeriod::YearToDate.window(date!(2026 - 11 - 30));
         AssetReturn {
@@ -1931,6 +2133,7 @@ mod tests {
             close: Some(dec!(11)),
             split_factor: Some(dec!(1)),
             dividends: total.map(|_| dec!(0.5)),
+            dividend_items: None,
             price_return: Some(dec!(0.1)),
             total_return: total,
             gaps: gaps.iter().copied().collect(),

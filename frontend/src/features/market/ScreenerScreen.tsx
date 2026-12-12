@@ -9,6 +9,9 @@ import { Page, PageHeader, Panel } from "../../components/Layout";
 import { Segmented } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
+import { Toggletip } from "../../components/Toggletip";
+import { IconHistory } from "../../components/icons";
+import { isoDay } from "../../lib/dates";
 import { formatDay } from "../../lib/format";
 import { navigate } from "../../lib/route";
 import { orderParams, type SortField as OrderField, type SortSpec, type SortState } from "../../lib/sort";
@@ -21,7 +24,20 @@ import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "./CriteriaPart
 import { CRITERIA_HOW, SCREEN_NOTICE, screenerYours } from "./criteriaStory";
 import { IndicatorValue } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
-import { assetPath, INDICATOR, INDICATORS, isReturnIndicator, KIND_LABEL, LIST_LABEL, marked, RETURN_INDICATORS, SCREEN_INDICATORS, UNIVERSE_LABEL } from "./marketText";
+import {
+  assetPath,
+  INDICATOR,
+  INDICATORS,
+  isReturnIndicator,
+  KIND_LABEL,
+  LIST_LABEL,
+  marked,
+  RETURN_INDICATORS,
+  SCREEN_INDICATORS,
+  stalePriceLabel,
+  stalePriceTip,
+  UNIVERSE_LABEL,
+} from "./marketText";
 import { RangeField } from "./RangeField";
 import { ReturnGroup } from "./ReturnGroup";
 import { BENCHMARK_PROBLEMS, excessNames, dateNote, pendingCount, pendingNotice, savedOptionLabel, type ExcessNames } from "./returnsText";
@@ -288,6 +304,32 @@ function ReturnValue({ row, indicator, window }: Readonly<{ row: MarketRow; indi
 }
 
 /**
+ * O Preço numa célula: o número e, quando o fechamento ficou mais de 5
+ * pregões atrás do da tabela (`stale_price`), a data escrita embaixo com o
+ * relógio ("preço de 19/11"), nunca só a cor; tocar, focar ou passar o mouse
+ * abre o porquê.
+ */
+function PriceValue({ row }: Readonly<{ row: MarketRow }>) {
+  if (!row.stale_price) return <IndicatorValue row={row} indicator="price" />;
+  return (
+    <span className="market-return">
+      <IndicatorValue row={row} indicator="price" />
+      <Toggletip label={stalePriceLabel(row.price_date)} content={stalePriceTip(row.price_date)} className="market-stale" align="end">
+        <IconHistory width={12} height={12} aria-hidden="true" />
+        preço de {isoDay(row.price_date)}
+      </Toggletip>
+    </span>
+  );
+}
+
+/** A célula de um indicador: o retorno com a data da linha, o preço com a marca do antigo, o resto só o número. */
+function indicatorCell(indicator: Indicator, returns: ReturnsHead): DataColumn<MarketRow>["cell"] {
+  if (isReturnIndicator(indicator)) return (row) => <ReturnValue row={row} indicator={indicator} window={returns.window} />;
+  if (indicator === "price") return (row) => <PriceValue row={row} />;
+  return (row) => <IndicatorValue row={row} indicator={indicator} />;
+}
+
+/**
  * "de 23/12/2025 a 05/12/2026" em duas partes que não quebram por dentro
  * ("de 23/12/2025", "a 05/12/2026"); a nota de uma data só quebra onde
  * precisar ("desde" / "23/12/2025").
@@ -362,9 +404,7 @@ function screenColumns(universe: Universe, returns: ReturnsHead): DataColumn<Mar
         align: "end",
         sortBy: indicator,
         ...indicatorHead(indicator, withTerm.has(indicator), returns.excess),
-        cell: isReturnIndicator(indicator)
-          ? (row) => <ReturnValue row={row} indicator={indicator} window={returns.window} />
-          : (row) => <IndicatorValue row={row} indicator={indicator} />,
+        cell: indicatorCell(indicator, returns),
       }),
     ),
   ];

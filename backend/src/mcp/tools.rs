@@ -28,6 +28,7 @@ use crate::domain::answers::{
 use crate::domain::asset_class::Market;
 use crate::domain::market::{Indicator, ScreenRow};
 use crate::domain::portfolio::Scope;
+use crate::domain::returns::AssetReturn;
 use crate::error::ApiError;
 use crate::period_returns;
 use crate::service;
@@ -233,8 +234,10 @@ fn questionnaire_tools() -> Vec<Tool> {
             ToolName::ListFollowedAssets.as_str(),
             "Lista os ativos que a pessoa segue (B3), os da lista de estudo (EUA) e os da \
              carteira que têm questionário, com o andamento do questionário de cada um \
-             (respondidas pela pessoa, pelo dado público e sem resposta). Não traz \
-             quantidade, valor nem nada da carteira.",
+             (respondidas pela pessoa, pelo dado público e sem resposta) e a nota: \
+             score_so_far (sins menos nãos das que valem; com todas respondidas, a nota \
+             completa) e full_score_range (até onde ela pode ir com as que faltam), os \
+             mesmos do get_questionnaire. Não traz quantidade, valor nem nada da carteira.",
             schema(json!({ "type": "object", "properties": {} })),
         )
         .with_title("Ativos seguidos")
@@ -246,8 +249,10 @@ fn questionnaire_tools() -> Vec<Tool> {
              e os indicadores do rastreador (B3), e se a pessoa segue ou tem. Na B3, o retorno \
              no ano (ytd) e em 12 meses (12m): pelo preço e com os proventos, as datas da \
              conta, o benchmark da classe (Ibovespa nas ações, IFIX nos FIIs) e a diferença \
-             para ele, com o motivo de cada número que falta. Sem notícias e sem valores da \
-             carteira.",
+             para ele, com o motivo de cada número que falta; e os proventos que a conta \
+             usou em cada período (dividends_used: tipo, data com, data ex, valor por cota, \
+             pagamento e a soma), uma linha por parcela, contados pela data ex. Sem notícias \
+             e sem valores da carteira.",
             schema(asset_schema()),
         )
         .with_title("Perfil do ativo")
@@ -592,11 +597,17 @@ async fn list_followed(ctx: &Ctx<'_>) -> Result<Value, Refusal> {
     }))
 }
 
+/// Um ativo da lista: o andamento e a nota, o mesmo número e o mesmo
+/// intervalo do `get_questionnaire` e da página do ativo (`Tally::score`,
+/// `Tally::full_range`).
 fn followed_json(symbol: &str, market: Market, name: Option<String>, progress: &Progress) -> Value {
+    let (min, max) = progress.tally.full_range();
     json!({
         "symbol": symbol, "market": market_text(market), "name": name,
         "in_portfolio": false, "questionnaire": progress.questionnaire.code(),
         "progress": tally_json(&progress.tally),
+        "score_so_far": progress.tally.score(),
+        "full_score_range": { "min": min, "max": max },
         "last_answer": last_json(progress.last),
     })
 }
@@ -803,6 +814,7 @@ async fn profile_returns(store: &Store, row: &ScreenRow) -> Result<Value, Refusa
                 "total_return": value(Indicator::TotalReturn),
                 "excess_return": value(Indicator::ExcessReturn),
                 "dividends": decimal(stored.and_then(|r| r.dividends)),
+                "dividends_used": dividends_used(stored),
                 "split_factor": decimal(stored.and_then(|r| r.split_factor)),
                 "gaps": gaps,
                 "benchmark": {
@@ -817,6 +829,35 @@ async fn profile_returns(store: &Store, row: &ScreenRow) -> Result<Value, Refusa
         );
     }
     Ok(Value::Object(out))
+}
+
+/// Os proventos que a conta do retorno total usou no período, em ordem de
+/// data ex, e a soma deles (o `dividends`): a lista que a própria conta fez
+/// (`domain::returns::dividends_in`), guardada com o retorno. `null` sem a
+/// soma ou com o retorno guardado por uma versão anterior, sem a lista.
+fn dividends_used(stored: Option<&AssetReturn>) -> Value {
+    let Some((total, items)) =
+        stored.and_then(|r| Some((r.dividends?, r.dividend_items.as_ref()?)))
+    else {
+        return Value::Null;
+    };
+    let day = |d: Option<time::Date>| d.map_or(Value::Null, |d| json!(d.to_string()));
+    let number = |d: rust_decimal::Decimal| d.to_f64().map_or(Value::Null, |v| json!(v));
+    let items: Vec<Value> = items
+        .iter()
+        .map(|d| {
+            json!({
+                "source": d.source.as_str(),
+                "label": d.label,
+                "record_date": day(d.record_date),
+                "ex_date": d.ex_date.to_string(),
+                "rate": number(d.rate),
+                "amount": number(d.amount),
+                "pay_date": day(d.pay_date),
+            })
+        })
+        .collect();
+    json!({ "total": number(total), "items": items })
 }
 
 fn sheet_json(t: &Target, s: &Sheet, ctx: &Ctx<'_>) -> Value {

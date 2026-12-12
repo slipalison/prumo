@@ -487,6 +487,39 @@
   white-space: nowrap;
 }
 
+/* O preço antigo (`stale_price`): a data escrita sob o número, com o relógio,
+   no tom das notas da tabela (o texto diz, a cor não decide). O alvo de toque
+   chega a 44 px pelo ::after, sem empurrar a linha. */
+.market-stale {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  color: var(--text-subtle);
+  font: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.market-stale::after {
+  content: "";
+  position: absolute;
+  inset: -14px -6px;
+}
+
+.market-stale:hover,
+.market-stale[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.market-stale:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .market-price__source,
 .market-ratio-label {
   color: var(--text-subtle);

@@ -91,8 +91,10 @@ export type MarketRow = {
   criteria?: RowCriteria | null;
   /** Os pregões efetivos do retorno da linha (base e fim); `null` sem eles e fora do Rastreador. */
   return_dates?: { base: string; end: string } | null;
-  /** O papel é uma das referências do pedido (fica na lista, com "· referência"). */
+  /** O papel é uma das referências do pedido (fica na lista, com "· referência"; sai com faixa na Contra). */
   is_benchmark?: boolean;
+  /** O fechamento (`price_date`) ficou mais de 5 pregões atrás do pregão da tabela; só no Rastreador. */
+  stale_price?: boolean;
 };
 
 export type Facet = { name: string; count: number };

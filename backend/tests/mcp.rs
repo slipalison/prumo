@@ -277,10 +277,18 @@ async fn the_assistant_answers_with_history_switch_block_and_limit() {
         .any(|q| q["question_id"] == q1.as_str()));
     assert_eq!(sheet["structuredContent"]["answers_go_to"], "study");
     let listed = tool(&f.router, &service, "list_followed_assets", json!({})).await;
+    let fort = find(&listed["structuredContent"]["assets"], "symbol", "FORT3");
+    assert_eq!(fort["in_portfolio"], false);
+    // A nota da lista é a do questionário: o mesmo número e o mesmo intervalo.
     assert_eq!(
-        find(&listed["structuredContent"]["assets"], "symbol", "FORT3")["in_portfolio"],
-        false
+        fort["score_so_far"],
+        sheet["structuredContent"]["score_so_far"]
     );
+    assert_eq!(
+        fort["full_score_range"],
+        sheet["structuredContent"]["full_score_range"]
+    );
+    assert!(fort["score_so_far"].is_i64(), "{listed}");
     let profile = tool(
         &f.router,
         &service,
@@ -1781,7 +1789,9 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
             .map(|r| r["symbol"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(symbols(&banks), vec!["BANC4", "CRED3"], "{banks}");
+    // Com a faixa no excess_return, o benchmark sai do resultado.
+    assert_eq!(symbols(&banks), vec!["CRED3"], "{banks}");
+    assert_eq!(banks["total"], 1);
     assert_eq!(
         banks["period"],
         json!({ "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
@@ -1791,7 +1801,15 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(banks["benchmarks"][0]["label"], "BANCO FICTICIO");
     assert_eq!(banks["benchmarks"][0]["kind"], "asset");
     assert_eq!(banks["benchmarks"][0]["total_return"], 0.15);
-    let bank = find(&banks["rows"], "symbol", "BANC4");
+    // Sem a faixa, ele fica na lista, marcado, com folga zero.
+    let all_banks = ok(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
+                "benchmark": "BANC4" }),
+    )
+    .await;
+    let bank = find(&all_banks["rows"], "symbol", "BANC4");
     assert_eq!(bank["is_benchmark"], true);
     assert_eq!(bank["indicators"]["excess_return"], 0.0);
     let cred = find(&banks["rows"], "symbol", "CRED3");
@@ -1816,6 +1834,17 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     let novo = find(&novo["rows"], "symbol", "NOVO3");
     assert_eq!(novo["gaps"]["excess_return"], "listed_after_base_date");
     assert_eq!(novo["return_dates"], Value::Null);
+    assert_eq!(novo["stale_price"], false);
+    // O fechamento de 19/11 está 6 pregões atrás do da tabela (30/11; o
+    // feriado de 20/11 não conta): preço antigo.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update market_screen set price_date = '2026-11-19' where symbol = 'NOVO3'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let page = ok(&f, "screen_assets", json!({ "universe": "stocks" })).await;
+    assert_eq!(find(&page["rows"], "symbol", "NOVO3")["stale_price"], true);
+    assert_eq!(find(&page["rows"], "symbol", "CRED3")["stale_price"], false);
 
     // O filtro guardado com beat; o benchmark do pedido fica no lugar dele.
     let saved = site(
@@ -1866,10 +1895,231 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(ytd["benchmark"]["total_return"], 0.1);
     assert_eq!(ytd["gaps"], json!({}));
     assert_eq!(profile["returns"]["12m"]["excess_return"], -0.1);
+    // Retorno gravado sem a lista dos proventos (uma versão anterior): o
+    // número fica, a lista é nula.
+    assert_eq!(ytd["dividends"], 0.2);
+    assert_eq!(ytd["dividends_used"], Value::Null);
+    // Com a lista que a conta guardou: em ordem, uma linha por parcela.
+    sqlx::query(
+        "update market_returns set dividend_items = '[
+            {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",
+             \"ex_date\": \"2026-06-11\", \"rate\": \"0.1\", \"amount\": \"0.1\",
+             \"pay_date\": \"2026-06-30\"},
+            {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",
+             \"ex_date\": \"2026-06-11\", \"rate\": \"0.1\", \"amount\": \"0.1\",
+             \"pay_date\": \"2026-12-30\"}]'::jsonb
+          where symbol = 'CRED3' and period = 'ytd'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let profile = ok(&f, "get_asset_profile", json!({ "symbol": "CRED3" })).await;
+    assert_eq!(
+        profile["returns"]["ytd"]["dividends_used"],
+        json!({ "total": 0.2, "items": [
+            { "source": "b3", "label": "DIVIDENDO", "record_date": "2026-06-10",
+              "ex_date": "2026-06-11", "rate": 0.1, "amount": 0.1, "pay_date": "2026-06-30" },
+            { "source": "b3", "label": "DIVIDENDO", "record_date": "2026-06-10",
+              "ex_date": "2026-06-11", "rate": 0.1, "amount": 0.1, "pay_date": "2026-12-30" }
+        ] })
+    );
     let novo = ok(&f, "get_asset_profile", json!({ "symbol": "NOVO3" })).await;
     assert_eq!(
         novo["returns"]["12m"]["gaps"]["total_return"],
         "listed_after_base_date"
     );
     assert_eq!(novo["returns"]["12m"]["total_return"], Value::Null);
+}
+
+/// Depois de uma volta de versão, o histórico pode ter linhas que esta versão
+/// não conhece: uma ação nova, com mercado e símbolo nulos ou de outro
+/// mercado. A Atividade (com as ordens), a página do ativo, o desfazer pela
+/// tela e o `undo_last_batch` respondem: elas aparecem com o código, sem antes
+/// nem depois, e nunca se desfazem aqui (`newer_version`); a ação mais nova de
+/// outra versão no mesmo ativo segura a adição mais antiga; o resto segue se
+/// desfazendo.
+#[tokio::test]
+async fn changes_of_a_newer_version_are_read_and_never_undone() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    screen(&db.url, "FORT3").await;
+    let follow = change_id(&ok(&f, "follow_asset", json!({ "symbol": "FORT3" })).await);
+    let add = change_id(&ok(&f, "add_to_portfolio", json!({ "symbol": "FORT3" })).await);
+
+    // O banco como a migração de uma versão mais nova o deixaria, com as
+    // linhas que ela grava.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    for sql in [
+        "alter table assistant_changes drop constraint assistant_changes_action_check",
+        "alter table assistant_changes drop constraint assistant_changes_market_check",
+        "alter table assistant_changes alter column market drop not null",
+        "alter table assistant_changes alter column symbol drop not null",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let (user, portfolio, asset): (uuid::Uuid, uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "select user_id, portfolio_id, asset_id from assistant_changes where id = $1",
+    )
+    .bind(uuid::Uuid::parse_str(&add).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let book = uuid::Uuid::new_v4();
+    let wallet = uuid::Uuid::new_v4();
+    let fixed = uuid::Uuid::new_v4();
+    for (id, action, market, symbol, asset_id, seconds) in [
+        (
+            book,
+            "future_book_action",
+            Some("b3"),
+            Some("FORT3"),
+            Some(asset),
+            1,
+        ),
+        (wallet, "future_wallet_action", None, None, None, 2),
+        (fixed, "future_book_action", Some("manual"), None, None, 3),
+    ] {
+        sqlx::query(
+            "insert into assistant_changes (id, user_id, client_key, client_name, action,
+                                            market, symbol, portfolio_id, asset_id, after,
+                                            undo_state, at)
+             values ($1, $2, 'cliente-novo', 'Claude', $3, $4, $5, $6, $7,
+                     '{\"name\": \"Reserva\", \"kind\": \"buy\"}'::jsonb,
+                     '{\"transaction_ids\": []}'::jsonb,
+                     now() + make_interval(secs => $8))",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(action)
+        .bind(market)
+        .bind(symbol)
+        .bind(portfolio)
+        .bind(asset_id)
+        .bind(f64::from(seconds))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let newer = [book.to_string(), wallet.to_string(), fixed.to_string()];
+
+    // A Atividade lê todas, em qualquer ordem; as de outra versão vêm com o
+    // código, sem antes nem depois e sem Desfazer.
+    for query in [
+        "",
+        "&sort=action&direction=asc",
+        "&sort=symbol",
+        "&sort=client",
+    ] {
+        let uri = format!("/api/v1/assistants/activity?view=changes&period=all{query}");
+        let activity = site(&f, "GET", &uri, None).await;
+        assert_eq!(
+            activity.status,
+            StatusCode::OK,
+            "{query}: {}",
+            activity.text
+        );
+        assert_eq!(
+            activity.body["changes"].as_array().unwrap().len(),
+            5,
+            "{query}"
+        );
+    }
+    let sorted = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/activity?view=changes&period=all&sort=action&direction=asc",
+        None,
+    )
+    .await;
+    let actions: Vec<&str> = sorted.body["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &actions[..2],
+        ["add_asset", "follow"],
+        "as conhecidas antes"
+    );
+    let activity = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/activity?view=changes&period=all",
+        None,
+    )
+    .await;
+    assert_eq!(activity.body["counts"]["all"]["changes"], 5);
+    let changes = &activity.body["changes"];
+    let created = find(changes, "id", &wallet.to_string());
+    assert_eq!(created["action"], "future_wallet_action");
+    assert_eq!(created["market"], Value::Null);
+    assert_eq!(created["symbol"], Value::Null);
+    assert_eq!(created["after"], Value::Null);
+    assert_eq!(created["can_undo"], false);
+    assert_eq!(created["blocked"], "newer_version");
+    let manual = find(changes, "id", &fixed.to_string());
+    assert_eq!(manual["market"], "manual");
+    assert_eq!(manual["blocked"], "newer_version");
+    // A adição mais antiga não passa por cima do lançamento da outra versão.
+    assert_eq!(find(changes, "id", &add)["blocked"], "changed_later");
+    assert_eq!(find(changes, "id", &follow)["can_undo"], true);
+
+    // A página do ativo também.
+    let on_asset = site(
+        &f,
+        "GET",
+        "/api/v1/assistants/changes?market=b3&symbol=FORT3",
+        None,
+    )
+    .await;
+    assert_eq!(on_asset.status, StatusCode::OK, "{}", on_asset.text);
+    assert_eq!(on_asset.body.as_array().unwrap().len(), 3);
+    assert_eq!(
+        find(&on_asset.body, "id", &book.to_string())["blocked"],
+        "newer_version"
+    );
+
+    // Desfazer pela tela recusa com o motivo, sem mudar nada.
+    for id in &newer {
+        let reply = undo_by_app(&f, id).await;
+        assert_eq!(reply.body["undone"], false, "{}", reply.text);
+        assert_eq!(reply.body["reason"], "newer_version");
+        assert_eq!(reply.body["change"]["undone"], Value::Null);
+    }
+    let (open,): (i64,) = sqlx::query_as(
+        "select count(*) from assistant_changes where undone_at is null and id = any($1)",
+    )
+    .bind(vec![book, wallet, fixed])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(open, 3);
+
+    // O assistente passa por elas (e pela adição presa) e desfaz o seguir.
+    let undone = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(undone["change"]["id"], follow.as_str(), "{undone}");
+    assert_eq!(undone["undone"], 1);
+    let passed: Vec<(&str, &str)> = undone["passed_over"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["action"].as_str().unwrap(), p["reason"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        passed,
+        [
+            ("future_book_action", "newer_version"),
+            ("future_wallet_action", "newer_version"),
+            ("future_book_action", "newer_version"),
+            ("add_asset", "changed_later"),
+        ]
+    );
+    let message = undone["message"].as_str().unwrap();
+    assert!(message.contains("versão mais nova do Prumo"), "{message}");
+    // De novo: nada mais se desfaz, e a resposta diz isso com a lista.
+    let nothing = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(nothing["undone"], 0, "{nothing}");
+    assert_eq!(nothing["passed_over"].as_array().unwrap().len(), 4);
 }

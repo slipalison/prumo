@@ -11,7 +11,7 @@ import { sortRows, type SortSpec } from "../../lib/sort";
 import { useSort } from "../../lib/useSort";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
-import { estimateSubtitle, estimateTitle, estimateUnavailable } from "./incomeStory";
+import { estimateSubtitle, estimateTitle, estimateUnavailable, LAST_PAYMENT_LABEL, lastPaymentWhen, PER_UNIT_12M_LABEL } from "./incomeStory";
 import { TermText } from "../../components/TermText";
 import { INCOME_TERMS } from "./incomeTerms";
 
@@ -36,7 +36,8 @@ const ESTIMATE_SORT: SortSpec<IncomeEstimateAsset> = {
   fields: [
     { key: "name", label: "Ativo", kind: "text", value: nameOf },
     { key: "quantity", label: "Cotas", kind: "number", value: (asset) => asset.quantity },
-    { key: "per_unit", label: "Por cota", kind: "number", value: (asset) => asset.per_unit_12m },
+    { key: "last_per_unit", label: LAST_PAYMENT_LABEL, kind: "number", value: (asset) => asset.last_payment?.per_unit ?? null },
+    { key: "per_unit", label: PER_UNIT_12M_LABEL, kind: "number", value: (asset) => asset.per_unit_12m },
     { key: "monthly", label: "Por mês", kind: "number", value: (asset) => asset.monthly },
     { key: "usual", label: "Média 5 anos", kind: "number", value: (asset) => asset.usual?.monthly ?? null },
   ],
@@ -84,6 +85,27 @@ function NetGross({ net, gross, money, strong = false }: Readonly<{ net: number;
   );
 }
 
+/** O que o ⓘ de cada coluna por cota explica: um pagamento de um lado, a soma do ano do outro. */
+const LAST_PAYMENT_INFO =
+  "O valor de um pagamento: o mais recente dos últimos 12 meses, por cota de hoje. O JCP e o dividendo da mesma data com contam juntos, e as parcelas de um anúncio também.";
+const PER_UNIT_12M_INFO =
+  "A soma de tudo o que a cota pagou nos últimos 12 meses (pela data ex). É dela que sai o Por mês: a soma vezes as cotas de hoje, dividida em 12.";
+
+/**
+ * O último pagamento: o valor (líquido, com o bruto embaixo) e quando ("pago
+ * em 14/11", "a pagar em 15/12"). Sem pagamento nos 12 meses, diz isso.
+ */
+function LastPayment({ asset, money, today }: Readonly<{ asset: IncomeEstimateAsset; money: Money; today: string }>) {
+  const last = asset.last_payment;
+  if (!last) return <span className="estimate__gross">sem pagamento nos 12 meses</span>;
+  return (
+    <span className="estimate__amount">
+      <NetGross net={last.per_unit} gross={last.per_unit_gross} money={money} />
+      <span className="estimate__gross">{lastPaymentWhen(last, today)}</span>
+    </span>
+  );
+}
+
 /**
  * A média do habitual por mês e, embaixo, a marca de quem passou bem dela (ou,
  * sem a marca, quantos anos entraram quando são menos de cinco).
@@ -102,8 +124,11 @@ function Usual({ asset, money, short }: Readonly<{ asset: IncomeEstimateAsset; m
   );
 }
 
-/** As colunas da tabela: a do painel (por mês e média) e a da folha (com as cotas e o por cota). */
-function useColumns(full: boolean): DataColumn<IncomeEstimateAsset>[] {
+/**
+ * As colunas da tabela: a do painel (por mês e média) e a da folha (com as
+ * cotas, o último pagamento por cota e a soma por cota em 12 meses).
+ */
+function useColumns(full: boolean, today: string): DataColumn<IncomeEstimateAsset>[] {
   const money = useMoney();
   return [
     {
@@ -133,10 +158,19 @@ function useColumns(full: boolean): DataColumn<IncomeEstimateAsset>[] {
             cell: (asset: IncomeEstimateAsset) => money.quantity(asset.quantity, !Number.isInteger(asset.quantity)),
           },
           {
+            key: "last-payment",
+            label: LAST_PAYMENT_LABEL,
+            align: "end" as const,
+            sortBy: "last_per_unit",
+            headerInfo: <InfoTip label="Sobre o último pagamento por cota">{LAST_PAYMENT_INFO}</InfoTip>,
+            cell: (asset: IncomeEstimateAsset) => <LastPayment asset={asset} money={money} today={today} />,
+          },
+          {
             key: "per-unit",
-            label: "Por cota",
+            label: PER_UNIT_12M_LABEL,
             align: "end" as const,
             sortBy: "per_unit",
+            headerInfo: <InfoTip label="Sobre o por cota em 12 meses">{PER_UNIT_12M_INFO}</InfoTip>,
             cell: (asset: IncomeEstimateAsset) => (
               <NetGross net={asset.per_unit_12m} gross={asset.per_unit_12m_gross} money={money} />
             ),
@@ -196,7 +230,7 @@ function AboveUsualTotal({ estimate, count }: Readonly<{ estimate: IncomeEstimat
  * lista de 30 linhas no painel o alongaria e deixaria um vazio no painel ao
  * lado).
  */
-export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }>) {
+export function EstimateCard({ estimate, today }: Readonly<{ estimate: IncomeEstimate; today: string }>) {
   const money = useMoney();
   const [all, setAll] = useState(false);
   const paying = useMemo(
@@ -205,8 +239,8 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
   );
   const above = paying.filter((a) => a.above_usual).length;
   const top = paying.slice(0, SHOWN);
-  const columns = useColumns(false);
-  const fullColumns = useColumns(true);
+  const columns = useColumns(false, today);
+  const fullColumns = useColumns(true, today);
   const sort = useSort(ESTIMATE_SORT, { count: paying.length });
   // O histórico chega em segundo plano: logo depois de cadastrar o ativo, ou com
   // as fontes fora do ar, ainda não há estimativa de nenhum papel.
@@ -255,7 +289,7 @@ export function EstimateCard({ estimate }: Readonly<{ estimate: IncomeEstimate }
         open={all}
         onClose={() => setAll(false)}
         title="Estimativa por ativo"
-        description="Líquido do IR retido na fonte, com o bruto embaixo. Por cota é o que ela pagou nos últimos 12 meses; por mês é a posição de hoje dividida em 12; a média é a de até 5 anos, por mês."
+        description="Líquido do IR retido na fonte, com o bruto embaixo. Último, por cota é o valor do pagamento mais recente; por cota em 12 meses é a soma do que ela pagou nos últimos 12 meses; por mês é essa soma com as cotas de hoje, dividida em 12; a média é a de até 5 anos, por mês."
         footer={
           <div className="estimate__total">
             <p>

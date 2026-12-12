@@ -48,7 +48,8 @@ export function outcomeRankOf(outcome: string): string {
 /**
  * A ordem dos tipos de mudança, a mesma do servidor: as do ativo ("Entrou na
  * carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…"), depois as de
- * carteira e metas, depois as do livro e, por último, a importação da B3.
+ * carteira e metas, depois as do livro, a importação da B3 e, no fim, a de
+ * uma versão mais nova (como no servidor).
  */
 export const ACTION_RANK: readonly ChangeAction[] = [
   "add_asset",
@@ -64,6 +65,7 @@ export const ACTION_RANK: readonly ChangeAction[] = [
   "register_contribution",
   "transfer_position",
   "b3_import",
+  "unknown",
 ];
 
 /** Todos os acessos. "O que fez" não ordena (a frase é montada na tela); o ativo citado nela entra como campo. */

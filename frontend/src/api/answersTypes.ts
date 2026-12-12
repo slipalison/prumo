@@ -143,6 +143,12 @@ export type UndoTarget = { event_id: string } | { batch_id: string };
 export type QuestionnaireProgress = {
   answered: number;
   total: number;
+  /** As sem resposta; ausente em servidor de antes da nota. */
+  unanswered?: number;
+  /** A nota, a mesma da página do ativo (sins − nãos das que valem); ausente em servidor de antes dela. */
+  score_so_far?: number;
+  /** Até onde a nota pode ir com as que faltam (a mesma da página do ativo). */
+  full_score_range?: { min: number; max: number };
   last_answer: { origin: AnswerOrigin; at: string } | null;
 };
 

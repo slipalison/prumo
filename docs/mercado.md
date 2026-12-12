@@ -60,11 +60,26 @@ BDI (11–12), código de negociação (13–24), tipo de mercado (25–27), nom
 cotação (211–217) e ISIN (231–242). Preço e volume têm duas casas implícitas.
 
 - **Universo.** Mercado à vista (`010`), código BDI de lote padrão ou de regime
-  especial (`02`, `05`–`09`, `11`) com ISIN de ação (`ACN`) ou de unit (`CDA`),
-  e FII (BDI `12`, ISIN `CTF`). Ficam fora opção, termo, BDR (`BDR`), ETF (BDI
-  `14`, também `CTF`), FIAGRO (BDI `13`), direito e recibo, e o ticker que não é
-  4 caracteres + 1 ou 2 dígitos. Medido no pregão de 27/11/2026: 650 papéis
-  (361 ações, 30 delas só no fracionário naquele dia; 11 units; 278 FIIs).
+  especial (`02`, `05`–`09`, `11`) com ISIN de ação (`ACN`) ou de unit (`CDA`
+  ou `UNT`), e FII (BDI `12`, ISIN `CTF`). Ficam fora opção, termo, BDR
+  (`BDR`), ETF (BDI `14`, também `CTF`), FIAGRO (BDI `13`), direito e recibo, e
+  o ticker que não é 4 caracteres + 1 ou 2 dígitos. Medido no pregão de
+  27/11/2026: 650 papéis (361 ações, 30 delas só no fracionário naquele dia; 11
+  units; 278 FIIs).
+- **A classe do ISIN** (posições 7 a 9) diz ação ou unit, uma regra só
+  (`domain::market::share_kind`) para o lote padrão e para o papel que só
+  negociou no fracionário. Quase toda unit tem `CDA`; a BPAC11
+  (`BRBPACUNT006`) tem `UNT` e ficava fora do universo até 11/12/2026. Na
+  varredura do arquivo anual de 2026 da B3, a única outra `UNT` do mercado à
+  vista é a PPLA11, com o BDI `35` do segmento de BDR: fica fora pelo BDI,
+  como todo BDR. A RAIZ55 e a GOLL54 (classe `A01`) não são units e também
+  ficam fora.
+- **Versão do universo.** `market_quotes` só guarda os papéis do universo,
+  então a regra que passa a aceitar um papel novo sobe a versão
+  (`domain::market::UNIVERSE_VERSION`; 2 desde a `UNT`), e cada pregão guarda
+  a versão com que foi lido (`market_sessions.universe_version`, migração
+  `0079`; nulo, lido antes dela, é a 1). O pregão lido com uma versão anterior
+  é lido de novo pela tarefa ([A tarefa](#a-tarefa), passo 1).
 - **Preço por unidade.** O preço é o do **lote padrão** dividido pelo **fator de
   cotação** (papel cotado por lote de mil tem fator 1000: R$ 1.250,00 vira
   R$ 1,25). O fracionário (`PETR4F`, mercado `020`, BDI `96`) nunca dá preço:
@@ -109,6 +124,17 @@ continua valendo.
    (`market::ETF_REREAD_PER_ROUND`; ~200 na primeira vez). O pregão guarda
    quantos ETFs gravou (`market_sessions.etf_rows`, migração `0076`): o que
    gravou algum e não tem mais as linhas volta para a releitura.
+   O pregão lido com uma versão do universo anterior à de agora é lido de
+   novo inteiro (o universo e os ETFs do mesmo arquivo, um download só), do
+   mais novo ao mais velho, até 40 por rodada
+   (`market::UNIVERSE_REREAD_PER_ROUND`; os ~290 da janela em umas 8
+   rodadas), antes da releitura só dos ETFs. A série dos papéis que já
+   estavam sai igual; o papel novo ganha o histórico. Falha fica no log e o
+   pregão volta em 6 horas (a reserva). Enquanto o pregão não foi relido, ele
+   conta como ainda não lido **para o papel novo** (`history_pending` no
+   retorno no período, nunca `listed_after_base_date`); para os outros, vale
+   como lido. Toda releitura (do universo ou dos ETFs) refaz a tabela e o
+   retorno no período na mesma rodada, como o pregão novo.
 2. **Emissores.** A página de cada emissor do universo, nunca lido primeiro e
    depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
    pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
@@ -120,7 +146,7 @@ continua valendo.
    velha dela), e resposta sem nenhum não apaga nada. Emissor com código CVM
    novo acorda a tarefa dos fundamentos.
 3. **A tabela do rastreador** (`market_screen`), refeita quando chega pregão
-   (também o do preenchimento), quando um emissor foi lido, quando um índice
+   (também o do preenchimento e o relido), quando um emissor foi lido, quando um índice
    guardado ficou mais novo que o do retorno no período, ou a cada 6 horas (os
    balanços mudam sem aviso). Antes, os índices de referência (Ibovespa, IFIX,
    SMLL, IDIV, IBrX 100) são completados até o pregão da tabela e o CDI até o
@@ -358,6 +384,29 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
   `shares_after`), então vem por cota do fim. JCP bruto, como no DY: o
   retorno total fica um pouco acima do que o investidor pessoa física recebe
   (viés documentado). `dividends` é a soma, por cota do fim.
+  - **A janela é a da data ex**, nunca a do pagamento: a data com no pregão do
+    fechamento-base conta (a data ex é a seguinte); a data com antes dele não
+    (o provento já saiu do preço da base); a data com no pregão do fim não
+    (a data ex passa do fim). O provento declarado num ano e pago no outro
+    conta onde cai a data ex dele: a data com de 15/12/2025 paga em março de
+    2026 entra nos 12 meses até 10/12/2026 e fica fora do "no ano" (base
+    30/12/2025).
+  - **Parcelas**: a B3 publica o provento pago em parcelas em **uma linha por
+    parcela**, com a mesma data com e o mesmo valor e datas de pagamento
+    diferentes (conferido em 11/12/2026 na página de uma companhia elétrica:
+    cada provento em 2 linhas, pagas em 30/06 e 30/12). Cada parcela é um
+    pagamento e conta. A linha **idêntica** (mesma data com, tipo, valor e data
+    de pagamento, no mesmo ISIN) conta uma vez só
+    (`domain::market::distinct_dividends`; nenhuma no banco em 11/12/2026,
+    mas a regra não depende disso). O DY lê as linhas pela mesma regra.
+  - **A lista**: a conta guarda, com a soma, os proventos que ela usou
+    (`market_returns.dividend_items`, migração `0080`; nula sem a soma ou no
+    retorno gravado por uma versão anterior), na ordem da data ex, da data
+    com, do pagamento e do tipo: a fonte (`b3` ou `yahoo`), o tipo como a B3
+    escreve, a data com, a data ex, o valor publicado, o valor por cota do fim
+    e o pagamento (o Yahoo não diz tipo, data com nem pagamento). O
+    `get_asset_profile` do MCP mostra a lista e a soma em cada período
+    (`dividends_used`, [mcp.md](mcp.md)); a tela ainda não.
 - **A borda dos 12 meses**: a página do emissor lista ~12 meses (365 dias
   antes da leitura, ou a data com mais antiga dela, a mesma premissa do DY), e
   os proventos (e os eventos em ações) **acumulam** entre leituras. A
@@ -418,10 +467,38 @@ o benchmark por ticker. A conta é a do papel, com duas diferenças
 
 ### A conferência
 
-Pendente: a conferência de ±0,5 p.p. contra fontes públicas (PETR4, VALE3,
-ITUB4, ITSA4 com a bonificação de 18/12/2025, KNRI11; Ibovespa e IFIX na B3;
-CDI na Calculadora do Cidadão) é feita depois do deploy, com os números do
-banco de produção, e registrada aqui.
+Feita em 11/12/2026 com os números do banco de produção (fim 10/12/2026; 12m
+com base em 10/12/2025, ytd com o pregão-base 30/12/2025, já que 31/12/2025 não
+teve pregão). A conta pública foi refeita fora do Prumo, com a mesma regra
+(proventos brutos reinvestidos no fechamento da data ex): fechamentos da
+COTAHIST e do Yahoo, proventos da B3 conferidos no Status Invest, no
+Fundamentus e no Yahoo, índices na tabela diária da B3, CDI na Calculadora do
+Cidadão do BCB. Tolerância: ±0,5 p.p.
+
+| | 12m Prumo | 12m público | ytd Prumo | ytd público |
+|---|---|---|---|---|
+| PETR4 (total) | 46,51% | 46,62% | 47,26% | 47,26% |
+| VALE3 (total) | −12,75% | −12,75% | −18,12% | −18,12% |
+| ITUB4 (total; bonificação 3%, ex 26/12/2025) | 3,05% | 3,06% | 0,59% | 0,59% |
+| ITSA4 (total; bonificação 2%, ex 19/12/2025) | 14,87% | 14,87% | 11,94% | 11,94% |
+| KNRI11 (total) | 6,75% | 6,75% | 3,75% | 3,75% |
+| Ibovespa | 4,08% | 4,08% | 2,76% | 2,76% |
+| IFIX | −4,40% | −4,40% | −6,90% | −6,90% |
+| CDI | 14,11% | 14,11% | 13,30% | 13,30% |
+
+- A valorização (só preço) bate na quarta casa nos cinco papéis, com o fator
+  da bonificação no 12m de ITUB4 e ITSA4.
+- **PETR4 em 12m, 0,11 p.p.:** a Petrobras atualizou pela Selic (comunicados
+  de fevereiro e março de 2026) os proventos com data ex em 23/12/2025,
+  R$ 0,0232 por ação, e a B3 não registra essas atualizações. O Prumo soma só
+  o que a B3 registra; sem elas, a conta pública dá os mesmos 46,51%.
+- **CDI:** o acumulado de `[base, fim)` é o que a Calculadora do Cidadão dá
+  com a data inicial no pregão-base e a final no fim (30/12/2025 → 10/12/2026:
+  13,300178%; 10/12/2025 → 10/12/2026: 14,114896%), igual ao Prumo na sexta
+  casa.
+- Rentabilidades prontas de sites (Fundamentus, Investidor10, Status Invest)
+  não servem de gabarito: cada uma usa outra janela (o "12 meses" deles começa
+  em 11/12/2025) ou outra regra para os proventos, e não dizem qual.
 
 ## Rastreador
 
@@ -446,11 +523,19 @@ banco de produção, e registrada aqui.
   qualquer ação, unit, FII ou ETF da B3, sempre na mesma janela; vários ao
   mesmo tempo (até 6) medem contra o maior, então "acima de 0" é acima de
   todos. Sem escolha, o da classe: Ibovespa nas ações, IFIX nos FIIs. O papel
-  escolhido como benchmark fica na lista, marcado. Texto neutro: acima ou
-  abaixo do benchmark, nunca "melhor".
+  escolhido como benchmark fica na lista, marcado; com faixa na diferença
+  (mínimo ou máximo), ele sai do resultado e da contagem, porque a diferença
+  dele para si mesmo é zero e não responde "quem ficou acima (ou abaixo)".
+  Texto neutro: acima ou abaixo do benchmark, nunca "melhor".
 - **Sem número no benchmark**: o escolhido recusa o pedido com o motivo (a
   tabela de antes fica); o da classe não derruba a tabela: ela vem, e a
   diferença fica sem número, com o motivo.
+- **Preço antigo**: o preço da linha é o último fechamento do lote padrão.
+  Quando ele ficou mais de 5 pregões atrás do
+  pregão da tabela, contados pelo calendário de pregões da B3
+  (`domain::market::stale_price`; feriado e fim de semana não contam), a linha
+  vem com `stale_price` e a tela escreve a data sob o preço ("preço de
+  19/11"), com o porquê no toque.
 
 ## Seguidos
 

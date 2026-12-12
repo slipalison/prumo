@@ -1,7 +1,7 @@
 import type { HistoryBucket, HistoryGrouping, HistoryInterval } from "../../api/incomeHistoryTypes";
-import type { IncomeEstimate, IncomeMonth, IncomePayer, IncomeSummary } from "../../api/incomeTypes";
+import type { IncomeEstimate, IncomeLastPayment, IncomeMonth, IncomePayer, IncomeSummary } from "../../api/incomeTypes";
 import type { IncomeProjection } from "../../api/projectionTypes";
-import { isoMonthLabel } from "../../lib/dates";
+import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
 import { INTERVAL_MONTHS, intervalStart, OTHERS_GROUP, segmentsOf, shiftMonth, type Series } from "../../lib/incomeHistory";
 import type { Money } from "../../lib/money";
@@ -174,6 +174,23 @@ export function estimateTitle(estimate: Pick<IncomeEstimate, "monthly" | "assets
 export function estimateSubtitle(estimate: Pick<IncomeEstimate, "monthly" | "monthly_gross">, money: Money): string {
   const base = "Por mês, líquido do IR retido na fonte";
   return estimate.monthly_gross === estimate.monthly ? base : `${base}; bruto ~${money.brl(estimate.monthly_gross)}`;
+}
+
+/** O nome da coluna do valor de um pagamento, na folha da estimativa. */
+export const LAST_PAYMENT_LABEL = "Último, por cota";
+
+/** O nome da coluna da soma do ano, na folha: nunca só "Por cota", que se lê como o valor de cada pagamento. */
+export const PER_UNIT_12M_LABEL = "Por cota em 12 meses";
+
+/**
+ * Quando foi o último pagamento, embaixo do valor: "pago em 14/11", "a pagar
+ * em 15/12"; sem data de pagamento, a data com ("data com 31/10, pagamento a
+ * definir") ou, na fonte que só diz a data ex (Yahoo), ela ("data ex 20/10").
+ */
+export function lastPaymentWhen(last: IncomeLastPayment, today: string): string {
+  if (last.pay_date) return last.pay_date <= today ? `pago em ${isoDay(last.pay_date)}` : `a pagar em ${isoDay(last.pay_date)}`;
+  if (last.record_date) return `data com ${isoDay(last.record_date)}, pagamento a definir`;
+  return `data ex ${isoDay(last.ex_date)}`;
 }
 
 // ------------------------------------------------------------ renda projetada

@@ -6,6 +6,7 @@ import { useFollows, useFollowToggle } from "../../api/market";
 import type { Follow, MarketAsset } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
+import { InfoTip } from "../../components/InfoTip";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
@@ -15,8 +16,8 @@ import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import type { SortSpec } from "../../lib/sort";
 import { useSort, useStableOrder } from "../../lib/useSort";
-import { QuestionnaireCell } from "../answers/QuestionnaireCell";
-import { answeredShare } from "../answers/answersStory";
+import { QuestionnaireCell, QuestionnaireScoreCell } from "../answers/QuestionnaireCell";
+import { answeredShare, listScoreValue, SCORE_COLUMN_INFO } from "../answers/answersStory";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
@@ -106,6 +107,7 @@ const FOLLOW_SORT: SortSpec<Follow> = {
     },
     { key: "liquidity", label: INDICATOR.liquidity.long, kind: "number", value: (f) => f.asset?.values.liquidity },
     { key: "questionnaire", label: "Questionário", kind: "number", value: (f) => answeredShare(f.questionnaire) },
+    { key: "score", label: "Nota", kind: "number", value: (f) => listScoreValue(f.questionnaire) },
   ],
 };
 
@@ -183,6 +185,13 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
       label: "Questionário",
       sortBy: "questionnaire",
       cell: (f) => <QuestionnaireCell symbol={f.symbol} progress={f.questionnaire} inPortfolio={f.asset?.in_portfolio === true} />,
+    },
+    {
+      key: "score",
+      label: "Nota",
+      sortBy: "score",
+      headerInfo: <InfoTip label="Sobre a nota do questionário">{SCORE_COLUMN_INFO}</InfoTip>,
+      cell: (f) => <QuestionnaireScoreCell symbol={f.symbol} progress={f.questionnaire} inPortfolio={f.asset?.in_portfolio === true} />,
     },
     {
       key: "unfollow",

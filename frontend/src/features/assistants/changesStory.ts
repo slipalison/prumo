@@ -30,15 +30,19 @@ import { dayAtTime, dayTime, originLabel, shortDayAtTime } from "../answers/answ
  * › Assistentes de IA › Mudanças e na faixa da Página do ativo. Funções puras,
  * testadas. O ativo da mudança é o sujeito da frase (nas de carteira, a
  * carteira); o valor do dinheiro passa sempre pelo olho (`Money`), e o nome do
- * método fica à vista.
+ * método fica à vista. A ação de uma versão mais nova do Prumo (`unknown`)
+ * aparece com texto genérico e sem Desfazer.
  */
+
+/** A frase de uma ação que esta versão não conhece. */
+export const NEWER_VERSION_LINE = "Mudança feita por uma versão mais nova do Prumo.";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MASK_USD = "US$ ••••";
 /** Os mercados cotados em dólar; o resto (B3, Tesouro, cripto, manual) em real. */
 const USD_MARKETS: ReadonlySet<string> = new Set(["us", "us_treasury"]);
-/** As ações que só existem com uma carteira (a mudança de uma carteira apagada não volta). */
-const WITHOUT_PORTFOLIO: ReadonlySet<ChangeAction> = new Set(["follow", "unfollow"]);
+/** Valem sem carteira: seguir, deixar de seguir e a de uma versão mais nova (esta não sabe se ela tinha carteira). */
+const WITHOUT_PORTFOLIO: ReadonlySet<ChangeAction> = new Set(["follow", "unfollow", "unknown"]);
 const BOOK_LINES: readonly ChangeAction[] = ["add_transaction", "update_transaction", "delete_transaction"];
 /** As ações do livro: o link vai à folha do ativo na Carteira, onde os lançamentos estão. */
 const BOOK_ACTIONS: ReadonlySet<ChangeAction> = new Set([...BOOK_LINES, "register_contribution", "transfer_position"]);
@@ -88,9 +92,11 @@ function tradeDay(date: string): string {
 
 /**
  * O assunto da mudança, no cabeçalho e no Desfazer: o ativo; sem código (renda
- * fixa), o nome do lançamento; nas de carteira e metas, a carteira.
+ * fixa), o nome do lançamento; nas de carteira e metas, a carteira. Na de uma
+ * versão mais nova, o ativo, a carteira ou "Sem ativo".
  */
 export function changeSubject(change: AssistantChange): string {
+  if (change.action === "unknown") return change.symbol ?? change.portfolio?.name ?? "Sem ativo";
   if (change.symbol !== null) return change.symbol;
   const line = lineOf(change, "after") ?? lineOf(change, "before");
   if (line) return line.name;
@@ -300,6 +306,8 @@ export function changeLine(change: AssistantChange, money: Money): Phrase {
       const arrow = ceilingArrow(change, money);
       return { text: `${where}: ${arrow.text}`, strong: arrow.strong };
     }
+    case "unknown":
+      return { text: NEWER_VERSION_LINE, strong: null };
     default:
       return BOOK_LINE[change.action]?.(change, money) ?? plainPhrase("Mudou.");
   }
@@ -341,6 +349,8 @@ export function pageChangeText(change: AssistantChange): string {
       return change.portfolio ? `O assistente adicionou ${s} à carteira ${change.portfolio.name} ${when}` : `O assistente adicionou ${s} a uma carteira já apagada ${when}`;
     case "set_ceiling":
       return `O assistente ${choseFirst(change) ? "escolheu" : "mudou"} o teto de ${s} ${inPortfolio(change)} ${when}`;
+    case "unknown":
+      return `O assistente fez uma mudança em ${s} ${when}, por uma versão mais nova do Prumo`;
     default:
       return [BOOK_PAGE[change.action]?.(change, s) ?? `O assistente mudou ${s}`, when].join(" ");
   }
@@ -408,6 +418,9 @@ function recordsBlock(change: AssistantChange): BlockedText | null {
 
 /** O núcleo do porquê de não dar para desfazer, pelo motivo (o mesmo na linha e no retorno). */
 function blockedCore(change: AssistantChange, reason: ChangeBlock | null): BlockedText {
+  if (reason === "newer_version" || change.action === "unknown") {
+    return { text: "ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.", link: null };
+  }
   const s = changeSubject(change);
   const list = us(change) ? "a lista de estudo" : "os seguidos";
   const records = reason === "has_records" ? recordsBlock(change) : null;
@@ -454,6 +467,8 @@ function changedLater(change: AssistantChange, list: string): string {
       return `${s} já voltou para ${list} depois.`;
     case "set_ceiling":
       return "o teto já mudou depois, e o de agora fica.";
+    case "unknown":
+      return "o que ela mudou já está diferente agora.";
     default:
       return CHANGED_LATER[change.action]?.(s) ?? "o que ela mudou já está diferente agora.";
   }
@@ -501,6 +516,8 @@ function undoneOk(change: AssistantChange, money: Money): string {
       return change.portfolio ? `Desfeito: ${s} saiu da carteira ${change.portfolio.name}.` : `Desfeito: ${s} saiu da carteira.`;
     case "set_ceiling":
       return ceilingRestored(change, money);
+    case "unknown":
+      return "Desfeito.";
     default:
       return BOOK_UNDONE[change.action]?.(change, s) ?? `Desfeito: a mudança de ${s} saiu.`;
   }
@@ -552,8 +569,9 @@ export function undoContext(change: AssistantChange): string {
   return ` ${what} de ${shortDayAtTime(change.at)}`;
 }
 
-/** O link do cabeçalho: a página do ativo (no teto, direto às referências de preço), a folha dele na Carteira nas do livro, Gerenciar carteiras ou as metas. */
-export function changeHref(change: AssistantChange): string {
+/** O link do cabeçalho: a página do ativo (no teto, direto às referências de preço), a folha dele na Carteira nas do livro, Gerenciar carteiras ou as metas; sem ativo, na de uma versão mais nova, nenhum. */
+export function changeHref(change: AssistantChange): string | null {
+  if (change.action === "unknown") return change.symbol === null ? null : `#/${assetPath(change.symbol)}`;
   if (PORTFOLIO_FIELDS.includes(change.action)) return MANAGE_HREF;
   if (change.action === "set_class_targets") return "#/ajustes/metas";
   if (change.symbol === null || BOOK_ACTIONS.has(change.action)) return holdingHref(change);

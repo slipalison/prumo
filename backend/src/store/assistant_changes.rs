@@ -11,6 +11,11 @@
 //! que a ação mudou, confere a regra com o estado travado, volta e marca
 //! desfeita. A tela e o assistente leem o estado de hoje pela mesma conta
 //! ([`Store::assistant_changes_blocked`]).
+//!
+//! A leitura aceita as linhas de uma versão mais nova (depois de uma volta de
+//! versão): ação que esta não conhece ([`ChangeAction::Unknown`], com o código
+//! guardado) e mercado ou símbolo nulos ou de outro mercado. Elas aparecem e
+//! nunca se desfazem aqui.
 
 mod book;
 pub(crate) mod imports;
@@ -157,9 +162,15 @@ pub struct AssistantChange {
     pub at: OffsetDateTime,
     pub client_name: Option<String>,
     pub action: ChangeAction,
+    /// O código como está no banco: o de `action` ou, numa ação de versão
+    /// mais nova, o que ela gravou.
+    pub code: String,
     /// `b3`, `us`, `crypto`, `treasury`, `us_treasury` ou `manual`; nulo na
-    /// ação da carteira e no aporte de mais de um ativo.
+    /// ação da carteira e no aporte de mais de um ativo. Numa ação de versão
+    /// mais nova, outro mercado ou nulo.
     pub market: Option<String>,
+    /// Nulo na ação da carteira, no aporte de mais de um ativo, na renda fixa
+    /// sem código e, talvez, numa ação de versão mais nova.
     pub symbol: Option<String>,
     pub asset_class: Option<AssetClass>,
     pub portfolio: Option<(PortfolioId, String)>,
@@ -189,13 +200,10 @@ pub fn market_of(text: &str) -> Option<Market> {
 }
 
 impl AssistantChange {
+    /// O mercado gravado; `None` sem mercado ou com um que esta versão não
+    /// conhece.
     pub fn market(&self) -> Option<Market> {
         self.market.as_deref().and_then(market_of)
-    }
-
-    /// O símbolo, ou vazio (ação sem ativo).
-    pub fn symbol_text(&self) -> &str {
-        self.symbol.as_deref().unwrap_or_default()
     }
 
     fn follows(&self) -> bool {
@@ -228,8 +236,7 @@ impl TryFrom<ChangeRow> for AssistantChange {
     type Error = StoreError;
 
     fn try_from(r: ChangeRow) -> Result<Self, Self::Error> {
-        let action = ChangeAction::parse(&r.action)
-            .ok_or_else(|| StoreError::Invalid(format!("acao do assistente: {}", r.action)))?;
+        let action = ChangeAction::read(&r.action);
         let undone = match (
             r.undone_at,
             r.undone_origin.as_deref().and_then(Origin::parse),
@@ -249,6 +256,7 @@ impl TryFrom<ChangeRow> for AssistantChange {
             at: r.at,
             client_name: r.client_name,
             action,
+            code: r.action,
             market: r.market,
             symbol: r.symbol,
             asset_class: r.asset_class.as_deref().and_then(AssetClass::parse),
@@ -361,7 +369,7 @@ impl Lists {
             let symbols: Vec<String> = follows
                 .iter()
                 .filter(|c| c.market() == Some(Market::B3))
-                .map(|c| c.symbol_text().to_owned())
+                .filter_map(|c| c.symbol.clone())
                 .collect();
             lists.universe = in_universe(conn, &symbols).await?;
         }
@@ -372,7 +380,14 @@ impl Lists {
     }
 
     fn today(&self, change: &AssistantChange) -> FollowToday {
-        let symbol = change.symbol_text();
+        // Sem símbolo não há papel a conferir: nem seguido, nem disponível.
+        let Some(symbol) = change.symbol.as_ref() else {
+            return FollowToday {
+                since: None,
+                full: false,
+                available: false,
+            };
+        };
         let (list, limit, available) = match change.market() {
             Some(Market::B3) => (&self.b3, MAX_FOLLOWS, self.universe.contains(symbol)),
             _ => (&self.us, STUDY_LIST_LIMIT, true),
@@ -389,7 +404,8 @@ impl Lists {
 /// desfeita, no mesmo alvo: o mesmo papel, em seguir e deixar de seguir; o
 /// mesmo ativo, em adicionar e teto; um lançamento em comum, no livro e na
 /// importação da B3; a mesma carteira, na edição dela e nas metas (na
-/// criação, qualquer ação nela).
+/// criação, qualquer ação nela). Uma ação de versão mais nova no mesmo ativo
+/// também segura: esta versão não sabe o que ela mudou.
 async fn newer_on_target(
     conn: &mut PgConnection,
     user: Uuid,
@@ -398,6 +414,7 @@ async fn newer_on_target(
     if ids.is_empty() {
         return Ok(HashSet::new());
     }
+    let known: Vec<&str> = ChangeAction::ALL.iter().map(|a| a.as_str()).collect();
     let rows: Vec<(Uuid,)> = sqlx::query_as(
         "select c.id from assistant_changes c
           where c.user_id = $1 and c.id = any($2)
@@ -419,10 +436,12 @@ async fn newer_on_target(
                                  and n.portfolio_id = c.portfolio_id)
                              or (c.action in ('update_portfolio', 'set_class_targets')
                                  and n.action = c.action
-                                 and n.portfolio_id = c.portfolio_id)))",
+                                 and n.portfolio_id = c.portfolio_id)
+                             or (n.action <> all($3) and n.asset_id = c.asset_id)))",
     )
     .bind(user)
     .bind(ids)
+    .bind(&known)
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(|(id,)| id).collect())
@@ -544,6 +563,7 @@ async fn blocked_on(
                 | ChangeAction::RegisterContribution
                 | ChangeAction::TransferPosition => Today::Book(books.get(&change.id).copied()),
                 ChangeAction::B3Import => Today::Book(imports.get(&change.id).copied()),
+                ChangeAction::Unknown => Today::Unknown,
             };
             let after = change.ceiling.map(|c| c.after);
             let newer = newer.contains(&change.id);
@@ -563,6 +583,10 @@ async fn lock_target(
     user: Uuid,
     change: &AssistantChange,
 ) -> Result<(), StoreError> {
+    // A de versão mais nova não se desfaz aqui: nada a travar além dela.
+    if change.action == ChangeAction::Unknown {
+        return Ok(());
+    }
     if change.follows() {
         return lock_user(tx, user).await;
     }
@@ -595,15 +619,13 @@ async fn revert(
     change: &AssistantChange,
     now: OffsetDateTime,
 ) -> Result<bool, StoreError> {
-    let symbol = change.symbol_text();
     let portfolio = change.portfolio.as_ref().map(|(id, _)| *id);
     match (change.action, change.market()) {
-        (ChangeAction::Follow, Some(Market::B3)) => delete_follow(tx, user, symbol).await,
-        (ChangeAction::Follow, _) => Ok(delete_study(tx, user, symbol).await?.is_some()),
-        (ChangeAction::Unfollow, Some(Market::B3)) => insert_follow(tx, user, symbol, now).await,
-        (ChangeAction::Unfollow, _) => {
-            let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
-            insert_study(tx, user, symbol, class, now).await
+        (ChangeAction::Follow | ChangeAction::Unfollow, market) => {
+            let Some(symbol) = change.symbol.as_deref() else {
+                return Ok(false);
+            };
+            revert_follow(tx, user, change, market, symbol, now).await
         }
         (ChangeAction::AddAsset, _) => {
             let (Some(portfolio), Some(asset)) = (portfolio, change.asset_id) else {
@@ -646,6 +668,30 @@ async fn revert(
             _,
         ) => book::revert_book(tx, user, change, now).await,
         (ChangeAction::B3Import, _) => imports::revert_import(tx, user, change, now).await,
+        // A regra já pula a de versão mais nova; aqui, nada se faz.
+        (ChangeAction::Unknown, _) => Ok(false),
+    }
+}
+
+/// Volta o seguir ou o deixar de seguir: na B3, os seguidos; fora, a lista de
+/// estudo (com a classe que o deixar de seguir guardou).
+async fn revert_follow(
+    tx: &mut DbTransaction<'_, Postgres>,
+    user: Uuid,
+    change: &AssistantChange,
+    market: Option<Market>,
+    symbol: &str,
+    now: OffsetDateTime,
+) -> Result<bool, StoreError> {
+    let b3 = market == Some(Market::B3);
+    match change.action {
+        ChangeAction::Follow if b3 => delete_follow(tx, user, symbol).await,
+        ChangeAction::Follow => Ok(delete_study(tx, user, symbol).await?.is_some()),
+        _ if b3 => insert_follow(tx, user, symbol, now).await,
+        _ => {
+            let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
+            insert_study(tx, user, symbol, class, now).await
+        }
     }
 }
 

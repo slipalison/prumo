@@ -1636,9 +1636,18 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   O resto:
   - linha que foge da janela leva a data escrita sob o número ("desde
     23/12/2025"), sem botão;
+  - o Preço cujo fechamento ficou mais de 5 pregões atrás do pregão da tabela
+    (`stale_price`, contados pelo calendário da B3) leva, sob o número, o
+    relógio e a data escrita ("preço de 19/11"), na tinta de apoio, nunca só a
+    cor; tocar, focar ou passar o mouse abre o porquê (o último fechamento do
+    lote padrão é daquele dia; o preço e os indicadores que usam o preço são
+    dele). É botão porque o papel com preço antigo é raro: não vira fila de
+    paradas de teclado;
   - o subtítulo diz a janela, o retorno de cada referência e quantos ficaram
     acima e abaixo;
-  - o papel de referência continua na lista, com "· referência";
+  - o papel de referência continua na lista, com "· referência"; com faixa
+    na Contra (mínimo ou máximo), ele sai do resultado e da contagem (a
+    diferença dele para si mesmo é zero e não responde "quem ficou acima");
   - nenhuma cor de bom ou ruim; as palavras são "acima" e "abaixo";
   - "Limpar os critérios" não mexe em período nem em referência, e o filtro
     guardado guarda e aplica os dois;
@@ -1727,8 +1736,10 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   toque. Desfeita, a linha fica com a frase do retorno, um tom abaixo, até sair
   da página, e a página se refaz (Seguir, Adicionar à carteira, o teto de
   antes). Bloqueada, o motivo em texto atenuado com o caminho ("Abrir na
-  Carteira", "Abrir Seguidos"). Sem nenhuma, ou com o pedido falhando, a faixa
-  não existe. Abaixo de ~26 rem de largura, o Desfazer desce para depois do
+  Carteira", "Abrir Seguidos"). A de uma versão mais nova do Prumo diz "O
+  assistente fez uma mudança em FORT3 em …, por uma versão mais nova do
+  Prumo", sem detalhe e sem Desfazer, com o motivo. Sem nenhuma, ou com o
+  pedido falhando, a faixa não existe. Abaixo de ~26 rem de largura, o Desfazer desce para depois do
   detalhe (consulta de contêiner).
 - **Página do ativo e seções da folha**: indicadores e fundamentos, histórico
   anual (com o desconto de holding), proventos (meses em que costuma pagar e,
@@ -1796,6 +1807,15 @@ O painel "Seus critérios" da Página do ativo (B3 e papel dos EUA) lê só
 - **Coluna Questionário** em Seguidos e na lista de estudo dos EUA: "5 de 8" com
   barra fina neutra (link para a Página do ativo) e o detalhe embaixo ("via MCP
   09/12", "nenhuma resposta"); na carteira, "na carteira: aba Nota".
+- **Coluna Nota**, ao lado, nas mesmas duas listas: a nota do questionário com o
+  nome e o número da Página do ativo. Com todas respondidas, "nota completa +6";
+  com parte, "nota até agora +2" e embaixo "pode ir de −4 a +8 com as 6 que
+  faltam"; sem nenhuma resposta, "sem respostas" escrito (nunca um "+0" que não
+  é nota); na carteira, o link "ver na aba Nota". Só texto e sinal, sem cor de
+  bom ou ruim. O ⓘ do cabeçalho diz de onde vem o número (sins menos nãos das
+  respondidas, por você ou pelo dado público; a mesma da página do ativo).
+  Ordena pela nota; quem está sem respostas (ou na carteira) vai para o fim nos
+  dois sentidos.
 - **Cadastrar leva as respostas**: em Adicionar ativo, com respostas de estudo
   do símbolo digitado, o interruptor "Levar as minhas N respostas do
   questionário" (ligado) manda `bring_study_answers`; o toast diz quantas foram.
@@ -2871,10 +2891,19 @@ da outra. No painel estreito, o seletor desce para a linha de baixo do título,
    ícone, texto e borda tracejada — no painel o texto visível é "acima" —, ou
    quantos anos entraram, ou "histórico curto"). Os papéis sem nenhuma fonte
    ficam listados embaixo. Com mais de quatro, **"Ver todos os N ativos"** abre a
-   folha **"Estimativa por ativo"** com a lista inteira (Ativo, Cotas, Por
-   cota, Por mês e Média 5 anos; no rodapé, o total). No ⓘ do título: de onde
-   vem cada número e que não é extrato. Com o olho fechado, tudo isso sai
-   mascarado, inclusive o título e o subtítulo.
+   folha **"Estimativa por ativo"** com a lista inteira (Ativo, Cotas,
+   **Último, por cota**, **Por cota em 12 meses**, Por mês e Média 5 anos; no
+   rodapé, o total). A coluna que se chamava só "Por cota" era a soma do ano e
+   se lia como o valor de cada pagamento ("o fundo paga 0,10, não 1,19"): agora
+   as duas visões ficam à vista, cada uma com o nome dela e um ⓘ. **Último,
+   por cota** é o valor de um pagamento (o mais recente dos 12 meses: líquido,
+   o bruto embaixo quando difere) com quando, por extenso: "pago em 14/11", "a
+   pagar em 15/12", "data com 31/10, pagamento a definir" ou, no Yahoo, "data
+   ex 20/10"; sem pagamento nos 12 meses, diz isso. **Por cota em 12 meses** é
+   a soma de onde sai o Por mês. As duas ordenam. A descrição da folha diz o
+   que é cada uma. No ⓘ do título: de onde vem cada número e que não é
+   extrato. Com o olho fechado, tudo isso sai mascarado, inclusive o título e
+   o subtítulo.
 6. **Histórico** (página Renda › Histórico; sem provento no livro, um painel
    diz que o histórico começa no primeiro provento, com os links para lançar e
    para importar da B3). Quatro visões — **Barras** (a principal), **Mapa de
@@ -3687,7 +3716,12 @@ cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
   fechado. Renda fixa sem código: o nome do lançamento no lugar
   do ativo; aporte com vários ativos: "Aporte". Desfeita: "desfeita por você em …" no
   lugar do botão, a linha um tom abaixo. Bloqueada: o motivo em
-  `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A entrada na
+  `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A mudança
+  de uma versão mais nova do Prumo (depois de uma volta de versão) aparece com
+  "Mudança feita por uma versão mais nova do Prumo.", sem Desfazer e com o
+  motivo "Não dá para desfazer: ela foi feita por uma versão mais nova do
+  Prumo e só se desfaz nela."; sem ativo, o assunto é a carteira ou "Sem
+  ativo", em texto, sem link. A entrada na
   carteira pede confirmação na linha (`fieldset`, foco no "Remover da
   carteira", Cancelar devolve o foco). O retorno é anunciado por um `<output>`
   do painel. Acessos: tabela com quando, assistente, o que fez (frase pela

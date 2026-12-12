@@ -19,7 +19,8 @@ use super::{Store, StoreError};
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::ScreenRow;
 use crate::domain::returns::{
-    b3_coverage, AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod, Trade, Window,
+    b3_coverage, AssetReturn, BenchmarkReturn, DividendSource, Gap, Measure, PaidDividend,
+    ReturnPeriod, Trade, Window,
 };
 use crate::history::IndexCode;
 
@@ -54,6 +55,49 @@ fn gaps_json(gaps: &BTreeMap<Measure, Gap>) -> serde_json::Value {
         .map(|(m, g)| (m.column().to_owned(), g.as_str().into()))
         .collect();
     serde_json::Value::Object(map)
+}
+
+/// Os proventos que a conta usou, em `dividend_items` (migração 0080): datas
+/// em ISO e valores em texto (o `numeric` sem perder casa).
+fn dividend_items_json(items: &[PaidDividend]) -> serde_json::Value {
+    let day = |d: Option<Date>| d.map(|d| d.to_string());
+    items
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "source": d.source.as_str(),
+                "label": d.label,
+                "record_date": day(d.record_date),
+                "ex_date": d.ex_date.to_string(),
+                "rate": d.rate.to_string(),
+                "amount": d.amount.to_string(),
+                "pay_date": day(d.pay_date),
+            })
+        })
+        .collect()
+}
+
+/// A lista guardada em `dividend_items`; `None` com algum item ilegível (a
+/// lista pela metade não diz de onde veio a soma).
+fn dividend_items_of(value: &serde_json::Value) -> Option<Vec<PaidDividend>> {
+    let iso = time::macros::format_description!("[year]-[month]-[day]");
+    let day = |v: &serde_json::Value| v.as_str().and_then(|s| Date::parse(s, &iso).ok());
+    let decimal = |v: &serde_json::Value| v.as_str().and_then(|s| s.parse::<Decimal>().ok());
+    value
+        .as_array()?
+        .iter()
+        .map(|item| {
+            Some(PaidDividend {
+                source: DividendSource::parse(item.get("source")?.as_str()?)?,
+                label: item.get("label")?.as_str().map(str::to_owned),
+                record_date: day(item.get("record_date")?),
+                ex_date: day(item.get("ex_date")?)?,
+                rate: decimal(item.get("rate")?)?.normalize(),
+                amount: decimal(item.get("amount")?)?.normalize(),
+                pay_date: day(item.get("pay_date")?),
+            })
+        })
+        .collect()
 }
 
 /// Os motivos guardados em `gaps` (medida desconhecida fica de fora).
@@ -92,7 +136,7 @@ async fn write_returns(
         let mut builder: QueryBuilder<Postgres> = QueryBuilder::new(
             "insert into market_returns (symbol, isin, period, base_date, end_date, \
              base_price_date, base_close, price_date, close, split_factor, dividends, \
-             price_return, total_return, gaps, computed_at) ",
+             dividend_items, price_return, total_return, gaps, computed_at) ",
         );
         builder.push_values(chunk, |mut b, row| {
             let v = &row.value;
@@ -107,6 +151,11 @@ async fn write_returns(
                 .push_bind(v.close)
                 .push_bind(v.split_factor)
                 .push_bind(v.dividends)
+                .push_bind(
+                    v.dividend_items
+                        .as_deref()
+                        .map(|items| sqlx::types::Json(dividend_items_json(items))),
+                )
                 .push_bind(v.price_return)
                 .push_bind(v.total_return)
                 .push_bind(sqlx::types::Json(gaps_json(&v.gaps)))
@@ -148,6 +197,7 @@ struct ReturnRow {
     close: Option<Decimal>,
     split_factor: Option<Decimal>,
     dividends: Option<Decimal>,
+    dividend_items: Option<sqlx::types::Json<serde_json::Value>>,
     price_return: Option<Decimal>,
     total_return: Option<Decimal>,
     gaps: sqlx::types::Json<serde_json::Value>,
@@ -171,6 +221,9 @@ impl ReturnRow {
                 close: self.close.map(|d| d.normalize()),
                 split_factor: self.split_factor.map(|d| d.normalize()),
                 dividends: self.dividends.map(|d| d.normalize()),
+                dividend_items: self
+                    .dividend_items
+                    .and_then(|items| dividend_items_of(&items.0)),
                 price_return: self.price_return.map(|d| d.normalize()),
                 total_return: self.total_return.map(|d| d.normalize()),
                 gaps: gaps_of(&self.gaps.0),
@@ -217,7 +270,8 @@ pub(super) async fn returns(
 ) -> Result<HashMap<String, MarketReturn>, StoreError> {
     let rows: Vec<ReturnRow> = sqlx::query_as(
         "select symbol, isin, period, base_date, end_date, base_price_date, base_close,
-                price_date, close, split_factor, dividends, price_return, total_return, gaps
+                price_date, close, split_factor, dividends, dividend_items, price_return,
+                total_return, gaps
          from market_returns where period = $1 and symbol = any($2)",
     )
     .bind(period.as_str())

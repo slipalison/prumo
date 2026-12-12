@@ -32,6 +32,7 @@ function ChangeRow({ change, seen, busy, run }: Readonly<RowProps>) {
   const rowRef = useRef<HTMLLIElement>(null);
   const line = changeLine(change, money);
   const blocked = blockedText(change);
+  const href = changeHref(change);
   const asks = change.action === "add_asset";
   // Desfeita, o botão some: o foco fica na linha (o retorno é anunciado pelo painel).
   const undo = () =>
@@ -46,9 +47,13 @@ function ChangeRow({ change, seen, busy, run }: Readonly<RowProps>) {
         <span className="auto-answer__tag">
           <TermText seen={seen}>{originLabel("mcp", change.client_name)}</TermText>
         </span>
-        <a className="link-btn mcp-activity__asset" href={changeHref(change)}>
-          {changeSubject(change)}
-        </a>
+        {href === null ? (
+          <span className="mcp-activity__asset">{changeSubject(change)}</span>
+        ) : (
+          <a className="link-btn mcp-activity__asset" href={href}>
+            {changeSubject(change)}
+          </a>
+        )}
         {change.undone && <span className="answer-history__meta mcp-change__undone">{undoneText(change.undone)}</span>}
         {change.can_undo && !confirm.confirming && (
           <UndoButton change={change} variant="link" busy={busy} buttonRef={confirm.triggerRef} onClick={asks ? confirm.open : undo} />

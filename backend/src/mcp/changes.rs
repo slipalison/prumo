@@ -61,6 +61,9 @@ fn skip_sentence(action: ChangeAction, skip: UndoSkip) -> &'static str {
         },
         UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
         UndoSkip::Blocked(Blocked::Limit) => "voltar a seguir passaria do limite",
+        UndoSkip::Blocked(Blocked::NewerVersion) => {
+            "foi feita por uma versão mais nova do Prumo e só se desfaz nela"
+        }
         UndoSkip::AlreadyUndone => "essa mudança já tinha sido desfeita",
     }
 }
@@ -125,7 +128,9 @@ pub async fn undo(
             // Voltou a seguir: cotação agora (o streamer refaz a assinatura);
             // falha não é erro.
             (ChangeAction::Unfollow, Some(Market::B3)) => {
-                let _ = quotes.quote_now(Market::B3, change.symbol_text()).await;
+                if let Some(symbol) = change.symbol.as_deref() {
+                    let _ = quotes.quote_now(Market::B3, symbol).await;
+                }
             }
             // Deixou de seguir, ou o ativo saiu (a adição, o que a
             // transferência criou no destino ou a importação da B3 criou): o
@@ -146,6 +151,15 @@ pub async fn undo(
 }
 
 // ------------------------------------------------------ undo_last_batch --
+
+/// Onde nada foi desfeito: "em FORT3", "em carteira Renda"; sem ativo nem
+/// carteira (ação de versão mais nova), "nessa mudança".
+fn skipped_where(change: &AssistantChange) -> String {
+    if change.symbol.is_none() && portfolio_name(change).is_none() {
+        return "nessa mudança".to_owned();
+    }
+    format!("em {}", subject(change))
+}
 
 /// A frase de uma ação desfeita.
 fn undone_sentence(change: &AssistantChange) -> String {
@@ -193,6 +207,8 @@ fn undone_sentence(change: &AssistantChange) -> String {
                  proventos que ela gravou; o que ela trocou voltou ao que era."
             )
         }
+        // A regra nunca deixa desfazer a de versão mais nova aqui.
+        ChangeAction::Unknown => "Desfeito.".to_owned(),
     }
 }
 
@@ -212,6 +228,7 @@ fn action_words(action: ChangeAction) -> &'static str {
         ChangeAction::RegisterContribution => "registrar aporte",
         ChangeAction::TransferPosition => "transferir",
         ChangeAction::B3Import => "importar da B3",
+        ChangeAction::Unknown => "mudança de uma versão mais nova do Prumo",
     }
 }
 
@@ -220,8 +237,8 @@ pub(super) fn report_json(report: &UndoReport) -> Value {
     let message = match report.skip {
         None => undone_sentence(&report.change),
         Some(skip) => format!(
-            "Nada foi desfeito em {}: {}.",
-            subject(&report.change),
+            "Nada foi desfeito {}: {}.",
+            skipped_where(&report.change),
             skip_sentence(report.change.action, skip)
         ),
     };
@@ -246,7 +263,7 @@ impl PassedOver {
     fn change(change: &AssistantChange, skip: UndoSkip) -> Self {
         Self {
             json: json!({
-                "kind": "change", "id": change.id, "action": change.action.as_str(),
+                "kind": "change", "id": change.id, "action": change.code,
                 "market": change.market, "symbol": change.symbol, "reason": skip.as_str(),
             }),
             sentence: format!(
@@ -269,10 +286,11 @@ impl PassedOver {
     }
 }
 
-/// Uma mudança de assistente ainda aberta: um lote de respostas ou uma ação.
+/// Uma mudança de assistente ainda aberta: um lote de respostas ou uma ação
+/// (numa caixa: a ação é bem maior que o resumo do lote).
 enum Open {
     Batch(BatchSummary),
-    Change(AssistantChange),
+    Change(Box<AssistantChange>),
 }
 
 impl Open {
@@ -294,7 +312,7 @@ async fn open_changes(ctx: &Ctx<'_>) -> Result<Vec<Open>, StoreError> {
     let mut open: Vec<Open> = batches
         .into_iter()
         .map(Open::Batch)
-        .chain(changes.into_iter().map(Open::Change))
+        .chain(changes.into_iter().map(|c| Open::Change(Box::new(c))))
         .collect();
     // Estável: no mesmo instante, o lote (que veio antes) fica antes.
     open.sort_by_key(|o| std::cmp::Reverse(o.at()));
@@ -397,6 +415,7 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             client_name: None,
             action,
+            code: action.as_str().to_owned(),
             market: Some("b3".to_owned()),
             symbol: Some("FORT3".to_owned()),
             asset_class: None,
@@ -416,6 +435,7 @@ mod tests {
             (UndoSkip::Blocked(Blocked::HasRecords), "lançamento"),
             (UndoSkip::Blocked(Blocked::ChangedLater), "mudou"),
             (UndoSkip::Blocked(Blocked::Limit), "limite"),
+            (UndoSkip::Blocked(Blocked::NewerVersion), "versão mais nova"),
             (UndoSkip::AlreadyUndone, "já tinha"),
         ] {
             assert!(
@@ -452,6 +472,38 @@ mod tests {
         let value = none.result.unwrap();
         assert_eq!(value["message"], "Desfeito.");
         assert_eq!(value["passed_over"], json!([]));
+    }
+
+    #[test]
+    fn a_change_of_a_newer_version_is_passed_over_with_its_code() {
+        let mut newer = change(ChangeAction::Unknown);
+        newer.code = "future_wallet_action".to_owned();
+        newer.market = None;
+        newer.symbol = None;
+        newer.portfolio = None;
+        let skip = UndoSkip::Blocked(Blocked::NewerVersion);
+        let passed = PassedOver::change(&newer, skip);
+        assert_eq!(passed.json["action"], "future_wallet_action");
+        assert_eq!(passed.json["market"], Value::Null);
+        assert_eq!(passed.json["symbol"], Value::Null);
+        assert_eq!(passed.json["reason"], "newer_version");
+        assert!(
+            passed.sentence.contains("versão mais nova do Prumo"),
+            "{}",
+            passed.sentence
+        );
+        let report = UndoReport {
+            undone: false,
+            skip: Some(skip),
+            change: newer,
+            blocked: Some(Blocked::NewerVersion),
+        };
+        let json = report_json(&report);
+        assert_eq!(json["reason"], "newer_version");
+        assert!(json["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Nada foi desfeito nessa mudança: foi feita por uma versão mais nova"));
     }
 
     #[test]

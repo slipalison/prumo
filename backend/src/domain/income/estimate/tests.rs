@@ -39,6 +39,7 @@ fn stock(label: &str, record: Date, factor: Decimal) -> StockAnnouncement {
 fn point(ex_date: Date, amount: Decimal) -> UnitPayment {
     UnitPayment {
         ex_date,
+        record_date: None,
         pay_date: None,
         gross: amount,
         net: amount,
@@ -59,6 +60,90 @@ fn entry(kind: Kind, day: Date, seq: i64, quantity: Decimal) -> Entry {
         fees: Decimal::ZERO,
         fx_rate: Decimal::ONE,
     }
+}
+
+/// Um fundo fictício que paga todo mês: R$ 0,10 por cota em nove meses e
+/// R$ 0,095 em três. A soma do ano (R$ 1,185) não é o que ele paga de cada vez.
+#[test]
+fn the_last_payment_is_one_payment_beside_the_twelve_month_sum() {
+    let mut announced = Vec::new();
+    for month in 1..=12u8 {
+        let record = Date::from_calendar_date(2026, time::Month::try_from(month).unwrap(), 1)
+            .unwrap()
+            .saturating_sub(Duration::days(20));
+        let rate = if month <= 3 { dec!(0.095) } else { dec!(0.10) };
+        announced.push(cash(
+            "RENDIMENTO",
+            record,
+            rate,
+            Some(record + Duration::days(9)),
+        ));
+    }
+    let payments = b3_unit_payments(&announced, &[], AssetClass::BrReits, TODAY);
+    let estimate = asset_estimate(EstimateSource::B3, &payments, &[], dec!(100), TODAY);
+    assert_eq!(estimate.per_unit_12m.gross, dec!(1.185));
+    let last = estimate.last_payment.expect("pagou na janela");
+    assert_eq!(last.per_unit.gross, dec!(0.10));
+    assert_eq!(last.per_unit.net, dec!(0.10));
+    assert_eq!(last.record_date, Some(date!(2026 - 11 - 11)));
+    assert_eq!(last.ex_date, ex_date_after(date!(2026 - 11 - 11)));
+    assert_eq!(last.pay_date, Some(date!(2026 - 11 - 20)));
+}
+
+/// O JCP e o dividendo da mesma data com são um pagamento só (como na
+/// agenda), com o líquido do JCP; as parcelas também, com a data da última.
+#[test]
+fn the_last_payment_adds_the_lines_of_its_ex_date() {
+    let record = date!(2026 - 10 - 15);
+    let announced = [
+        cash(
+            "DIVIDENDO",
+            date!(2026 - 06 - 10),
+            dec!(0.50),
+            Some(date!(2026 - 06 - 30)),
+        ),
+        cash(
+            "JRS CAP PROPRIO",
+            record,
+            dec!(0.20),
+            Some(date!(2026 - 11 - 10)),
+        ),
+        cash("DIVIDENDO", record, dec!(0.30), Some(date!(2026 - 11 - 10))),
+        cash("DIVIDENDO", record, dec!(0.30), Some(date!(2027 - 02 - 10))),
+    ];
+    let payments = b3_unit_payments(&announced, &[], AssetClass::BrStocks, TODAY);
+    let last = last_payment(&payments, TODAY).expect("pagou na janela");
+    assert_eq!(last.per_unit.gross, dec!(0.80));
+    // 17,5% de IR só no JCP: 0,20 × 0,825 + 0,60.
+    assert_eq!(last.per_unit.net, dec!(0.765));
+    assert_eq!(last.record_date, Some(record));
+    assert_eq!(last.pay_date, Some(date!(2027 - 02 - 10)));
+
+    // Uma parcela "a definir": a data de pagamento fica sem dizer.
+    let open = [
+        cash("DIVIDENDO", record, dec!(0.30), Some(date!(2026 - 11 - 10))),
+        cash("DIVIDENDO", record, dec!(0.30), None),
+    ];
+    let payments = b3_unit_payments(&open, &[], AssetClass::BrStocks, TODAY);
+    assert_eq!(last_payment(&payments, TODAY).unwrap().pay_date, None);
+}
+
+/// A janela é a da soma: data ex até hoje e depois de hoje − 365 dias. O
+/// Yahoo não diz data com nem pagamento; sem pagamento na janela, nada.
+#[test]
+fn the_last_payment_stays_in_the_window_of_the_sum() {
+    let points = [
+        point(days_ago(400), dec!(9)),
+        point(days_ago(30), dec!(0.4)),
+        point(days_ago(0), dec!(0)),
+        point(TODAY + Duration::days(5), dec!(0.7)),
+    ];
+    let last = last_payment(&points, TODAY).expect("pagou na janela");
+    assert_eq!(last.ex_date, days_ago(30));
+    assert_eq!(last.per_unit.gross, dec!(0.4));
+    assert_eq!((last.record_date, last.pay_date), (None, None));
+    assert_eq!(last_payment(&points[..1], TODAY), None);
+    assert_eq!(last_payment(&[], TODAY), None);
 }
 
 #[test]

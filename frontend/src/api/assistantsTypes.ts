@@ -80,24 +80,36 @@ export type AccessEntry = {
   count: number | null;
 };
 
-/** O que o assistente mudou fora do questionário: um ativo, uma carteira, as metas, o livro ou a importação da B3. */
-export type ChangeAction =
-  | "follow"
-  | "unfollow"
-  | "add_asset"
-  | "set_ceiling"
-  | "create_portfolio"
-  | "update_portfolio"
-  | "set_class_targets"
-  | "add_transaction"
-  | "update_transaction"
-  | "delete_transaction"
-  | "register_contribution"
-  | "transfer_position"
-  | "b3_import";
+/** As ações que esta versão conhece: as de um ativo, as de carteira e metas, as do livro e a importação da B3. */
+export const KNOWN_CHANGE_ACTIONS = [
+  "follow",
+  "unfollow",
+  "add_asset",
+  "set_ceiling",
+  "create_portfolio",
+  "update_portfolio",
+  "set_class_targets",
+  "add_transaction",
+  "update_transaction",
+  "delete_transaction",
+  "register_contribution",
+  "transfer_position",
+  "b3_import",
+] as const;
 
-/** O mercado do ativo da mudança (o do livro vai além da B3 e dos EUA). */
-export type ChangeMarket = AnswerMarket | "crypto" | "treasury" | "us_treasury" | "manual";
+/**
+ * O que o assistente mudou fora do questionário: um ativo, uma carteira, as
+ * metas, o livro ou a importação da B3. `unknown`: uma ação gravada por uma
+ * versão mais nova do Prumo (depois de uma volta de versão), com um código que
+ * esta não conhece; a leitura da API (`readChange`) a traz assim.
+ */
+export type ChangeAction = (typeof KNOWN_CHANGE_ACTIONS)[number] | "unknown";
+
+/** Os mercados do ativo da mudança (o do livro vai além da B3 e dos EUA). */
+export const KNOWN_CHANGE_MARKETS = ["b3", "us", "crypto", "treasury", "us_treasury", "manual"] as const;
+
+/** O mercado do ativo da mudança. */
+export type ChangeMarket = (typeof KNOWN_CHANGE_MARKETS)[number];
 
 /**
  * Um teto do histórico de mudanças (`CeilingValue` do contrato; outro nome para
@@ -181,7 +193,7 @@ export type ChangeValue =
   | ChangeImport;
 
 /** Por que o Desfazer não vale agora (quando a mudança ainda não foi desfeita). */
-export type ChangeBlock = "has_records" | "changed_later" | "limit";
+export type ChangeBlock = "has_records" | "changed_later" | "limit" | "newer_version";
 
 /** Uma mudança gravada por um assistente (`ChangeDto`). */
 export type AssistantChange = {
@@ -190,7 +202,7 @@ export type AssistantChange = {
   /** `null`: a tela diz "assistente via MCP". */
   client_name: string | null;
   action: ChangeAction;
-  /** `null` nas mudanças de carteira e de metas (e no aporte com vários ativos). */
+  /** `null` nas mudanças de carteira e de metas (e no aporte com vários ativos; e num mercado que esta versão não conhece). */
   market: ChangeMarket | null;
   symbol: string | null;
   asset_class: string | null;
@@ -204,6 +216,13 @@ export type AssistantChange = {
   can_undo: boolean;
   blocked: ChangeBlock | null;
 };
+
+/**
+ * Uma mudança como o servidor a manda: uma versão mais nova do Prumo pode ter
+ * gravado ações e mercados que esta não conhece. A tela só lê o que passou
+ * por `readChange` (`api/assistants.ts`).
+ */
+export type AssistantChangeWire = Omit<AssistantChange, "action" | "market"> & { action: string; market: string | null };
 
 export type UndoChangeReason = ChangeBlock | "already_undone";
 
@@ -220,3 +239,6 @@ export type AssistantsActivity = {
   /** Só na visão `changes` (da mais nova, até 100); nas outras, vazia. */
   changes: AssistantChange[];
 };
+
+/** A atividade como o servidor a manda (as mudanças antes de `readChange`). */
+export type AssistantsActivityWire = Omit<AssistantsActivity, "changes"> & { changes: AssistantChangeWire[] };
