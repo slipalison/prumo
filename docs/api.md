@@ -73,7 +73,8 @@ lista na fatia B: sem símbolo, as notícias são dos papéis da carteira do
 prefixo, e o número mágico conta as cotas dela.)
 
 **Rotas de "Todas"** (`all`), só estas: leitura de `/portfolio` (e `/stream`,
-`/month`, `/day-reference`), `/assets/{id}/references`, `/contributions`,
+`/month`, `/day-reference`), `/assets/{id}/references`, `/contributions` (e
+`/overview`, `/days`, `/entries`),
 `/transactions`, `/income` (e `/summary`, `/yield-on-cost`, `/projection`,
 `/history`, `/typical-months`, `/heatmap`), `/cash`, `/analysis`, `/health`,
 `/history/net-worth`, `/history/allocation`, `/performance*`, `/risk*`,
@@ -150,6 +151,7 @@ estão na seção dela):
 | `GET /portfolio/day-reference` | a foto da carteira | por linha, a soma das partes (cada uma contra a foto da carteira dela) |
 | `GET /portfolio/month` | a série da carteira | a série de "Todas" (`series(&scope)`, a soma; ver a tabela da leitura acima) |
 | `GET /transactions`, `/contributions` | os dela | os de todas, com `portfolio_id` |
+| `GET /contributions/overview`, `/days`, `/entries` | os aportes dela | cada dia em cada carteira é um aporte (a soma das carteiras); `by_portfolio` e `months[].by_portfolio`; a transferência de dentro é um item só |
 | `GET /cash` | o caixa dela (`portfolios.cash_since`) | a soma dos caixas (cada um cortado em zero na própria carteira); `since` = o mais antigo; `recent[].portfolio_id` |
 | `GET /history/allocation` | metas e histórico dela | a soma, sem meta |
 | `POST /plans`, `POST /plans/paths`, `POST /contributions`, `PUT /goals`, `GET`/`PUT /settings/allocation`, escrita em `/assets` e `/transactions`, `POST /transfers`, importação da B3 | na carteira | `422 portfolio_required` |
@@ -680,6 +682,8 @@ Cesta ([`GET /strategies/candidates`](#get-apiv1strategiescandidatesclassbr_reit
 o Rastreador ([`POST /market/screen`](#post-apiv1marketscreen), com os nomes no
 corpo) e as listas com teto: [`GET /income`](#get-apiv1income),
 [`GET /contributions`](#get-apiv1contributions),
+[`GET /contributions/days` e `/entries`](#get-apiv1contributionsdays) (estas
+paginam: `page`, `page_size`),
 [`GET /news`](#get-apiv1newssymbolpetr4days30limit100),
 [`GET /assistants/activity`](#get-apiv1assistantsactivityperiod7d30dallviewanswersaccesschanges),
 o [histórico de respostas](#get-apiv1marketassetssymbolanswersevents-e-get-apiv1marketussymbolanswerseventsclass)
@@ -1461,6 +1465,271 @@ acima, até 200. Parâmetros, todos opcionais: `sort` e `direction`
 Com `sort`, a ordem vale sobre todos os aportes do escopo e os 200 saem dela;
 o empate fica em `created_at desc, id`. `portfolio` vale em qualquer escopo
 (numa carteira só, todos empatam).
+
+### Aportes do livro (Carteira › Aportes)
+
+`GET /contributions/overview`, `GET /contributions/days` e `GET
+/contributions/entries` leem os aportes **do livro de lançamentos** (não dos
+registros do Aportar, que são `GET /contributions` acima e continuam iguais).
+Valem numa carteira (`/api/v1/...` é a carteira 1;
+`/api/v1/portfolios/{id}/...`) e em "Todas" (`/api/v1/portfolios/all/...`). A
+regra está em `backend/src/domain/contribution_days.rs`.
+
+- **Aporte** = as compras (`buy`, com as taxas, em reais pelo câmbio do
+  lançamento) de **um dia numa carteira**. Em "Todas", cada dia em cada
+  carteira é um aporte. Venda no mesmo dia não desconta (o aporte ganha
+  `sold_same_day`).
+- **Retirada**: venda, resgate (pelo líquido das taxas) e amortização. Só
+  entram no líquido (`net = bought − withdrawn`), nunca na média.
+- **Fora**: saldo inicial (à parte, em `opening`), transferência entre
+  carteiras, desdobramento, grupamento, bonificação, ajuste e lançamento de
+  ativo removido.
+- **Origem** de cada lançamento: `b3` (importação da B3), `manual` (à mão ou
+  da migração de antes do livro) ou `aportar` (o "Já comprei" do Aportar).
+  `matched_b3`: lançamento à mão ou do Aportar que a importação reconheceu.
+- Dinheiro em reais, até duas casas; datas `AAAA-MM-DD`; meses `AAAA-MM`.
+
+**Período e filtros** (as três rotas):
+
+| parâmetro | valores | padrão |
+|---|---|---|
+| `period` | `month` (o mês de hoje), `ytd`, `12m` (o mês de hoje e os 11 antes), `2y`, `5y`, `all` (desde o mês da primeira compra ou retirada), `custom` | `12m`; com `from`/`to` e sem `period`, `custom` |
+| `from`, `to` | `AAAA-MM-DD`, só com `custom` (os dois; `from ≤ to ≤ hoje`) | — |
+| `asset_class` | uma classe | todas |
+| `symbol` | um símbolo (sem diferença de maiúscula); em "Todas" junta as carteiras | todos |
+| `origin` | lista separada por vírgula de `b3`, `manual`, `aportar` | todas |
+| `min`, `max` | reais (≥ 0, `min ≤ max`): o aportado do dia, depois dos outros filtros; com eles, só aportes | — |
+
+Classe, símbolo e origem cortam os **lançamentos** (o aporte de um dia passa a
+valer só os itens que ficaram); o valor corta o **aporte**. Valor desconhecido
+é `422 validation_failed` com `Valor desconhecido em <parâmetro>: <valor>.`;
+parâmetro que a rota não conhece também é `422`.
+
+#### `GET /api/v1/contributions/overview`
+
+Os números do período, as séries, o explorador e as pontes. Aceita só o
+período e os filtros.
+
+```json
+{
+  "today": "2026-12-11",
+  "period": { "key": "12m", "from": "2026-01-01", "to": "2026-12-11", "months": 12 },
+  "previous": { "from": "2025-01-01", "to": "2025-12-31", "covered": true },
+  "first_buy": "2024-03-04",
+  "filtered": false,
+  "totals": {
+    "contributions": 14, "contributions_unfiltered": 14, "buys": 31, "assets": 9,
+    "bought": 22190.4, "fees": 12.3, "withdrawn": 2250.0, "net": 19940.4,
+    "mean": 1585.03, "median": 1200.0, "monthly_mean": 1849.2,
+    "largest": { "date": "2026-03-10", "portfolio_id": "…", "value": 5000.0 },
+    "months_with": 11, "months_total": 12,
+    "streak": { "months": 10, "until": "2026-11" },
+    "last": { "date": "2026-12-04", "portfolio_id": "…", "value": 1850.4 }
+  },
+  "previous_totals": {
+    "contributions": 12, "bought": 18800.0, "withdrawn": 0.0, "net": 18800.0,
+    "mean": 1566.67, "median": 1500.0, "monthly_mean": 1566.67,
+    "months_with": 10, "months_total": 12
+  },
+  "months": [
+    { "month": "2026-01", "bought": 1200.0, "withdrawn": 0.0, "net": 1200.0, "contributions": 1,
+      "until": null, "by_class": { "br_reits": 1200.0 }, "by_portfolio": null }
+  ],
+  "history": [ { "month": "2024-03", "bought": 900.0, "withdrawn": 0.0, "net": 900.0, "contributions": 1, "until": null } ],
+  "rolling_12m": [ { "month": "2025-02", "bought": 15000.0, "net": 14200.0 } ],
+  "points": [ { "date": "2026-01-12", "portfolio_id": "…", "value": 1200.0 } ],
+  "by_class": [
+    { "asset_class": "br_reits", "bought": 10200.0, "share": 45.97, "contributions": 9,
+      "mean": 1133.33, "withdrawn": 0.0, "last": "2026-12-04" }
+  ],
+  "by_asset": [
+    { "symbol": "KNRI11", "asset_class": "br_reits", "display_name": "…", "unit": "unit",
+      "listed_on_b3": true, "treasury": false, "bought": 4200.0, "share": 18.93,
+      "contributions": 6, "mean": 700.0, "withdrawn": 0.0, "last": "2026-12-04",
+      "quantity": 30.0, "purchase_average_price": 140.0 }
+  ],
+  "by_portfolio": null,
+  "origins": { "b3": 25, "manual": 4, "aportar": 2 },
+  "references": [
+    { "kind": "objective_need", "objective_id": "…", "objective_kind": "net_worth", "asset_class": null,
+      "target": 1000000.0, "monthly": 2950.0, "deadline": "2036-12", "already_enough": false, "reason": null },
+    { "kind": "objective_informed", "objective_id": "…", "objective_kind": "net_worth", "asset_class": null,
+      "target": 1000000.0, "monthly": 2400.0, "deadline": null, "already_enough": false, "reason": null }
+  ],
+  "opening": { "entries": 14, "assets": 12, "first": "2024-03-01", "last": "2024-03-01",
+               "value_at_day_price": 48300.0, "unpriced_assets": 0, "unknown_cost_assets": 2 },
+  "excluded": { "corporate_events": 1, "adjustments": 0, "transfers": 1, "removed_assets": 0 },
+  "bridges": {
+    "performance": { "contributions": 19940.4, "net": 19940.4, "opening": 0.0, "adjustments": 0.0,
+                     "transfers": 0.0, "other": 0.0 },
+    "objectives_monthly": { "value": 1662.0, "months": 12, "reinvest_income": true }
+  }
+}
+```
+
+- `previous`: o período anterior do mesmo tamanho (`month`: os mesmos dias
+  do mês passado; `ytd`: o mesmo trecho do ano passado; `12m`/`2y`/`5y`: os
+  meses do calendário logo antes; `custom`: o mesmo número de dias logo
+  antes); `null` em `all`. `covered`: o livro chega ao mês do começo dele;
+  só então há `previous_totals` (senão `null`).
+- `first_buy`: a primeira compra com os filtros, de sempre (para "desde").
+- `totals`: `contributions_unfiltered` conta os aportes do período sem
+  filtro ("14 de 22 aportes"); `buys`, as compras; `assets`, os ativos
+  comprados; `mean` e `median` por aporte (`null` sem aporte); `monthly_mean`
+  = `bought ÷ months_total` (os meses do período, os sem aporte também);
+  `largest` (no empate, o mais novo) e `last` (o último aporte com os filtros
+  até o fim do período, de qualquer data antes; `null` sem nenhum) com
+  `{ date, portfolio_id, value }`; `streak`: os meses seguidos com aporte até
+  o fim do período (o mês de hoje sem aporte não quebra: conta até o
+  anterior), `until` `null` sem sequência.
+- `months`: um por mês do período (os sem aporte com zero); `until` é o
+  último dia contado no mês que não terminou; `by_class` o aportado por
+  classe; `by_portfolio` (id → aportado) só em "Todas". `history`: os meses
+  desde o primeiro com compra ou retirada (com os filtros) até hoje, para o
+  calendário e o acumulado. `rolling_12m`: a soma dos 12 meses até cada mês,
+  do 12º mês de `history` em diante. `points`: cada aporte do período (as
+  faixas de tamanho), da data mais antiga.
+- `by_class`, `by_asset`, `by_portfolio` (só em "Todas"; `null` numa
+  carteira): o explorador, do maior aportado. Usam o período, a origem e o
+  valor, **sem** os filtros de classe e símbolo (é onde se escolhe um).
+  `share`: a parte do aportado do explorador, de 0 a 100. `contributions`:
+  em quantos aportes o grupo entrou com compra; `mean` = `bought ÷
+  contributions`. Em `by_asset`: `unit` é `unit` (cota, ação), `fraction`
+  (cripto, Tesouro) ou `value` (renda fixa por valor); `quantity` e
+  `purchase_average_price` (as compras com taxas ÷ a quantidade) são `null`
+  em `value`. O mesmo símbolo de carteiras diferentes é um ativo só.
+- `origins`: as compras de cada origem, no período, com classe e símbolo
+  (sem a origem e o valor, para o filtro dizer quantas há).
+- `references`: o que cada objetivo ativo pede por mês. `objective_need`:
+  o "Para chegar no prazo" do cenário base em reais de hoje (o mesmo número
+  de [`GET /objectives/{id}/need`](#get-apiv1objectivesidneed)), só de
+  objetivo com prazo; `monthly` `null` com `reason` (`no_yield`,
+  `uncovered_month`, `out_of_reach`) quando não há aporte que chegue.
+  `objective_informed`: o aporte que a pessoa informou nas premissas. O
+  objetivo não tem nome: a tela nomeia por `objective_kind`, `asset_class` e
+  `target`.
+- `opening`: o saldo inicial do livro inteiro (fora do período e dos
+  filtros); `null` sem saldo inicial. `value_at_day_price`: o valor pelo
+  preço do dia em que entrou (o que o Desempenho usa), só dos ativos com
+  preço naquele dia (`unpriced_assets` ficam fora); `unknown_cost_assets`:
+  ativos com saldo inicial sem preço médio.
+- `excluded`: o que ficou fora no período, sem filtro: eventos (desdobramento,
+  grupamento, bonificação), ajustes, transferências (cada uma uma vez) e
+  ativos removidos com compra ou retirada.
+- `bridges`: `null` com qualquer filtro (o Desempenho e os Objetivos não
+  filtram). `performance`: o "Aportes" do [Desempenho](#get-apiv1performanceperiod12mbenchmarkscdiipcaibovifix)
+  no mesmo trecho (`contributions`, a soma do fluxo da série) em partes que
+  fecham no centavo: `contributions = net + opening + adjustments +
+  transfers + other`, com saldo inicial, ajustes e transferências pelo preço
+  do dia; `other` é o resto (ativo que ganhou ou perdeu a cotação, lançamento
+  sem preço do dia, arredondamento por dia), zero no caso comum; `null`
+  enquanto a série é refeita ou sem série. `objectives_monthly`: o aporte
+  médio dos Objetivos (o dinheiro novo por mês dos últimos 12 meses, com os
+  proventos reinvestidos descontados) e em quantos meses sai.
+
+#### `GET /api/v1/contributions/days`
+
+A lista "Por aporte": um bloco por aporte ou retirada (e, se pedidos, por
+saldo inicial e transferência), ordenada no servidor antes da página. Além do
+período e dos filtros:
+
+| parâmetro | valores | padrão |
+|---|---|---|
+| `kinds` | lista de `buy`, `withdrawal`, `amortization` (vazio: nenhum) | os três |
+| `include` | lista de `opening`, `transfers` | nenhum |
+| `sort`, `direction` | abaixo ([Ordenar no servidor](#ordenar-no-servidor)) | `date desc` |
+| `page` | ≥ 1 | 1 |
+| `page_size` | 1 a 100 | 50 |
+
+`page` ou `page_size` fora da faixa é `422`. `kinds` mostra o bloco que tem
+lançamento de um dos tipos ligados (o dia continua com o número inteiro).
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `date` | o dia | `desc` |
+| `bought` | o aportado do dia | `desc` |
+| `net` | o líquido do dia | `desc` |
+| `items` | quantos lançamentos | `desc` |
+| `portfolio` | o nome da carteira (texto; vale em qualquer alcance) | `asc` |
+
+Sem `sort`, a ordem natural: do dia mais novo; no mesmo dia, na ordem das
+carteiras, e aporte, retirada, saldo inicial, transferência. Saldo inicial e
+transferência não têm `bought`/`net` e ficam no fim nos dois sentidos.
+
+```json
+{
+  "total": 23, "page": 1, "page_size": 50, "sort": "date", "direction": "desc",
+  "kinds": { "buy": 31, "withdrawal": 2, "amortization": 0, "opening": 14, "transfers": 1 },
+  "days": [
+    {
+      "key": "2026-12-04:…", "date": "2026-12-04", "portfolio_id": "…", "kind": "contribution",
+      "bought": 1850.4, "withdrawn": 0.0, "net": 1850.4, "fees": 0.4,
+      "origins": ["b3"], "sold_same_day": false,
+      "registrations": [
+        { "id": "…", "created_at": "2026-12-04T13:02:11Z", "amount": 1850.0, "cash_used": 0.0, "strategy": null }
+      ],
+      "items": [
+        { "transaction_id": "…", "asset_id": "…", "symbol": "KNRI11", "display_name": "…",
+          "asset_class": "br_reits", "unit": "unit", "listed_on_b3": true, "treasury": false,
+          "kind": "buy", "quantity": 5.0, "unit_price": 140.0, "currency": "BRL", "fx_rate": null,
+          "fees": 0.4, "value": 700.4, "origin": "b3", "matched_b3": false,
+          "contribution_id": null, "transfer": null }
+      ]
+    }
+  ]
+}
+```
+
+- `kinds`: quantos lançamentos de cada tipo há no período com os filtros
+  (para os chips dizerem quantos há antes de ligar); em "Todas", cada
+  transferência de dentro conta uma vez.
+- Bloco: `key` única (`AAAA-MM-DD:<carteira>`; `…:opening` e `…:transfer`
+  nos outros); `kind` `contribution` (teve compra), `withdrawal` (só
+  retirada), `opening` ou `transfer`; `bought`, `withdrawn`, `net` e `fees`
+  do dia com os filtros (`null` em saldo inicial e transferência);
+  `registrations`: os registros do Aportar das compras do dia (`strategy`
+  como em [`GET /contributions`](#get-apiv1contributions)).
+- Em "Todas", as transferências de um dia são um bloco só (`portfolio_id`
+  `null`, `key` `AAAA-MM-DD:all:transfer`), e cada uma é um item só com
+  `kind: "transfer"` e `transfer: { from_portfolio_id, to_portfolio_id }`;
+  numa carteira, a perna dela (`transfer_out` ou `transfer_in`).
+- Item: os itens do dia do maior para o menor (compras antes das
+  retiradas). `unit_price`, `fees` na moeda do lançamento (`fx_rate`: reais
+  por unidade dela, `null` em reais); `value` em reais com o sinal do
+  caminho (retirada negativa, transferência que sai negativa numa carteira),
+  `null` sem preço (saldo inicial ou transferência de custo desconhecido).
+
+#### `GET /api/v1/contributions/entries`
+
+A lista "Por lançamento": os itens dos mesmos blocos de `days` (os mesmos
+parâmetros), um por linha, com o dia e a carteira.
+
+| `sort` | o que compara | sem `direction` |
+|---|---|---|
+| `date` | o dia | `desc` |
+| `symbol` | o símbolo (o nome, sem símbolo) | `asc` |
+| `asset_class` | a classe, na ordem fixa das classes | `asc` |
+| `kind` | o tipo, na ordem `buy`, `sell`, `redemption`, `amortization`, `opening`, `transfer_in`, `transfer_out` | `asc` |
+| `quantity` | a quantidade | `desc` |
+| `unit_price` | o preço em reais | `desc` |
+| `fees` | as taxas em reais | `desc` |
+| `value` | `value` (com o sinal) | `desc` |
+| `origin` | a origem, na ordem `b3`, `manual`, `aportar` | `asc` |
+| `portfolio` | o nome da carteira | `asc` |
+
+```json
+{
+  "total": 33, "page": 1, "page_size": 50, "sort": "date", "direction": "desc",
+  "kinds": { "buy": 31, "withdrawal": 2, "amortization": 0, "opening": 14, "transfers": 1 },
+  "entries": [
+    { "date": "2026-12-04", "portfolio_id": "…", "transaction_id": "…", "symbol": "KNRI11", "…": "o item acima" }
+  ]
+}
+```
+
+O "Último aporte" do Aportar lê a primeira linha de
+`GET /contributions/days?period=all&kinds=buy&page_size=1` (`days[0].bought`
+e `days[0].date`; `days` vazio sem aporte).
 
 ### `GET /api/v1/symbols?query=knri`
 

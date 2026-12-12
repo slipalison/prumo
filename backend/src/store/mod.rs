@@ -15,6 +15,7 @@ pub mod auto_answers;
 mod b3_import;
 mod cash;
 mod compare;
+mod contribution_days;
 pub mod etf_data;
 pub mod fund_issuer;
 pub mod fund_properties;

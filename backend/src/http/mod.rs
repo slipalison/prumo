@@ -12,6 +12,7 @@ mod b3_import;
 mod benchmark_objectives;
 mod cash;
 mod compare;
+pub(crate) mod contribution_days;
 mod contributions;
 mod criteria;
 pub mod dto;
@@ -387,6 +388,9 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/contributions",
             get(contributions::list).post(handlers::record_contribution),
         )
+        .route("/contributions/overview", get(contribution_days::overview))
+        .route("/contributions/days", get(contribution_days::days))
+        .route("/contributions/entries", get(contribution_days::entries))
         .route("/analysis", get(analysis::analysis))
         .route(
             "/analysis/rules",
