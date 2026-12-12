@@ -71,11 +71,20 @@ jobs:
       # massas, que a demonstração reaproveita): nunca entra no build e o
       # vitest a deixa fora da cobertura. Aqui ela é teste também, e não fonte
       # sem cobertura.
+      #
+      # As migrações (`backend/migrations/`) entram na análise (a Cloud olha o
+      # projeto inteiro; o `sonar.sources` não tem mais efeito). Nelas, o
+      # `update` sem `where` é de propósito: preenche a coluna nova em toda
+      # linha. A regra que o recusa fica fora só dali; a migração já aplicada
+      # nem pode mudar (o sqlx recusa subir com o arquivo alterado).
       sonar_parametros: |
         sonar.sources=backend/src,frontend/src
         sonar.tests=backend/tests,frontend/src
         sonar.test.inclusions=frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx,frontend/src/test/**
         sonar.exclusions=frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx,frontend/src/test/**,frontend/dist/**,backend/target/**
+        sonar.issue.ignore.multicriteria=migrations_update
+        sonar.issue.ignore.multicriteria.migrations_update.ruleKey=plsql:DeleteOrUpdateWithoutWhereCheck
+        sonar.issue.ignore.multicriteria.migrations_update.resourceKey=backend/migrations/**/*
         sonar.rust.cargo.manifestPaths=backend/Cargo.toml
         sonar.rust.lcov.reportPaths=backend/resultados/lcov.info
         sonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info
