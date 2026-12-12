@@ -186,20 +186,26 @@ function count(period: ActivityPeriod) {
 /** O que o Desfazer do servidor faz no mundo: o contrário da mudança. */
 function revert(change: AssistantChange): void {
   const b3 = change.market === "b3";
+  const symbol = change.symbol;
+  // Sem ativo (ação de versão mais nova): o servidor nunca desfaz.
+  if (symbol === null) return;
   switch (change.action) {
     case "follow":
-      if (b3) unfollowSymbols([change.symbol]);
-      else removeStudyEntry(change.symbol);
+      if (b3) unfollowSymbols([symbol]);
+      else removeStudyEntry(symbol);
       return;
     case "unfollow":
-      if (b3) followSymbols([change.symbol]);
-      else addStudyEntry(change.symbol, change.asset_class === "us_reits" ? "us_reits" : "intl_stocks");
+      if (b3) followSymbols([symbol]);
+      else addStudyEntry(symbol, change.asset_class === "us_reits" ? "us_reits" : "intl_stocks");
       return;
     case "add_asset":
-      releaseSymbol(change.symbol);
+      releaseSymbol(symbol);
       return;
     case "set_ceiling":
-      setFakeCeiling(change.symbol, change.before);
+      setFakeCeiling(symbol, change.before);
+      return;
+    case "unknown":
+      return;
   }
 }
 

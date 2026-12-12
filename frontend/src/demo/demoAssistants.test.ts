@@ -23,7 +23,7 @@ describe("a semente das mudanças da demonstração", () => {
 
   it("usa só os papéis fictícios combinados, nenhum de verdade", () => {
     const allowed = new Set(["FORT3", "FAKE11", "XREIT", "HOLD4", "BETA3", "XETF", "NOVA3", "TIJO11", "DELT3"]);
-    for (const change of changes) expect(allowed.has(change.symbol)).toBe(true);
+    for (const change of changes) expect(allowed.has(change.symbol ?? "")).toBe(true);
     expect(changes.map((c) => c.symbol)).not.toContain("ABTC11");
     expect(changes).toHaveLength(11);
   });

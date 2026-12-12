@@ -56,6 +56,9 @@ fn skip_sentence(skip: UndoSkip) -> &'static str {
         }
         UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
         UndoSkip::Blocked(Blocked::Limit) => "voltar a seguir passaria do limite",
+        UndoSkip::Blocked(Blocked::NewerVersion) => {
+            "foi feita por uma versão mais nova do Prumo e só se desfaz nela"
+        }
         UndoSkip::AlreadyUndone => "essa mudança já tinha sido desfeita",
     }
 }
@@ -97,17 +100,19 @@ pub async fn undo(
     let Some((change, skip)) = store.undo_assistant_change(user, id, origin, now).await? else {
         return Ok(None);
     };
-    if skip.is_none() && change.market() == Market::B3 {
+    if skip.is_none() && change.market() == Some(Market::B3) {
         match change.action {
             // Voltou a seguir: cotação agora (o streamer refaz a assinatura);
             // falha não é erro.
             ChangeAction::Unfollow => {
-                let _ = quotes.quote_now(Market::B3, &change.symbol).await;
+                if let Some(symbol) = change.symbol.as_deref() {
+                    let _ = quotes.quote_now(Market::B3, symbol).await;
+                }
             }
             // Deixou de seguir, ou o ativo saiu: o streamer deixa de
             // acompanhar o símbolo, se ninguém mais o tem.
             ChangeAction::Follow | ChangeAction::AddAsset => quotes.live().resync(),
-            ChangeAction::SetCeiling => {}
+            ChangeAction::SetCeiling | ChangeAction::Unknown => {}
         }
     }
     Ok(Some(UndoReport {
@@ -120,9 +125,18 @@ pub async fn undo(
 
 // ------------------------------------------------------ undo_last_batch --
 
+/// Onde nada foi desfeito: "em FORT3"; sem símbolo (ação de versão mais
+/// nova), "nessa mudança".
+fn skipped_where(change: &AssistantChange) -> String {
+    match change.symbol.as_deref() {
+        Some(symbol) => format!("em {symbol}"),
+        None => "nessa mudança".to_owned(),
+    }
+}
+
 /// A frase de uma ação desfeita.
 fn undone_sentence(change: &AssistantChange) -> String {
-    let symbol = &change.symbol;
+    let symbol = change.symbol.as_deref().unwrap_or("o ativo");
     match change.action {
         ChangeAction::Follow => format!("Desfeito: o Prumo deixou de seguir {symbol}."),
         ChangeAction::Unfollow => format!("Desfeito: o Prumo voltou a seguir {symbol}."),
@@ -133,6 +147,8 @@ fn undone_sentence(change: &AssistantChange) -> String {
         ChangeAction::SetCeiling => {
             format!("Desfeito: o teto de {symbol} voltou ao que era antes.")
         }
+        // A regra nunca deixa desfazer a de versão mais nova aqui.
+        ChangeAction::Unknown => "Desfeito.".to_owned(),
     }
 }
 
@@ -143,6 +159,7 @@ fn action_words(action: ChangeAction) -> &'static str {
         ChangeAction::Unfollow => "deixar de seguir",
         ChangeAction::AddAsset => "adicionar à carteira",
         ChangeAction::SetCeiling => "teto",
+        ChangeAction::Unknown => "mudança de uma versão mais nova do Prumo",
     }
 }
 
@@ -151,8 +168,8 @@ pub(super) fn report_json(report: &UndoReport) -> Value {
     let message = match report.skip {
         None => undone_sentence(&report.change),
         Some(skip) => format!(
-            "Nada foi desfeito em {}: {}.",
-            report.change.symbol,
+            "Nada foi desfeito {}: {}.",
+            skipped_where(&report.change),
             skip_sentence(skip)
         ),
     };
@@ -177,12 +194,12 @@ impl PassedOver {
     fn change(change: &AssistantChange, skip: UndoSkip) -> Self {
         Self {
             json: json!({
-                "kind": "change", "id": change.id, "action": change.action.as_str(),
+                "kind": "change", "id": change.id, "action": change.code,
                 "market": change.market, "symbol": change.symbol, "reason": skip.as_str(),
             }),
             sentence: format!(
                 "{} ({}: {})",
-                change.symbol,
+                change.symbol.as_deref().unwrap_or("sem ativo"),
                 action_words(change.action),
                 skip_sentence(skip)
             ),
@@ -279,8 +296,10 @@ pub(super) async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
                 };
                 match report.skip {
                     None => {
-                        let mut outcome = Outcome::ok(report_json(&report))
-                            .about(change.market(), &change.symbol);
+                        let mut outcome = Outcome::ok(report_json(&report));
+                        if let (Some(market), Some(symbol)) = (change.market(), &change.symbol) {
+                            outcome = outcome.about(market, symbol);
+                        }
                         outcome.count = Some(1);
                         return Ok(with_passed_over(outcome, &passed));
                     }
@@ -326,8 +345,9 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             client_name: None,
             action,
-            market: "b3".to_owned(),
-            symbol: "FORT3".to_owned(),
+            code: action.as_str().to_owned(),
+            market: Some("b3".to_owned()),
+            symbol: Some("FORT3".to_owned()),
             asset_class: None,
             portfolio: Some((PortfolioId(Uuid::from_u128(1)), "Renda".to_owned())),
             asset_id: None,
@@ -344,6 +364,7 @@ mod tests {
             (UndoSkip::Blocked(Blocked::HasRecords), "lançamento"),
             (UndoSkip::Blocked(Blocked::ChangedLater), "mudou"),
             (UndoSkip::Blocked(Blocked::Limit), "limite"),
+            (UndoSkip::Blocked(Blocked::NewerVersion), "versão mais nova"),
             (UndoSkip::AlreadyUndone, "já tinha"),
         ] {
             assert!(skip_sentence(skip).contains(words), "{skip:?}");
@@ -373,6 +394,38 @@ mod tests {
         let value = none.result.unwrap();
         assert_eq!(value["message"], "Desfeito.");
         assert_eq!(value["passed_over"], json!([]));
+    }
+
+    #[test]
+    fn a_change_of_a_newer_version_is_passed_over_with_its_code() {
+        let mut newer = change(ChangeAction::Unknown);
+        newer.code = "future_wallet_action".to_owned();
+        newer.market = None;
+        newer.symbol = None;
+        newer.portfolio = None;
+        let skip = UndoSkip::Blocked(Blocked::NewerVersion);
+        let passed = PassedOver::change(&newer, skip);
+        assert_eq!(passed.json["action"], "future_wallet_action");
+        assert_eq!(passed.json["market"], Value::Null);
+        assert_eq!(passed.json["symbol"], Value::Null);
+        assert_eq!(passed.json["reason"], "newer_version");
+        assert!(
+            passed.sentence.contains("versão mais nova do Prumo"),
+            "{}",
+            passed.sentence
+        );
+        let report = UndoReport {
+            undone: false,
+            skip: Some(skip),
+            change: newer,
+            blocked: Some(Blocked::NewerVersion),
+        };
+        let json = report_json(&report);
+        assert_eq!(json["reason"], "newer_version");
+        assert!(json["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Nada foi desfeito nessa mudança: foi feita por uma versão mais nova"));
     }
 
     #[test]

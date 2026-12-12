@@ -79,8 +79,15 @@ export type AccessEntry = {
   count: number | null;
 };
 
-/** O que o assistente mudou fora do questionário. */
-export type ChangeAction = "follow" | "unfollow" | "add_asset" | "set_ceiling";
+/** As ações que esta versão conhece. */
+export const KNOWN_CHANGE_ACTIONS = ["follow", "unfollow", "add_asset", "set_ceiling"] as const;
+
+/**
+ * O que o assistente mudou fora do questionário. `unknown`: uma ação gravada
+ * por uma versão mais nova do Prumo (depois de uma volta de versão), com um
+ * código que esta não conhece; a leitura da API (`readChange`) a traz assim.
+ */
+export type ChangeAction = (typeof KNOWN_CHANGE_ACTIONS)[number] | "unknown";
 
 /**
  * Um teto do histórico de mudanças (`CeilingValue` do contrato; outro nome para
@@ -96,7 +103,7 @@ export type ChangeCeiling = {
 export type ChangeAdded = { quantity: string; average_price: string | null; ceiling: ChangeCeiling | null };
 
 /** Por que o Desfazer não vale agora (quando a mudança ainda não foi desfeita). */
-export type ChangeBlock = "has_records" | "changed_later" | "limit";
+export type ChangeBlock = "has_records" | "changed_later" | "limit" | "newer_version";
 
 /** Uma mudança gravada por um assistente (`ChangeDto`). */
 export type AssistantChange = {
@@ -105,8 +112,10 @@ export type AssistantChange = {
   /** `null`: a tela diz "assistente via MCP". */
   client_name: string | null;
   action: ChangeAction;
-  market: AnswerMarket;
-  symbol: string;
+  /** `null` só numa ação de versão mais nova (sem mercado, ou fora de B3 e EUA). */
+  market: AnswerMarket | null;
+  /** `null` só numa ação de versão mais nova. */
+  symbol: string | null;
   asset_class: string | null;
   /** `null` em seguir e deixar de seguir, ou com a carteira apagada. */
   portfolio: { id: string; name: string } | null;
@@ -118,6 +127,13 @@ export type AssistantChange = {
   can_undo: boolean;
   blocked: ChangeBlock | null;
 };
+
+/**
+ * Uma mudança como o servidor a manda: uma versão mais nova do Prumo pode ter
+ * gravado ações e mercados que esta não conhece. A tela só lê o que passou
+ * por `readChange` (`api/assistants.ts`).
+ */
+export type AssistantChangeWire = Omit<AssistantChange, "action" | "market"> & { action: string; market: string | null };
 
 export type UndoChangeReason = ChangeBlock | "already_undone";
 
@@ -134,3 +150,6 @@ export type AssistantsActivity = {
   /** Só na visão `changes` (da mais nova, até 100); nas outras, vazia. */
   changes: AssistantChange[];
 };
+
+/** A atividade como o servidor a manda (as mudanças antes de `readChange`). */
+export type AssistantsActivityWire = Omit<AssistantsActivity, "changes"> & { changes: AssistantChangeWire[] };

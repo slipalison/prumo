@@ -7176,7 +7176,7 @@ ser recusado. Cliente que nunca entrou: `404`.
   | `changes` | `at` | `at` | `desc` |
   | | `client` | `client_name` (texto) | `asc` |
   | | `symbol` | `symbol` (texto) | `asc` |
-  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling` | `asc` |
+  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling` (código desconhecido no fim) | `asc` |
 
 ### `ChangeDto`: uma ação de assistente
 
@@ -7194,6 +7194,14 @@ ser recusado. Cliente que nunca entrou: `404`.
 
 - `action`: `follow`, `unfollow`, `add_asset` ou `set_ceiling`. `market`: `b3`
   ou `us`. `client_name`: `null` → a tela diz "assistente via MCP".
+- **Ação de uma versão mais nova.** Depois de uma volta de versão, o histórico
+  pode ter ações que esta versão não conhece. Elas vêm com o código como está
+  no banco (`action` fora da lista acima), `market` e `symbol` como estão
+  (outro mercado ou `null`), `before` e `after` `null`, `can_undo: false` e
+  `blocked: "newer_version"`, e nunca se desfazem aqui. A tela as mostra com
+  texto genérico ("Mudança feita por uma versão mais nova do Prumo."). Uma
+  delas, aberta, num ativo segura a adição e o teto mais antigos desse ativo
+  (`changed_later`).
 - `asset_class`: nos EUA, a classe da lista de estudo; na adição e no teto, a
   do ativo; `null` no seguir da B3.
 - `portfolio`: a carteira da adição e do teto; `null` no seguir e no deixar de
@@ -7213,8 +7221,9 @@ ser recusado. Cliente que nunca entrou: `404`.
   de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
   a seguir; o ativo adicionado saiu ou foi editado — nome, teto, preço manual,
   saldo inicial; ou uma ação mais nova do assistente, ainda não desfeita,
-  mexeu no mesmo papel ou no mesmo ativo) ou
-  `limit` (voltar a seguir passaria do limite). As regras estão em
+  mexeu no mesmo papel ou no mesmo ativo),
+  `limit` (voltar a seguir passaria do limite) ou `newer_version` (a ação é de
+  uma versão mais nova do Prumo). As regras estão em
   [mcp.md](mcp.md#desfazer).
 
 ### `GET /api/v1/assistants/changes?market=b3|us&symbol=FORT3`
@@ -7232,8 +7241,8 @@ Desfaz pela tela uma ação de assistente (origem `app`), se a regra deixa →
 { "undone": false, "reason": "changed_later", "change": { "…": "ChangeDto" } }
 ```
 
-`reason`: `null` (desfeita agora), `has_records`, `changed_later`, `limit` ou
-`already_undone`. `change` é a ação como ficou. Ação de outra pessoa ou
+`reason`: `null` (desfeita agora), `has_records`, `changed_later`, `limit`,
+`newer_version` ou `already_undone`. `change` é a ação como ficou. Ação de outra pessoa ou
 inexistente: `404`. Uma transação só: confere a regra com o que a ação mudou
 travado, volta e marca desfeita; pulada, nada muda. O desfazer de uma adição
 tira também o saldo inicial que ela gravou.
