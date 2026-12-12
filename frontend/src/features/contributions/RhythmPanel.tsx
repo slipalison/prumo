@@ -13,6 +13,8 @@ import { ContributionBars, type BarReference, type BarSeries } from "./Contribut
 import { ROLLING_HOW_TO } from "./contributionsHowTo";
 import {
   accumulatedTitle,
+  compareOptionText,
+  objectiveMonthly,
   periodPhrase,
   rhythmBuckets,
   rhythmTitle,
@@ -83,10 +85,18 @@ function referenceOf(compare: CompareId, buckets: readonly RhythmBucket[], refer
 function barReference(reference: RhythmReference, interval: RhythmInterval): BarReference | null {
   if (!reference) return null;
   if (reference.kind === "mean") return { value: reference.monthly, label: interval === "month" ? "Média do período" : "Média por ano" };
+  const { kind, name: objective, monthly } = reference.reference;
+  // Sem valor por mês, sem linha: o aviso em texto fica no lugar dela.
+  if (monthly === null) return null;
   const scale = interval === "month" ? 1 : 12;
-  const { kind, name: objective } = reference.reference;
   const name = kind === "objective_need" ? `${objective} pede` : `Informado em ${objective}`;
-  return { value: reference.reference.monthly * scale, label: name };
+  return { value: monthly * scale, label: name };
+}
+
+/** O aviso do objetivo comparado: no lugar da linha (sem valor por mês) ou junto dela (o aporte de hoje já basta). */
+function ReferenceNotice({ reference }: Readonly<{ reference: RhythmReference }>) {
+  const notice = reference?.kind === "objective" ? reference.reference.notice : null;
+  return notice ? <p className="contrib-rhythm__notice">{notice}</p> : null;
 }
 
 /**
@@ -114,9 +124,8 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
   const reference = activeGrouping === "total" ? referenceOf(compareId, buckets, references) : null;
   const groupName = (key: string) => (activeGrouping === "class" ? CLASS_META[key as AssetClass].label : (portfolios?.names(key) ?? key));
   const series = seriesOf(buckets, activeGrouping, portfolios);
-  const reached = new Set(
-    reference?.kind === "objective" && interval === "month" ? buckets.filter((b) => !b.partial && b.bought >= reference.reference.monthly).map((b) => b.key) : [],
-  );
+  const line = objectiveMonthly(reference);
+  const reached = new Set(line !== null && interval === "month" ? buckets.filter((b) => !b.partial && b.bought >= line).map((b) => b.key) : []);
   const empty = overview.totals.contributions === 0;
 
   let title = rhythmTitle(buckets, { reference, grouping: activeGrouping, interval, when, groupName }, money);
@@ -129,7 +138,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
       title={title}
       subtitle={view === "rolling" ? "O aportado nos 12 meses que terminam em cada mês; usa o livro inteiro, para trás do período" : subtitleOf(overview, interval)}
       className="contrib-rhythm"
-      info="As compras de cada mês, com as taxas, acima do zero; as vendas, os resgates e as amortizações abaixo. Onde houve retirada, o traço marca o líquido do mês. A média do período conta os meses sem aporte. Os objetivos entram com o que pedem por mês para chegar no prazo (o número de Planejar › Objetivos) ou com o aporte por mês que você informou neles."
+      info="As compras de cada mês, com as taxas, acima do zero; as vendas, os resgates e as amortizações abaixo. Onde houve retirada, o traço marca o líquido do mês. A média do período conta os meses sem aporte. Os objetivos entram com o que pedem por mês para chegar no prazo (o número de Planejar › Objetivos) ou com o aporte por mês que você informou neles. O objetivo sem valor por mês para desenhar entra com o motivo em texto, no lugar da linha."
       infoLabel="Como ler o Mês a mês"
     >
       <div className="contrib-controls">
@@ -164,7 +173,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
                     <option value={MEAN}>Média do período</option>
                     {references.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.kind === "objective_need" ? `O que ${r.name} pede` : `O informado em ${r.name}`}
+                        {compareOptionText(r)}
                       </option>
                     ))}
                     <option value={NONE}>Nenhum</option>
@@ -178,6 +187,7 @@ export function RhythmPanel({ overview, portfolios }: Readonly<RhythmPanelProps>
       {empty && <p className="field__hint">Nenhum aporte nesse período.</p>}
       {!empty && view === "bars" && (
         <>
+          <ReferenceNotice reference={reference} />
           <ContributionBars
             buckets={buckets}
             series={series}
@@ -233,7 +243,7 @@ function BarsLegend({ buckets, series, reference, reached }: Readonly<LegendProp
           Líquido do mês
         </li>
       )}
-      {reference && (
+      {reference && hasLine(reference) && (
         <li>
           <span className="contrib-legend__dash" aria-hidden="true" />
           {referenceLegend(reference)}
@@ -241,6 +251,11 @@ function BarsLegend({ buckets, series, reference, reached }: Readonly<LegendProp
       )}
     </ul>
   );
+}
+
+/** A referência desenha linha: a média sempre; o objetivo, só com valor por mês. */
+function hasLine(reference: NonNullable<RhythmReference>): boolean {
+  return reference.kind === "mean" || reference.reference.monthly !== null;
 }
 
 /** O nome da linha tracejada na legenda. */

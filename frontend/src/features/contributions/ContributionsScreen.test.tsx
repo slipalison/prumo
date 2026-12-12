@@ -298,6 +298,47 @@ describe("Carteira › Aportes: Mês a mês comparado com um objetivo", () => {
     expect(await screen.findByRole("heading", { name: /por mês que Valor em Renda Fixa pede$/ })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Legenda" })).toHaveTextContent("O que Valor em Renda Fixa pede por mês");
   });
+
+  it("objetivo sem conta para o prazo ou que chega sem aporte novo aparece, com o aviso em texto no lugar da linha", async () => {
+    resetDb({ transactions: sampleBook() });
+    setContributionsContext({
+      references: [
+        objectiveReference("g-1", null, { objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500, reason: "uncovered_month", deadline: "2030-06" }),
+        objectiveReference("o-1", 0, { already_enough: true, deadline: "2034-12" }),
+        objectiveReference("o-fii", 800, { objective_kind: "class_value", asset_class: "br_reits", target: 90_000, already_enough: true, deadline: "2031-03" }),
+      ],
+    });
+    const { user } = await openPage();
+    const { select, texts } = await compareOptions();
+    expect(texts).toEqual([
+      "Média do período",
+      "O que Renda mensal (todo mês) pede (sem conta para o prazo)",
+      "O que Patrimônio total pede (chega sem aporte novo)",
+      "O que Valor em Fundos Imobiliários pede (o aporte de hoje já basta)",
+      "Nenhum",
+    ]);
+    const legend = () => screen.getByRole("list", { name: "Legenda" });
+
+    await user.selectOptions(select, "O que Renda mensal (todo mês) pede (sem conta para o prazo)");
+    expect(
+      await screen.findByText(
+        "Sem linha para Renda mensal (todo mês): não há aporte que chegue em jun/2030, porque em algum mês do ano a carteira não paga proventos, e a meta todo mês pede renda em todos os meses.",
+      ),
+    ).toBeInTheDocument();
+    // Sem linha: nem o traço na legenda, nem a conta dos meses que chegaram no título.
+    expect(legend()).not.toHaveTextContent(/pede por mês/);
+    expect(screen.queryByRole("heading", { name: /meses fechados chegaram/ })).toBeNull();
+
+    await user.selectOptions(select, "O que Patrimônio total pede (chega sem aporte novo)");
+    expect(await screen.findByText("Sem linha para Patrimônio total: no cenário base, a meta chega em dez/2034 sem aporte novo.")).toBeInTheDocument();
+    expect(legend()).not.toHaveTextContent(/pede por mês/);
+
+    // O aporte de hoje já basta: a linha fica, e o aviso vem junto.
+    await user.selectOptions(select, "O que Valor em Fundos Imobiliários pede (o aporte de hoje já basta)");
+    expect(await screen.findByText("O aporte de hoje já basta para Valor em Fundos Imobiliários chegar em mar/2031, no cenário base.")).toBeInTheDocument();
+    expect(legend()).toHaveTextContent("O que Valor em Fundos Imobiliários pede por mês");
+    expect(screen.getByRole("heading", { name: /por mês que Valor em Fundos Imobiliários pede$/ })).toBeInTheDocument();
+  });
 });
 
 describe("Carteira › Aportes: a lista ordena e pagina no servidor", () => {

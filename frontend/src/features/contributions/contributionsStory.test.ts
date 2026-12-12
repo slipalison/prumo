@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ContributionHistoryMonth, ContributionMonth, ContributionsOverview } from "../../api/contributionsTypes";
+import type { ContributionHistoryMonth, ContributionMonth, ContributionReference, ContributionsOverview } from "../../api/contributionsTypes";
 import { createMoney } from "../../lib/money";
 import { objectiveReference } from "../../test/contributionsHandlers";
 import {
@@ -17,6 +17,7 @@ import {
   periodPhrase,
   previousReference,
   referenceName,
+  compareOptionText,
   regularityLine,
   rhythmBuckets,
   rhythmTitle,
@@ -149,12 +150,17 @@ describe("Mês a mês", () => {
   });
 
   it("contra um objetivo: os meses fechados que chegaram ao valor dele", () => {
-    const reference = { kind: "objective" as const, reference: { id: "objective_need:o-1", kind: "objective_need" as const, name: "Patrimônio total", monthly: 1_500 } };
+    const objective = { id: "objective_need:o-1", kind: "objective_need" as const, name: "Patrimônio total", monthly: 1_500, notice: null, tag: null };
     const buckets = rhythmBuckets(months, "month", "total");
-    expect(say(rhythmTitle(buckets, { ...context, reference }, money))).toBe("1 dos 3 meses fechados chegaram aos R$ 1,5 mil por mês que Patrimônio total pede");
+    expect(say(rhythmTitle(buckets, { ...context, reference: { kind: "objective", reference: objective } }, money))).toBe(
+      "1 dos 3 meses fechados chegaram aos R$ 1,5 mil por mês que Patrimônio total pede",
+    );
+    // Sem valor por mês (sem linha), o título é o de sempre: o aviso fica no painel.
+    const without = { kind: "objective" as const, reference: { ...objective, monthly: null, notice: "Sem linha", tag: "sem conta para o prazo" } };
+    expect(say(rhythmTitle(buckets, { ...context, reference: without }, money))).toMatch(/^Você aportou em 3 dos 4 meses/);
   });
 
-  it("as referências dos objetivos: o nome do servidor, com a meta só entre objetivos de mesmo nome", () => {
+  it("as referências dos objetivos: todas entram, com o nome do servidor e a meta só entre objetivos de mesmo nome", () => {
     const need = objectiveReference("o-1", 2_950);
     const informed = objectiveReference("o-1", 2_400, { kind: "objective_informed", deadline: null });
     const income = objectiveReference("o-2", 610.5, { objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 3_000 });
@@ -171,11 +177,54 @@ describe("Mês a mês", () => {
     expect(referenceName(step, steps, money)).toBe("Renda mensal (média) · R$\u00a0800,00 por mês");
     expect(referenceName(income, steps, money)).toBe("Renda mensal (todo mês)");
     const named = namedReferences(references, (r) => referenceName(r, references, money));
+    const twin = "Patrimônio total · R$\u00a01.000.000,00";
     expect(named).toEqual([
-      { id: "objective_need:o-1", kind: "objective_need", name: "Patrimônio total · R$\u00a01.000.000,00", monthly: 2_950 },
-      { id: "objective_informed:o-1", kind: "objective_informed", name: "Patrimônio total · R$\u00a01.000.000,00", monthly: 2_400 },
-      { id: "objective_need:o-2", kind: "objective_need", name: "Renda mensal (todo mês)", monthly: 610.5 },
+      { id: "objective_need:o-1", kind: "objective_need", name: twin, monthly: 2_950, notice: null, tag: null },
+      { id: "objective_informed:o-1", kind: "objective_informed", name: twin, monthly: 2_400, notice: null, tag: null },
+      { id: "objective_need:o-2", kind: "objective_need", name: "Renda mensal (todo mês)", monthly: 610.5, notice: null, tag: null },
+      {
+        id: "objective_need:o-3",
+        kind: "objective_need",
+        name: twin,
+        monthly: null,
+        notice: `Sem linha para ${twin}: não há aporte que chegue em dez/2036, porque o aporte passaria do limite que o Prumo calcula, de um quatrilhão de reais por mês.`,
+        tag: "sem conta para o prazo",
+      },
+      {
+        id: "objective_need:o-4",
+        kind: "objective_need",
+        name: twin,
+        monthly: null,
+        notice: `Sem linha para ${twin}: no cenário base, a meta chega em dez/2036 sem aporte novo.`,
+        tag: "chega sem aporte novo",
+      },
     ]);
+    expect(named.map(compareOptionText)).toEqual([
+      `O que ${twin} pede`,
+      `O informado em ${twin}`,
+      "O que Renda mensal (todo mês) pede",
+      `O que ${twin} pede (sem conta para o prazo)`,
+      `O que ${twin} pede (chega sem aporte novo)`,
+    ]);
+  });
+
+  it("o objetivo sem linha diz o motivo; o aporte de hoje já bastando mantém a linha e avisa", () => {
+    const named = (reference: ContributionReference) => namedReferences([reference], (r) => r.label)[0];
+    expect(named(objectiveReference("g-1", null, { objective_kind: "monthly_income", label: "Renda mensal (todo mês)", reason: "uncovered_month" }))).toMatchObject({
+      monthly: null,
+      notice:
+        "Sem linha para Renda mensal (todo mês): não há aporte que chegue em dez/2036, porque em algum mês do ano a carteira não paga proventos, e a meta todo mês pede renda em todos os meses.",
+    });
+    expect(named(objectiveReference("g-1", null, { objective_kind: "monthly_income", label: "Renda mensal (média)", reason: "no_yield" }))?.notice).toMatch(/porque o dinheiro novo não rende proventos na conta/);
+    expect(named(objectiveReference("o-1", 1_200, { already_enough: true }))).toMatchObject({
+      monthly: 1_200,
+      notice: "O aporte de hoje já basta para Patrimônio total chegar em dez/2036, no cenário base.",
+      tag: "o aporte de hoje já basta",
+    });
+    // Sem prazo escrito, "no prazo"; nunca "atingido" (atingido é só pelo recebido).
+    const noDate = named(objectiveReference("o-1", 0, { already_enough: true, deadline: null }));
+    expect(noDate?.notice).toBe("Sem linha para Patrimônio total: no cenário base, a meta chega no prazo sem aporte novo.");
+    expect(noDate?.notice).not.toMatch(/atingid/);
   });
 
   it("o ano soma os meses e marca o parcial", () => {

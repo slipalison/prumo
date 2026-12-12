@@ -8,6 +8,7 @@ import type {
   ContributionMonth,
   ContributionPoint,
   ContributionReference,
+  ContributionReferenceReason,
   ContributionRollingMonth,
   ContributionsOverview,
 } from "../../api/contributionsTypes";
@@ -15,7 +16,7 @@ import { CLASS_META } from "../../lib/assetClasses";
 import { niceScale } from "../../lib/chartScale";
 import { isoDay, isoMonthLabel } from "../../lib/dates";
 import { formatPercent, joinNames, plural } from "../../lib/format";
-import { targetText } from "../../lib/objectives";
+import { formatMonth, targetText } from "../../lib/objectives";
 import type { Money } from "../../lib/money";
 
 /*
@@ -100,23 +101,72 @@ export function openingOnlyAnswer(opening: NonNullable<ContributionsOverview["op
 // ---------------------------------------------------------------- Mês a mês
 
 /**
- * Uma referência de objetivo que dá para desenhar: o valor por mês e o nome que
- * a tela deu (o servidor não manda nome). `id` junta o tipo e o objetivo: o
- * mesmo objetivo pode vir com "pede" e com "informado".
+ * Uma referência de objetivo do "Comparar com". `id` junta o tipo e o
+ * objetivo: o mesmo objetivo pode vir com "pede" e com "informado".
+ * `monthly`: o valor por mês da linha; `null` sem linha (não há aporte que
+ * chegue ao prazo, ou a meta chega sem aporte novo), e o `notice` diz por quê
+ * no lugar dela. Com linha, o `notice` diz quando o aporte de hoje já basta.
+ * `tag`: o mesmo, curto, no nome da opção.
  */
-export type NamedReference = { id: string; kind: ContributionReference["kind"]; name: string; monthly: number };
+export type NamedReference = {
+  id: string;
+  kind: ContributionReference["kind"];
+  name: string;
+  monthly: number | null;
+  notice: string | null;
+  tag: string | null;
+};
 
 /** O que o Mês a mês compara: a média do período, um objetivo, ou nada. */
 export type RhythmReference = { kind: "mean"; monthly: number } | { kind: "objective"; reference: NamedReference } | null;
 
+/** Por que não há aporte que chegue ao prazo (as frases de Planejar › Objetivos). */
+const NO_CONTRIBUTION: Record<ContributionReferenceReason, string> = {
+  no_yield: "o dinheiro novo não rende proventos na conta, e aporte sem rendimento não traz renda nova",
+  uncovered_month: "em algum mês do ano a carteira não paga proventos, e a meta todo mês pede renda em todos os meses",
+  out_of_reach: "o aporte passaria do limite que o Prumo calcula, de um quatrilhão de reais por mês",
+};
+
+type ReferenceLine = Pick<NamedReference, "monthly" | "notice" | "tag">;
+
 /**
- * As referências que viram linha: com valor por mês e sem o objetivo já
- * atingido (fora de alcance ou já chegou não tem o que comparar).
+ * A linha e o aviso de uma referência. O informado é sempre linha; o que o
+ * objetivo pede pode não ter linha (sem conta para o prazo, ou chega sem
+ * aporte novo) ou vir com o aporte de hoje já bastando, que não é "atingido":
+ * atingido é só pelo recebido.
+ */
+function referenceLine(reference: ContributionReference, name: string): ReferenceLine {
+  if (reference.kind === "objective_informed") return { monthly: reference.monthly, notice: null, tag: null };
+  const month = formatMonth(reference.deadline);
+  const by = month ? `em ${month}` : "no prazo";
+  if (reference.monthly === null) {
+    const why = NO_CONTRIBUTION[reference.reason ?? "out_of_reach"];
+    return { monthly: null, notice: `Sem linha para ${name}: não há aporte que chegue ${by}, porque ${why}.`, tag: "sem conta para o prazo" };
+  }
+  if (reference.monthly <= 0) {
+    return { monthly: null, notice: `Sem linha para ${name}: no cenário base, a meta chega ${by} sem aporte novo.`, tag: "chega sem aporte novo" };
+  }
+  if (reference.already_enough) {
+    return { monthly: reference.monthly, notice: `O aporte de hoje já basta para ${name} chegar ${by}, no cenário base.`, tag: "o aporte de hoje já basta" };
+  }
+  return { monthly: reference.monthly, notice: null, tag: null };
+}
+
+/**
+ * As referências do "Comparar com": todas aparecem. A que não tem valor por
+ * mês para desenhar entra com o aviso em texto no lugar da linha.
  */
 export function namedReferences(references: readonly ContributionReference[], nameOf: (reference: ContributionReference) => string): NamedReference[] {
-  return references.flatMap((r) =>
-    r.monthly === null || r.already_enough ? [] : [{ id: `${r.kind}:${r.objective_id}`, kind: r.kind, name: nameOf(r), monthly: r.monthly }],
-  );
+  return references.map((r) => {
+    const name = nameOf(r);
+    return { id: `${r.kind}:${r.objective_id}`, kind: r.kind, name, ...referenceLine(r, name) };
+  });
+}
+
+/** O texto da opção: "O que Patrimônio total pede (chega sem aporte novo)". */
+export function compareOptionText(reference: NamedReference): string {
+  const head = reference.kind === "objective_need" ? `O que ${reference.name} pede` : `O informado em ${reference.name}`;
+  return reference.tag ? head + " (" + reference.tag + ")" : head;
 }
 
 /**
@@ -207,24 +257,30 @@ function groupedTitle(buckets: readonly RhythmBucket[], context: RhythmContext, 
 }
 
 /** Contra um objetivo: os meses fechados que chegaram ao valor por mês dele. */
-function objectiveTitle(buckets: readonly RhythmBucket[], reference: NamedReference, money: Money): string {
+function objectiveTitle(buckets: readonly RhythmBucket[], reference: NamedReference, monthly: number, money: Money): string {
   const closed = buckets.filter((b) => !b.partial);
-  const reached = closed.filter((b) => b.bought >= reference.monthly).length;
-  const value = money.hidden ? "ao valor por mês que" : `aos ${money.compact(reference.monthly)} por mês que`;
+  const reached = closed.filter((b) => b.bought >= monthly).length;
+  const value = money.hidden ? "ao valor por mês que" : `aos ${money.compact(monthly)} por mês que`;
   const tail = reference.kind === "objective_need" ? `${value} ${reference.name} pede` : `${value} você informou em ${reference.name}`;
   return `${reached} dos ${closed.length} ${plural(closed.length, ["mês fechado chegou", "meses fechados chegaram"])} ${tail}`;
 }
 
+/** O valor por mês da linha do objetivo comparado; `null` sem objetivo ou sem linha. */
+export function objectiveMonthly(reference: RhythmReference): number | null {
+  return reference?.kind === "objective" ? reference.reference.monthly : null;
+}
+
 /**
- * O título das Barras (`rhythmTitle`): com um objetivo, os intervalos fechados
- * que chegaram ao valor dele; sem, os intervalos com aporte e o maior;
- * agrupado, o maior grupo.
+ * O título das Barras (`rhythmTitle`): com um objetivo que tem linha, os
+ * intervalos fechados que chegaram ao valor dele; sem, os intervalos com
+ * aporte e o maior; agrupado, o maior grupo.
  */
 export function rhythmTitle(buckets: readonly RhythmBucket[], context: RhythmContext, money: Money): string {
   const { reference, grouping, interval, when } = context;
   if (buckets.every((b) => b.bought <= 0)) return `Nenhum aporte ${when}`;
   if (grouping !== "total") return groupedTitle(buckets, context, money);
-  if (reference?.kind === "objective" && interval === "month") return objectiveTitle(buckets, reference.reference, money);
+  const monthly = objectiveMonthly(reference);
+  if (reference?.kind === "objective" && monthly !== null && interval === "month") return objectiveTitle(buckets, reference.reference, monthly, money);
   const unit: [string, string] = interval === "month" ? ["mês", "meses"] : ["ano", "anos"];
   const withAporte = buckets.filter((b) => b.contributions > 0).length;
   const head = `Você aportou em ${withAporte} dos ${buckets.length} ${plural(buckets.length, unit)}`;
