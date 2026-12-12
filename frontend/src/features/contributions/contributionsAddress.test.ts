@@ -14,12 +14,17 @@ describe("o recorte no endereço", () => {
     const hash = addressOf(filters);
     expect(hash).toBe("#/carteira/aportes?periodo=custom&de=2026-03-01&ate=2026-06-30&classe=br_reits&ativo=KNRI11&origem=b3%2Caportar&min=500&max=3000");
     expect(readAddress(hash).filters).toEqual(filters);
+    // O ativo sem símbolo vai pelo id.
+    const byId = { period: "all" as const, asset_id: "r-cdb" };
+    expect(addressOf(byId)).toBe("#/carteira/aportes?periodo=all&ativo_id=r-cdb");
+    expect(readAddress(addressOf(byId)).filters).toEqual(byId);
   });
 
   it("parâmetro estranho ou inválido fica de fora: a página abre no padrão dele", () => {
     const { filters } = readAddress("#/carteira/aportes?periodo=3y&classe=ouro&origem=fax,manual&min=-5&max=abc&ativo=%20knri11%20");
     expect(filters).toEqual({ period: "12m", symbol: "KNRI11", origin: ["manual"] });
     expect(readAddress("#/carteira/aportes?periodo=custom&de=ontem").filters).toEqual({ period: "custom" });
+    expect(readAddress("#/carteira/aportes?ativo_id=%3Cscript%3E").filters).toEqual({ period: "12m" });
   });
 
   it("as datas só valem em 'Datas'", () => {
@@ -33,7 +38,8 @@ describe("o recorte no endereço", () => {
 
   it("os links das outras telas", () => {
     expect(contributionsLink.period("2y")).toBe("#/carteira/aportes?periodo=2y");
-    expect(contributionsLink.asset("HGLG11")).toBe("#/carteira/aportes?periodo=all&ativo=HGLG11");
+    expect(contributionsLink.asset({ id: "a-hglg", symbol: "HGLG11" })).toBe("#/carteira/aportes?periodo=all&ativo=HGLG11");
+    expect(contributionsLink.asset({ id: "r-cdb", symbol: null })).toBe("#/carteira/aportes?periodo=all&ativo_id=r-cdb");
     expect(contributionsLink.aportar()).toBe("#/carteira/aportes?origem=aportar");
   });
 });
@@ -43,6 +49,8 @@ describe("os filtros", () => {
     expect(hasFilter({ period: "all" })).toBe(false);
     expect(hasFilter({ period: "all", min: 0 })).toBe(true);
     expect(hasFilter({ period: "all", origin: [] })).toBe(false);
+    expect(hasFilter({ period: "all", asset_id: "r-cdb" })).toBe(true);
+    expect(withoutFilters({ period: "all", asset_id: "r-cdb" })).toEqual({ period: "all" });
     expect(withoutFilters({ period: "custom", from: "2026-01-01", to: "2026-02-01", symbol: "BOVA11", max: 10 })).toEqual({ period: "custom", from: "2026-01-01", to: "2026-02-01" });
   });
 

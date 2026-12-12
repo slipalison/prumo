@@ -4,7 +4,8 @@ import { hashQuery } from "../../lib/route";
 
 /*
  * O recorte de Carteira › Aportes mora no endereço
- * (`#/carteira/aportes?periodo=2y&classe=br_reits&ativo=KNRI11`): voltar
+ * (`#/carteira/aportes?periodo=2y&classe=br_reits&ativo=KNRI11`; o ativo sem
+ * símbolo vai pelo id, `ativo_id=…`): voltar
  * funciona, o link copiado abre no mesmo recorte e as outras telas (o
  * Desempenho, a folha do ativo, o Aportar) abrem a página já filtrada. Nada
  * disso é lembrado no aparelho: sem endereço, a página abre em 12 meses, sem
@@ -17,6 +18,8 @@ export const PERIOD_KEYS: readonly ContributionPeriodKey[] = ["month", "ytd", "1
 export const DEFAULT_PERIOD: ContributionPeriodKey = "12m";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Um id de ativo: letras, dígitos e hífen (o servidor recusa o que não conhece). */
+const ASSET_ID = /^[\w-]{1,64}$/;
 
 /** O que a página lê do endereço. `lancar` abre "Lançar compra" (a volta da escolha de carteira em "Todas"). */
 export type ContributionsAddress = { filters: ContributionFilters; launch: boolean };
@@ -25,6 +28,11 @@ function readMoney(raw: string | null): number | undefined {
   if (raw === null || raw.trim() === "") return undefined;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function readAssetId(raw: string | null): string | undefined {
+  const id = raw?.trim() ?? "";
+  return ASSET_ID.test(id) ? id : undefined;
 }
 
 function readOrigins(raw: string | null): ContributionOrigin[] | undefined {
@@ -49,6 +57,7 @@ export function readAddress(hash: string): ContributionsAddress {
     ...readPeriod(query),
     asset_class: ASSET_CLASSES.includes(assetClass as AssetClass) ? (assetClass as AssetClass) : undefined,
     symbol: query.get("ativo")?.trim().toUpperCase() || undefined,
+    asset_id: readAssetId(query.get("ativo_id")),
     origin: readOrigins(query.get("origem")),
     min: readMoney(query.get("min")),
     max: readMoney(query.get("max")),
@@ -71,6 +80,7 @@ export function addressOf(filters: ContributionFilters, launch = false): string 
   }
   if (filters.asset_class) query.set("classe", filters.asset_class);
   if (filters.symbol) query.set("ativo", filters.symbol);
+  if (filters.asset_id) query.set("ativo_id", filters.asset_id);
   if (filters.origin && filters.origin.length > 0) query.set("origem", filters.origin.join(","));
   if (filters.min !== undefined) query.set("min", String(filters.min));
   if (filters.max !== undefined) query.set("max", String(filters.max));
@@ -81,7 +91,9 @@ export function addressOf(filters: ContributionFilters, launch = false): string 
 
 /** Algum filtro além do período (classe, ativo, origem, valor). */
 export function hasFilter(filters: ContributionFilters): boolean {
-  return Boolean(filters.asset_class || filters.symbol || (filters.origin && filters.origin.length > 0) || filters.min !== undefined || filters.max !== undefined);
+  return Boolean(
+    filters.asset_class || filters.symbol || filters.asset_id || (filters.origin && filters.origin.length > 0) || filters.min !== undefined || filters.max !== undefined,
+  );
 }
 
 /** O mesmo período, sem os filtros ("Limpar filtros"). */
@@ -104,9 +116,10 @@ export function valueRangeError(filters: ContributionFilters): string | null {
   return filters.min !== undefined && filters.max !== undefined && filters.min > filters.max ? "O valor inicial fica acima do valor final." : null;
 }
 
-/** Os links das outras telas: o período do Desempenho, o ativo da folha, a origem do Aportar. */
+/** Os links das outras telas: o período do Desempenho, o ativo da folha (pelo símbolo; sem símbolo, pelo id), a origem do Aportar. */
 export const contributionsLink = {
   period: (period: ContributionPeriodKey) => addressOf({ period }),
-  asset: (symbol: string) => addressOf({ period: "all", symbol }),
+  asset: (asset: { id: string; symbol: string | null }) =>
+    addressOf(asset.symbol ? { period: "all", symbol: asset.symbol } : { period: "all", asset_id: asset.id }),
   aportar: () => addressOf({ period: DEFAULT_PERIOD, origin: ["aportar"] }),
 };

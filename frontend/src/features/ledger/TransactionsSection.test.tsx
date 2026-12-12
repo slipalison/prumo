@@ -188,6 +188,8 @@ describe("Lançamentos", () => {
     expect(await within(ledger).findByText(/Nenhum lançamento ainda/)).toBeInTheDocument();
     expect(within(ledger).queryByText("Preço médio")).toBeNull();
     expect(within(ledger).getByText("Aplicado")).toBeInTheDocument();
+    // Sem símbolo, os aportes do título filtram pelo id.
+    expect(within(ledger).getByRole("link", { name: "Ver nos aportes" })).toHaveAttribute("href", "#/carteira/aportes?periodo=all&ativo_id=a-ipca");
     await user.click(within(ledger).getByRole("button", { name: /Adicionar/ }));
     const form = within(ledger).getByRole("form", { name: "Novo lançamento" });
     const options = within(within(form).getByLabelText("Tipo")).getAllByRole("option").map((o) => o.textContent);

@@ -1417,13 +1417,14 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
   ativo removido ficam fora.
 - **Endereço**: período e filtros moram no endereço
   (`?periodo=2y&classe=br_reits&ativo=KNRI11&origem=b3,aportar&min=500&max=3000`;
-  Datas: `periodo=custom&de=…&ate=…`). O padrão (12 meses, sem filtro) não se
+  Datas: `periodo=custom&de=…&ate=…`; o ativo sem símbolo, como um CDB, vai
+  pelo id: `ativo_id=…`). O padrão (12 meses, sem filtro) não se
   escreve; a troca usa `replaceState`, sem entrada nova no histórico. Nada é
   lembrado no aparelho. `lancar=1` abre o "Lançar compra" (a volta da escolha
   de carteira em "Todas") e sai do endereço depois.
 - **Entradas de outras telas**: Desempenho (o número "Aportes" leva "ver em
   Aportes", com o mesmo período), a folha do ativo ("Ver nos aportes": Tudo,
-  com o ativo) e o Aportar ("Ver em Aportes" depois de registrar: a origem
+  com o ativo; sem símbolo, pelo id) e o Aportar ("Ver em Aportes" depois de registrar: a origem
   Aportar).
 - **Cabeçalho**: "Quanto você tem aportado?" e a resposta em frase ("Em 12
   meses, você aportou R$ 75,7 mil em 25 aportes, em 12 dos 12 meses: R$ 3.027,39
@@ -1445,12 +1446,16 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
 - **Painéis**, em duas grades com `alignStart` (o painel mais baixo não
   estica): **Mês a mês** (Barras, Acumulado, 12 meses móveis; intervalo Mês ou
   Ano; agrupar por classe ou carteira; comparar com a média do período ou um
-  objetivo; barras mais altas com o painel ≥ 720 px; o servidor não manda o
-  nome do objetivo: a tela usa o da lista de objetivos, com a meta quando dois
-  têm o mesmo nome, ou o tipo e a meta; objetivo fora de alcance ou já atingido
-  não entra, porque não tem valor por mês para desenhar) ao lado de **Para onde
+  objetivo; barras mais altas com o painel ≥ 720 px; o nome do objetivo vem
+  pronto do servidor (`label`, o mesmo da tela de Objetivos), e a tela só
+  junta a meta quando dois têm o mesmo nome; todo objetivo entra no "Comparar
+  com": o que não tem valor por mês para desenhar, sem conta para o prazo ou
+  chegando sem aporte novo, aparece com isso no nome da opção e um aviso em
+  texto no lugar da linha, com o motivo; com o aporte de hoje já bastando, a
+  linha fica e o aviso vem junto) ao lado de **Para onde
   foi** (Classe, Ativo, Carteira; Barras ou Rosca; o nome filtra a página, com
-  ✓ e `aria-pressed`); **Tamanho** (faixas de valor com a média e a mediana
+  ✓ e `aria-pressed`; o ativo sem símbolo também, pelo id, e aparece pelo nome
+  no campo Ativo e na resposta do topo); **Tamanho** (faixas de valor com a média e a mediana
   tracejadas e rotuladas em duas alturas; "Cada aporte" em pontos) ao lado do
   **Calendário** (mapa de calor ou ano por mês; Valor ou Aportes; a série
   inteira, que não segue o período).
@@ -1459,8 +1464,11 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
   os itens, um por linha; o dia de um item só não repete o valor) ou Por
   lançamento (tabela). Chips de Tipo (ligados) e de Também mostrar (Saldo
   inicial, Transferências; desligados), com a contagem. O subtítulo conta os
-  blocos pelo que são ("25 aportes e 1 retirada"). Ordenada no servidor antes
-  do corte, de 50 em 50, com "1–50 de N", Anterior e Próxima.
+  blocos pelo que são ("25 aportes e 1 retirada", "1 aporte, 1 saldo inicial
+  e 1 transferência") com qualquer recorte (tipo desligado, Também mostrar
+  ligado, filtro da página), pela contagem que o servidor manda (`counts`); a
+  frase nunca some. Ordenada no servidor antes do corte, de 50 em 50, com
+  "1–50 de N", Anterior e Próxima.
 - **O que entra nesta página**: bloco aberto no fim, com o saldo inicial e o
   "Mostrar na lista" (de antes do período: "Mostrar na lista, desde
   04/03/2024", que abre Datas desde ele), o que conta, o que fica fora e as
@@ -4280,3 +4288,12 @@ Página nova pelo `aportes-design.md` do designer, com as decisões da pessoa
 | "Mostrar na lista" do saldo inicial de antes do período diz a data e abre Datas desde ela. | Ligar o chip sem trazer o período mostraria uma lista sem o saldo inicial. |
 | O nome da referência no Mês a mês ganha halo da cor do painel (como a meta da Renda). | O rótulo corre sobre as barras e sumia em cima da barra dourada do mês que chegou. |
 | A ponte com o Desempenho diz "mais" e "menos" em cada parte e, quando há, o resto que fecha a conta. | Transferência que sai entra com sinal negativo; "mais −R$ 526" não se lê. |
+
+### 2026-12-11 — Carteira › Aportes: complementos (frente aportes-ajustes)
+
+| Decisão | Motivo |
+|---|---|
+| A frase de Todos os aportes ("25 aportes e 1 retirada") vem da contagem de blocos do servidor e vale com qualquer recorte; antes, fora do padrão ela virava "N dias com lançamento". | A tela só sabia separar aporte de retirada com a lista no padrão; a frase que some conta como funcionalidade tirada. |
+| O ativo sem símbolo (CDB, renda fixa por valor) filtra a página pelo id (`asset_id`, `ativo_id` no endereço): clicável em Para onde foi, escolhível no campo Ativo pelo nome e alcançável pelo "Ver nos aportes" da folha. Com símbolo, o filtro continua `symbol` (em "Todas" junta as carteiras). | A linha sem símbolo era a única de Para onde foi que não filtrava, e a folha desses ativos não tinha o caminho para os aportes. |
+| O nome do objetivo em "Comparar com" vem pronto do servidor (`references[].label`, o da tela de Objetivos); a tela só junta a meta entre objetivos de mesmo nome. | Uma regra só para o nome: antes a tela montava o nome pela lista de objetivos ou, sem ela, pelo tipo com a meta, e o mesmo objetivo podia sair com dois nomes. |
+| Objetivo sem valor por mês (sem conta para o prazo, ou que chega sem aporte novo) aparece em "Comparar com", com o motivo no nome da opção ("sem conta para o prazo", "chega sem aporte novo") e um aviso em texto no lugar da linha. Com o aporte de hoje já bastando (`already_enough` com valor), a linha fica e o aviso diz que o aporte de hoje já basta. Nenhum desses vira "atingido". | O objetivo que sumia da lista contava como funcionalidade tirada, e o motivo de não haver linha é informação. `already_enough` quer dizer que a premissa cobre o que a conta pede, não que a meta chegou: atingido é só pelo recebido, e o valor que a conta pede continua sendo uma linha que dá para desenhar. |

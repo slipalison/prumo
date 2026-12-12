@@ -12,7 +12,10 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use time::{Date, Month};
 
+use super::asset_class::AssetClass;
+use super::income::ObjectiveKind;
 use super::performance::months_before;
+use super::projection::goal::IncomeMode;
 
 /// O prazo máximo que a projeção procura: 100 anos. Passou disso, a data não
 /// diz nada.
@@ -37,6 +40,25 @@ pub const CDI_TAX: Decimal = Decimal::from_parts(15, 0, 0, false, 2);
 
 /// Dias úteis do ano na capitalização do CDI.
 const BUSINESS_DAYS_PER_YEAR: f64 = 252.0;
+
+/// O nome do objetivo, o mesmo que a tela de Objetivos mostra:
+/// "Patrimônio total", "Renda mensal (média)", "Renda mensal (todo mês)" ou
+/// "Valor em <classe>". Dois objetivos do mesmo tipo (degraus) têm o mesmo
+/// nome; quem lista os dois junta a meta.
+pub fn objective_label(
+    kind: ObjectiveKind,
+    asset_class: Option<AssetClass>,
+    income_mode: Option<IncomeMode>,
+) -> String {
+    match (kind, asset_class) {
+        (ObjectiveKind::ClassValue, Some(class)) => format!("Valor em {}", class.screen_name()),
+        (ObjectiveKind::MonthlyIncome, _) if income_mode == Some(IncomeMode::Floor) => {
+            "Renda mensal (todo mês)".to_owned()
+        }
+        (ObjectiveKind::MonthlyIncome, _) => "Renda mensal (média)".to_owned(),
+        _ => "Patrimônio total".to_owned(),
+    }
+}
 
 /// Atingido: o valor chegou à meta.
 pub fn is_reached(current: Decimal, target: Decimal) -> bool {
@@ -243,6 +265,38 @@ mod tests {
     /// A média só das compras (sem retirada nem provento): a de antes.
     fn gross(buys: &[(Date, Decimal)], first: Option<Date>, today: Date) -> Decimal {
         average_new_money(buys, &[], &[], first, today, true)
+    }
+
+    #[test]
+    fn the_label_is_the_name_the_objectives_screen_shows() {
+        assert_eq!(
+            objective_label(ObjectiveKind::NetWorth, None, None),
+            "Patrimônio total"
+        );
+        assert_eq!(
+            objective_label(ObjectiveKind::MonthlyIncome, None, None),
+            "Renda mensal (média)"
+        );
+        assert_eq!(
+            objective_label(
+                ObjectiveKind::MonthlyIncome,
+                None,
+                Some(IncomeMode::Average)
+            ),
+            "Renda mensal (média)"
+        );
+        assert_eq!(
+            objective_label(ObjectiveKind::MonthlyIncome, None, Some(IncomeMode::Floor)),
+            "Renda mensal (todo mês)"
+        );
+        assert_eq!(
+            objective_label(ObjectiveKind::ClassValue, Some(AssetClass::BrReits), None),
+            "Valor em Fundos Imobiliários"
+        );
+        assert_eq!(
+            objective_label(ObjectiveKind::ClassValue, None, None),
+            "Patrimônio total"
+        );
     }
 
     #[test]

@@ -35,7 +35,7 @@ const VIEW_IDS: readonly View[] = ["bars", "donut"];
 type Row = {
   key: string;
   name: string;
-  /** O filtro que a linha liga (nada na carteira, ou no ativo sem símbolo). */
+  /** O filtro que a linha liga (o ativo pelo símbolo ou, sem símbolo, pelo id); nada na carteira. */
   filter: Partial<ContributionFilters> | null;
   color: string;
   icon: { symbol: string | null; name: string; assetClass: AssetClass } | null;
@@ -56,7 +56,7 @@ function classRow(c: ContributionByClass): Row {
   return {
     key: c.asset_class,
     name: CLASS_META[c.asset_class].label,
-    filter: { asset_class: c.asset_class, symbol: undefined },
+    filter: { asset_class: c.asset_class, symbol: undefined, asset_id: undefined },
     color: classColor(c.asset_class),
     icon: null,
     bought: c.bought,
@@ -70,11 +70,17 @@ function classRow(c: ContributionByClass): Row {
   };
 }
 
+/** O filtro do ativo: pelo símbolo (que em "Todas" junta as carteiras) ou, sem símbolo, pelo id. */
+function assetFilter(a: ContributionByAsset): Partial<ContributionFilters> | null {
+  if (a.symbol) return { symbol: a.symbol, asset_id: undefined };
+  return a.asset_id ? { asset_id: a.asset_id, symbol: undefined } : null;
+}
+
 function assetRow(a: ContributionByAsset, index: number): Row {
   return {
-    key: a.symbol ?? a.display_name,
+    key: a.symbol ?? a.asset_id ?? a.display_name,
     name: a.symbol ?? a.display_name,
-    filter: a.symbol ? { symbol: a.symbol } : null,
+    filter: assetFilter(a),
     color: `var(--cat-${(index % DONUT_SLICES) + 1})`,
     icon: { symbol: a.symbol, name: a.display_name, assetClass: a.asset_class },
     bought: a.bought,
@@ -142,9 +148,10 @@ function rowsOf(overview: ContributionsOverview, cut: Cut, portfolios: Destinati
 }
 
 function isSelected(row: Row, filters: ContributionFilters, cut: Cut): boolean {
-  if (cut === "class") return filters.asset_class === row.key && !filters.symbol;
-  if (cut === "asset") return Boolean(filters.symbol) && filters.symbol === row.filter?.symbol;
-  return false;
+  if (cut === "class") return filters.asset_class === row.key && !filters.symbol && !filters.asset_id;
+  if (cut !== "asset") return false;
+  if (filters.symbol) return filters.symbol === row.filter?.symbol;
+  return Boolean(filters.asset_id) && filters.asset_id === row.filter?.asset_id;
 }
 
 /**
@@ -176,7 +183,7 @@ export function DestinationPanel({ overview, filters, onFilter, portfolios }: Re
   const cutWord = { class: "classe", asset: "ativo", portfolio: "carteira" }[active];
   const pick = (row: Row) => {
     if (!row.filter) return;
-    onFilter(isSelected(row, filters, active) ? { asset_class: undefined, symbol: undefined } : row.filter);
+    onFilter(isSelected(row, filters, active) ? { asset_class: undefined, symbol: undefined, asset_id: undefined } : row.filter);
   };
 
   return (

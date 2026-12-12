@@ -11,9 +11,10 @@
 //! - **Fora das contas**: saldo inicial (`opening`), transferência entre
 //!   carteiras, desdobramento, grupamento, bonificação, ajuste e o livro de
 //!   ativo removido (`asset_id` nulo), como no Desempenho.
-//! - Os filtros de classe, ativo e origem valem para os **lançamentos**; o
-//!   aporte é o que sobra do dia. O filtro de valor vale para o **aporte** (o
-//!   dia), depois dos outros, e com ele o dia só com retirada sai.
+//! - Os filtros de classe, ativo (pelo símbolo ou pelo id) e origem valem
+//!   para os **lançamentos**; o aporte é o que sobra do dia. O filtro de
+//!   valor vale para o **aporte** (o dia), depois dos outros, e com ele o dia
+//!   só com retirada sai.
 //! - Os períodos contam **meses de calendário**: "12 meses" é o mês de hoje e
 //!   os 11 antes, como a Renda.
 
@@ -193,6 +194,9 @@ pub struct ItemFilter {
     pub asset_class: Option<AssetClass>,
     /// Em maiúsculas. Em "Todas", junta o mesmo símbolo das carteiras.
     pub symbol: Option<String>,
+    /// Um ativo pelo id: o caminho do ativo sem símbolo (CDB, título por
+    /// valor), que o filtro de símbolo não alcança.
+    pub asset_id: Option<Uuid>,
     /// `None`: todas as origens.
     pub origins: Option<BTreeSet<Origin>>,
 }
@@ -204,6 +208,7 @@ impl ItemFilter {
                 .symbol
                 .as_deref()
                 .is_none_or(|s| entry.symbol.as_deref() == Some(s))
+            && self.asset_id.is_none_or(|id| entry.asset_id == Some(id))
             && self
                 .origins
                 .as_ref()
@@ -211,15 +216,19 @@ impl ItemFilter {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.asset_class.is_none() && self.symbol.is_none() && self.origins.is_none()
+        self.asset_class.is_none()
+            && self.symbol.is_none()
+            && self.asset_id.is_none()
+            && self.origins.is_none()
     }
 
     /// Sem classe nem ativo: a base do explorador ("Para onde foi"), de onde
-    /// esses dois filtros saem.
+    /// esses filtros saem.
     pub fn without_asset(&self) -> Self {
         Self {
             asset_class: None,
             symbol: None,
+            asset_id: None,
             origins: self.origins.clone(),
         }
     }
@@ -1168,13 +1177,42 @@ pub struct KindCounts {
     pub transfers: usize,
 }
 
+/// Quantos blocos de cada tipo a lista tem (toda ela, antes da página), para
+/// a frase "25 aportes e 1 retirada" valer com qualquer recorte.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BlockCounts {
+    pub contribution: usize,
+    pub withdrawal: usize,
+    pub opening: usize,
+    pub transfer: usize,
+}
+
+impl BlockCounts {
+    pub fn of(blocks: &[Block<'_>]) -> Self {
+        let mut out = Self::default();
+        for block in blocks {
+            match block.kind {
+                BlockKind::Contribution => out.contribution += 1,
+                BlockKind::Withdrawal => out.withdrawal += 1,
+                BlockKind::Opening => out.opening += 1,
+                BlockKind::Transfer => out.transfer += 1,
+            }
+        }
+        out
+    }
+}
+
 /// A lista e as contagens dos tipos.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listing<'a> {
     /// Na ordem natural: do dia mais novo; no mesmo dia, na ordem das
     /// carteiras e depois aporte/retirada, saldo inicial, transferência.
     pub blocks: Vec<Block<'a>>,
+    /// Os lançamentos de cada tipo no recorte (os chips).
     pub counts: KindCounts,
+    /// Os blocos de cada tipo da lista (com os tipos ligados e o que mais
+    /// foi pedido).
+    pub block_counts: BlockCounts,
 }
 
 fn flow_block<'a>(day: &FlowDay<'a>, shown: Shown) -> Option<Block<'a>> {
@@ -1334,7 +1372,11 @@ pub fn listing<'a>(
             .then_with(|| position(a.portfolio_id).cmp(&position(b.portfolio_id)))
             .then_with(|| a.kind.cmp(&b.kind))
     });
-    Listing { blocks, counts }
+    Listing {
+        block_counts: BlockCounts::of(&blocks),
+        blocks,
+        counts,
+    }
 }
 
 #[cfg(test)]

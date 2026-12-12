@@ -6,6 +6,7 @@ import { getDb } from "../test/handlers";
 import { treasuryAsset } from "../test/usTreasuryHandlers";
 import { seedDemoContributions } from "./demoContributions";
 import { demoExtraAssets } from "./demoHandlers";
+import { demoBaseNeed } from "./demoObjectivesDesign";
 import { seedDemoPortfolios } from "./demoPortfolios";
 
 const LIST: ContributionListQuery = { kinds: ["buy", "withdrawal", "amortization"], include: [], sort: "date", direction: "desc", page: 1 };
@@ -45,5 +46,24 @@ describe("Carteira › Aportes na demonstração", () => {
     const transfers = moved.days.filter((d) => d.kind === "transfer");
     expect(transfers).toHaveLength(1);
     expect(transfers[0]?.items[0]?.transfer).not.toBeNull();
+    // O CDB da Reserva não tem símbolo: a linha dele em "Para onde foi" filtra pelo id.
+    const cdb = all.by_asset.find((a) => a.display_name === "CDB Liquidez Diária Fictício");
+    expect(cdb).toMatchObject({ symbol: null, asset_id: "r-cdb" });
+    const only = await contributionsApi.overview({ period: "12m", asset_id: "r-cdb" });
+    expect(only.totals.bought).toBe(cdb?.bought);
+    expect(only.totals.contributions).toBeGreaterThan(0);
+  });
+
+  it("o Mês a mês compara com as mesmas contas de Planejar › Objetivos, com o nome de lá", async () => {
+    seed();
+    const { references } = await contributionsApi.overview({ period: "12m" });
+    const need = demoBaseNeed("o-1");
+    expect(need).not.toBeNull();
+    expect(references.find((r) => r.kind === "objective_need" && r.objective_id === "o-1")).toMatchObject({
+      label: "Patrimônio total",
+      monthly: need?.required.amount,
+      deadline: need?.deadline,
+    });
+    expect(references.map((r) => r.label)).toEqual(["Patrimônio total", "Renda mensal (todo mês)", "Renda mensal (todo mês)", "Valor em Fundos Imobiliários"]);
   });
 });

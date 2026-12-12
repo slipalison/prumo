@@ -7,6 +7,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -342,6 +343,66 @@ async fn contributions_are_the_purchases_of_a_day_in_a_portfolio() {
     assert_eq!(plain["totals"], overview["totals"]);
 }
 
+/// Os blocos de cada tipo da lista inteira, com qualquer recorte: é deles que
+/// sai "3 aportes e 1 retirada", e a página não corta a conta.
+#[tokio::test]
+async fn the_list_counts_its_blocks_by_kind_with_any_cut() {
+    let env = env().await;
+    let first = env.first;
+    let counts = |page: &Value| page["counts"].clone();
+    let plain = env
+        .read(&env.one(first, "/contributions/days?period=all"))
+        .await;
+    assert_eq!(
+        counts(&plain),
+        json!({ "contribution": 3, "withdrawal": 1, "opening": 0, "transfer": 0 }),
+        "{plain}"
+    );
+    // Também mostrar: o saldo inicial e a transferência entram na conta.
+    let more = env
+        .read(&env.one(
+            first,
+            "/contributions/days?period=all&include=opening,transfers",
+        ))
+        .await;
+    assert_eq!(
+        counts(&more),
+        json!({ "contribution": 3, "withdrawal": 1, "opening": 1, "transfer": 1 })
+    );
+    // Só as vendas: a troca de 06/04 continua um aporte (com a venda à
+    // vista), e a venda de 04/05 uma retirada.
+    let sales = env
+        .read(&env.one(first, "/contributions/days?period=all&kinds=withdrawal"))
+        .await;
+    assert_eq!(sales["total"], 2, "{sales}");
+    assert_eq!(
+        counts(&sales),
+        json!({ "contribution": 1, "withdrawal": 1, "opening": 0, "transfer": 0 })
+    );
+    // Com filtro de classe e uma página de um: a conta é da lista inteira.
+    let reits = env
+        .read(&env.one(
+            first,
+            "/contributions/days?period=all&asset_class=br_stocks&page_size=1",
+        ))
+        .await;
+    assert_eq!(reits["days"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        counts(&reits),
+        json!({ "contribution": 1, "withdrawal": 1, "opening": 0, "transfer": 0 }),
+        "{reits}"
+    );
+    // Em "Todas", a soma das carteiras; a transferência de dentro, um bloco.
+    let all = env
+        .read(&env.all("/contributions/days?period=all&include=transfers&page_size=2"))
+        .await;
+    assert_eq!(
+        counts(&all),
+        json!({ "contribution": 5, "withdrawal": 1, "opening": 0, "transfer": 1 })
+    );
+    assert_eq!(all["total"], 7);
+}
+
 #[tokio::test]
 async fn all_is_the_sum_of_the_portfolios() {
     let env = env().await;
@@ -568,6 +629,113 @@ async fn filters_cut_items_first_and_the_value_last() {
     assert_eq!(custom["previous_totals"], Value::Null);
 }
 
+/// O ativo sem símbolo (um CDB fictício) aparece no explorador com o id e
+/// filtra as três rotas por ele; id inválido, de outra carteira ou que não
+/// existe é recusado como os outros valores.
+#[tokio::test]
+async fn an_asset_without_symbol_filters_by_its_id() {
+    let env = env().await;
+    let first = env.first;
+    let cdb = env
+        .asset(
+            first,
+            json!({ "asset_class": "fixed_income", "display_name": "CDB Fictício" }),
+        )
+        .await;
+    for (date, amount) in [("2026-03-02", 500), ("2026-08-03", 300)] {
+        env.entry(
+            first,
+            json!({ "asset_id": cdb, "kind": "buy", "trade_date": date, "quantity": amount }),
+        )
+        .await;
+    }
+    let overview = env
+        .read(&env.one(first, "/contributions/overview?period=all"))
+        .await;
+    let row = find(&overview["by_asset"], "display_name", "CDB Fictício");
+    assert_eq!(row["symbol"], Value::Null, "{row}");
+    assert_eq!(row["asset_id"], cdb.as_str());
+    assert_eq!(row["bought"], 800.0);
+    let knri = find(&overview["by_asset"], "symbol", "KNRI11");
+    assert_eq!(
+        knri["asset_id"],
+        Value::Null,
+        "com símbolo, o filtro é symbol"
+    );
+
+    let only = env
+        .read(&env.one(
+            first,
+            &format!("/contributions/overview?period=all&asset_id={cdb}"),
+        ))
+        .await;
+    assert_eq!(only["filtered"], true);
+    assert_eq!(only["bridges"], Value::Null);
+    assert_eq!(only["totals"]["contributions"], 2, "{}", only["totals"]);
+    assert_eq!(only["totals"]["bought"], 800.0);
+    assert_eq!(only["totals"]["contributions_unfiltered"], 4);
+    // O explorador não segue o filtro de ativo: é dele que o filtro sai.
+    assert_eq!(
+        only["by_asset"].as_array().unwrap().len(),
+        overview["by_asset"].as_array().unwrap().len()
+    );
+    let days = env
+        .read(&env.one(
+            first,
+            &format!("/contributions/days?period=all&asset_id={cdb}"),
+        ))
+        .await;
+    assert_eq!(days["total"], 2, "{days}");
+    assert_eq!(values(&days["days"], "bought"), [300.0, 500.0]);
+    let march = &days["days"][1];
+    assert_eq!(march["items"].as_array().unwrap().len(), 1);
+    assert_eq!(march["items"][0]["asset_id"], cdb.as_str());
+    let entries = env
+        .read(&env.one(
+            first,
+            &format!("/contributions/entries?period=all&asset_id={cdb}"),
+        ))
+        .await;
+    assert_eq!(entries["total"], 2);
+    // Em "Todas", o mesmo ativo.
+    let all = env
+        .read(&env.all(&format!(
+            "/contributions/overview?period=all&asset_id={cdb}"
+        )))
+        .await;
+    assert_eq!(all["totals"]["bought"], 800.0);
+
+    let stranger = Uuid::new_v4();
+    for (path, message) in [
+        (
+            env.one(first, "/contributions/overview?asset_id=cdb-1"),
+            "Valor desconhecido em asset_id: cdb-1.".to_owned(),
+        ),
+        (
+            env.one(first, &format!("/contributions/days?asset_id={stranger}")),
+            format!("Valor desconhecido em asset_id: {stranger}."),
+        ),
+        // O CDB é da carteira 1: na Reserva, não existe.
+        (
+            env.one(
+                env.second,
+                &format!("/contributions/entries?asset_id={cdb}"),
+            ),
+            format!("Valor desconhecido em asset_id: {cdb}."),
+        ),
+    ] {
+        let reply = get(env.router(), &path).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{path}: {}",
+            reply.text
+        );
+        assert_eq!(reply.body["code"], "validation_failed", "{path}");
+        assert_eq!(reply.body["detail"], message.as_str(), "{path}");
+    }
+}
+
 #[tokio::test]
 async fn unknown_values_are_refused() {
     let env = env().await;
@@ -668,6 +836,47 @@ async fn references_are_what_the_objectives_ask() {
     );
     assert_eq!(asked["deadline"], deadline.as_str());
     assert_eq!(asked["target"], 1000000.0);
+    // O nome pronto, o mesmo da tela de Objetivos, nas duas referências.
+    assert_eq!(informed["label"], "Patrimônio total");
+    assert_eq!(asked["label"], "Patrimônio total");
+    for body in [
+        json!({ "kind": "monthly_income", "target": 500, "income_mode": "floor",
+                "monthly_contribution": 300 }),
+        json!({ "kind": "class_value", "asset_class": "br_reits", "target": 50000,
+                "monthly_contribution": 200 }),
+    ] {
+        let created = post(env.router(), "/api/v1/objectives", body).await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    }
+    let overview = env
+        .read(&env.one(env.first, "/contributions/overview"))
+        .await;
+    let labels: BTreeMap<String, String> = overview["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == "objective_informed")
+        .map(|r| {
+            (
+                r["objective_kind"].as_str().unwrap().to_owned(),
+                r["label"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        BTreeMap::from([
+            (
+                "class_value".to_owned(),
+                "Valor em Fundos Imobiliários".to_owned()
+            ),
+            (
+                "monthly_income".to_owned(),
+                "Renda mensal (todo mês)".to_owned()
+            ),
+            ("net_worth".to_owned(), "Patrimônio total".to_owned()),
+        ])
+    );
     // A outra carteira não tem objetivo.
     let other = env
         .read(&env.one(env.second, "/contributions/overview"))

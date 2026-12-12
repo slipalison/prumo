@@ -12,10 +12,11 @@ use super::{day_text, Summary};
 use crate::domain::allocation::round_cents;
 use crate::domain::asset_class::{AssetClass, UnitKind};
 use crate::domain::contribution_days::{
-    Block, BlockKind, Group, Item, KindCounts, MonthRow, OpeningSummary, Origin, OutsideFlows,
-    Point, Rolling, Totals,
+    AssetKey, Block, BlockCounts, BlockKind, Group, Item, KindCounts, MonthRow, OpeningSummary,
+    Origin, OutsideFlows, Point, Rolling, Totals,
 };
 use crate::domain::income::{ObjectiveKind, YearMonth};
+use crate::domain::objectives::objective_label;
 use crate::domain::portfolio::PortfolioId;
 use crate::domain::projection::need::{NoContribution, Required};
 use crate::http::dto::decimal_out;
@@ -269,6 +270,10 @@ pub struct ClassGroupDto {
 pub struct AssetGroupDto {
     /// `null` na renda fixa sem símbolo.
     symbol: Option<String>,
+    /// O id do ativo sem símbolo (é por ele que a linha filtra, com
+    /// `asset_id`); `null` com símbolo (o filtro é `symbol`, que em "Todas"
+    /// junta as carteiras).
+    asset_id: Option<Uuid>,
     asset_class: AssetClass,
     display_name: String,
     unit: &'static str,
@@ -286,9 +291,13 @@ pub struct AssetGroupDto {
 }
 
 impl AssetGroupDto {
-    fn new(group: &Group, total: Decimal) -> Self {
+    fn new(key: &AssetKey, group: &Group, total: Decimal) -> Self {
         Self {
             symbol: group.symbol.clone(),
+            asset_id: match key {
+                AssetKey::Id(id) => Some(*id),
+                AssetKey::Symbol(..) => None,
+            },
             asset_class: group.asset_class,
             display_name: group.display_name.clone(),
             unit: unit_name(group.unit),
@@ -322,6 +331,10 @@ pub struct OriginsDto {
 pub struct ReferenceDto {
     kind: &'static str,
     objective_id: Uuid,
+    /// O nome do objetivo, o mesmo da tela de Objetivos ("Patrimônio
+    /// total", "Renda mensal (todo mês)", "Valor em Renda Fixa"); dois do
+    /// mesmo tipo têm o mesmo nome, e a tela junta a meta.
+    label: String,
     objective_kind: ObjectiveKind,
     asset_class: Option<AssetClass>,
     #[serde(with = "decimal_out")]
@@ -338,11 +351,16 @@ pub struct ReferenceDto {
     reason: Option<NoContribution>,
 }
 
+fn label_of(objective: &Objective) -> String {
+    objective_label(objective.kind, objective.asset_class, objective.income_mode)
+}
+
 impl ReferenceDto {
     pub(super) fn informed(objective: &Objective, monthly: Decimal) -> Self {
         Self {
             kind: "objective_informed",
             objective_id: objective.id,
+            label: label_of(objective),
             objective_kind: objective.kind,
             asset_class: objective.asset_class,
             target: objective.target,
@@ -365,6 +383,7 @@ impl ReferenceDto {
         Self {
             kind: "objective_need",
             objective_id: objective.id,
+            label: label_of(objective),
             objective_kind: objective.kind,
             asset_class: objective.asset_class,
             target: objective.target,
@@ -553,7 +572,7 @@ impl OverviewDto {
             by_asset: s
                 .by_asset
                 .iter()
-                .map(|(_, g)| AssetGroupDto::new(g, s.explorer_total))
+                .map(|(key, g)| AssetGroupDto::new(key, g, s.explorer_total))
                 .collect(),
             by_portfolio: s.by_portfolio.as_ref().map(|list| {
                 list.iter()
@@ -601,6 +620,26 @@ impl From<KindCounts> for KindsDto {
             amortization: c.amortization,
             opening: c.opening,
             transfers: c.transfers,
+        }
+    }
+}
+
+/// Quantos blocos de cada `kind` a lista inteira tem (antes da página).
+#[derive(Debug, Serialize)]
+pub struct BlockCountsDto {
+    contribution: usize,
+    withdrawal: usize,
+    opening: usize,
+    transfer: usize,
+}
+
+impl From<BlockCounts> for BlockCountsDto {
+    fn from(c: BlockCounts) -> Self {
+        Self {
+            contribution: c.contribution,
+            withdrawal: c.withdrawal,
+            opening: c.opening,
+            transfer: c.transfer,
         }
     }
 }
@@ -777,6 +816,8 @@ pub struct DaysDto {
     pub sort: &'static str,
     pub direction: &'static str,
     pub kinds: KindsDto,
+    /// Os blocos de cada tipo da lista inteira ("25 aportes e 1 retirada").
+    pub counts: BlockCountsDto,
     pub days: Vec<DayDto>,
 }
 

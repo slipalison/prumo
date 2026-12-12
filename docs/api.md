@@ -1497,11 +1497,13 @@ regra está em `backend/src/domain/contribution_days.rs`.
 | `from`, `to` | `AAAA-MM-DD`, só com `custom` (os dois; `from ≤ to ≤ hoje`) | — |
 | `asset_class` | uma classe | todas |
 | `symbol` | um símbolo (sem diferença de maiúscula); em "Todas" junta as carteiras | todos |
+| `asset_id` | o id de um ativo do alcance: o caminho do ativo **sem símbolo** (CDB, renda fixa por valor), o `asset_id` da linha de `by_asset`; id inválido, de outra carteira ou que não existe é valor desconhecido | todos |
 | `origin` | lista separada por vírgula de `b3`, `manual`, `aportar` | todas |
 | `min`, `max` | reais (≥ 0, `min ≤ max`): o aportado do dia, depois dos outros filtros; com eles, só aportes | — |
 
-Classe, símbolo e origem cortam os **lançamentos** (o aporte de um dia passa a
-valer só os itens que ficaram); o valor corta o **aporte**. Valor desconhecido
+Classe, ativo (`symbol` ou `asset_id`) e origem cortam os **lançamentos** (o
+aporte de um dia passa a valer só os itens que ficaram); o valor corta o
+**aporte**. Valor desconhecido
 é `422 validation_failed` com `Valor desconhecido em <parâmetro>: <valor>.`;
 parâmetro que a rota não conhece também é `422`.
 
@@ -1543,18 +1545,24 @@ período e os filtros.
       "mean": 1133.33, "withdrawn": 0.0, "last": "2026-12-04" }
   ],
   "by_asset": [
-    { "symbol": "KNRI11", "asset_class": "br_reits", "display_name": "…", "unit": "unit",
+    { "symbol": "KNRI11", "asset_id": null, "asset_class": "br_reits", "display_name": "…", "unit": "unit",
       "listed_on_b3": true, "treasury": false, "bought": 4200.0, "share": 18.93,
       "contributions": 6, "mean": 700.0, "withdrawn": 0.0, "last": "2026-12-04",
-      "quantity": 30.0, "purchase_average_price": 140.0 }
+      "quantity": 30.0, "purchase_average_price": 140.0 },
+    { "symbol": null, "asset_id": "…", "asset_class": "fixed_income", "display_name": "CDB Fictício",
+      "unit": "value", "listed_on_b3": false, "treasury": false, "bought": 800.0, "share": 3.61,
+      "contributions": 2, "mean": 400.0, "withdrawn": 0.0, "last": "2026-08-03",
+      "quantity": null, "purchase_average_price": null }
   ],
   "by_portfolio": null,
   "origins": { "b3": 25, "manual": 4, "aportar": 2 },
   "references": [
-    { "kind": "objective_need", "objective_id": "…", "objective_kind": "net_worth", "asset_class": null,
-      "target": 1000000.0, "monthly": 2950.0, "deadline": "2036-12", "already_enough": false, "reason": null },
-    { "kind": "objective_informed", "objective_id": "…", "objective_kind": "net_worth", "asset_class": null,
-      "target": 1000000.0, "monthly": 2400.0, "deadline": null, "already_enough": false, "reason": null }
+    { "kind": "objective_need", "objective_id": "…", "label": "Patrimônio total", "objective_kind": "net_worth",
+      "asset_class": null, "target": 1000000.0, "monthly": 2950.0, "deadline": "2036-12",
+      "already_enough": false, "reason": null },
+    { "kind": "objective_informed", "objective_id": "…", "label": "Patrimônio total", "objective_kind": "net_worth",
+      "asset_class": null, "target": 1000000.0, "monthly": 2400.0, "deadline": null,
+      "already_enough": false, "reason": null }
   ],
   "opening": { "entries": 14, "assets": 12, "first": "2024-03-01", "last": "2024-03-01",
                "value_at_day_price": 48300.0, "unpriced_assets": 0, "unknown_cost_assets": 2 },
@@ -1591,23 +1599,27 @@ período e os filtros.
   faixas de tamanho), da data mais antiga.
 - `by_class`, `by_asset`, `by_portfolio` (só em "Todas"; `null` numa
   carteira): o explorador, do maior aportado. Usam o período, a origem e o
-  valor, **sem** os filtros de classe e símbolo (é onde se escolhe um).
+  valor, **sem** os filtros de classe e ativo (é onde se escolhe um).
   `share`: a parte do aportado do explorador, de 0 a 100. `contributions`:
   em quantos aportes o grupo entrou com compra; `mean` = `bought ÷
   contributions`. Em `by_asset`: `unit` é `unit` (cota, ação), `fraction`
   (cripto, Tesouro) ou `value` (renda fixa por valor); `quantity` e
   `purchase_average_price` (as compras com taxas ÷ a quantidade) são `null`
   em `value`. O mesmo símbolo de carteiras diferentes é um ativo só.
-- `origins`: as compras de cada origem, no período, com classe e símbolo
+  `asset_id`: o id do ativo **sem símbolo** (a linha filtra por ele, com o
+  parâmetro `asset_id`); `null` com símbolo (a linha filtra por `symbol`).
+- `origins`: as compras de cada origem, no período, com classe e ativo
   (sem a origem e o valor, para o filtro dizer quantas há).
 - `references`: o que cada objetivo ativo pede por mês. `objective_need`:
   o "Para chegar no prazo" do cenário base em reais de hoje (o mesmo número
   de [`GET /objectives/{id}/need`](#get-apiv1objectivesidneed)), só de
   objetivo com prazo; `monthly` `null` com `reason` (`no_yield`,
   `uncovered_month`, `out_of_reach`) quando não há aporte que chegue.
-  `objective_informed`: o aporte que a pessoa informou nas premissas. O
-  objetivo não tem nome: a tela nomeia por `objective_kind`, `asset_class` e
-  `target`.
+  `objective_informed`: o aporte que a pessoa informou nas premissas.
+  `label`: o nome pronto do objetivo, o mesmo da tela de Objetivos
+  ("Patrimônio total", "Renda mensal (média)", "Renda mensal (todo mês)",
+  "Valor em Fundos Imobiliários"); dois objetivos do mesmo tipo têm o mesmo
+  `label`, e quem lista os dois junta a meta (`target`).
 - `opening`: o saldo inicial do livro inteiro (fora do período e dos
   filtros); `null` sem saldo inicial. `value_at_day_price`: o valor pelo
   preço do dia em que entrou (o que o Desempenho usa), só dos ativos com
@@ -1660,6 +1672,7 @@ transferência não têm `bought`/`net` e ficam no fim nos dois sentidos.
 {
   "total": 23, "page": 1, "page_size": 50, "sort": "date", "direction": "desc",
   "kinds": { "buy": 31, "withdrawal": 2, "amortization": 0, "opening": 14, "transfers": 1 },
+  "counts": { "contribution": 22, "withdrawal": 1, "opening": 0, "transfer": 0 },
   "days": [
     {
       "key": "2026-12-04:…", "date": "2026-12-04", "portfolio_id": "…", "kind": "contribution",
@@ -1683,6 +1696,11 @@ transferência não têm `bought`/`net` e ficam no fim nos dois sentidos.
 - `kinds`: quantos lançamentos de cada tipo há no período com os filtros
   (para os chips dizerem quantos há antes de ligar); em "Todas", cada
   transferência de dentro conta uma vez.
+- `counts`: quantos blocos de cada `kind` a lista inteira tem (antes da
+  página), com o período, os filtros, `kinds` e `include` que vieram; somam
+  `total`. É deles que sai "22 aportes e 1 retirada" com qualquer recorte. O
+  bloco continua do tipo do dia: com `kinds=withdrawal`, o dia de troca é um
+  `contribution` com só a venda à vista.
 - Bloco: `key` única (`AAAA-MM-DD:<carteira>`; `…:opening` e `…:transfer`
   nos outros); `kind` `contribution` (teve compra), `withdrawal` (só
   retirada), `opening` ou `transfer`; `bought`, `withdrawn`, `net` e `fees`

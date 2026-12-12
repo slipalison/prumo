@@ -5,7 +5,7 @@ import type { Transaction } from "../../api/ledgerTypes";
 import type { Contribution } from "../../api/types";
 import { PORTFOLIO_STORAGE_KEY } from "../../app/portfolioScope";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
-import { contributionRequests } from "../../test/contributionsHandlers";
+import { contributionRequests, objectiveReference, setContributionsContext } from "../../test/contributionsHandlers";
 import { fakeObjectives, sampleIncomeObjective } from "../../test/objectivesHandlers";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { FIRST_PORTFOLIO_ID, SECOND_PORTFOLIO_ID, useTwoPortfolios } from "../../test/scope";
@@ -54,6 +54,29 @@ function entry(symbol: Symbol, kind: Transaction["kind"], trade_date: string, qu
   };
 }
 
+/** Uma compra do título sem símbolo dos fixtures (renda fixa por valor: a quantidade é o valor). */
+function byValue(trade_date: string, amount: number): Transaction {
+  next += 1;
+  return {
+    id: `t-${next}`,
+    asset_id: "a-ipca",
+    asset_class: "fixed_income",
+    symbol: null,
+    display_name: "Tesouro IPCA+ 2035",
+    kind: "buy",
+    trade_date,
+    quantity: amount,
+    unit_price: 1,
+    fees: 0,
+    currency: "BRL",
+    fx_rate: null,
+    source: "manual",
+    external_ref: null,
+    contribution_id: null,
+    created_at: `${trade_date}T12:00:00Z`,
+  };
+}
+
 /**
  * O livro do exemplo, em 12 meses até 25/11/2026: três aportes (fev, mai, set),
  * um deles com venda no dia, uma retirada sozinha e um saldo inicial à parte.
@@ -98,6 +121,26 @@ describe("Carteira › Aportes: a resposta e a lista", () => {
     expect(within(may).getByText("com venda no dia")).toBeInTheDocument();
     // O saldo inicial fica fora da lista até a pessoa pedir.
     expect(region).not.toHaveTextContent("10/06/2025");
+  });
+
+  it("a frase da lista conta os blocos pelo que são com qualquer recorte: tipo desligado, saldo inicial ligado, filtro de classe", async () => {
+    resetDb({ transactions: sampleBook() });
+    const { user } = await openPage();
+    const region = await screen.findByRole("region", { name: "Todos os aportes" });
+    await waitFor(() => expect(region).toHaveTextContent("3 aportes e 1 retirada, de 01/12/2025"));
+    // Sem as compras: a troca de 12/05 continua um aporte (só a venda à vista), e 01/10 uma retirada.
+    await user.click(within(region).getByRole("button", { name: /^Compras/ }));
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("kinds")).toBe("withdrawal,amortization"));
+    await waitFor(() => expect(region).toHaveTextContent("1 aporte e 1 retirada, de 01/12/2025"));
+    await user.click(within(region).getByRole("button", { name: /^Compras/ }));
+    // Com o saldo inicial à vista (Datas desde ele), ele entra na conta.
+    await user.click(await screen.findByRole("button", { name: "Mostrar na lista, desde 10/06/2025" }));
+    await waitFor(() => expect(region).toHaveTextContent("3 aportes, 1 retirada e 1 saldo inicial, de 10/06/2025"));
+    // Com um filtro da página (a origem Manual: a troca de 12/05 e o saldo da migração), a frase segue a lista.
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    await user.click(within(filters).getByRole("button", { name: /^Manual/ }));
+    await waitFor(() => expect(region).toHaveTextContent("1 aporte e 1 saldo inicial, de 10/06/2025"));
+    expect(region).not.toHaveTextContent("dias com lançamento");
   });
 
   it("'Mostrar na lista' do saldo inicial liga o Saldo inicial; de antes do período, abre Datas desde ele", async () => {
@@ -166,6 +209,45 @@ describe("Carteira › Aportes: os filtros moram no endereço", () => {
     expect(within(filters).queryByRole("button", { name: "Limpar filtros" })).toBeNull();
   });
 
+  it("o ativo sem símbolo (renda fixa por valor) é clicável em Para onde foi e filtra a página pelo id", async () => {
+    resetDb({ transactions: [...sampleBook(), byValue("2026-03-16", 1_000), byValue("2026-07-14", 500)] });
+    const { user } = await openPage();
+    const panel = (await screen.findByRole("table", { name: /O que cada classe recebeu/ })).closest(".contrib-dest") as HTMLElement;
+    await user.click(within(panel).getByRole("button", { name: "Ativo" }));
+    const pick = await within(panel).findByRole("button", { name: "Tesouro IPCA+ 2035" });
+    expect(pick).toHaveAttribute("aria-pressed", "false");
+    await user.click(pick);
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?ativo_id=a-ipca"));
+    await waitFor(() => expect(lastRequest("/contributions/days")?.searchParams.get("asset_id")).toBe("a-ipca"));
+    expect(lastRequest("/contributions/overview")?.searchParams.get("asset_id")).toBe("a-ipca");
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Tesouro IPCA+ 2035" })).toHaveAttribute("aria-pressed", "true"));
+    // O campo Ativo mostra o escolhido, e a resposta diz o nome dele.
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    expect(within(filters).getByRole("combobox", { name: "Ativo" })).toHaveDisplayValue("Tesouro IPCA+ 2035");
+    await waitFor(() => expect(screen.getByText(/Em 12 meses, você aportou/).closest("p")).toHaveTextContent(/em Tesouro IPCA\+ 2035 em 2 aportes/));
+    const region = screen.getByRole("region", { name: "Todos os aportes" });
+    await waitFor(() => expect(region).toHaveTextContent("2 aportes, de 01/12/2025"));
+    // Tocar de novo desliga.
+    await user.click(within(panel).getByRole("button", { name: "Tesouro IPCA+ 2035" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes"));
+  });
+
+  it("o endereço guarda o ativo por id (o 'Ver nos aportes' da folha de um ativo sem símbolo)", async () => {
+    resetDb({ transactions: [...sampleBook(), byValue("2026-03-16", 1_000)] });
+    await openPage("carteira/aportes?periodo=all&ativo_id=a-ipca");
+    await waitFor(() => expect(lastRequest("/contributions/overview")?.searchParams.get("asset_id")).toBe("a-ipca"));
+    const filters = screen.getByRole("region", { name: "Filtros dos aportes" });
+    await waitFor(() => expect(within(filters).getByText(/^1 de 4 aportes com esses filtros$/)).toBeInTheDocument());
+    expect(within(filters).getByRole("combobox", { name: "Ativo" })).toHaveDisplayValue("Tesouro IPCA+ 2035");
+  });
+
+  it("id de ativo desconhecido no endereço: o servidor recusa e a página mostra o aviso de falha", async () => {
+    resetDb({ transactions: sampleBook() });
+    await openPage("carteira/aportes?ativo_id=nao-existe");
+    expect(await screen.findByRole("heading", { name: "Não consegui carregar os números agora" })).toBeInTheDocument();
+    expect(screen.getByText(/Valor desconhecido em asset_id: nao-existe\./)).toBeInTheDocument();
+  });
+
   it("a origem vem de fora (o 'Ver em Aportes' do Aportar) e filtra a lista", async () => {
     resetDb({ transactions: sampleBook() });
     await openPage("carteira/aportes?origem=aportar");
@@ -182,6 +264,80 @@ describe("Carteira › Aportes: os filtros moram no endereço", () => {
     await user.click(screen.getByRole("button", { name: "Ver o período inteiro" }));
     await waitFor(() => expect(window.location.hash).toBe("#/carteira/aportes?periodo=all"));
     expect(await screen.findByRole("region", { name: "Resumo dos aportes" })).toBeInTheDocument();
+  });
+});
+
+describe("Carteira › Aportes: Mês a mês comparado com um objetivo", () => {
+  const compareOptions = async () => {
+    const select = await screen.findByRole("combobox", { name: "Comparar com" });
+    return { select, texts: within(select).getAllByRole("option").map((o) => o.textContent) };
+  };
+
+  it("o nome do objetivo vem pronto do servidor; a meta só entra entre objetivos de mesmo nome", async () => {
+    resetDb({ transactions: sampleBook() });
+    // Nenhum desses objetivos está na lista de Objetivos do teste: o nome é o do servidor.
+    setContributionsContext({
+      references: [
+        objectiveReference("o-fii", 900, { objective_kind: "class_value", asset_class: "fixed_income", target: 50_000 }),
+        objectiveReference("o-1", 2_000, { kind: "objective_informed", deadline: null }),
+        objectiveReference("o-2", 3_000, { kind: "objective_informed", target: 2_000_000, deadline: null }),
+        objectiveReference("g-1", 400, { kind: "objective_informed", objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500, deadline: null }),
+      ],
+    });
+    const { user } = await openPage();
+    const { select, texts } = await compareOptions();
+    expect(texts).toEqual([
+      "Média do período",
+      "O que Valor em Renda Fixa pede",
+      "O informado em Patrimônio total · R$\u00a01.000.000,00",
+      "O informado em Patrimônio total · R$\u00a02.000.000,00",
+      "O informado em Renda mensal (todo mês)",
+      "Nenhum",
+    ]);
+    await user.selectOptions(select, "O que Valor em Renda Fixa pede");
+    expect(await screen.findByRole("heading", { name: /por mês que Valor em Renda Fixa pede$/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Legenda" })).toHaveTextContent("O que Valor em Renda Fixa pede por mês");
+  });
+
+  it("objetivo sem conta para o prazo ou que chega sem aporte novo aparece, com o aviso em texto no lugar da linha", async () => {
+    resetDb({ transactions: sampleBook() });
+    setContributionsContext({
+      references: [
+        objectiveReference("g-1", null, { objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500, reason: "uncovered_month", deadline: "2030-06" }),
+        objectiveReference("o-1", 0, { already_enough: true, deadline: "2034-12" }),
+        objectiveReference("o-fii", 800, { objective_kind: "class_value", asset_class: "br_reits", target: 90_000, already_enough: true, deadline: "2031-03" }),
+      ],
+    });
+    const { user } = await openPage();
+    const { select, texts } = await compareOptions();
+    expect(texts).toEqual([
+      "Média do período",
+      "O que Renda mensal (todo mês) pede (sem conta para o prazo)",
+      "O que Patrimônio total pede (chega sem aporte novo)",
+      "O que Valor em Fundos Imobiliários pede (o aporte de hoje já basta)",
+      "Nenhum",
+    ]);
+    const legend = () => screen.getByRole("list", { name: "Legenda" });
+
+    await user.selectOptions(select, "O que Renda mensal (todo mês) pede (sem conta para o prazo)");
+    expect(
+      await screen.findByText(
+        "Sem linha para Renda mensal (todo mês): não há aporte que chegue em jun/2030, porque em algum mês do ano a carteira não paga proventos, e a meta todo mês pede renda em todos os meses.",
+      ),
+    ).toBeInTheDocument();
+    // Sem linha: nem o traço na legenda, nem a conta dos meses que chegaram no título.
+    expect(legend()).not.toHaveTextContent(/pede por mês/);
+    expect(screen.queryByRole("heading", { name: /meses fechados chegaram/ })).toBeNull();
+
+    await user.selectOptions(select, "O que Patrimônio total pede (chega sem aporte novo)");
+    expect(await screen.findByText("Sem linha para Patrimônio total: no cenário base, a meta chega em dez/2034 sem aporte novo.")).toBeInTheDocument();
+    expect(legend()).not.toHaveTextContent(/pede por mês/);
+
+    // O aporte de hoje já basta: a linha fica, e o aviso vem junto.
+    await user.selectOptions(select, "O que Valor em Fundos Imobiliários pede (o aporte de hoje já basta)");
+    expect(await screen.findByText("O aporte de hoje já basta para Valor em Fundos Imobiliários chegar em mar/2031, no cenário base.")).toBeInTheDocument();
+    expect(legend()).toHaveTextContent("O que Valor em Fundos Imobiliários pede por mês");
+    expect(screen.getByRole("heading", { name: /por mês que Valor em Fundos Imobiliários pede$/ })).toBeInTheDocument();
   });
 });
 

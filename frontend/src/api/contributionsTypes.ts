@@ -25,6 +25,8 @@ export type ContributionFilters = {
   asset_class?: AssetClass;
   /** Em "Todas", junta o mesmo símbolo das carteiras. */
   symbol?: string;
+  /** Um ativo pelo id: o caminho do ativo sem símbolo (CDB, renda fixa por valor). */
+  asset_id?: string;
   origin?: readonly ContributionOrigin[];
   /** Valor do aporte (dia × carteira), depois dos outros filtros. */
   min?: number;
@@ -115,6 +117,8 @@ export type ContributionUnit = "unit" | "fraction" | "value";
 
 export type ContributionByAsset = ContributionGroupBase & {
   symbol: string | null;
+  /** O id do ativo sem símbolo (a linha filtra por ele, com `asset_id`); `null` com símbolo (filtra por `symbol`). */
+  asset_id: string | null;
   asset_class: AssetClass;
   display_name: string;
   unit: ContributionUnit;
@@ -134,11 +138,13 @@ export type ContributionReferenceReason = "no_yield" | "uncovered_month" | "out_
 /**
  * O que um objetivo ativo pede por mês: `objective_need` (o "Para chegar no
  * prazo", só de objetivo com prazo) ou `objective_informed` (o aporte das
- * premissas). O objetivo não tem nome: a tela nomeia pelo tipo, classe e meta.
+ * premissas).
  */
 export type ContributionReference = {
   kind: "objective_need" | "objective_informed";
   objective_id: string;
+  /** O nome do objetivo, o mesmo da tela de Objetivos ("Renda mensal (todo mês)"); dois do mesmo tipo têm o mesmo. */
+  label: string;
   objective_kind: ObjectiveKind;
   asset_class: AssetClass | null;
   target: number;
@@ -276,7 +282,10 @@ export type ContributionListQuery = {
 
 type ListPage = { total: number; page: number; page_size: number; sort: string; direction: "asc" | "desc" };
 
-export type ContributionDaysPage = ListPage & { kinds: ContributionKindCounts; days: ContributionDay[] };
+/** Quantos blocos de cada tipo a lista inteira tem (antes da página), com qualquer recorte. */
+export type ContributionDayCounts = Record<ContributionDayKind, number>;
+
+export type ContributionDaysPage = ListPage & { kinds: ContributionKindCounts; counts: ContributionDayCounts; days: ContributionDay[] };
 
 export type ContributionEntry = ContributionItem & { date: string; portfolio_id: string | null };
 
