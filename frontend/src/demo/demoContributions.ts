@@ -1,8 +1,10 @@
 import type { Transaction } from "../api/ledgerTypes";
 import type { AssetClass, Contribution } from "../api/types";
+import type { ContributionReference } from "../api/contributionsTypes";
 import { objectiveReference, setContributionsContext } from "../test/contributionsHandlers";
 import { getDb } from "../test/handlers";
 import { SECOND_PORTFOLIO_ID } from "../test/scope";
+import { demoBaseNeed } from "./demoObjectivesDesign";
 
 /*
  * O livro FICTÍCIO de Carteira › Aportes na demonstração: ~32 meses nas duas
@@ -233,8 +235,21 @@ export function seedDemoContributions(): void {
   setContributionsContext({
     today: DEMO_CONTRIBUTIONS_TODAY,
     references: [
-      objectiveReference("o-1", 2950, { deadline: "2034-12" }),
+      ...needReference("o-1", {}),
+      ...needReference("g-1", { objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500 }),
       objectiveReference("g-1", 600, { kind: "objective_informed", objective_kind: "monthly_income", label: "Renda mensal (todo mês)", target: 500, deadline: null }),
+      objectiveReference("o-fii", 800, { kind: "objective_informed", objective_kind: "class_value", asset_class: "br_reits", target: 200_000, deadline: null }),
     ],
   });
+}
+
+/**
+ * O que um objetivo com prazo pede, o mesmo número de Planejar › Objetivos da
+ * demonstração (com o aporte de hoje já bastando ou sem conta, como lá).
+ */
+function needReference(id: string, overrides: Partial<ContributionReference>): ContributionReference[] {
+  const need = demoBaseNeed(id);
+  if (!need) return [];
+  const { amount, already_enough, reason } = need.required;
+  return [objectiveReference(id, amount, { ...overrides, deadline: need.deadline, already_enough, reason })];
 }

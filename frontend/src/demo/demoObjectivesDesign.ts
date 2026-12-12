@@ -398,6 +398,17 @@ function sourceOf(asked: string | null, deadline: string | null): NeedResponse["
   return deadline ? "saved" : null;
 }
 
+/**
+ * O "Para chegar no prazo" do cenário base em reais de hoje, o mesmo do
+ * `/need` da demonstração: as referências de Carteira › Aportes saem daqui
+ * para a demonstração dizer o mesmo nas duas telas. `null` sem prazo.
+ */
+export function demoBaseNeed(id: string): { deadline: string; required: Required } | null {
+  const need = demoNeed(id, null);
+  const required = need?.required_contribution?.base.today;
+  return need?.deadline && required ? { deadline: need.deadline, required } : null;
+}
+
 /** O `/need` da demonstração, da mesma simulação da lista. */
 function demoNeed(id: string, asked: string | null): NeedResponse | null {
   const sim = SIMULATIONS[id]?.();
