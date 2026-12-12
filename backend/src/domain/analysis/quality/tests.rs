@@ -497,6 +497,32 @@ fn unsupported_and_valueless_assets_stay_out_of_the_quality_list() {
     assert!(quality_assets(&[listed, empty], &map).is_empty());
 }
 
+/// O arredondamento não esconde o reprovado minúsculo nem o aprovado
+/// minúsculo: R$ 0,01 reprovado ao lado de R$ 199,99 aprovado é 99,99%, não
+/// 100%; o contrário é 0,01%, não 0%.
+#[test]
+fn rounding_never_claims_all_or_none_passed() {
+    let roe = |r: i64| CompanyFacts {
+        roe: Some(Decimal::new(r, 2)),
+        ..blank()
+    };
+    let tiny_fails = [
+        company("A0", dec!(0.01), roe(0)),
+        company("A1", dec!(199.99), roe(10)),
+    ];
+    let found = weighted(&tiny_fails, Criterion::Roe).unwrap();
+    assert_eq!(found.share, dec!(99.99));
+    assert_eq!(found.failing, vec!["A0".to_owned()]);
+    let tiny_passes = [
+        company("A0", dec!(0.01), roe(10)),
+        company("A1", dec!(199.99), roe(0)),
+    ];
+    assert_eq!(
+        weighted(&tiny_passes, Criterion::Roe).unwrap().share,
+        dec!(0.01)
+    );
+}
+
 proptest! {
     /// A fatia é sempre de 0 a 100, e reprovados + aprovados cobrem o que tem dado.
     #[test]
@@ -520,6 +546,8 @@ proptest! {
                 prop_assert_eq!(found.failing.len(), expected_failing);
                 prop_assert_eq!(usize::try_from(found.covered).unwrap(), rows.iter().filter(|(_, r)| r.is_some()).count());
                 prop_assert_eq!(found.share == Decimal::ONE_HUNDRED, expected_failing == 0);
+                let covered = rows.iter().filter(|(_, r)| r.is_some()).count();
+                prop_assert_eq!(found.share == Decimal::ZERO, expected_failing == covered);
             }
         }
     }
