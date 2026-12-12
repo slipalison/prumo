@@ -33,10 +33,6 @@ export function usePortfolio() {
   return useQuery({ queryKey: keys.portfolio, queryFn: api.portfolio });
 }
 
-export function useContributions() {
-  return useQuery({ queryKey: keys.contributions, queryFn: api.contributions });
-}
-
 export function useInfo() {
   return useQuery({ queryKey: keys.info, queryFn: api.info, staleTime: Infinity, retry: false });
 }

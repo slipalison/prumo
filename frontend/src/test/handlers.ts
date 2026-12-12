@@ -15,6 +15,7 @@ import type {
   UpdateAssetRequest,
 } from "../api/types";
 import { ASSET_CLASSES } from "../api/types";
+import { unitOf } from "../lib/assetClasses";
 import type { AdoptRequest, AdoptResult } from "../api/autoAnswersTypes";
 import { sampleAutoRules } from "./autoAnswersFixtures";
 import type { AllocationSettings } from "../api/allocationTypes";
@@ -750,6 +751,30 @@ const handlers = [
         : {}),
     };
     db.contributions.unshift(contribution);
+    // Como o servidor: cada compra entra no livro do ativo, do Aportar e com o registro (renda fixa por valor: o valor a preço 1).
+    for (const item of items) {
+      const stored = db.assets.find((a) => a.id === item.asset_id);
+      if (!stored) continue;
+      const byValue = unitOf(stored.asset_class, stored.listed_on_b3 ?? false, stored.treasury ?? false) === "value";
+      db.transactions.push({
+        id: `t-${contribution.id}-${item.asset_id}`,
+        asset_id: stored.id,
+        symbol: stored.symbol,
+        display_name: stored.display_name,
+        asset_class: stored.asset_class,
+        kind: "buy",
+        trade_date: contribution.created_at.slice(0, 10),
+        quantity: byValue ? item.value : item.quantity,
+        unit_price: byValue ? 1 : item.unit_price,
+        fees: 0,
+        currency: "BRL",
+        fx_rate: null,
+        source: "plan",
+        external_ref: null,
+        contribution_id: contribution.id,
+        created_at: contribution.created_at,
+      });
+    }
     return HttpResponse.json(contribution, { status: 201 });
   }),
 

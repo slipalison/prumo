@@ -1012,7 +1012,9 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
    - Com o valor zerado, uma frase sob o campo diz por que "Calcular" está
      desligado ("Digite quanto vai aportar para ver o que comprar"; é a
      descrição acessível do botão) e sai assim que há valor.
-3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte.
+3. Chips rápidos: R$ 500 · R$ 1.000 · R$ 2.000 · R$ 5.000 · último aporte (o
+   aporte mais recente do livro, o mesmo de Carteira › Aportes:
+   `GET /contributions/days?period=all&kinds=buy&page_size=1`).
 4. Botão **Calcular** (Enter também calcula). Com o plano na tela, ele vira
    **Recalcular**, secundário (contorno, sem dourado): a ação principal passa a
    ser registrar o que foi comprado, e a tela tem um único botão dourado cheio

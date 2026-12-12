@@ -5,7 +5,8 @@ import { errorMessage } from "../../api/client";
 import { cashKeys } from "../../api/cashQueries";
 import { incomeKeys } from "../../api/incomeQueries";
 import { objectivesKeys, useObjectives } from "../../api/objectivesQueries";
-import { useContributions, usePlan } from "../../api/queries";
+import { useLastContribution } from "../../api/contributions";
+import { usePlan } from "../../api/queries";
 import { strategyKeys } from "../../api/strategy";
 import { useStrategies } from "../../api/strategyQueries";
 import { paramsOf, type StrategyClassShare, type StrategyParams } from "../../api/strategyTypes";
@@ -184,7 +185,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   // O cadastro: a classe e, vindo de "Para estudar", o ticker do membro da cesta.
   const [adding, setAdding] = useState<{ assetClass: AssetClass; symbol?: string } | null>(null);
   const planMutation = usePlan();
-  const contributions = useContributions();
+  const last = useLastContribution();
   const objectivesQuery = useObjectives();
   const activeObjectives = (objectivesQuery.data?.objectives ?? []).filter((o) => o.status === "active");
   const pathProblemId = useId();
@@ -206,7 +207,7 @@ function Calculator({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const money = useMoney();
   const queryClient = useQueryClient();
 
-  const lastAmount = contributions.data?.[0]?.amount;
+  const lastAmount = last.data?.value;
   const quick = quickAmounts(lastAmount);
   const noGoals = goalsMissing;
 

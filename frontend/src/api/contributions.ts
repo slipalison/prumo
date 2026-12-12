@@ -43,6 +43,8 @@ export const contributionsApi = {
     request<ContributionDaysPage>("GET", `${scoped("/contributions/days")}?${listParams(filters, list).toString()}`),
   entries: (filters: ContributionFilters, list: ContributionListQuery) =>
     request<ContributionEntriesPage>("GET", `${scoped("/contributions/entries")}?${listParams(filters, list).toString()}`),
+  /** O aporte mais recente do livro: o primeiro bloco de compras de "Tudo" (docs/api.md). */
+  last: () => request<ContributionDaysPage>("GET", `${scoped("/contributions/days")}?period=all&kinds=buy&page_size=1`),
 };
 
 /**
@@ -53,6 +55,7 @@ export const contributionsKeys = {
   overview: (filters: ContributionFilters) => [...keys.contributions, "overview", filters] as const,
   days: (filters: ContributionFilters, list: ContributionListQuery) => [...keys.contributions, "days", filters, list] as const,
   entries: (filters: ContributionFilters, list: ContributionListQuery) => [...keys.contributions, "entries", filters, list] as const,
+  last: () => [...keys.contributions, "last"] as const,
 };
 
 /**
@@ -86,5 +89,17 @@ export function useContributionEntries(filters: ContributionFilters, list: Contr
     queryFn: () => contributionsApi.entries(filters, list),
     placeholderData: keepPreviousData,
     enabled,
+  });
+}
+
+/** O último aporte do livro (o atalho "Último" do Aportar): o dia e o aportado; `null` sem aporte ainda. */
+export function useLastContribution() {
+  return useQuery({
+    queryKey: contributionsKeys.last(),
+    queryFn: contributionsApi.last,
+    select: (page): { date: string; value: number } | null => {
+      const day = page.days[0];
+      return day && day.bought !== null ? { date: day.date, value: day.bought } : null;
+    },
   });
 }

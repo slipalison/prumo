@@ -165,7 +165,6 @@ export const api = {
     return study === undefined ? plan : { ...plan, study: study.map(studyOf) };
   },
   contribute: (body: ContributionRequest) => request<Contribution>("POST", scoped("/contributions"), body),
-  contributions: () => request<Contribution[]>("GET", scoped("/contributions")),
   searchSymbols: (query: string, signal?: AbortSignal) =>
     request<SymbolSuggestion[]>("GET", `/symbols?query=${encodeURIComponent(query)}`, undefined, signal),
   refreshQuotes: () => request<QuotesRefreshResult>("POST", "/quotes/refresh"),

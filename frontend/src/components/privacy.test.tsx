@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import type { Contribution, LivePrices } from "../api/types";
+import type { Transaction } from "../api/ledgerTypes";
+import type { LivePrices } from "../api/types";
 import { MASK_QUANTITY } from "../lib/money";
 import { HIDE_VALUES_KEY } from "../lib/privacy";
 import { FakeEventSource } from "../test/eventSource";
@@ -55,16 +56,24 @@ async function openPortfolio() {
   return rendered;
 }
 
-const history: Contribution = {
-  id: "c1",
+/** Um aporte no livro: 20 cotas de KNRI11 a R$ 150,00 (o "Último" do Aportar lê o livro). FICTÍCIO. */
+const lastBuy: Transaction = {
+  id: "t-last",
+  asset_id: "a-knri",
+  symbol: "KNRI11",
+  display_name: "Kinea",
+  asset_class: "br_reits",
+  kind: "buy",
+  trade_date: "2026-11-20",
+  quantity: 20,
+  unit_price: 150,
+  fees: 0,
+  currency: "BRL",
+  fx_rate: null,
+  source: "plan",
+  external_ref: null,
+  contribution_id: null,
   created_at: "2026-11-20T14:00:00Z",
-  amount: 3000,
-  cash_used: 0,
-  invested: 2987.5,
-  items: [
-    { asset_id: "a-knri", symbol: "KNRI11", display_name: "Kinea", quantity: 7, unit_price: 142, value: 994 },
-    { asset_id: "a-btc", symbol: "BTC", display_name: "Bitcoin", quantity: 0.0042, unit_price: 345000, value: 1449 },
-  ],
 };
 
 describe("Ocultar valores", () => {
@@ -206,7 +215,7 @@ describe("Ocultar valores", () => {
   });
 
   it("o atalho do último aporte não entrega o valor", async () => {
-    getDb().contributions = [history];
+    getDb().transactions.push(lastBuy);
     const { user } = renderApp("aportar");
     await screen.findByRole("textbox", { name: "Quanto você vai aportar?" });
     expect(await screen.findByRole("button", { name: /Último: R\$\s3\.000,00/ })).toBeInTheDocument();
