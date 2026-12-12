@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
+import type { AssistantChangeWire, AssistantsActivityWire } from "../../api/assistantsTypes";
 import { demoChanges } from "../../demo/demoAssistants";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { simulateMcpAnswers } from "../../test/answersHandlers";
@@ -271,6 +272,54 @@ describe("Assistentes de IA: a visão Mudanças", () => {
     const panel = await openChanges(user);
     expect(panel).toHaveAccessibleName("Nenhuma mudança via MCP nos últimos 7 dias");
     expect(within(panel).getByText(/a mudança aparece aqui, com Desfazer/)).toBeInTheDocument();
+  });
+
+  it("mudanças de uma versão mais nova do Prumo: texto genérico, sem Desfazer, e o resto da lista segue", async () => {
+    seed();
+    const newer = (overrides: Partial<AssistantChangeWire>): AssistantChangeWire => ({
+      ...assistantChange({ can_undo: false, blocked: "newer_version" }),
+      action: "create_portfolio",
+      ...overrides,
+    });
+    const changes: AssistantChangeWire[] = [
+      newer({ id: changeId(40), at: hoursAgo(1), market: null, symbol: null, after: { quantity: "1", average_price: null, ceiling: null } }),
+      newer({ id: changeId(41), at: hoursAgo(2), action: "add_transaction", market: "b3", symbol: "FORT3" }),
+      assistantChange({ id: changeId(42), at: hoursAgo(3), symbol: "HOLD4" }),
+    ];
+    const count = { answers: 0, assets: 0, accesses: 0, changes: changes.length, batches: 0 };
+    server.use(
+      http.get("/api/v1/assistants/activity", ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const view = query.get("view") === "changes" ? "changes" : "answers";
+        const body: AssistantsActivityWire = {
+          period: "7d",
+          view,
+          counts: { "7d": count, "30d": count, all: count },
+          batches: [],
+          accesses: [],
+          changes: view === "changes" ? changes : [],
+        };
+        return HttpResponse.json(body);
+      }),
+    );
+    const { user } = await open();
+    const panel = await openChanges(user);
+    const list = within(panel).getByRole("list", { name: "Mudanças dos assistentes" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    const [noAsset, onAsset, follow] = items as [HTMLElement, HTMLElement, HTMLElement];
+    const reason = "Não dá para desfazer: ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.";
+    for (const item of [noAsset, onAsset]) {
+      expect(within(item).getByText("Mudança feita por uma versão mais nova do Prumo.")).toBeInTheDocument();
+      expect(within(item).getByText(reason)).toBeInTheDocument();
+      expect(within(item).queryByRole("button", { name: /^Desfazer/ })).not.toBeInTheDocument();
+    }
+    // Sem ativo, sem link; com ativo, o link de sempre.
+    expect(within(noAsset).getByText("Sem ativo")).toBeInTheDocument();
+    expect(within(noAsset).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(onAsset).getByRole("link", { name: "FORT3" })).toHaveAttribute("href", "#/mercado/ativo/FORT3");
+    expect(within(follow).getByRole("button", { name: /^Desfazer a mudança de HOLD4/ })).toBeInTheDocument();
+    expect(offending([panel.textContent ?? ""])).toEqual([]);
   });
 
   it("falha de rede no Desfazer: toast de erro, e a linha fica como estava", async () => {

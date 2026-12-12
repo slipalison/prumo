@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { ALL_PORTFOLIOS, setScope } from "../../api/scope";
-import type { AssistantChange } from "../../api/assistantsTypes";
+import type { AssistantChange, AssistantChangeWire } from "../../api/assistantsTypes";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { assistantChange, changeId, setAssistantChanges } from "../../test/assistantsHandlers";
 import { offending, pageTexts } from "../../test/bannedWords";
@@ -151,6 +151,27 @@ describe("Página do ativo: a faixa do que o assistente mudou", () => {
     await settled("FORT3");
     expect(screen.queryByRole("list", { name: /^Mudanças do assistente/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Algo deu errado/)).not.toBeInTheDocument();
+  });
+
+  it("uma mudança de versão mais nova do Prumo em FORT3: a frase genérica e o motivo, sem Desfazer; a outra segue", async () => {
+    const [, follow] = fort3Changes();
+    const newer: AssistantChangeWire = {
+      ...assistantChange({ id: changeId(9), at: ago(0.5), can_undo: false, blocked: "newer_version" }),
+      action: "add_transaction",
+      after: { quantity: "10", average_price: "40.00", ceiling: null },
+    };
+    server.use(http.get("/api/v1/assistants/changes", () => HttpResponse.json([newer, follow])));
+    renderApp("mercado/ativo/FORT3");
+    const list = await notice("FORT3");
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    const [unknown, known] = items as [HTMLElement, HTMLElement];
+    expect(unknown).toHaveTextContent(`O assistente fez uma mudança em FORT3 em ${dayAtTime(newer.at)}, por uma versão mais nova do Prumo`);
+    expect(within(unknown).getByText("Não dá para desfazer: ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.")).toBeInTheDocument();
+    expect(within(unknown).queryByRole("button", { name: /^Desfazer/ })).not.toBeInTheDocument();
+    expect(unknown.querySelector(".changes-notice__detail")).toBeNull();
+    expect(within(known).getByRole("button", { name: /^Desfazer a mudança de FORT3/ })).toBeInTheDocument();
+    expect(offending(pageTexts())).toEqual([]);
   });
 
   it("TIJO11 com lançamento depois: sem Desfazer, com o motivo e o caminho", async () => {

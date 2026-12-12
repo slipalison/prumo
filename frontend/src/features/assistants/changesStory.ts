@@ -12,8 +12,13 @@ import { dayAtTime, dayTime, originLabel, shortDayAtTime } from "../answers/answ
  * deixar de seguir, adicionar à carteira, escolher teto), em Ajustes ›
  * Assistentes de IA › Mudanças e na faixa da Página do ativo. Funções puras,
  * testadas. O símbolo da mudança é o sujeito da frase; o valor do dinheiro
- * passa sempre pelo olho (`Money`), e o nome do método fica à vista.
+ * passa sempre pelo olho (`Money`), e o nome do método fica à vista. A ação
+ * de uma versão mais nova do Prumo (`unknown`) aparece com texto genérico e
+ * sem Desfazer.
  */
+
+/** A frase de uma ação que esta versão não conhece. */
+export const NEWER_VERSION_LINE = "Mudança feita por uma versão mais nova do Prumo.";
 
 const DAY_MS = 24 * 3600 * 1000;
 const MASK_USD = "US$ ••••";
@@ -26,10 +31,15 @@ export type BlockedText = { text: string; link: { label: string; href: string } 
 
 type Cash = (value: number) => string;
 
-/** O dinheiro na moeda da praça: real na B3, dólar nos EUA (com a máscara do olho fechado). */
+/** O dinheiro na moeda da praça: dólar nos EUA, real no resto (com a máscara do olho fechado). */
 function cashOf(market: AssistantChange["market"], money: Money): Cash {
-  if (market === "b3") return money.brl;
+  if (market !== "us") return money.brl;
   return money.hidden ? () => MASK_USD : formatUSD;
+}
+
+/** O assunto da mudança no cabeçalho e nas frases: o ativo; sem ele (ação de versão mais nova), a carteira ou "Sem ativo". */
+export function changeSubject(change: AssistantChange): string {
+  return change.symbol ?? change.portfolio?.name ?? "Sem ativo";
 }
 
 function isClass(value: string | null): value is AssetClass {
@@ -126,6 +136,8 @@ export function changeLine(change: AssistantChange, money: Money): Phrase {
       const arrow = ceilingArrow(change, money);
       return { text: `${where}: ${arrow.text}`, strong: arrow.strong };
     }
+    case "unknown":
+      return { text: NEWER_VERSION_LINE, strong: null };
   }
 }
 
@@ -136,7 +148,7 @@ function choseFirst(change: AssistantChange): boolean {
 
 /** A frase de uma linha da faixa da Página do ativo ("O assistente adicionou FORT3 à carteira Aposentadoria em 10/12/2026 às 13:32"). */
 export function pageChangeText(change: AssistantChange): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   const when = `em ${dayAtTime(change.at)}`;
   const klass = classLabel(change.asset_class);
   switch (change.action) {
@@ -149,6 +161,8 @@ export function pageChangeText(change: AssistantChange): string {
       return change.portfolio ? `O assistente adicionou ${s} à carteira ${change.portfolio.name} ${when}` : `O assistente adicionou ${s} a uma carteira já apagada ${when}`;
     case "set_ceiling":
       return `O assistente ${choseFirst(change) ? "escolheu" : "mudou"} o teto de ${s} ${inPortfolio(change)} ${when}`;
+    case "unknown":
+      return `O assistente fez uma mudança em ${s} ${when}, por uma versão mais nova do Prumo`;
   }
 }
 
@@ -163,7 +177,10 @@ const FOLLOWS_HREF = "#/mercado/seguidos";
 
 /** O núcleo do porquê de não dar para desfazer, pelo motivo (o mesmo na linha e no retorno). */
 function blockedCore(change: AssistantChange, reason: ChangeBlock | null): BlockedText {
-  const s = change.symbol;
+  if (reason === "newer_version" || change.action === "unknown") {
+    return { text: "ela foi feita por uma versão mais nova do Prumo e só se desfaz nela.", link: null };
+  }
+  const s = changeSubject(change);
   const list = us(change) ? "a lista de estudo" : "os seguidos";
   if (change.action === "add_asset" && reason === "has_records") {
     return {
@@ -184,7 +201,7 @@ function blockedCore(change: AssistantChange, reason: ChangeBlock | null): Block
 
 /** Neutro de propósito: quem mudou depois pode ter sido a pessoa ou outro assistente. */
 function changedLater(change: AssistantChange, list: string): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   switch (change.action) {
     case "add_asset":
       return `${s} já saiu ${fromPortfolio(change)} depois.`;
@@ -194,6 +211,8 @@ function changedLater(change: AssistantChange, list: string): string {
       return `${s} já voltou para ${list} depois.`;
     case "set_ceiling":
       return "o teto já mudou depois, e o de agora fica.";
+    case "unknown":
+      return "o que ela mudou já está diferente agora.";
   }
 }
 
@@ -211,7 +230,7 @@ export function undoneText(undone: NonNullable<AssistantChange["undone"]>): stri
 
 /** O retorno de um desfazer que deu certo, pela ação. */
 function undoneOk(change: AssistantChange, money: Money): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   switch (change.action) {
     case "follow":
       return us(change) ? `Desfeito: ${s} saiu da sua lista de estudo.` : `Desfeito: ${s} saiu dos seus seguidos.`;
@@ -221,12 +240,14 @@ function undoneOk(change: AssistantChange, money: Money): string {
       return change.portfolio ? `Desfeito: ${s} saiu da carteira ${change.portfolio.name}.` : `Desfeito: ${s} saiu da carteira.`;
     case "set_ceiling":
       return ceilingRestored(change, money);
+    case "unknown":
+      return "Desfeito.";
   }
 }
 
 /** O teto que voltou: sem teto, o valor da pessoa ou um método. */
 function ceilingRestored(change: AssistantChange, money: Money): string {
-  const s = change.symbol;
+  const s = changeSubject(change);
   const where = inPortfolio(change);
   const before = change.before;
   if (before === null || before.method === "none") return `Desfeito: ${s} ficou sem teto ${where}.`;
@@ -251,24 +272,26 @@ export function undoResultText(result: UndoChangeResult, money: Money): string {
 
 /** O nome do grupo da confirmação: "Desfazer a entrada de FORT3 na carteira Aposentadoria". */
 export function addUndoLabel(change: AssistantChange): string {
-  return `Desfazer a entrada de ${change.symbol} ${inPortfolio(change)}`;
+  return `Desfazer a entrada de ${changeSubject(change)} ${inPortfolio(change)}`;
 }
 
 /** A confirmação de desfazer a entrada na carteira (o único desfazer que tira um ativo da carteira). */
 export function addUndoConfirm(change: AssistantChange): string {
   const from = fromPortfolio(change);
+  const s = changeSubject(change);
   const quantity = isAdded(change.after) ? quantityOf(change.after) : 0;
-  if (quantity === 0) return `Desfazer remove ${change.symbol} ${from}.`;
-  return `Desfazer remove ${change.symbol} ${from}, com a quantidade e o preço médio que o assistente pôs.`;
+  if (quantity === 0) return `Desfazer remove ${s} ${from}.`;
+  return `Desfazer remove ${s} ${from}, com a quantidade e o preço médio que o assistente pôs.`;
 }
 
 /** O complemento do "Desfazer" para o leitor de tela: " a mudança de FORT3 de 10/12 às 13:32". */
 export function undoContext(change: AssistantChange): string {
-  return ` a mudança de ${change.symbol} de ${shortDayAtTime(change.at)}`;
+  return ` a mudança de ${changeSubject(change)} de ${shortDayAtTime(change.at)}`;
 }
 
-/** O link do ativo: a página; no teto, direto às referências de preço. */
-export function changeHref(change: AssistantChange): string {
+/** O link do ativo: a página; no teto, direto às referências de preço. Sem ativo (ação de versão mais nova), nenhum. */
+export function changeHref(change: AssistantChange): string | null {
+  if (change.symbol === null) return null;
   const page = `#/${assetPath(change.symbol)}`;
   return change.action === "set_ceiling" ? `${page}?secao=referencias-de-preco` : page;
 }

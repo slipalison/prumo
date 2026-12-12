@@ -7,17 +7,37 @@ import { keys } from "./queries";
 import { strategyKeys } from "./strategy";
 import { studyListKeys } from "./studyList";
 import type { AnswerMarket } from "./answersTypes";
-import type {
-  ActivityPeriod,
-  ActivityView,
-  AssistantChange,
-  AssistantClient,
-  AssistantsActivity,
-  AssistantsSettings,
-  UndoChangeResult,
+import {
+  KNOWN_CHANGE_ACTIONS,
+  type ActivityPeriod,
+  type ActivityView,
+  type AssistantChange,
+  type AssistantChangeWire,
+  type AssistantClient,
+  type AssistantsActivity,
+  type AssistantsActivityWire,
+  type AssistantsSettings,
+  type UndoChangeResult,
 } from "./assistantsTypes";
 
 const enc = encodeURIComponent;
+
+/** B3 e EUA; outro mercado (de uma versão mais nova) ou nenhum, `null`. */
+function readMarket(market: string | null): AnswerMarket | null {
+  return market === "b3" || market === "us" ? market : null;
+}
+
+/**
+ * Uma mudança como a tela lê: a ação que esta versão não conhece (gravada por
+ * uma mais nova do Prumo) vira `unknown`, sem antes nem depois, e o mercado
+ * fora de B3 e EUA vira `null`. Nenhuma linha quebra a lista.
+ */
+export function readChange(change: AssistantChangeWire): AssistantChange {
+  const market = readMarket(change.market);
+  const action = KNOWN_CHANGE_ACTIONS.find((known) => known === change.action);
+  if (action === undefined) return { ...change, action: "unknown", market, before: null, after: null };
+  return { ...change, action, market };
+}
 
 /**
  * A ordem de uma visão da atividade, pedida ao servidor (ordena antes do teto:
@@ -37,10 +57,15 @@ export const assistantsApi = {
   setBlocked: (id: string, blocked: boolean) =>
     request<AssistantClient>("PUT", `/settings/assistants/clients/${encodeURIComponent(id)}`, { blocked }),
   activity: (period: ActivityPeriod, view: ActivityView, order: ActivityOrder | null = null) =>
-    request<AssistantsActivity>("GET", `/assistants/activity?period=${period}&view=${view}${orderQuery(order)}`),
+    request<AssistantsActivityWire>("GET", `/assistants/activity?period=${period}&view=${view}${orderQuery(order)}`).then(
+      (activity): AssistantsActivity => ({ ...activity, changes: activity.changes.map(readChange) }),
+    ),
   assetChanges: (market: AnswerMarket, symbol: string) =>
-    request<AssistantChange[]>("GET", `/assistants/changes?market=${market}&symbol=${enc(symbol)}`),
-  undoChange: (id: string) => request<UndoChangeResult>("POST", `/assistants/changes/${enc(id)}/undo`),
+    request<AssistantChangeWire[]>("GET", `/assistants/changes?market=${market}&symbol=${enc(symbol)}`).then((list) => list.map(readChange)),
+  undoChange: (id: string) =>
+    request<Omit<UndoChangeResult, "change"> & { change: AssistantChangeWire }>("POST", `/assistants/changes/${enc(id)}/undo`).then(
+      (result): UndoChangeResult => ({ ...result, change: readChange(result.change) }),
+    ),
 };
 
 export const assistantsKeys = {

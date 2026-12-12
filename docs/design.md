@@ -1644,8 +1644,10 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   toque. Desfeita, a linha fica com a frase do retorno, um tom abaixo, até sair
   da página, e a página se refaz (Seguir, Adicionar à carteira, o teto de
   antes). Bloqueada, o motivo em texto atenuado com o caminho ("Abrir na
-  Carteira", "Abrir Seguidos"). Sem nenhuma, ou com o pedido falhando, a faixa
-  não existe. Abaixo de ~26 rem de largura, o Desfazer desce para depois do
+  Carteira", "Abrir Seguidos"). A de uma versão mais nova do Prumo diz "O
+  assistente fez uma mudança em FORT3 em …, por uma versão mais nova do
+  Prumo", sem detalhe e sem Desfazer, com o motivo. Sem nenhuma, ou com o
+  pedido falhando, a faixa não existe. Abaixo de ~26 rem de largura, o Desfazer desce para depois do
   detalhe (consulta de contêiner).
 - **Página do ativo e seções da folha**: indicadores e fundamentos, histórico
   anual (com o desconto de holding), proventos (meses em que costuma pagar e,
@@ -3605,7 +3607,12 @@ cada cliente em `clientGuides.ts`. O endereço do MCP vem sempre do servidor
   Aposentadoria (Ações Nacionais): 100 ações · PM R$ 38,50 · teto pelo
   Bazin."; no teto, o depois em negrito). Desfeita: "desfeita por você em …" no
   lugar do botão, a linha um tom abaixo. Bloqueada: o motivo em
-  `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A entrada na
+  `--text-subtle`, sem ícone nem vermelho, com o caminho quando há. A mudança
+  de uma versão mais nova do Prumo (depois de uma volta de versão) aparece com
+  "Mudança feita por uma versão mais nova do Prumo.", sem Desfazer e com o
+  motivo "Não dá para desfazer: ela foi feita por uma versão mais nova do
+  Prumo e só se desfaz nela."; sem ativo, o assunto é a carteira ou "Sem
+  ativo", em texto, sem link. A entrada na
   carteira pede confirmação na linha (`fieldset`, foco no "Remover da
   carteira", Cancelar devolve o foco). O retorno é anunciado por um `<output>`
   do painel. Acessos: tabela com quando, assistente, o que fez (frase pela
