@@ -7,7 +7,8 @@ aportes, caixa, proventos e IR), busca ativos, usa o Rastreador, lê o
 questionário de cada ativo e, com a confirmação da pessoa, responde perguntas,
 segue e deixa de seguir, adiciona um ativo à carteira, escolhe o teto e gere as
 carteiras: cria e edita carteira, muda as metas por classe, lança, edita e
-apaga lançamentos, registra o aporte feito e transfere entre carteiras. Toda
+apaga lançamentos, registra o aporte feito, transfere entre carteiras e
+importa o extrato da B3 (as planilhas da Área do Investidor). Toda
 escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 [api.md](api.md#assistentes-de-ia-mcp) (Ajustes › Assistentes de IA) e em
 [api.md](api.md#respostas-do-questionário-estudo-histórico-e-desfazer)
@@ -17,7 +18,7 @@ escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla 
 desligado) liga tudo o que o MCP oferece; não há permissão por grupo.
 
 **O que fica fora**: apagar carteira (só arquivar); registrar ou editar
-provento; importar da B3; mudar o caixa à mão (ele é calculado: não há
+provento à mão (os do extrato da B3 entram pela importação); mudar o caixa à mão (ele é calculado: não há
 lançamento de caixa); tirar ativo da carteira (só o desfazer de uma adição
 feita por assistente); editar dado do IR; criar ou editar pergunta; apagar
 histórico; notícia. Nenhum documento sai
@@ -121,7 +122,8 @@ Nomes em inglês, descrições em português. As de leitura têm
 `readOnlyHint: true`; as escritas, `readOnlyHint: false`, e
 `destructiveHint: true` só nas que trocam uma escolha da pessoa ou apagam
 (`unfollow_asset`, `set_ceiling`, `update_portfolio`, `set_class_targets`,
-`update_transaction` e `delete_transaction`). `market` é `b3` ou `us` (no
+`update_transaction`, `delete_transaction` e `commit_b3_import`, que troca
+saldos iniciais e proventos provisionados). `market` é `b3` ou `us` (no
 livro, também `crypto`, `treasury`, `us_treasury` e `manual`); sem ele, código no formato da B3 é
 da B3 e o resto, dos EUA. `portfolio` é o nome (sem diferença de maiúsculas) ou
 o id de uma carteira ativa; nas leituras, sem ele, valem todas as carteiras
@@ -142,6 +144,7 @@ JSON, como no resto da API (a não ser o `after` da adição no histórico, abai
 | `search_assets` | `query` (1 a 40 caracteres) | A busca da Página do ativo, até 20: símbolo, nome, bolsa, mercado, classe sugerida, `listed_on_b3`, `treasury`, `followed`, `in_portfolio`. `openWorldHint: true` (consulta o provedor de cotações). |
 | `get_cash` | `portfolio?` | O caixa do Aportar, como `GET /cash` ([api.md](api.md#caixa)): `balance`, `since`, `income` e `sales` (o que entrou), `used` (o que os aportes tiraram), os movimentos recentes (`recent`, do mais novo, cada um com o nome da carteira) e `how`. Calculado: não há lançamento de caixa; o que o muda é provento, venda, resgate e aporte com caixa usado. |
 | `list_transactions` | `portfolio?`, `symbol?`, `kind?`, `from?`, `to?` (AAAA-MM-DD), `direction?` (`desc`, padrão, ou `asc`), `limit?` (padrão 50, até 200) | Os lançamentos do livro com o `id` de cada um (para editar ou apagar): carteira, símbolo, nome, classe, tipo, data, quantidade, preço, taxa, moeda, câmbio, origem, `contribution_id` e `transfer_id`. Ordem pela data (e a ordem de entrada) antes do corte; `total`, `shown` e `truncated`. Renda fixa sem código: `symbol` é o nome. |
+| `preview_b3_import` | `files?` (`[{ name, content_base64 }]`) e/ou `sheets?` (`[{ name?, headers, rows }]`), `decisions?`, `portfolio?` | A prévia da importação do extrato da B3, a mesma do app ([importacao-b3.md](importacao-b3.md#pelo-assistente)): cada arquivo (`files`: lido, tipo, linhas), o que foi lido (`read`), cada corretora e a carteira dela (`institutions`, `needs_portfolio`), por carteira os ativos (todos os com conflito ou classe por confirmar, e até 100 outros; `omitted_assets` conta o resto) e o resumo, as linhas não reconhecidas (até 20, com a contagem), `ready` e o `digest` que a gravação confere. Detalhe em [Importação da B3](#importação-da-b3). |
 | `screen_assets` | `universe` (`stocks`\|`funds`), `period?` (`ytd`\|`12m`, padrão `12m`), `benchmark?` ou `beat?` (1 a 6), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `sort?`, `direction?` (padrão `asc`), `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela ([api.md](api.md#post-apiv1marketscreen)): `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, `indicators` com `price_return`, `total_return` e `excess_return`, `gaps` com o motivo de cada número que falta, `return_dates`, `is_benchmark`, recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa), as facetas (com `returns_pending`), `period { code, base_date, base_session, end_date }` (`null` antes da primeira montagem da tabela) e `benchmarks [{ code, label, kind, total_return, base_date, end_date, value_as_of, gap }]`. Faixas na unidade da resposta: percentuais e retornos em fração (`0.06` = 6%; `excess_return` `0.04` = 4 p.p.). `benchmark`: `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker de uma ação, unit, FII ou ETF da B3; sem ele nem `beat`, `IBOV` nas ações e `IFIX` nos FIIs; com `beat`, o excesso mede contra o maior. Exemplo: `{universe:"stocks", period:"ytd", sectors:["Financeiro"], benchmark:"ITUB4", ranges:{excess_return:{min:0}}}`. Benchmark escolhido sem número: `refused_invalid` com o motivo. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem (`benchmark` ou `beat` no pedido troca os dois do filtro). |
 
 ### Escrita
@@ -165,6 +168,7 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
 | `delete_transaction` | `transaction_id` | A regra de `DELETE /transactions/{id}` (a mesma função): a perna de uma transferência leva a outra; apagar a compra que sustenta uma venda depois é recusado. Devolve o lançamento apagado, `both_transfer_legs` e `change_id`. |
 | `register_contribution` | `portfolio?` (obrigatório com mais de uma carteira ativa), `items`: `{ symbol, market?, asset_class?, quantity, unit_price }` (cada ativo uma vez, já na carteira), `amount?` (padrão: a soma das compras), `cash_used?` (padrão 0) | O "Registrar comprados" do Aportar, a mesma função de `POST /contributions`: o aporte e uma compra no livro por item, datados hoje, e o caixa usado conferido contra o saldo. Devolve o aporte (`id`, `amount`, `cash_used`, itens) e `change_id`. |
 | `transfer_position` | `symbol`, `market?`, `asset_class?`, `from_portfolio?`, `to_portfolio`, `quantity`, `trade_date?` (padrão: hoje) | A mesma função de `POST /transfers`: as duas pernas pelo custo médio da origem (não é venda nem aporte); o ativo entra no destino se ainda não estava. Devolve `transfer_id`, as duas pernas, `created_asset` e `change_id`. |
+| `commit_b3_import` | o mesmo envio da prévia (`files?`, `sheets?`, `decisions?`, `portfolio?`) e `digest` (obrigatório) | A mesma função de `POST /imports/b3/commit`, tudo ou nada, com a linha do histórico na mesma transação: cria os ativos, lança, troca saldos iniciais e ajustes pelo histórico, grava e troca proventos e liga as corretoras escolhidas. Devolve `change_id` (nulo quando não havia nada a gravar: sem registro), `summary`, `portfolios`, as linhas não importadas (até 100, com a contagem), os ativos pulados e as corretoras ligadas. Detalhe em [Importação da B3](#importação-da-b3). |
 
 - **Uma chamada de `answer_questions` é um lote.** Pergunta repetida, resposta
   fora de `yes`/`no`/`clear`, nota com mais de 280 caracteres ou pergunta de
@@ -199,12 +203,59 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
   assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
   própria pessoa.
 
+### Importação da B3
+
+`preview_b3_import` e `commit_b3_import` são a importação do app
+([importacao-b3.md](importacao-b3.md)) por outra porta: a entrada vira as
+mesmas tabelas e passa pela mesma leitura, detecção do tipo, prévia, plano,
+`digest` e gravação (`http::b3_import::preview_import` e `commit_import`, as
+funções das rotas). Nenhuma regra é repetida.
+
+- **Duas formas de mandar, misturáveis:** `files`, os `.xlsx` como a Área do
+  Investidor exporta, em base64 (aceita o prefixo `data:…;base64,` e quebras de
+  linha); e `sheets`, as linhas transcritas de uma planilha — `headers` como
+  estão na linha de cabeçalho e cada linha de `rows` na ordem das colunas, com
+  célula texto, número JSON ou `null` (data `dd/mm/aaaa`, número com vírgula ou
+  número). O tipo de cada uma sai dos cabeçalhos, como num arquivo: a mesma
+  Negociação por arquivo ou transcrita dá o mesmo plano e o mesmo `digest`.
+- **Os tetos da tela:** até 10 planilhas por envio e 10 MiB juntas (contadas
+  depois de decodificar o base64), as decisões até 256 KiB, e na transcrição
+  os mesmos limites de linhas, colunas e células da leitura do `.xlsx`. O
+  pedido inteiro ao `/mcp` cabe em 16 MiB (10 MiB em base64 são 13,4 MiB);
+  acima disso, `413 payload_too_large` com o motivo em português, antes de ler
+  o corpo quando o tamanho vem declarado e parando a leitura no teto quando
+  não vem.
+- **Planilha que não é lida recusa o envio inteiro** (`refused_invalid`, "Nada
+  foi gravado"), com o nome e o motivo de cada uma: base64 inválido, arquivo que
+  não abre como `.xlsx`, cabeçalho de nenhum dos quatro extratos (ou da
+  Posição), célula transcrita que não é texto, número nem `null`. A tela mostra
+  a planilha não lida na prévia e segue com as outras; o assistente não grava
+  pela metade sem a pessoa ver.
+- **A gravação recusa como a rota:** `preview_stale` (a carteira ou as
+  planilhas mudaram desde a prévia: chame a prévia de novo), `import_blocked`
+  (conflito, classe por confirmar ou corretora sem carteira, com o detalhe),
+  `asset_already_exists` (`refused_duplicate`: um ativo da prévia apareceu
+  entre a prévia e a gravação) e a trava `b3_import:{carteira}`, que deixa uma
+  importação por vez em cada carteira (a da tela e a do assistente esperam uma
+  pela outra). O `digest` vai no campo próprio; o de `decisions`, se vier, tem
+  de ser o mesmo.
+- **As travas do MCP valem:** interruptor, cliente bloqueado e limite de
+  escritas. A prévia é leitura; a gravação conta uma escrita, seja qual for o
+  tamanho.
+- **O conteúdo nunca sai:** nem no registro, nem na mensagem de erro, nem em
+  disco; a recusa cita o nome do arquivo e o motivo, nunca o conteúdo. A
+  prévia devolvida é a mesma que a tela vê (os dados da própria pessoa).
+- **Depois de gravar**, como na tela: o streamer volta a olhar a lista e as
+  buscas de proventos, logos e fundamentos dos ativos novos correm fora da
+  transação.
+
 ## Desfazer
 
 Toda escrita aceita que mudou alguma coisa fica no histórico: as respostas em
 `answer_events` (um lote por chamada) e as ações (seguir, deixar de seguir,
 adicionar, teto; e, desde a migração 0081, criar e editar carteira, metas por
-classe, lançar, editar e apagar lançamento, registrar aporte e transferir) em
+classe, lançar, editar e apagar lançamento, registrar aporte e transferir; e,
+desde a 0082, importar da B3) em
 `assistant_changes` (migração 0073), com o cliente, a hora, o antes e o
 depois. Nas ações de carteira e de metas, `market` e `symbol` vêm nulos; no
 aporte, também quando ele tem mais de um ativo. A regra é a mesma das respostas: o desfazer nunca passa por
@@ -266,11 +317,31 @@ cima do que a pessoa mudou depois.
   fecha sem eles — sem venda maior que a posição em nenhum dia (senão,
   `has_records`: um lançamento posterior depende deste). A posição se refaz
   na mesma transação.
+- **Importar da B3** → volta exatamente ao antes, numa transação só: os
+  lançamentos e proventos que ela gravou saem; os lançamentos que ela trocou
+  (saldo inicial, ajuste) voltam iguais, com o mesmo id e a mesma ordem; os que
+  ela reconheceu no extrato (`external_ref`) voltam sem a marca; os proventos
+  que ela atualizou (o "a receber" que virou recebido, o automático que virou
+  da B3) voltam ao que eram; os ativos que ela criou saem; as corretoras voltam
+  à carteira de antes (ou a nenhuma). A linha do histórico guarda os ids do
+  que ela gravou, as linhas inteiras do que ela trocou e um resumo (`digest`)
+  de colunas nomeadas do que ela deixou. Recusa com `changed_later`, sem mexer
+  em nada, se alguma coisa que ela tocou mudou depois (um lançamento, um
+  provento, um ativo criado, a corretora), se um ativo criado ganhou lançamento,
+  provento (fora os automáticos dos anúncios) ou aporte de outra fonte, ou se
+  o que volta esbarra num registro novo com a mesma identidade; e com
+  `has_records` se o livro de algum ativo não fecha sem ela (uma venda
+  posterior depende do que ela lançou). A posição de cada ativo tocado se
+  refaz na mesma transação; o desempenho fica marcado para refazer desde o
+  lançamento mais antigo tocado; o caixa, que é calculado, volta junto.
+  Importação gravada pela tela não entra no histórico (não é de assistente).
 - **Já desfeita** → nada (`already_undone`).
 
 O desfazer é uma transação só: trava o que a ação mudou (a pessoa, nos
 seguidos, na lista e na carteira criada ou editada; o ativo, na adição e no
-teto; a carteira, nas metas; os ativos tocados, em ordem, no livro) e a
+teto; a carteira, nas metas; os ativos tocados, em ordem, no livro; na
+importação, as carteiras com a trava da importação e as dos proventos
+automáticos, e depois os ativos, os proventos e as corretoras tocados) e a
 própria ação, confere a
 regra com o estado travado, volta e marca desfeita. Pulada, nada muda e a ação
 segue aberta; dois desfazer ao mesmo tempo desfazem uma vez (o outro diz
@@ -301,7 +372,12 @@ Em toda chamada de ferramenta, nesta ordem:
    `follow_asset`, `unfollow_asset`, `add_to_portfolio`, `set_ceiling`,
    `create_portfolio`, `update_portfolio`, `set_class_targets`,
    `add_transaction`, `update_transaction`, `delete_transaction`,
-   `register_contribution` e `transfer_position`. Leitura não conta.
+   `register_contribution`, `transfer_position` e `commit_b3_import` (uma
+   escrita por gravação, seja qual for o tamanho). Leitura não conta.
+
+Antes delas, o tamanho: o corpo do pedido ao `/mcp` vai até 16 MiB (cabem as
+10 planilhas da importação em base64); acima, `413 payload_too_large`, com o
+motivo em português e sem registro (o pedido não chega a ser lido).
 
 A recusa volta como erro da ferramenta (`isError: true`), com a frase em
 português para o assistente repassar. Os motivos no registro: os das travas,
@@ -340,7 +416,7 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as vinte e cinco ferramentas na ordem, com a leitura
+recusado; o catálogo tem as vinte e sete ferramentas na ordem, com a leitura
 marcada e destrutivas só as que trocam uma escolha ou apagam; o interruptor desligado
 recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
@@ -413,6 +489,32 @@ sai com as compras. O limite de escritas conta as novas, e as leituras não.
 Os testes de unidade cobrem as regras puras do desfazer do livro (o retrato
 como a ação deixou, o livro que fecha sem o que o assistente gravou), da
 carteira criada e editada e das metas em pontos-base.
+
+`backend/tests/mcp_b3_import.rs` cobre a importação, com planilhas fictícias
+montadas no teste: a mesma Negociação por arquivo e transcrita dá o mesmo plano
+e o mesmo `digest`, e a transcrita grava com o `digest` da prévia do arquivo;
+sem a classe de um ativo só com código, a prévia diz o que falta e a gravação
+recusa (`import_blocked`); sem `digest`, com outro (`preview_stale`), com
+base64 inválido, arquivo que não é `.xlsx`, cabeçalho de nada ou célula que
+não é texto nem número, recusa sem gravar e sem ecoar o conteúdo; a mesma
+importação de novo não grava nem registra. Dez planilhas de quase 1 MB cabem;
+onze, mais de 10 MiB juntas ou um pedido acima de 16 MiB (declarado ou não)
+recusam com o motivo. Desligado, nem a prévia; a prévia não conta no limite de
+escritas e a gravação conta uma. O caminho inteiro: uma importação que troca o
+saldo inicial digitado, reconhece a compra do "Já comprei", cria um ativo só
+com código (classe pela decisão), troca o provento "a receber" de uma
+importação anterior pelo recebido e liga a corretora; a Atividade mostra o
+resumo, a anterior fica com `changed_later`, e o `undo_last_batch` volta as
+tabelas da pessoa (ativos, lançamentos, proventos, corretoras, aportes) e o
+caixa exatamente ao antes, com o desempenho marcado desde 2020; de novo,
+`already_undone`; e a anterior volta a se desfazer. Um lançamento importado
+editado pela pessoa, ou uma compra de fora no ativo criado, recusam o
+desfazer com `changed_later` sem mexer em nada; desfeita a mudança da pessoa,
+o desfazer tira o ativo criado. A compra lançada pelo assistente e
+reconhecida no extrato por uma importação mais nova não se desfaz por cima
+dela (`changed_later`); desfeita a importação, ela sai. Os testes de unidade cobrem a leitura das
+células transcritas, o base64, a mensagem sem eco, os códigos de recusa, o
+resumo do histórico e o 413.
 
 `backend/tests/study_answers.rs` cobre as rotas
 da tela (respostas de estudo, histórico, Desfazer e Refazer, levar e devolver

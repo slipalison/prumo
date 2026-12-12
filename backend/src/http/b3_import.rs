@@ -18,11 +18,20 @@
 //! dela, como sempre foi). A rota é de uma carteira (`all` é 422): é ela que
 //! a tela sugere para a corretora nova e o `plan` da resposta é o dela.
 //!
+//! **Da tela ou do assistente.** A prévia e a gravação são as mesmas para a
+//! tela (multipart, `.xlsx`) e para o assistente pelo MCP
+//! (`preview_b3_import` e `commit_b3_import`, em `mcp::imports`): o assistente
+//! manda os `.xlsx` em base64 ou as linhas transcritas da planilha (os mesmos
+//! cabeçalhos), e as duas formas viram as mesmas abas ([`Source`]) antes da
+//! leitura, da detecção do tipo e do plano. Pelo assistente, a gravação entra
+//! no histórico e se desfaz (`store::assistant_changes::imports`).
+//!
 //! Os arquivos são sensíveis. Eles ficam na memória do pedido, nunca vão para
 //! disco, e nada do conteúdo (nem nome de ativo, nem quantidade) vai para o log
 //! nem para mensagem de erro. O log desta rota diz no máximo "falhou".
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::extract::multipart::{Multipart, MultipartError, MultipartRejection};
 use axum::extract::{DefaultBodyLimit, State};
@@ -38,7 +47,9 @@ use super::portfolios::WritablePortfolio;
 use super::{ApiJson, AppState, CurrentUser};
 use crate::b3_xlsx;
 use crate::domain::asset_class::AssetClass;
-use crate::domain::b3_import::{build_preview, read_file, FileOutcome, Preview, PreviewSummary};
+use crate::domain::b3_import::{
+    build_preview, read_file, FileOutcome, FileStatus, Preview, PreviewSummary, RawSheet,
+};
 use crate::domain::b3_institutions::{
     self, combined_digest, institution_key, Institution, Route, RouteSource,
 };
@@ -47,7 +58,12 @@ use crate::domain::b3_plan::{
 };
 use crate::domain::portfolio::PortfolioId;
 use crate::error::{ApiError, ApiResult};
-use crate::store::{Applied, InstitutionLink};
+use crate::fundamentals::FundamentalsService;
+use crate::icons::IconService;
+use crate::income::IncomeService;
+use crate::service::QuoteService;
+use crate::store::assistant_changes::NewChange;
+use crate::store::{Applied, InstitutionLink, Store};
 
 /// Teto do corpo destas rotas (todos os arquivos juntos). O resto da API fica
 /// no teto de 64 KiB de `http/mod.rs`.
@@ -56,7 +72,7 @@ pub const MAX_BODY: usize = 10 * 1024 * 1024;
 pub const MAX_FILES: usize = 10;
 const MAX_NAME_CHARS: usize = 120;
 /// Teto da parte `decisions` (JSON) do envio.
-const MAX_DECISIONS_BYTES: usize = 256 * 1024;
+pub const MAX_DECISIONS_BYTES: usize = 256 * 1024;
 
 /// Teto de quantidade e preço numa decisão (10^15), como no resto da API.
 fn max_number() -> Decimal {
@@ -123,7 +139,7 @@ fn multipart_error(error: &MultipartError) -> ApiError {
 
 /// Só o último trecho do caminho, cortado: o navegador às vezes manda o
 /// caminho inteiro.
-fn display_name(raw: &str) -> String {
+pub(crate) fn display_name(raw: &str) -> String {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
     let name: String = last.chars().take(MAX_NAME_CHARS).collect();
     if name.is_empty() {
@@ -237,16 +253,29 @@ fn asset_decisions(requests: &BTreeMap<String, AssetDecisionRequest>) -> ApiResu
 
 // --------------------------------------------------------------- envio --
 
-/// O que veio no envio: os arquivos (nome e bytes, na memória) e as decisões.
-struct Upload {
-    files: Vec<(String, Vec<u8>)>,
-    decisions: DecisionsRequest,
+/// Uma planilha do envio, na memória: o `.xlsx` como veio, ou as abas já em
+/// células (as linhas que o assistente transcreveu). As duas passam pela
+/// mesma leitura ([`read_file`]): a detecção do tipo pelos cabeçalhos, as
+/// regras de cada linha e o plano.
+pub(crate) enum Source {
+    Xlsx(Vec<u8>),
+    Sheets(Vec<RawSheet>),
 }
 
-async fn read_upload(multipart: Result<Multipart, MultipartRejection>) -> ApiResult<Upload> {
+/// O pedido de importação, da tela ou do assistente: as planilhas (nome e
+/// conteúdo, na memória) e as decisões. `strict` (o assistente): planilha que
+/// não foi lida — não abriu, tipo não reconhecido — recusa o envio inteiro,
+/// com o motivo, em vez de só aparecer na prévia.
+pub(crate) struct ImportRequest {
+    pub files: Vec<(String, Source)>,
+    pub decisions: DecisionsRequest,
+    pub strict: bool,
+}
+
+async fn read_upload(multipart: Result<Multipart, MultipartRejection>) -> ApiResult<ImportRequest> {
     let mut multipart = multipart
         .map_err(|_| ApiError::validation("Envie as planilhas como multipart/form-data."))?;
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut files: Vec<(String, Source)> = Vec::new();
     let mut decisions = DecisionsRequest::default();
     while let Some(field) = multipart
         .next_field()
@@ -280,23 +309,62 @@ async fn read_upload(multipart: Result<Multipart, MultipartRejection>) -> ApiRes
             .bytes()
             .await
             .map_err(|error| multipart_error(&error))?;
-        files.push((name, bytes.to_vec()));
+        files.push((name, Source::Xlsx(bytes.to_vec())));
     }
     if files.is_empty() {
         return Err(ApiError::validation("Envie ao menos uma planilha .xlsx."));
     }
-    Ok(Upload { files, decisions })
+    Ok(ImportRequest {
+        files,
+        decisions,
+        strict: false,
+    })
 }
 
-async fn read_preview(files: Vec<(String, Vec<u8>)>) -> ApiResult<Preview> {
+async fn read_preview(files: Vec<(String, Source)>, strict: bool) -> ApiResult<Preview> {
     // Abrir xlsx é CPU: fora do executor async.
-    tokio::task::spawn_blocking(move || read_all(files, outcome_of))
+    let preview = tokio::task::spawn_blocking(move || read_all(files, outcome_of))
         .await
         .map_err(|_| {
             tracing::error!("a leitura das planilhas da B3 foi interrompida");
             ApiError::internal()
         })?
-        .map_err(|unreadable| unreadable_file(&unreadable.name))
+        .map_err(|unreadable| unreadable_file(&unreadable.name))?;
+    if strict {
+        if let Some(error) = unread_files(&preview) {
+            return Err(error);
+        }
+    }
+    Ok(preview)
+}
+
+/// 422: alguma planilha do envio não foi lida (não abriu, ou o tipo não foi
+/// reconhecido pelos cabeçalhos). Cita o nome e o motivo de cada uma, nunca o
+/// conteúdo.
+fn unread_files(preview: &Preview) -> Option<ApiError> {
+    let unread: Vec<String> = preview
+        .files
+        .iter()
+        .filter(|f| f.status != FileStatus::Read)
+        .map(|f| {
+            let reason = f.message.as_deref().unwrap_or("formato desconhecido");
+            let code = f.problem.unwrap_or("unknown_format");
+            format!("{} ({code}: {})", f.name, reason.trim_end_matches('.'))
+        })
+        .collect();
+    if unread.is_empty() {
+        return None;
+    }
+    Some(ApiError {
+        status: StatusCode::UNPROCESSABLE_ENTITY,
+        code: "unread_sheets",
+        title: "Planilha nao lida",
+        detail: format!(
+            "Nada foi gravado: nem toda planilha foi lida. {}",
+            unread.join("; ")
+        ),
+        extensions: Vec::new(),
+    })
 }
 
 // --------------------------------------------------------------- rotas --
@@ -379,21 +447,20 @@ fn empty_preview(preview: &Preview) -> Preview {
 
 /// Para onde vai cada corretora e a prévia de cada carteira.
 async fn routing(
-    state: &AppState,
+    store: &Store,
     user: uuid::Uuid,
     home: PortfolioId,
     preview: &Preview,
     request: &DecisionsRequest,
 ) -> ApiResult<Routing> {
-    let portfolios = state.store.portfolios(user).await?;
+    let portfolios = store.portfolios(user).await?;
     let active: Vec<PortfolioId> = portfolios
         .iter()
         .filter(|p| p.archived_at.is_none())
         .map(|p| p.id)
         .collect();
     let names = portfolios.into_iter().map(|p| (p.id, p.name)).collect();
-    let links: BTreeMap<String, PortfolioId> = state
-        .store
+    let links: BTreeMap<String, PortfolioId> = store
         .b3_institutions(user)
         .await?
         .into_iter()
@@ -454,16 +521,34 @@ pub async fn preview(
     WritablePortfolio(home): WritablePortfolio,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> ApiResult<Json<PreviewResponse>> {
-    let upload = read_upload(multipart).await?;
+    let request = read_upload(multipart).await?;
+    Ok(Json(
+        preview_import(&state.store, user.id, home, request).await?,
+    ))
+}
+
+/// A prévia da importação na carteira da rota `home`, da tela ou do
+/// assistente. Só lê.
+pub(crate) async fn preview_import(
+    store: &Store,
+    user: Uuid,
+    home: PortfolioId,
+    request: ImportRequest,
+) -> ApiResult<PreviewResponse> {
+    let ImportRequest {
+        files,
+        decisions,
+        strict,
+    } = request;
     // Confere as decisões antes de ler as planilhas.
-    decisions_for(&upload.decisions, home)?;
-    let preview = read_preview(upload.files).await?;
-    let routing = routing(&state, user.id, home, &preview, &upload.decisions).await?;
+    decisions_for(&decisions, home)?;
+    let preview = read_preview(files, strict).await?;
+    let routing = routing(store, user, home, &preview, &decisions).await?;
     let mut books = BTreeMap::new();
     for portfolio in routing.parts.keys() {
-        books.insert(*portfolio, state.store.b3_book(user.id, *portfolio).await?);
+        books.insert(*portfolio, store.b3_book(user, *portfolio).await?);
     }
-    let plans = plans_of(&routing, &books, &upload.decisions)?;
+    let plans = plans_of(&routing, &books, &decisions)?;
     let needs_portfolio = routing.needs_portfolio();
     let digest = digest_of(&routing, &plans);
     let ready = needs_portfolio == 0 && plans.iter().all(|(_, plan)| plan.ready);
@@ -497,7 +582,7 @@ pub async fn preview(
         .first()
         .map(|p| p.plan.clone())
         .ok_or_else(ApiError::internal)?;
-    Ok(Json(PreviewResponse {
+    Ok(PreviewResponse {
         preview,
         plan,
         plans,
@@ -505,7 +590,7 @@ pub async fn preview(
         needs_portfolio,
         digest,
         ready,
-    }))
+    })
 }
 
 /// Uma linha que ficou de fora do que foi gravado.
@@ -549,7 +634,7 @@ enum Refusal {
 }
 
 /// A soma dos resumos das carteiras.
-fn summary_sum<'a>(summaries: impl IntoIterator<Item = &'a PlanSummary>) -> PlanSummary {
+pub(crate) fn summary_sum<'a>(summaries: impl IntoIterator<Item = &'a PlanSummary>) -> PlanSummary {
     let mut total = PlanSummary::default();
     for s in summaries {
         total.assets_created += s.assets_created;
@@ -596,25 +681,52 @@ pub async fn commit(
     WritablePortfolio(home): WritablePortfolio,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> ApiResult<Json<CommitResponse>> {
-    let upload = read_upload(multipart).await?;
-    decisions_for(&upload.decisions, home)?;
-    let remember = links_to_remember(&upload.decisions)?;
-    let digest = upload
-        .decisions
+    let request = read_upload(multipart).await?;
+    let committed = commit_import(&state.store, user.id, home, request, None).await?;
+    after_commit(&ImportFeeds::of(&state), &committed.applied);
+    Ok(Json(committed.response))
+}
+
+/// O que a gravação fez: a resposta e os planos gravados (para as buscas
+/// dos ativos novos, [`after_commit`]).
+pub(crate) struct Committed {
+    pub response: CommitResponse,
+    pub applied: Applied,
+}
+
+/// Grava a importação na carteira da rota `home`, da tela ou do assistente:
+/// tudo ou nada, com as mesmas travas (prévia vencida, conflito, classe ou
+/// carteira por escolher). Com `history` (o assistente), a gravação entra no
+/// histórico, na mesma transação, e se desfaz. As buscas dos ativos novos
+/// ficam com quem chama ([`after_commit`]).
+pub(crate) async fn commit_import(
+    store: &Store,
+    user: Uuid,
+    home: PortfolioId,
+    request: ImportRequest,
+    history: Option<&NewChange<'_>>,
+) -> ApiResult<Committed> {
+    let ImportRequest {
+        files,
+        decisions,
+        strict,
+    } = request;
+    decisions_for(&decisions, home)?;
+    let remember = links_to_remember(&decisions)?;
+    let digest = decisions
         .digest
         .clone()
         .filter(|d| !d.trim().is_empty())
         .ok_or_else(|| {
             ApiError::validation("Envie o resumo (digest) da previa que voce conferiu.")
         })?;
-    let preview = read_preview(upload.files).await?;
-    let routing = routing(&state, user.id, home, &preview, &upload.decisions).await?;
+    let preview = read_preview(files, strict).await?;
+    let routing = routing(store, user, home, &preview, &decisions).await?;
     let needs_portfolio = routing.needs_portfolio();
     let targets: Vec<PortfolioId> = routing.parts.keys().copied().collect();
-    let outcome = state
-        .store
-        .commit_b3_import(user.id, &targets, &remember, |books| {
-            let plans = plans_of(&routing, books, &upload.decisions).map_err(Refusal::Invalid)?;
+    let outcome = store
+        .commit_b3_import(user, &targets, &remember, history, |books| {
+            let plans = plans_of(&routing, books, &decisions).map_err(Refusal::Invalid)?;
             let ready = plans.iter().all(|(_, plan)| plan.ready);
             if digest_of(&routing, &plans) != digest {
                 Err(Refusal::Stale)
@@ -633,13 +745,28 @@ pub async fn commit(
         Err(Refusal::Blocked(summary)) => return Err(import_blocked(&summary, needs_portfolio)),
         Err(Refusal::Invalid(error)) => return Err(error),
     };
-    after_commit(&state, &applied);
-    Ok(Json(response_of(
-        &preview,
-        &routing,
-        &applied,
-        remember.len(),
-    )))
+    let response = response_of(&preview, &routing, &applied, remember.len());
+    Ok(Committed { response, applied })
+}
+
+/// O que a importação usa além do banco depois de gravar: a cotação e as
+/// buscas em segundo plano dos ativos novos.
+pub(crate) struct ImportFeeds<'a> {
+    pub quotes: &'a Arc<QuoteService>,
+    pub income: &'a Arc<IncomeService>,
+    pub icons: &'a Arc<IconService>,
+    pub fundamentals: &'a FundamentalsService,
+}
+
+impl<'a> ImportFeeds<'a> {
+    fn of(state: &'a AppState) -> Self {
+        Self {
+            quotes: &state.quotes,
+            income: &state.income,
+            icons: &state.icons,
+            fundamentals: &state.fundamentals,
+        }
+    }
 }
 
 /// Depois de gravar, os ativos novos buscam cotação e histórico de dividendos
@@ -648,19 +775,19 @@ pub async fn commit(
 /// mais antigo que a gravação escreveu, e a tarefa de reconstrução a refaz
 /// inteira dali para a frente (uma foto de hoje refeita aqui seria
 /// sobrescrita por ela, com o histórico antigo errado até lá).
-fn after_commit(state: &AppState, applied: &Applied) {
+pub(crate) fn after_commit(feeds: &ImportFeeds<'_>, applied: &Applied) {
     let targets: Vec<_> = applied
         .created
         .iter()
         .filter_map(|a| a.symbol.clone().map(|s| (a.market, s)))
         .collect();
     for (market, symbol) in &targets {
-        state.income.prefetch(*market, Some(symbol));
-        state.icons.prefetch(*market, Some(symbol));
-        state.fundamentals.prefetch(*market, Some(symbol));
+        feeds.income.prefetch(*market, Some(symbol));
+        feeds.icons.prefetch(*market, Some(symbol));
+        feeds.fundamentals.prefetch(*market, Some(symbol));
     }
     if !targets.is_empty() {
-        let quotes = state.quotes.clone();
+        let quotes = feeds.quotes.clone();
         tokio::spawn(async move {
             quotes.refresh(&targets).await;
         });
@@ -818,16 +945,21 @@ fn unreadable_file(name: &str) -> ApiError {
 }
 
 /// Lê todos os arquivos, cada um **isolado**: um pânico do leitor (da
-/// dependência que abre o `.xlsx` ou das regras) não passa daqui. `reader` é
-/// injetado para o teste poder entrar em pânico de propósito.
-fn read_all<R>(files: Vec<(String, Vec<u8>)>, reader: R) -> Result<Preview, PanickedFile>
+/// dependência que abre o `.xlsx` ou das regras) não passa daqui. `reader`
+/// abre o `.xlsx` e é injetado para o teste poder entrar em pânico de
+/// propósito; as abas que já vêm em células vão direto às regras.
+fn read_all<R>(files: Vec<(String, Source)>, reader: R) -> Result<Preview, PanickedFile>
 where
     R: Fn(&[u8]) -> FileOutcome,
 {
     let mut names = Vec::with_capacity(files.len());
     let mut outcomes = Vec::with_capacity(files.len());
-    for (name, bytes) in files {
-        match b3_xlsx::isolate(|| reader(&bytes)) {
+    for (name, source) in files {
+        let read = match &source {
+            Source::Xlsx(bytes) => b3_xlsx::isolate(|| reader(bytes)),
+            Source::Sheets(sheets) => b3_xlsx::isolate(|| sheets_outcome(sheets)),
+        };
+        match read {
             Ok(outcome) => outcomes.push(outcome),
             Err(b3_xlsx::ReaderPanic) => return Err(PanickedFile { name }),
         }
@@ -839,10 +971,16 @@ where
 fn outcome_of(bytes: &[u8]) -> FileOutcome {
     match b3_xlsx::read_workbook(bytes) {
         Err(error) => FileOutcome::Unreadable(error.code(), error.message().to_owned()),
-        Ok(sheets) => match read_file(&sheets) {
-            Ok(reading) => FileOutcome::Read(reading),
-            Err(problem) => FileOutcome::UnknownFormat(problem),
-        },
+        Ok(sheets) => sheets_outcome(&sheets),
+    }
+}
+
+/// As regras da leitura nas abas de um arquivo: o tipo pelos cabeçalhos e as
+/// linhas.
+fn sheets_outcome(sheets: &[RawSheet]) -> FileOutcome {
+    match read_file(sheets) {
+        Ok(reading) => FileOutcome::Read(reading),
+        Err(problem) => FileOutcome::UnknownFormat(problem),
     }
 }
 
@@ -915,8 +1053,8 @@ mod tests {
         );
     }
 
-    fn file(name: &str, bytes: &[u8]) -> (String, Vec<u8>) {
-        (name.to_owned(), bytes.to_vec())
+    fn file(name: &str, bytes: &[u8]) -> (String, Source) {
+        (name.to_owned(), Source::Xlsx(bytes.to_vec()))
     }
 
     #[test]

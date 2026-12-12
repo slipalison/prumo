@@ -4,7 +4,8 @@
 //! carteira moram em `portfolio`, as do mercado em `market`, as da carteira
 //! que gravam em `assets`, a gestão da carteira (caixa, criar e editar,
 //! metas) em `wallets`, o livro (lançamentos, aporte, transferência) em
-//! `book` e o histórico das ações em `changes`. O texto de
+//! `book`, a importação da B3 em `imports` e o histórico das ações em
+//! `changes`. O texto de
 //! fora (nome de empresa, setor) vai curto e numa linha: é dado, não pedido.
 
 use std::collections::{HashMap, HashSet};
@@ -19,7 +20,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::inputs::market_symbol;
-use super::{assets, book, changes, market, portfolio, wallets, McpServices};
+use super::{assets, book, changes, imports, market, portfolio, wallets, McpServices};
 use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
     clean_note, parse_answer, short_text, Answered, Client, Origin, Tally,
@@ -68,10 +69,12 @@ pub enum ToolName {
     DeleteTransaction,
     RegisterContribution,
     TransferPosition,
+    PreviewB3Import,
+    CommitB3Import,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 25] = [
+    pub const ALL: [ToolName; 27] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
@@ -97,6 +100,8 @@ impl ToolName {
         ToolName::DeleteTransaction,
         ToolName::RegisterContribution,
         ToolName::TransferPosition,
+        ToolName::PreviewB3Import,
+        ToolName::CommitB3Import,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -126,6 +131,8 @@ impl ToolName {
             ToolName::DeleteTransaction => "delete_transaction",
             ToolName::RegisterContribution => "register_contribution",
             ToolName::TransferPosition => "transfer_position",
+            ToolName::PreviewB3Import => "preview_b3_import",
+            ToolName::CommitB3Import => "commit_b3_import",
         }
     }
 
@@ -151,6 +158,7 @@ impl ToolName {
                 | ToolName::DeleteTransaction
                 | ToolName::RegisterContribution
                 | ToolName::TransferPosition
+                | ToolName::CommitB3Import
         )
     }
 }
@@ -188,7 +196,8 @@ pub(super) fn read_only(title: &str) -> ToolAnnotations {
 }
 
 /// O catálogo, como `tools/list` devolve: as do questionário, as leituras da
-/// carteira, as do mercado, as escritas da carteira, a gestão dela e o livro.
+/// carteira, as do mercado, as escritas da carteira, a gestão dela, o livro e
+/// a importação da B3.
 pub fn catalog() -> Vec<Tool> {
     let mut all = questionnaire_tools();
     all.extend(portfolio::tools());
@@ -196,6 +205,7 @@ pub fn catalog() -> Vec<Tool> {
     all.extend(assets::tools());
     all.extend(wallets::tools());
     all.extend(book::tools());
+    all.extend(imports::tools());
     all
 }
 
@@ -272,8 +282,8 @@ fn questionnaire_tools() -> Vec<Tool> {
             "Desfaz a mudança mais nova feita por assistente nesta conta que ainda se \
              desfaz, de qualquer tipo: um lote de respostas ou uma ação (seguir, deixar de \
              seguir, adicionar à carteira, escolher teto, criar ou editar carteira, metas por \
-             classe, lançar, editar ou apagar lançamento, registrar aporte, transferir). A \
-             resposta diz qual foi. O que a \
+             classe, lançar, editar ou apagar lançamento, registrar aporte, transferir, \
+             importar da B3). A resposta diz qual foi. O que a \
              pessoa mudou depois fica como está: mudanças mais novas que por isso não se \
              desfazem mais são puladas e listadas em passed_over, com o motivo, para contar \
              à pessoa.",
@@ -476,6 +486,8 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::DeleteTransaction => book::delete(arguments, ctx).await,
         ToolName::RegisterContribution => book::register_contribution(arguments, ctx).await,
         ToolName::TransferPosition => book::transfer(arguments, ctx).await,
+        ToolName::PreviewB3Import => imports::preview(arguments, ctx).await,
+        ToolName::CommitB3Import => imports::commit(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }
@@ -1070,6 +1082,7 @@ mod tests {
                 ToolName::DeleteTransaction,
                 ToolName::RegisterContribution,
                 ToolName::TransferPosition,
+                ToolName::CommitB3Import,
             ]
         );
     }

@@ -8,7 +8,7 @@ mod analysis;
 mod answers;
 pub(crate) mod assistants;
 mod auto_answers;
-mod b3_import;
+pub(crate) mod b3_import;
 mod benchmark_objectives;
 pub(crate) mod cash;
 mod compare;

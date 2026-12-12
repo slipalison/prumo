@@ -646,7 +646,7 @@ hoje, os do benchmark do Rastreador (`benchmark` e `gap`; abaixo).
 | `not_found` | 404 | id que não existe ou não é da pessoa |
 | `portfolio_required` | 422 | escrita (ou rota de uma carteira só) com `/portfolios/all/…` (ver [Carteiras](#carteiras)) |
 | `unreadable_file` | 422 | planilha que quebrou o leitor no servidor (só `POST /imports/b3/*`; o detalhe cita só o nome do arquivo) |
-| `payload_too_large` | 413 | envio de planilhas acima de 10 MiB (só `POST /imports/b3/*`) |
+| `payload_too_large` | 413 | envio de planilhas acima de 10 MiB (só `POST /imports/b3/*`); no `/mcp`, pedido acima de 16 MiB (ver [mcp.md](mcp.md#travas)) |
 | `preview_stale` | 409 | `POST /imports/b3/commit` com um `digest` que não é o do plano refeito agora (a carteira ou as planilhas mudaram desde a prévia) |
 | `import_blocked` | 422 | `POST /imports/b3/commit` com conflito ou classe por confirmar (o detalhe só conta quantos) |
 | `quote_provider_unavailable` | 502 | busca de símbolo sem resposta do provedor |
@@ -7408,7 +7408,7 @@ ser recusado. Cliente que nunca entrou: `404`.
   | `changes` | `at` | `at` | `desc` |
   | | `client` | `client_name` (texto) | `asc` |
   | | `symbol` | `symbol` (texto; sem ativo no fim) | `asc` |
-  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position` | `asc` |
+  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position, b3_import` | `asc` |
 
 ### `ChangeDto`: uma ação de assistente
 
@@ -7427,16 +7427,20 @@ ser recusado. Cliente que nunca entrou: `404`.
 - `action`: `follow`, `unfollow`, `add_asset`, `set_ceiling`,
   `create_portfolio`, `update_portfolio`, `set_class_targets`,
   `add_transaction`, `update_transaction`, `delete_transaction`,
-  `register_contribution` ou `transfer_position` (a ordem de `sort=action`).
+  `register_contribution`, `transfer_position` ou `b3_import` (a ordem de
+  `sort=action`).
   Ação que a tela ainda não conhece aparece pelo código.
 - `market` e `symbol`: o ativo da ação. `market` é `b3` ou `us`; nas ações do
   livro, também `crypto`, `treasury`, `us_treasury` ou `manual`, e `symbol`
   `null` na renda fixa sem código (o nome está no lançamento). Os dois são
-  `null` nas ações de carteira e de metas e no aporte com mais de um ativo.
+  `null` nas ações de carteira e de metas e no aporte com mais de um ativo; na
+  importação da B3, `market` é `b3` e `symbol` `null`.
 - `client_name`: `null` → a tela diz "assistente via MCP".
 - `asset_class`: nos EUA, a classe da lista de estudo; na adição e no teto, a
   do ativo; `null` no seguir da B3.
-- `portfolio`: a carteira da ação (na transferência, a de origem); `null` no
+- `portfolio`: a carteira da ação (na transferência, a de origem; na
+  importação, a carteira da importação, que leva as corretoras sem outra
+  escolha); `null` no
   seguir e no deixar de seguir, e se a carteira foi apagada (ou a criação foi
   desfeita).
 - `before`: só no teto, `{ "method": "none" | "manual" | "bazin" | "graham" |
@@ -7460,17 +7464,28 @@ ser recusado. Cliente que nunca entrou: `404`.
     "unit_price", "value" }] }`.
   - `transfer_position`: `after` `{ "transfer_id", "to_portfolio_id",
     "to_portfolio", "trade_date", "quantity", "created_asset" }`.
+  - `b3_import`: `after` com as contagens do que a importação gravou, em
+    número: `{ "portfolios" (carteiras com ativo criado ou atualizado),
+    "assets_created", "assets_updated", "transactions" (lançamentos novos),
+    "adopted" (lançamentos que já existiam, reconhecidos no extrato),
+    "replaced_entries" (saldos iniciais e ajustes trocados pelo histórico),
+    "income" (proventos novos), "income_replaced" (proventos atualizados),
+    "linked_institutions", "created_symbols" (os códigos dos ativos criados,
+    até 20, em ordem) }`. O antes para o desfazer fica no servidor, fora do
+    `ChangeDto`.
 - `undone`: `{ "at", "origin": "app" | "mcp" }` quando desfeita (pela tela ou
   pelo próprio assistente).
 - `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia
   agora; `blocked` diz por quê (só na não desfeita): `has_records` (o ativo
   adicionado já tem lançamento além do saldo inicial, aporte ou provento; a
-  carteira criada já tem registros; no livro, um lançamento posterior depende
-  do que a ação gravou ou apagou),
+  carteira criada já tem registros; no livro e na importação, um lançamento
+  posterior depende do que a ação gravou ou apagou),
   `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido; deixou
   de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
   a seguir; o ativo adicionado saiu ou foi editado — nome, teto, preço manual,
-  saldo inicial; a carteira, as metas ou o lançamento mudaram depois; ou uma
+  saldo inicial; a carteira, as metas ou o lançamento mudaram depois; algo
+  que a importação gravou mudou depois, ou um ativo criado por ela ganhou
+  lançamento, provento ou aporte de outra fonte; ou uma
   ação mais nova do assistente, ainda não desfeita, mexeu no mesmo papel, no
   mesmo ativo, na mesma carteira ou no mesmo lançamento) ou
   `limit` (voltar a seguir passaria do limite). As regras estão em
