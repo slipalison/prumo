@@ -448,10 +448,18 @@ async fn the_assistant_answers_with_history_switch_block_and_limit() {
         .any(|q| q["question_id"] == q1.as_str()));
     assert_eq!(sheet["structuredContent"]["answers_go_to"], "study");
     let listed = tool(&f.router, &service, "list_followed_assets", json!({})).await;
+    let fort = find(&listed["structuredContent"]["assets"], "symbol", "FORT3");
+    assert_eq!(fort["in_portfolio"], false);
+    // A nota da lista é a do questionário: o mesmo número e o mesmo intervalo.
     assert_eq!(
-        find(&listed["structuredContent"]["assets"], "symbol", "FORT3")["in_portfolio"],
-        false
+        fort["score_so_far"],
+        sheet["structuredContent"]["score_so_far"]
     );
+    assert_eq!(
+        fort["full_score_range"],
+        sheet["structuredContent"]["full_score_range"]
+    );
+    assert!(fort["score_so_far"].is_i64(), "{listed}");
     let profile = tool(
         &f.router,
         &service,
@@ -2006,7 +2014,9 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
             .map(|r| r["symbol"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(symbols(&banks), vec!["BANC4", "CRED3"], "{banks}");
+    // Com a faixa no excess_return, o benchmark sai do resultado.
+    assert_eq!(symbols(&banks), vec!["CRED3"], "{banks}");
+    assert_eq!(banks["total"], 1);
     assert_eq!(
         banks["period"],
         json!({ "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
@@ -2016,7 +2026,15 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(banks["benchmarks"][0]["label"], "BANCO FICTICIO");
     assert_eq!(banks["benchmarks"][0]["kind"], "asset");
     assert_eq!(banks["benchmarks"][0]["total_return"], 0.15);
-    let bank = find(&banks["rows"], "symbol", "BANC4");
+    // Sem a faixa, ele fica na lista, marcado, com folga zero.
+    let all_banks = ok(
+        &f,
+        "screen_assets",
+        json!({ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
+                "benchmark": "BANC4" }),
+    )
+    .await;
+    let bank = find(&all_banks["rows"], "symbol", "BANC4");
     assert_eq!(bank["is_benchmark"], true);
     assert_eq!(bank["indicators"]["excess_return"], 0.0);
     let cred = find(&banks["rows"], "symbol", "CRED3");
@@ -2041,6 +2059,17 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     let novo = find(&novo["rows"], "symbol", "NOVO3");
     assert_eq!(novo["gaps"]["excess_return"], "listed_after_base_date");
     assert_eq!(novo["return_dates"], Value::Null);
+    assert_eq!(novo["stale_price"], false);
+    // O fechamento de 19/11 está 6 pregões atrás do da tabela (30/11; o
+    // feriado de 20/11 não conta): preço antigo.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update market_screen set price_date = '2026-11-19' where symbol = 'NOVO3'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let page = ok(&f, "screen_assets", json!({ "universe": "stocks" })).await;
+    assert_eq!(find(&page["rows"], "symbol", "NOVO3")["stale_price"], true);
+    assert_eq!(find(&page["rows"], "symbol", "CRED3")["stale_price"], false);
 
     // O filtro guardado com beat; o benchmark do pedido fica no lugar dele.
     let saved = site(
@@ -2091,6 +2120,34 @@ async fn the_assistant_screens_by_the_period_return_and_the_benchmark() {
     assert_eq!(ytd["benchmark"]["total_return"], 0.1);
     assert_eq!(ytd["gaps"], json!({}));
     assert_eq!(profile["returns"]["12m"]["excess_return"], -0.1);
+    // Retorno gravado sem a lista dos proventos (uma versão anterior): o
+    // número fica, a lista é nula.
+    assert_eq!(ytd["dividends"], 0.2);
+    assert_eq!(ytd["dividends_used"], Value::Null);
+    // Com a lista que a conta guardou: em ordem, uma linha por parcela.
+    sqlx::query(
+        "update market_returns set dividend_items = '[
+            {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",
+             \"ex_date\": \"2026-06-11\", \"rate\": \"0.1\", \"amount\": \"0.1\",
+             \"pay_date\": \"2026-06-30\"},
+            {\"source\": \"b3\", \"label\": \"DIVIDENDO\", \"record_date\": \"2026-06-10\",
+             \"ex_date\": \"2026-06-11\", \"rate\": \"0.1\", \"amount\": \"0.1\",
+             \"pay_date\": \"2026-12-30\"}]'::jsonb
+          where symbol = 'CRED3' and period = 'ytd'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let profile = ok(&f, "get_asset_profile", json!({ "symbol": "CRED3" })).await;
+    assert_eq!(
+        profile["returns"]["ytd"]["dividends_used"],
+        json!({ "total": 0.2, "items": [
+            { "source": "b3", "label": "DIVIDENDO", "record_date": "2026-06-10",
+              "ex_date": "2026-06-11", "rate": 0.1, "amount": 0.1, "pay_date": "2026-06-30" },
+            { "source": "b3", "label": "DIVIDENDO", "record_date": "2026-06-10",
+              "ex_date": "2026-06-11", "rate": 0.1, "amount": 0.1, "pay_date": "2026-12-30" }
+        ] })
+    );
     let novo = ok(&f, "get_asset_profile", json!({ "symbol": "NOVO3" })).await;
     assert_eq!(
         novo["returns"]["12m"]["gaps"]["total_return"],

@@ -500,6 +500,14 @@ async fn us_treasuries_end_to_end() {
     // nos EUA, mas é tributado aqui): 93,75 × 0,85 = 79,69.
     assert_eq!(estimated["monthly_gross"], 93.75);
     assert_eq!(estimated["monthly"], 79.69);
+    // O último cupom pago, por lote: US$ 2,25 × R$ 5, menos os 15%; o dia do
+    // cupom é o da data ex e o do pagamento, e data com não há.
+    let last = &estimated["last_payment"];
+    assert_eq!(last["per_unit_gross"], 11.25, "{estimated}");
+    assert_eq!(last["per_unit"], 9.5625);
+    assert_eq!(last["record_date"], Value::Null);
+    assert_eq!(last["pay_date"], last["ex_date"]);
+    assert!(last["pay_date"].as_str().unwrap() <= today().to_string().as_str());
 
     // ---- apagar um cupom: não volta ---------------------------------------
     let first = coupons[0]["id"].as_str().unwrap().to_owned();

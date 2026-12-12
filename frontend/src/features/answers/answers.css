@@ -453,3 +453,10 @@
   font-size: var(--text-xs);
   white-space: nowrap;
 }
+
+/* Até onde a nota pode ir: quebra entre as palavras na largura da coluna (a
+   frase não estica a tabela de Seguidos). */
+.q-cell__range {
+  max-width: 13rem;
+  white-space: normal;
+}

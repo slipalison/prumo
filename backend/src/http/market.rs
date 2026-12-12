@@ -23,7 +23,8 @@ use crate::domain::fundamentals::AssetFundamentals;
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
 use crate::domain::market::{
-    change, reprice, Criteria, CriteriaError, Direction, Kind, ScreenRow, SortField, SortKey,
+    change, reprice, stale_price, Criteria, CriteriaError, Direction, Kind, ScreenRow, SortField,
+    SortKey,
 };
 use crate::domain::returns::{AssetReturn, Window};
 use crate::error::{ApiError, ApiResult};
@@ -168,6 +169,10 @@ pub struct MarketRowDto {
     pub return_dates: Option<ReturnDatesDto>,
     /// O papel é um benchmark do pedido (só no rastreador).
     pub is_benchmark: bool,
+    /// O fechamento (`price_date`) ficou mais de 5 pregões atrás do pregão da
+    /// tabela (`as_of`), pelo calendário da B3 (`domain::market::stale_price`;
+    /// só no rastreador).
+    pub stale_price: bool,
 }
 
 impl MarketRowDto {
@@ -200,6 +205,7 @@ impl MarketRowDto {
             criteria: None,
             return_dates: None,
             is_benchmark: false,
+            stale_price: false,
         }
     }
 }
@@ -448,11 +454,15 @@ pub(crate) async fn screen_page(
     } else {
         (i64::from(page_size), offset)
     };
+    // Com faixa no `excess_return`, o benchmark que é papel sai do resultado
+    // (antes da contagem e da página): a diferença dele para si mesmo é 0.
+    let hidden = returns.hidden_benchmarks(criteria_in);
     let (count, read) = market
         .screen_page(
             criteria_in,
             returns.window,
             returns.excess_over,
+            &hidden,
             limit,
             from,
         )
@@ -483,6 +493,9 @@ pub(crate) async fn screen_page(
                 dto.criteria = measured.get(symbol).map(CriteriaDto::of);
                 dto.return_dates = l.returns.as_ref().and_then(ReturnDatesDto::of);
                 dto.is_benchmark = returns.is_benchmark(symbol);
+                dto.stale_price = run
+                    .session
+                    .is_some_and(|as_of| stale_price(l.row.price_date, as_of));
                 dto
             })
             .collect(),

@@ -40,7 +40,7 @@ use super::compare::{self, adjust_for_splits, total_return_levels};
 use super::etf_metrics::price_jump;
 use super::income::estimate::{shares_after, stock_multiplier};
 use super::income_auto::{ex_date_after, parse_ticker, trading_session, StockAnnouncement};
-use super::market::{Universe, DIVIDEND_WINDOW_DAYS};
+use super::market::{distinct_dividends, CashDividend, Universe, DIVIDEND_WINDOW_DAYS};
 use super::market_rates::CDI_START_SLACK_DAYS;
 use super::performance::daily_rate_accrued;
 
@@ -395,9 +395,10 @@ pub struct AssetInput<'a> {
     /// Os eventos em ações do ISIN (bonificação, desdobramento, grupamento,
     /// cisão...), pela data com.
     pub stock: &'a [StockAnnouncement],
-    /// Os proventos em dinheiro que a B3 listou para o ISIN (data com, valor
-    /// bruto por cota da época). `None`: o emissor ainda não foi lido.
-    pub dividends: Option<&'a [(Date, Decimal)]>,
+    /// Os proventos em dinheiro que a B3 listou para o ISIN, uma linha por
+    /// parcela (data com, tipo, valor bruto por cota da época, pagamento).
+    /// `None`: o emissor ainda não foi lido.
+    pub dividends: Option<&'a [CashDividend]>,
     /// Desde que data com os proventos da B3 cobrem tudo (a guardada por
     /// emissor, [`extend_b3_coverage`]; sem ela, [`b3_coverage`]): dela em
     /// diante (pela data ex) valem os da B3. `None` com `dividends`:
@@ -406,6 +407,52 @@ pub struct AssetInput<'a> {
     /// O histórico do Yahoo, usado só antes do que a B3 cobre. `None`: nunca
     /// baixado, ou o Yahoo não tem o papel.
     pub yahoo: Option<YahooDividends<'a>>,
+}
+
+/// De onde veio um provento que a conta usou: a lista da B3 (desde a
+/// cobertura) ou o histórico do Yahoo (antes dela).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DividendSource {
+    B3,
+    Yahoo,
+}
+
+impl DividendSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DividendSource::B3 => "b3",
+            DividendSource::Yahoo => "yahoo",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "b3" => Some(DividendSource::B3),
+            "yahoo" => Some(DividendSource::Yahoo),
+            _ => None,
+        }
+    }
+}
+
+/// Um provento que entrou no retorno total da janela ([`dividends_in`]):
+/// cada parcela da B3 é um; a linha idêntica, um só.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaidDividend {
+    pub source: DividendSource,
+    /// O tipo como a B3 escreve; `None` no Yahoo (ele não diz).
+    pub label: Option<String>,
+    /// A data com; `None` no Yahoo (ele dá a data ex).
+    pub record_date: Option<Date>,
+    /// O pregão em que o provento sai do preço: o seguinte à data com
+    /// (`ex_date_after`); no Yahoo, a dele.
+    pub ex_date: Date,
+    /// O valor por cota como publicado: da época na B3; no Yahoo, na cota do
+    /// dia em que foi baixado.
+    pub rate: Decimal,
+    /// O valor por cota do fim, o que a conta soma e reinveste.
+    pub amount: Decimal,
+    /// A data de pagamento; `None` no Yahoo e quando a B3 não diz.
+    pub pay_date: Option<Date>,
 }
 
 /// O retorno de um papel num período.
@@ -424,6 +471,9 @@ pub struct AssetReturn {
     pub split_factor: Option<Decimal>,
     /// A soma dos proventos da janela, por cota do fim.
     pub dividends: Option<Decimal>,
+    /// Os proventos que deram a soma, em ordem ([`dividends_in`]); `None`
+    /// sem a soma (ou guardada por uma versão anterior, sem a lista).
+    pub dividend_items: Option<Vec<PaidDividend>>,
     /// Fração (0,12 = 12%).
     pub price_return: Option<Decimal>,
     pub total_return: Option<Decimal>,
@@ -441,6 +491,7 @@ impl AssetReturn {
             close: None,
             split_factor: None,
             dividends: None,
+            dividend_items: None,
             price_return: None,
             total_return: None,
             gaps: BTreeMap::new(),
@@ -558,54 +609,74 @@ fn listed_by_b3(day: Date, records: &[Date], yahoo: &[(Date, Decimal)]) -> bool 
     })
 }
 
-/// Os proventos com data ex em `(base, end]`, por cota do fim, em ordem. Os
-/// da B3 desde a cobertura ([`b3_coverage`]), divididos pelos eventos em
-/// ações com data com no mesmo dia ou depois ([`shares_after`]); antes dela,
-/// os do Yahoo (sem os que a B3 já lista, [`listed_by_b3`]), levados da cota
-/// do dia em que foram baixados para a do fim ([`yahoo_on_end`]). Sem a
-/// cobertura, tudo pelo Yahoo.
-fn dividends_in(
-    input: &AssetInput<'_>,
-    base: Date,
-    end: Date,
-) -> Result<Vec<(Date, Decimal)>, Gap> {
+/// Os proventos com data ex em `(base, end]`, por cota do fim, em ordem (da
+/// data ex, depois da data com, do pagamento e do tipo). `base` é o pregão do
+/// fechamento-base: o provento com data com nele tem a data ex depois e
+/// conta; o com data com antes dele já saiu do preço da base e não conta.
+/// Os da B3 desde a cobertura ([`b3_coverage`]), uma vez cada linha
+/// ([`distinct_dividends`]: a parcela conta, a linha idêntica não), divididos
+/// pelos eventos em ações com data com no mesmo dia ou depois
+/// ([`shares_after`]); antes dela, os do Yahoo (sem os que a B3 já lista,
+/// [`listed_by_b3`]), levados da cota do dia em que foram baixados para a do
+/// fim ([`yahoo_on_end`]). Sem a cobertura, tudo pelo Yahoo. A data de
+/// pagamento não decide: o provento declarado num ano e pago no outro conta
+/// na janela da data ex dele.
+fn dividends_in(input: &AssetInput<'_>, base: Date, end: Date) -> Result<Vec<PaidDividend>, Gap> {
     let b3 = input.dividends.ok_or(Gap::NoDividendData)?;
     // A B3 cobre as datas ex desde a da cobertura; a janela que começa antes
     // precisa do Yahoo para o começo.
     let covered_from = input.b3_since.map(ex_date_after);
-    let covered: Vec<(Date, Decimal)> = b3
-        .iter()
-        .filter(|(record, _)| covered_from.is_some_and(|from| ex_date_after(*record) >= from))
-        .copied()
+    let covered: Vec<&CashDividend> = distinct_dividends(b3)
+        .into_iter()
+        .filter(|d| covered_from.is_some_and(|from| ex_date_after(d.record_date) >= from))
         .collect();
-    let mut paid: Vec<(Date, Decimal)> = covered
+    let mut paid: Vec<PaidDividend> = covered
         .iter()
-        .filter_map(|(record, rate)| {
-            let ex = ex_date_after(*record);
+        .filter_map(|d| {
+            let ex = ex_date_after(d.record_date);
             if ex <= base || ex > end {
                 return None;
             }
-            let amount = rate.checked_div(shares_after(*record, input.stock, end))?;
-            Some((ex, amount))
+            let amount = d
+                .rate
+                .checked_div(shares_after(d.record_date, input.stock, end))?;
+            Some(PaidDividend {
+                source: DividendSource::B3,
+                label: Some(d.label.clone()),
+                record_date: Some(d.record_date),
+                ex_date: ex,
+                rate: d.rate,
+                amount,
+                pay_date: d.pay_date,
+            })
         })
         .collect();
     if covered_from.is_none_or(|from| ex_date_after(base) < from) {
         let yahoo = input.yahoo.ok_or(Gap::NoDividendData)?;
-        let records: Vec<Date> = covered.iter().map(|(record, _)| *record).collect();
-        paid.extend(yahoo.events.iter().filter_map(|(ex, amount)| {
+        let records: Vec<Date> = covered.iter().map(|d| d.record_date).collect();
+        paid.extend(yahoo.events.iter().filter_map(|(ex, rate)| {
             let inside = *ex > base
                 && *ex <= end
                 && covered_from.is_none_or(|from| *ex < from)
                 && !listed_by_b3(*ex, &records, yahoo.events);
-            inside.then(|| {
-                (
-                    *ex,
-                    yahoo_on_end(input.stock, yahoo.fetched_on, end, *amount),
-                )
+            inside.then(|| PaidDividend {
+                source: DividendSource::Yahoo,
+                label: None,
+                record_date: None,
+                ex_date: *ex,
+                rate: *rate,
+                amount: yahoo_on_end(input.stock, yahoo.fetched_on, end, *rate),
+                pay_date: None,
             })
         }));
     }
-    paid.sort_by_key(|(ex, _)| *ex);
+    paid.sort_by(|a, b| {
+        a.ex_date
+            .cmp(&b.ex_date)
+            .then_with(|| a.record_date.cmp(&b.record_date))
+            .then_with(|| a.pay_date.cmp(&b.pay_date))
+            .then_with(|| a.label.cmp(&b.label))
+    });
     Ok(paid)
 }
 
@@ -653,7 +724,8 @@ pub fn asset_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions)
         return out;
     }
     match dividends_in(input, base_day, end_day) {
-        Ok(paid) => {
+        Ok(items) => {
+            let paid: Vec<(Date, Decimal)> = items.iter().map(|d| (d.ex_date, d.amount)).collect();
             let closes: Vec<(Date, Decimal)> = input
                 .trades
                 .iter()
@@ -671,6 +743,7 @@ pub fn asset_return(input: &AssetInput<'_>, window: Window, sessions: &Sessions)
                 Some(total) => {
                     let sum: Decimal = paid.iter().map(|(_, amount)| *amount).sum();
                     out.dividends = Some(sum.round_dp(FACTOR_DP));
+                    out.dividend_items = Some(items);
                     out.total_return = Some(total);
                 }
                 None => {

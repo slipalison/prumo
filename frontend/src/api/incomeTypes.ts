@@ -125,13 +125,30 @@ export type IncomeUsual = {
   monthly_gross: number;
 };
 
+/**
+ * Um pagamento por cota de hoje: o último dos mesmos 12 meses da estimativa (o
+ * JCP e o dividendo da mesma data com somados, como na agenda; as parcelas
+ * também, com a data da última). O valor de **um** pagamento, ao lado da soma
+ * do ano (`per_unit_12m`).
+ */
+export type IncomeLastPayment = {
+  /** Líquido do IR retido na fonte, pela mesma regra de `per_unit_12m`. */
+  per_unit: number;
+  per_unit_gross: number;
+  /** `null` quando a fonte não diz (Yahoo, cupom de Treasury). */
+  record_date: string | null;
+  ex_date: string;
+  /** `null` quando a fonte não diz (Yahoo) ou o pagamento está "a definir". */
+  pay_date: string | null;
+};
+
 export type IncomeEstimateAsset = {
   asset_id: string;
   symbol: string | null;
   display_name: string;
   quantity: number;
   source: IncomeEstimateSource;
-  /** O que a cota pagou em 12 meses, líquido do IR retido na fonte (JCP aqui, 30% nos EUA). */
+  /** O que a cota pagou em 12 meses (a soma dos pagamentos), líquido do IR retido na fonte (JCP aqui, 30% nos EUA). */
   per_unit_12m: number;
   per_unit_12m_gross: number;
   /** Por mês com a quantidade de hoje, líquido. */
@@ -143,6 +160,8 @@ export type IncomeEstimateAsset = {
   above_usual: boolean;
   /** O que a posição teria rendido em 12 meses, com as cotas da data com de cada provento (líquido pela B3 e nos EUA; bruto numa ação da B3 pelo Yahoo). */
   trailing_12m: number | null;
+  /** O último pagamento dos 12 meses, por cota; `null` sem pagamento na janela, ausente em servidor de antes dele. */
+  last_payment?: IncomeLastPayment | null;
 };
 
 /** A renda mensal estimada pelo que cada cota pagou — nunca é extrato. */

@@ -10,6 +10,7 @@ import {
   estimateSubtitle,
   estimateTitle,
   estimateUnavailable,
+  lastPaymentWhen,
   historyAnswer,
   historyStory,
   historyWindows,
@@ -221,6 +222,19 @@ describe("estimateTitle e estimateSubtitle", () => {
 });
 
 // ------------------------------------------------------------ renda projetada
+
+describe("lastPaymentWhen", () => {
+  const last = { per_unit: 0.1, per_unit_gross: 0.1, record_date: "2026-10-31", ex_date: "2026-11-03", pay_date: "2026-11-14" };
+  it("diz se o último pagamento já caiu ou ainda vai cair (no dia, já caiu)", () => {
+    expect(lastPaymentWhen(last, "2026-11-25")).toBe("pago em 14/11");
+    expect(lastPaymentWhen(last, "2026-11-14")).toBe("pago em 14/11");
+    expect(lastPaymentWhen(last, "2026-11-13")).toBe("a pagar em 14/11");
+  });
+  it("sem data de pagamento, a data com; na fonte que só tem a data ex, ela", () => {
+    expect(lastPaymentWhen({ ...last, pay_date: null }, "2026-11-25")).toBe("data com 31/10, pagamento a definir");
+    expect(lastPaymentWhen({ ...last, pay_date: null, record_date: null }, "2026-11-25")).toBe("data ex 03/11");
+  });
+});
 
 describe("projectionTitle e projectionSubtitle", () => {
   const months = [

@@ -1,5 +1,6 @@
 import type { Indicator, MarketKind, ReturnIndicator, Universe } from "../../api/marketTypes";
 import type { SymbolSuggestion } from "../../api/types";
+import { isoDay } from "../../lib/dates";
 import { formatMultiple, formatPercent, formatSignedPercent, formatSignedPoints } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { GAP_TEXT, UNSUPPORTED_TEXT } from "../fundamentals/fundamentalsText";
@@ -210,6 +211,16 @@ export function returnGapText(gap: string | undefined | null): string {
 }
 
 /** O endereço da página de um ativo do mercado. */
+/** O nome do preço antigo (o do botão da marca): a data escrita e o porquê. */
+export function stalePriceLabel(priceDate: string): string {
+  return `Preço de ${isoDay(priceDate, true)}: fechamento de mais de 5 pregões antes do pregão da tabela`;
+}
+
+/** O que a marca do preço antigo explica: de quando é o preço e o que isso muda na linha. */
+export function stalePriceTip(priceDate: string): string {
+  return `O último fechamento do lote padrão é de ${isoDay(priceDate, true)}, mais de 5 pregões antes do pregão da tabela: o papel negociou pouco desde então. O preço e os indicadores que usam o preço são desse dia.`;
+}
+
 export function assetPath(symbol: string): string {
   return `mercado/ativo/${encodeURIComponent(symbol.toUpperCase())}`;
 }

@@ -103,6 +103,17 @@ export function demoIncomeSummary(): IncomeSummary {
     const above = [1, 4, 9].includes(index);
     const usualFactor = index % 2 === 0 ? 0.95 : 1.1;
     const usualMonthly = round2(above ? monthly / 1.8 : monthly * usualFactor);
+    // O último pagamento: o FII paga todo mês (1/12 do ano), a ação a cada
+    // trimestre (1/4); o Yahoo só diz a data ex, e um deles ainda vai pagar.
+    const share = reit ? 12 : 4;
+    const payDay = index === 2 ? "2026-12-15" : "2026-11-14";
+    const lastPayment = {
+      per_unit: round2((monthly * 12) / quantity / share),
+      per_unit_gross: round2((gross * 12) / quantity / share),
+      record_date: yahoo ? null : "2026-10-30",
+      ex_date: "2026-11-03",
+      pay_date: yahoo ? null : payDay,
+    };
     return estimateAsset({
       asset_id: `a-demo-${index}`,
       symbol,
@@ -124,6 +135,7 @@ export function demoIncomeSummary(): IncomeSummary {
               monthly_gross: round2(usualMonthly * (gross / monthly)),
             },
       above_usual: above,
+      last_payment: lastPayment,
     });
   });
   return {

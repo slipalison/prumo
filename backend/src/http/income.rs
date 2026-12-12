@@ -16,7 +16,7 @@ use super::yoc::{PortfolioYieldDto, YieldDto, YieldReport};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::UnitKind;
 use crate::domain::entitlement::{quantity_on, record_date};
-use crate::domain::income::estimate::{EstimateSource, UsualEstimate};
+use crate::domain::income::estimate::{EstimateSource, LastPayment, UsualEstimate};
 use crate::domain::income::{
     amounts, monthly_estimate, summarize, today_in_brazil, AmountsError, Entry, GoalProgress,
     IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, ObjectiveKind, Origin, ProgressBasis,
@@ -355,8 +355,8 @@ pub struct EstimateAssetDto {
     /// De onde veio o valor por cota: `b3` (anúncios da B3, JCP separado) ou
     /// `yahoo` (JCP junto; nos EUA, menos os 30% retidos lá).
     pub source: EstimateSource,
-    /// O que uma cota pagou em 12 meses, em reais, líquido do IR retido na
-    /// fonte (o do JCP aqui, os 30% dos EUA lá).
+    /// O que uma cota pagou em 12 meses (a **soma** dos pagamentos), em reais,
+    /// líquido do IR retido na fonte (o do JCP aqui, os 30% dos EUA lá).
     #[serde(with = "decimal_out")]
     pub per_unit_12m: Decimal,
     #[serde(with = "decimal_out")]
@@ -376,6 +376,40 @@ pub struct EstimateAssetDto {
     /// nos EUA; bruto numa ação da B3 pelo Yahoo (ele não separa o JCP).
     #[serde(with = "decimal_out::option")]
     pub trailing_12m: Option<Decimal>,
+    /// O último pagamento dos mesmos 12 meses, por cota de hoje: o valor de
+    /// **um** pagamento, ao lado da soma de `per_unit_12m`. `null` sem
+    /// pagamento na janela.
+    pub last_payment: Option<LastPaymentDto>,
+}
+
+/// Um pagamento por cota de hoje ([`LastPayment`]).
+#[derive(Debug, Serialize)]
+pub struct LastPaymentDto {
+    /// Líquido do IR retido na fonte, pela mesma regra de `per_unit_12m`.
+    #[serde(with = "decimal_out")]
+    pub per_unit: Decimal,
+    #[serde(with = "decimal_out")]
+    pub per_unit_gross: Decimal,
+    /// `null` quando a fonte não diz (Yahoo, cupom de Treasury).
+    #[serde(with = "iso_date::option")]
+    pub record_date: Option<Date>,
+    #[serde(with = "iso_date")]
+    pub ex_date: Date,
+    /// `null` quando a fonte não diz (Yahoo) ou o pagamento está "a definir".
+    #[serde(with = "iso_date::option")]
+    pub pay_date: Option<Date>,
+}
+
+impl From<&LastPayment> for LastPaymentDto {
+    fn from(last: &LastPayment) -> Self {
+        Self {
+            per_unit: last.per_unit.net,
+            per_unit_gross: last.per_unit.gross,
+            record_date: last.record_date,
+            ex_date: last.ex_date,
+            pay_date: last.pay_date,
+        }
+    }
 }
 
 /// A estimativa de renda mensal da carteira, a partir do que cada cota pagou.
@@ -944,6 +978,7 @@ pub(crate) async fn summary_dto(
                 usual: e.estimate.usual.as_ref().map(UsualDto::from),
                 above_usual: e.estimate.above_usual,
                 trailing_12m: e.trailing_12m,
+                last_payment: e.estimate.last_payment.as_ref().map(LastPaymentDto::from),
             })
         })
         .collect();

@@ -123,7 +123,7 @@ function Loaded({ summary }: Readonly<{ summary: IncomeSummary }>) {
   const upcomingShown = upcoming.data ? only(upcoming.data) : undefined;
   const recent = useIncomeList(LEDGER_SORT, { limit: LEDGER_LIMIT, ...asset }, payer !== null);
   const recentShown = recent.data ? only(recent.data) : undefined;
-  const estimate = <EstimateCard estimate={summary.estimate} />;
+  const estimate = <EstimateCard estimate={summary.estimate} today={summary.today} />;
   const goal = summary.goal?.target ?? null;
   const monthly = monthlyTitle(summary.months, summary.today, goal, money);
 

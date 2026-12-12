@@ -299,7 +299,7 @@ describe("Renda › Estimativa por ativo (a folha)", () => {
       { symbol: "EEE3", quantity: 1, monthly: 12 },
     ].map((a, i) => estimateAsset({ asset_id: `e-${i}`, symbol: a.symbol, display_name: a.symbol, quantity: a.quantity, per_unit_12m: 1, monthly: a.monthly }));
     const symbols = assets.map((a) => a.symbol ?? "");
-    const { user } = renderWithProviders(<EstimateCard estimate={estimateOf(assets)} />);
+    const { user } = renderWithProviders(<EstimateCard estimate={estimateOf(assets)} today="2026-11-25" />);
     const panelTable = screen.getByRole("table", { name: "Os ativos que mais rendem na estimativa" });
     expect(within(panelTable).queryByRole("button")).not.toBeInTheDocument();
 

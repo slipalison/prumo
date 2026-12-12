@@ -138,8 +138,11 @@ pub(super) fn tools() -> Vec<Tool> {
              ficou acima ou abaixo de um benchmark (índice, CDI ou papel). Exemplo, os bancos \
              que no ano ficaram acima do Itaú: {universe:\"stocks\", period:\"ytd\", \
              sectors:[\"Financeiro\"], benchmark:\"ITUB4\", ranges:{excess_return:{min:0}}}. \
+             Com faixa no excess_return (min ou max), o papel escolhido como benchmark sai do \
+             resultado (e da contagem); sem essa faixa, ele vem na lista com is_benchmark. \
              A resposta traz o período, o retorno de cada benchmark e o motivo de cada número \
-             que falta. Aceita um filtro guardado como base.",
+             que falta; stale_price: true na linha cujo fechamento (price_date) ficou mais de \
+             5 pregões atrás do pregão da tabela (as_of). Aceita um filtro guardado como base.",
             schema(screen_schema()),
         )
         .with_title("Rastreador")
@@ -341,6 +344,7 @@ pub(super) async fn screen(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
                 "segment": text(&r.segment),
                 "price": r.price,
                 "price_date": r.price_date,
+                "stale_price": r.stale_price,
                 "indicators": r.values,
                 "gaps": r.gaps,
                 "return_dates": r.return_dates.as_ref().map(|d| json!({ "base": d.base, "end": d.end })),

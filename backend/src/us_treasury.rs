@@ -876,7 +876,9 @@ pub async fn estimate(
     with_ledger: bool,
     today: Date,
 ) -> (Vec<crate::income::AssetIncome>, Vec<String>) {
-    use crate::domain::income::estimate::{AssetEstimate, EstimateSource, GrossNet, UnitPayment};
+    use crate::domain::income::estimate::{
+        last_payment, AssetEstimate, EstimateSource, GrossNet, UnitPayment,
+    };
     use crate::domain::income::monthly_estimate;
 
     let mine: Vec<&crate::service::AssetView> = assets
@@ -944,21 +946,30 @@ pub async fn estimate(
             SecurityKind::Tips => index_ratio(cpi_on(&cpi, day)?, security.ref_cpi_base?),
             _ => Some(Decimal::ONE),
         };
+        let unit = |(day, amount): (Date, Decimal)| {
+            let gross = (amount * ratio(day)? * rate).round_dp(8);
+            Some(UnitPayment {
+                ex_date: day,
+                record_date: None,
+                pay_date: Some(day),
+                gross,
+                net: (gross * kept).round_dp(8),
+            })
+        };
         let payments: Vec<UnitPayment> = security
             .coupons_between(
                 today + time::Duration::days(1),
                 today + time::Duration::days(365),
             )
             .into_iter()
-            .filter_map(|(day, amount)| {
-                let gross = (amount * ratio(day)? * rate).round_dp(8);
-                Some(UnitPayment {
-                    ex_date: day,
-                    pay_date: Some(day),
-                    gross,
-                    net: (gross * kept).round_dp(8),
-                })
-            })
+            .filter_map(unit)
+            .collect();
+        // O último cupom pago, nos 365 dias até hoje (o dia do cupom é o da
+        // data ex e o do pagamento; data com não há).
+        let paid: Vec<UnitPayment> = security
+            .coupons_between(today - time::Duration::days(364), today)
+            .into_iter()
+            .filter_map(unit)
             .collect();
         let per_unit_12m = GrossNet {
             gross: payments
@@ -994,6 +1005,7 @@ pub async fn estimate(
                 },
                 usual: None,
                 above_usual: false,
+                last_payment: last_payment(&paid, today),
             },
             trailing_12m,
             payments,

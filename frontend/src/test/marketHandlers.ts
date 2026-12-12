@@ -502,8 +502,15 @@ function inScale(criteria: Criteria, r: MarketRow): boolean {
   return coverage === null || own.coverage_percent >= coverage;
 }
 
+/** Com faixa na Contra (mínimo ou máximo), o papel de referência sai do resultado e da contagem, como no servidor. */
+function hidesBenchmark(criteria: Criteria, r: MarketRow): boolean {
+  const range = criteria.ranges?.excess_return;
+  return r.is_benchmark === true && range != null && (range.min != null || range.max != null);
+}
+
 function accepts(criteria: Criteria, r: MarketRow): boolean {
   if (!KINDS[criteria.universe].includes(r.kind)) return false;
+  if (hidesBenchmark(criteria, r)) return false;
   if (!inRanges(criteria, r) || !inScale(criteria, r)) return false;
   if (!inList(criteria.sectors, r.sector) || !inList(criteria.segments, r.segment)) return false;
   return !(criteria.exclude_judicial_recovery && r.judicial_recovery === true);

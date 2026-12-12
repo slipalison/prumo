@@ -1,6 +1,6 @@
 import type { QuestionnaireProgress } from "../../api/answersTypes";
 import { studyHref } from "../market/criteriaStory";
-import { IN_PORTFOLIO_PROGRESS, progressDetail, progressMain } from "./answersStory";
+import { IN_PORTFOLIO_PROGRESS, IN_PORTFOLIO_SCORE, listScore, progressDetail, progressMain } from "./answersStory";
 import "./answers.css";
 
 /*
@@ -16,10 +16,15 @@ type CellProps = {
   inPortfolio: boolean;
 };
 
+/** A aba Nota do papel na Carteira, onde ele é respondido quando está nela. */
+function portfolioNoteHref(symbol: string): string {
+  return `#/carteira?ativo=${encodeURIComponent(symbol)}&aba=nota`;
+}
+
 export function QuestionnaireCell({ symbol, progress, inPortfolio }: Readonly<CellProps>) {
   if (inPortfolio) {
     return (
-      <a className="q-cell__detail q-cell__link" href={`#/carteira?ativo=${encodeURIComponent(symbol)}&aba=nota`}>
+      <a className="q-cell__detail q-cell__link" href={portfolioNoteHref(symbol)}>
         {IN_PORTFOLIO_PROGRESS}
         <span className="sr-only"> de {symbol}</span>
       </a>
@@ -37,6 +42,32 @@ export function QuestionnaireCell({ symbol, progress, inPortfolio }: Readonly<Ce
         <span className="sr-only"> perguntas respondidas de {symbol}</span>
       </a>
       <span className="q-cell__detail">{progressDetail(progress)}</span>
+    </span>
+  );
+}
+
+/**
+ * A coluna "Nota" de Seguidos e da lista de estudo: a nota do questionário
+ * com o nome dela, as mesmas palavras e o mesmo número da página do ativo
+ * ("nota completa +6"; "nota até agora +6" e até onde pode ir), "sem
+ * respostas" escrito, nunca só a cor nem o traço. Na carteira, a nota mora
+ * na aba Nota.
+ */
+export function QuestionnaireScoreCell({ symbol, progress, inPortfolio }: Readonly<CellProps>) {
+  if (inPortfolio) {
+    return (
+      <a className="q-cell__detail q-cell__link" href={portfolioNoteHref(symbol)}>
+        {IN_PORTFOLIO_SCORE}
+        <span className="sr-only"> de {symbol}</span>
+      </a>
+    );
+  }
+  const score = progress ? listScore(progress) : null;
+  if (!score) return <span className="q-cell__detail">sem nota</span>;
+  return (
+    <span className="q-cell">
+      <span className="q-cell__main">{score.main}</span>
+      {score.detail && <span className="q-cell__detail q-cell__range">{score.detail}</span>}
     </span>
   );
 }

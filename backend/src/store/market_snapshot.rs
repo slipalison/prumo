@@ -80,9 +80,10 @@ impl MarketSnapshot {
         etf_listings(&mut self.tx).await
     }
 
-    /// O estado dos pregões de `[from, to]` para a conta.
+    /// O estado dos pregões de `[from, to]` para a conta (a base comum: todo
+    /// pregão lido conta, com qualquer versão do universo).
     pub async fn session_statuses(&mut self, from: Date, to: Date) -> Result<Sessions, StoreError> {
-        session_statuses(&mut self.tx, from, to, false).await
+        session_statuses(&mut self.tx, from, to, false, 1).await
     }
 
     /// Uma página do Rastreador, com o retorno da janela `window` (a da
@@ -92,10 +93,20 @@ impl MarketSnapshot {
         criteria: &Criteria,
         window: Option<Window>,
         excess_over: Option<Decimal>,
+        hidden: &[String],
         limit: i64,
         offset: i64,
     ) -> Result<(i64, Vec<ScreenLine>), StoreError> {
-        screen_page(&mut self.tx, criteria, window, excess_over, limit, offset).await
+        screen_page(
+            &mut self.tx,
+            criteria,
+            window,
+            excess_over,
+            hidden,
+            limit,
+            offset,
+        )
+        .await
     }
 
     /// Os setores, os segmentos e quantos esperam o retorno na janela

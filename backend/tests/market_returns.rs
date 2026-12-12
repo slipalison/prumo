@@ -22,7 +22,10 @@ use common::market::*;
 use common::*;
 use prumo::domain::income_auto::{trading_session, CashAnnouncement, StockAnnouncement};
 use prumo::domain::market::{Kind, ScreenRow};
-use prumo::domain::returns::{AssetReturn, BenchmarkReturn, Gap, Measure, ReturnPeriod, Sessions};
+use prumo::domain::returns::{
+    AssetReturn, BenchmarkReturn, DividendSource, Gap, Measure, PaidDividend, ReturnPeriod,
+    Sessions,
+};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
@@ -379,16 +382,17 @@ async fn the_dividends_accumulate_and_the_yield_still_looks_at_twelve_months() {
         .await
         .unwrap();
     let stored = db.store.market_dividends(&isin).await.unwrap()[&isin[0]].clone();
-    let dates: Vec<Date> = stored.iter().map(|(d, _)| *d).collect();
+    let dates: Vec<Date> = stored.iter().map(|d| d.record_date).collect();
     // Out/2025 e nov/2025 ficaram; mar/2026 saiu; maio sem repetir.
     assert_eq!(stored.len(), 13, "{stored:?}");
     assert_eq!(dates.first(), Some(&date!(2025 - 10 - 10)));
     assert!(!dates.contains(&date!(2026 - 03 - 10)));
-    let may: Vec<&(Date, Decimal)> = stored
+    let may: Vec<(Date, Decimal)> = stored
         .iter()
-        .filter(|(d, _)| *d == date!(2026 - 05 - 10))
+        .filter(|d| d.record_date == date!(2026 - 05 - 10))
+        .map(|d| (d.record_date, d.rate))
         .collect();
-    assert_eq!(may, vec![&(date!(2026 - 05 - 10), dec!(1.1))]);
+    assert_eq!(may, vec![(date!(2026 - 05 - 10), dec!(1.1))]);
 
     // Uma leitura sem provento nenhum não apaga o histórico.
     let empty = IssuerFacts {
@@ -474,6 +478,28 @@ fn stored_return(symbol: &str, period: ReturnPeriod, total: Option<Decimal>) -> 
             close: Some(dec!(33)),
             split_factor: Some(dec!(1)),
             dividends: total.map(|_| dec!(1.2)),
+            dividend_items: total.map(|_| {
+                vec![
+                    PaidDividend {
+                        source: DividendSource::Yahoo,
+                        label: None,
+                        record_date: None,
+                        ex_date: date!(2025 - 12 - 15),
+                        rate: dec!(1.2),
+                        amount: dec!(0.6),
+                        pay_date: None,
+                    },
+                    PaidDividend {
+                        source: DividendSource::B3,
+                        label: Some("JRS CAP PROPRIO".into()),
+                        record_date: Some(date!(2026 - 05 - 29)),
+                        ex_date: date!(2026 - 06 - 01),
+                        rate: dec!(0.6),
+                        amount: dec!(0.6),
+                        pay_date: Some(date!(2026 - 06 - 15)),
+                    },
+                ]
+            }),
             price_return: Some(dec!(0.1)),
             total_return: total,
             gaps,
@@ -683,6 +709,25 @@ async fn the_screen_refresh_writes_the_returns_of_papers_and_indexes() {
     // 42 ÷ 40: 30 → 43,80.
     assert_eq!(fort.total_return, Some(dec!(0.46)));
     assert!(fort.gaps.is_empty(), "{:?}", fort.gaps);
+    // O provento que a conta usou, guardado com ela (o get_asset_profile o
+    // mostra): tipo, data com, data ex (o pregão seguinte), valor.
+    let items = fort
+        .dividend_items
+        .as_ref()
+        .expect("a lista vem com a soma");
+    let used: Vec<_> = items
+        .iter()
+        .map(|d| (d.label.as_deref(), d.record_date, d.ex_date, d.amount))
+        .collect();
+    assert_eq!(
+        used,
+        vec![(
+            Some("DIVIDENDO"),
+            Some(date!(2026 - 04 - 30)),
+            date!(2026 - 05 - 04),
+            dec!(1.5)
+        )]
+    );
     let fake = &twelve["FAKE11"].value;
     assert_eq!(fake.price_return, None);
     assert_eq!(fake.total_return, None);
@@ -880,6 +925,7 @@ fn period_return(
             close: price.map(|p| dec!(10) * (Decimal::ONE + p)),
             split_factor: price.map(|_| Decimal::ONE),
             dividends: total.map(|_| dec!(0.4)),
+            dividend_items: None,
             price_return: price,
             total_return: total,
             gaps,
@@ -1173,8 +1219,9 @@ async fn the_screener_compares_the_period_return_with_the_benchmark() {
     assert_eq!(default.body["period"]["base_session"], "2025-11-28");
     assert_eq!(symbols(&default.body), symbols(&both.body));
 
-    // (c) No ano, os bancos acima de um banco: o próprio benchmark aparece,
-    // marcado, com folga zero (nenhum filtro escondido).
+    // (c) No ano, os bancos acima de um banco: com a faixa no excess_return,
+    // o próprio benchmark sai do resultado e da contagem (a folga dele para
+    // si mesmo é zero e não responde "quem ficou acima").
     let banks = screen(
         &app,
         json!({ "universe": "stocks", "period": "ytd", "benchmark": "banc4",
@@ -1182,20 +1229,52 @@ async fn the_screener_compares_the_period_return_with_the_benchmark() {
     )
     .await;
     assert_eq!(banks.status, StatusCode::OK, "{}", banks.text);
-    assert_eq!(symbols(&banks.body), vec!["BANC4", "CRED3"]);
+    assert_eq!(symbols(&banks.body), vec!["CRED3"]);
+    assert_eq!(banks.body["total"], 1);
     assert_eq!(
         banks.body["benchmarks"],
         json!([{ "code": "BANC4", "label": "BANCO FICTICIO", "kind": "asset",
                  "total_return": 0.15, "base_date": "2025-12-31", "end_date": "2026-11-30",
                  "value_as_of": "2026-11-30", "gap": null }])
     );
-    let bank = find(&banks.body["rows"], "symbol", "BANC4");
-    assert_eq!(bank["is_benchmark"], true);
-    assert!(close(number(&bank["values"]["excess_return"]), 0.0));
     assert_eq!(
         find(&banks.body["rows"], "symbol", "CRED3")["is_benchmark"],
         false
     );
+    // Abaixo dele (máximo), também sem ele; e com "incluir quem não tem o
+    // dado", o papel sem número entra e o benchmark continua fora.
+    let below = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "benchmark": "BANC4",
+                "sectors": ["Financeiro"], "ranges": { "excess_return": { "max": 0 } },
+                "include_missing": ["excess_return"] }),
+    )
+    .await;
+    assert_eq!(below.status, StatusCode::OK, "{}", below.text);
+    assert_eq!(symbols(&below.body), vec!["NOVO3", "POUP3"]);
+    assert_eq!(below.body["total"], 2);
+    // Sem a faixa, o benchmark fica na lista, marcado, com folga zero.
+    let all = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "benchmark": "BANC4",
+                "sectors": ["Financeiro"],
+                "ranges": { "excess_return": { "min": null, "max": null } } }),
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::OK, "{}", all.text);
+    assert_eq!(symbols(&all.body), vec!["BANC4", "CRED3", "NOVO3", "POUP3"]);
+    let bank = find(&all.body["rows"], "symbol", "BANC4");
+    assert_eq!(bank["is_benchmark"], true);
+    assert!(close(number(&bank["values"]["excess_return"]), 0.0));
+    // Com um índice e um papel, sai só o papel (o índice não é linha).
+    let over_index = screen(
+        &app,
+        json!({ "universe": "stocks", "period": "ytd", "beat": ["IBOV", "BANC4"],
+                "sectors": ["Financeiro"], "ranges": { "excess_return": { "min": 0 } } }),
+    )
+    .await;
+    assert_eq!(over_index.status, StatusCode::OK, "{}", over_index.text);
+    assert_eq!(symbols(&over_index.body), vec!["CRED3"]);
 
     // O excesso contra cada tipo: índice da B3, CDI e papel.
     for (benchmark, period, expected) in [
@@ -1600,7 +1679,8 @@ async fn saved_screens_keep_the_period_and_the_benchmark() {
     assert_eq!(back, &criteria);
     let page = screen(&app, back.clone()).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
-    assert_eq!(symbols(&page.body), vec!["CRED3", "BANC4"]);
+    // Com a faixa no excess_return, o BANC4 (o benchmark) sai do resultado.
+    assert_eq!(symbols(&page.body), vec!["CRED3"]);
 
     let old = json!({ "universe": "funds", "sort": "dividend_yield", "direction": "desc" });
     let saved = post(
@@ -1960,4 +2040,209 @@ async fn etf_sessions_lost_to_the_old_version_are_read_again() {
         .await
         .unwrap();
     assert_eq!(back, 2);
+}
+
+/// A unit FICU11, com a classe `UNT` no ISIN, que a versão 2 do universo
+/// aceita: R$ 20,00 até 29/05/2026 e R$ 25,00 depois.
+fn unt_unit(day: Date) -> Paper<'static> {
+    let close = if day < date!(2026 - 06 - 01) {
+        2000
+    } else {
+        2500
+    };
+    paper("FICU11", "BRFICUUNT006", close, 40_000_000)
+}
+
+/// As linhas de uma tabela, em texto, para comparar antes e depois.
+async fn rows_of(
+    pool: &sqlx::PgPool,
+    sql: &'static str,
+) -> Vec<(String, String, String, String, i32)> {
+    sqlx::query_as(sql).fetch_all(pool).await.unwrap()
+}
+
+/// O pregão guardado que uma versão anterior do universo leu (sem a unit
+/// `UNT`, que ela deixava de fora) é lido de novo pela tarefa de sempre, do
+/// mais novo ao mais velho, 40 por rodada, com os ETFs do mesmo arquivo (sem
+/// baixar duas vezes). Enquanto a releitura não chega à data-base, o retorno
+/// da unit espera (`history_pending`, nunca "estreou depois"); no fim, ela tem
+/// a série inteira e o retorno no período, refeito pela rodada. O resto da
+/// série, os ETFs e o retorno dos outros papéis não mudam.
+#[tokio::test]
+async fn sessions_read_by_an_older_universe_are_read_again_for_the_new_unit() {
+    let db = database().await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let (sessions, issuers) = year_of_sessions_with(|day| {
+        vec![unt_unit(day), etf_paper("FETF11", "BRFETFCTF000", 10000)]
+    });
+    issuers.facts.lock().unwrap().insert(
+        "FICU".to_owned(),
+        IssuerFacts {
+            venue: "company",
+            trading_name: Some("FICTICIA UNIT".into()),
+            total_shares: Some(dec!(1000)),
+            cvm_code: None,
+            cash: Vec::new(),
+            stock: Vec::new(),
+        },
+    );
+    let indexes = Arc::new(FakeIndexes::default());
+    let market = service(&db.store, &sessions, &issuers, &indexes).with_backfill(400);
+    let first = market.round(NOW).await;
+    assert_eq!(first.screen_rows, Some(3), "{first:?}");
+    assert_eq!(first.universe_sessions_read, 0, "{first:?}");
+    let returns_of = |symbol: &'static str| {
+        let store = db.store.clone();
+        async move {
+            store
+                .market_returns(ReturnPeriod::TwelveMonths, &[symbol.to_owned()])
+                .await
+                .unwrap()
+                .remove(symbol)
+                .unwrap()
+                .value
+        }
+    };
+    let fort_before = returns_of("FORT3").await;
+    assert_eq!(returns_of("FICU11").await.price_return, Some(dec!(0.25)));
+
+    // Como a versão anterior deixou o banco: os pregões lidos sem a unit.
+    for sql in [
+        "update market_sessions set universe_version = null",
+        "delete from market_quotes where isin = 'BRFICUUNT006'",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let quotes_sql = "select symbol, trade_date::text, coalesce(close::text, ''), \
+                      traded_value::text, trades from market_quotes order by 1, 2";
+    let etfs_sql = "select symbol, trade_date::text, coalesce(close::text, ''), \
+                    traded_value::text, trades from etf_sessions order by 1, 2";
+    let quotes_before = rows_of(&pool, quotes_sql).await;
+    let etfs_before = rows_of(&pool, etfs_sql).await;
+    let read: i64 =
+        sqlx::query_scalar("select count(*) from market_sessions where status = 'read'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(read > 250, "{read} pregões lidos");
+
+    let calls = || sessions.calls.load(std::sync::atomic::Ordering::SeqCst);
+    let before = calls();
+    let later = |minutes: i64| NOW + time::Duration::minutes(minutes);
+    let report = market.round(later(10)).await;
+    assert_eq!(report.universe_sessions_read, 40, "{report:?}");
+    assert_eq!(report.etf_sessions_read, 0, "{report:?}");
+    assert_eq!(calls() - before, 40, "um download por pregão relido");
+    assert_eq!(
+        report.screen_rows,
+        Some(3),
+        "a releitura refaz a tabela: {report:?}"
+    );
+    // Os 40 mais novos já têm a unit; a data-base de 12 meses ainda não.
+    let newest: Vec<Date> = sqlx::query_scalar(
+        "select trade_date from market_quotes where isin = 'BRFICUUNT006' order by trade_date",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(newest.len(), 40);
+    assert_eq!(newest.last(), Some(&date!(2026 - 11 - 30)));
+    let pending = returns_of("FICU11").await;
+    assert_eq!(
+        pending.gaps.get(&Measure::PriceReturn),
+        Some(&Gap::HistoryPending),
+        "{pending:?}"
+    );
+
+    let mut rounds = 1;
+    loop {
+        let report = market.round(later(10 + rounds * 10)).await;
+        if report.universe_sessions_read == 0 {
+            break;
+        }
+        rounds += 1;
+        assert!(rounds < 12, "a releitura não termina: {report:?}");
+    }
+    assert!((7..=9).contains(&rounds), "{rounds} rodadas");
+    let behind: i64 = sqlx::query_scalar(
+        "select count(*) from market_sessions
+          where status = 'read' and coalesce(universe_version, 1) < 2",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(behind, 0);
+    let unit_days: i64 =
+        sqlx::query_scalar("select count(*) from market_quotes where isin = 'BRFICUUNT006'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(unit_days, read, "a unit em todo pregão lido");
+    // O retorno da unit, refeito pela rodada.
+    let ficu = returns_of("FICU11").await;
+    assert_eq!(
+        ficu.base_price_date,
+        Some(date!(2025 - 11 - 28)),
+        "{ficu:?}"
+    );
+    assert_eq!(ficu.price_return, Some(dec!(0.25)));
+    // O resto não muda: a série, os ETFs e o retorno dos outros.
+    let mut quotes_after = rows_of(&pool, quotes_sql).await;
+    quotes_after.retain(|(symbol, ..)| symbol != "FICU11");
+    assert_eq!(quotes_after, quotes_before);
+    assert_eq!(rows_of(&pool, etfs_sql).await, etfs_before);
+    assert_eq!(returns_of("FORT3").await, fort_before);
+    // Nada mais a reler: a rodada seguinte não baixa pregão nenhum.
+    let settled = calls();
+    let quiet = market.round(later(200)).await;
+    assert_eq!(quiet.universe_sessions_read, 0, "{quiet:?}");
+    assert_eq!(calls(), settled);
+}
+
+/// A linha cujo fechamento ficou mais de 5 pregões atrás do pregão da tabela
+/// vem com `stale_price`, contados pelo calendário da B3 (o feriado de 20/11
+/// não conta); fora do Rastreador (a página do ativo), nunca.
+#[tokio::test]
+async fn a_price_more_than_five_sessions_behind_the_table_is_stale() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let dated = |symbol: &str, price_date: Date| ScreenRow {
+        price_date,
+        ..screen_line(symbol, Kind::Stock, "Financeiro", "PAPEL FICTICIO")
+    };
+    let rows = vec![
+        dated("HOJE3", SESSION),
+        // 24, 25, 26, 27 e 30/11: cinco pregões, no limite.
+        dated("CINC3", date!(2026 - 11 - 23)),
+        // 20/11 é feriado: de 19/11 a 30/11 são seis pregões.
+        dated("SEIS3", date!(2026 - 11 - 19)),
+    ];
+    db.store
+        .replace_market_screen_and_returns(&rows, &ReturnsSnapshot::default(), Some(SESSION), NOW)
+        .await
+        .unwrap();
+    let app = app(
+        &db.store,
+        "preco-antigo@prumo.test",
+        FakeQuotes::with_market(),
+        &dir.path(),
+    );
+    let page = screen(&app, json!({ "universe": "stocks" })).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(page.body["as_of"], "2026-11-30");
+    let stale: Vec<(&str, bool)> = page.body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["symbol"].as_str().unwrap(),
+                r["stale_price"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        stale,
+        vec![("CINC3", false), ("HOJE3", false), ("SEIS3", true)]
+    );
 }

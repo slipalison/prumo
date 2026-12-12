@@ -13,9 +13,11 @@
 //!    velho para o mais novo, um por vez. A série guardada é a de
 //!    [`KEEP_DAYS`], a mesma para os ETFs do arquivo (o fechamento e o volume:
 //!    o questionário de ETF lê 30 pregões; o ETF como benchmark do retorno no
-//!    período, 13 meses). Pregão lido sem os ETFs guardados (por uma versão
-//!    anterior) é lido de novo só para eles, até [`ETF_REREAD_PER_ROUND`] por
-//!    rodada.
+//!    período, 13 meses). Pregão lido com uma versão do universo anterior
+//!    ([`UNIVERSE_VERSION`]) é lido de novo, até [`UNIVERSE_REREAD_PER_ROUND`]
+//!    por rodada, para o papel que a regra nova aceita ganhar o histórico; e o
+//!    lido sem os ETFs guardados (por uma versão anterior), só para eles, até
+//!    [`ETF_REREAD_PER_ROUND`] por rodada.
 //! 2. **Emissores.** A página pública de cada emissor do universo na B3, a cada
 //!    3 dias: número de ações, código CVM (os fundamentos passam a ler os
 //!    balanços dessa companhia), os proventos e os eventos em ações que a
@@ -51,8 +53,8 @@ use crate::domain::asset_class::AssetClass;
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::today_in_brazil;
 use crate::domain::market::{
-    average_liquidity, parse_cotahist, parse_cotahist_etfs, screen_row, Classification, Kind,
-    ScreenInput, ScreenRow, LIQUIDITY_SESSIONS,
+    average_liquidity, distinct_dividends, parse_cotahist, parse_cotahist_etfs, screen_row,
+    Classification, Kind, ScreenInput, ScreenRow, LIQUIDITY_SESSIONS, UNIVERSE_VERSION,
 };
 use crate::domain::returns::ABSENT_TRIES;
 use crate::domain::sector::SectorSource;
@@ -74,6 +76,11 @@ pub const KEEP_DAYS: i64 = HISTORY_DAYS;
 /// deixava o ETF de fora ou guardava só 120 dias), do mais novo ao mais
 /// velho: ~200 na primeira vez, umas 5 rodadas.
 pub const ETF_REREAD_PER_ROUND: usize = 40;
+/// Pregões relidos por rodada para o universo (os lidos com uma versão do
+/// universo anterior, [`UNIVERSE_VERSION`]), do mais novo ao mais velho, no
+/// mesmo ritmo da releitura dos ETFs: os ~290 da janela guardada em umas 8
+/// rodadas.
+pub const UNIVERSE_REREAD_PER_ROUND: usize = 40;
 /// Pregões antigos (de 46 a [`KEEP_DAYS`] dias atrás) lidos por rodada no
 /// preenchimento: ~40 arquivos de ~600 KB, um por vez. O primeiro
 /// preenchimento (~250 pregões) leva umas 7 rodadas.
@@ -100,6 +107,8 @@ pub const SCREEN_MAX_AGE: time::Duration = time::Duration::hours(6);
 pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
 /// A releitura de um pregão só para os ETFs: com falha, espera isto.
 pub const ETF_CLAIM_FOR: time::Duration = time::Duration::hours(6);
+/// A releitura de um pregão para o universo: com falha, a mesma espera.
+pub const UNIVERSE_CLAIM_FOR: time::Duration = ETF_CLAIM_FOR;
 /// Pausa entre dois pedidos à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Papéis por lote no refazer da tabela.
@@ -235,6 +244,21 @@ pub fn etf_sessions_due(states: &HashMap<Date, SessionState>, since: Date) -> Ve
     due
 }
 
+/// Os pregões desde `since` lidos com uma versão do universo anterior à de
+/// agora ([`UNIVERSE_VERSION`]; `SessionState::universe_version`), do mais
+/// novo ao mais velho: a liquidez e o fim da janela do retorno vêm primeiro.
+pub fn universe_sessions_due(states: &HashMap<Date, SessionState>, since: Date) -> Vec<Date> {
+    let mut due: Vec<Date> = states
+        .iter()
+        .filter(|(d, s)| {
+            **d >= since && s.status == "read" && s.universe_version < UNIVERSE_VERSION
+        })
+        .map(|(d, _)| *d)
+        .collect();
+    due.sort_unstable_by(|a, b| b.cmp(a));
+    due
+}
+
 /// Se o emissor precisa ser lido agora: nunca lido ou lido há mais de
 /// [`ISSUER_TTL`], e sem falha nas últimas [`ISSUER_RETRY`].
 pub fn issuer_due(state: Option<&IssuerState>, now: OffsetDateTime) -> bool {
@@ -312,6 +336,8 @@ pub struct RoundReport {
     pub sessions_backfilled: usize,
     /// Pregões lidos de novo só para os ETFs.
     pub etf_sessions_read: usize,
+    /// Pregões lidos de novo para o universo ([`universe_sessions_due`]).
+    pub universe_sessions_read: usize,
     pub sessions_absent: usize,
     pub sessions_failed: usize,
     pub issuers_fetched: usize,
@@ -400,6 +426,10 @@ impl MarketService {
             let outcome = self.read_session(source.as_ref(), date, now).await;
             count_session(report, date, outcome);
         }
+        // O universo antes dos ETFs: a releitura dele grava os ETFs do mesmo
+        // arquivo, e o pregão não é baixado duas vezes.
+        self.reread_universe_sessions(source.as_ref(), &states, now, &mut first, report)
+            .await;
         self.reread_etf_sessions(source.as_ref(), &states, now, &mut first, report)
             .await;
         self.backfill_sessions(source.as_ref(), &states, now, &mut first, report)
@@ -511,6 +541,60 @@ impl MarketService {
             .record_market_session(date, "failed", Some(&reason), now)
             .await
             .map(|()| "failed")
+    }
+
+    /// Pregão lido com uma versão do universo anterior ([`UNIVERSE_VERSION`]):
+    /// lido de novo inteiro (o universo e os ETFs do arquivo, como na leitura
+    /// de sempre), em toda a janela guardada, do mais novo ao mais velho, até
+    /// [`UNIVERSE_REREAD_PER_ROUND`]. O que já estava guardado do pregão sai do
+    /// mesmo arquivo; o papel que a regra nova aceita ganha o histórico.
+    /// Falha só vai ao log: o pregão continua lido como estava e é tentado de
+    /// novo depois da reserva ([`UNIVERSE_CLAIM_FOR`]).
+    async fn reread_universe_sessions(
+        &self,
+        source: &dyn SessionSource,
+        states: &HashMap<Date, SessionState>,
+        now: OffsetDateTime,
+        first: &mut bool,
+        report: &mut RoundReport,
+    ) {
+        let since = brazil(now).date() - time::Duration::days(KEEP_DAYS);
+        for date in universe_sessions_due(states, since)
+            .into_iter()
+            .take(UNIVERSE_REREAD_PER_ROUND)
+        {
+            match self
+                .store
+                .claim_universe_session(date, UNIVERSE_VERSION, now, UNIVERSE_CLAIM_FOR)
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(error) => {
+                    tracing::error!(error = %error, "reserva do pregao do universo falhou");
+                    continue;
+                }
+            }
+            if !*first {
+                tokio::time::sleep(self.pause).await;
+            }
+            *first = false;
+            match source.session(date).await {
+                Ok(Some(text)) => match self.save_session_file(date, &text, now).await {
+                    Ok("read") => report.universe_sessions_read += 1,
+                    Ok(outcome) => {
+                        tracing::warn!(date = %date, outcome, "pregao do universo nao relido")
+                    }
+                    Err(error) => {
+                        tracing::error!(date = %date, error = %error, "pregao do universo nao gravado")
+                    }
+                },
+                Ok(None) => tracing::warn!(date = %date, "pregao lido sumiu da b3"),
+                Err(reason) => {
+                    tracing::warn!(date = %date, reason = %reason, "pregao do universo nao lido")
+                }
+            }
+        }
     }
 
     /// Pregão lido sem os ETFs guardados (por uma versão anterior, que os
@@ -727,8 +811,13 @@ impl MarketService {
         let mut report = RoundReport::default();
         self.sync_sessions(now, &mut report).await;
         self.sync_issuers(now, &mut report).await;
+        // Toda leitura que muda a série guardada refaz a tabela e o retorno
+        // no período: o pregão novo, o antigo do preenchimento e as
+        // releituras (o papel novo do universo, a série dos ETFs).
         let changed = report.sessions_read > 0
             || report.sessions_backfilled > 0
+            || report.universe_sessions_read > 0
+            || report.etf_sessions_read > 0
             || report.issuers_fetched > 0;
         match self.refresh_screen(now, changed).await {
             Ok(rows) => report.screen_rows = rows,
@@ -750,6 +839,8 @@ impl MarketService {
                 tracing::info!(
                     sessions_read = report.sessions_read,
                     sessions_backfilled = report.sessions_backfilled,
+                    universe_sessions_read = report.universe_sessions_read,
+                    etf_sessions_read = report.etf_sessions_read,
                     sessions_failed = report.sessions_failed,
                     issuers_fetched = report.issuers_fetched,
                     issuers_failed = report.issuers_failed,
@@ -782,7 +873,20 @@ pub async fn build_screen(
         .collect();
     let records = store.market_issuer_records(&issuers).await?;
     let isins: Vec<String> = quotes.iter().map(|q| q.isin.clone()).collect();
-    let dividends = store.market_dividends(&isins).await?;
+    // O DY lê a data com e o valor de cada linha, sem a idêntica repetida
+    // (a parcela conta; `distinct_dividends`, a regra do retorno no período).
+    let dividends: HashMap<String, Vec<(Date, Decimal)>> = store
+        .market_dividends(&isins)
+        .await?
+        .into_iter()
+        .map(|(isin, lines)| {
+            let events = distinct_dividends(&lines)
+                .into_iter()
+                .map(|d| (d.record_date, d.rate))
+                .collect();
+            (isin, events)
+        })
+        .collect();
     let stock_events = store.market_stock_events(&isins).await?;
     let keys: Vec<(SectorSource, String)> = quotes
         .iter()
@@ -875,6 +979,7 @@ mod tests {
             attempted_at: ago.map(|a| now - a),
             etf_read: status == "read",
             absent_tries: i32::from(status == "absent"),
+            universe_version: UNIVERSE_VERSION,
         }
     }
 
@@ -970,6 +1075,38 @@ mod tests {
         assert_eq!(
             etf_sessions_due(&states, date!(2025 - 10 - 06)),
             vec![date!(2026 - 11 - 27), date!(2025 - 10 - 10)]
+        );
+    }
+
+    /// O pregão lido com uma versão do universo anterior volta, do mais novo
+    /// ao mais velho, a partir de `since`; o lido com a de agora, o ausente e
+    /// o ainda não lido, não.
+    #[test]
+    fn sessions_read_with_an_older_universe_are_read_again_newest_first() {
+        let now = datetime!(2026-11-30 23:30 UTC);
+        let older = |status: &str| SessionState {
+            universe_version: UNIVERSE_VERSION - 1,
+            ..state(status, None, now)
+        };
+        let states = HashMap::from([
+            (date!(2025 - 10 - 10), older("read")),
+            (date!(2026 - 11 - 26), older("read")),
+            (date!(2026 - 11 - 27), older("read")),
+            (date!(2026 - 11 - 25), state("read", None, now)),
+            (date!(2026 - 11 - 24), older("absent")),
+            (date!(2026 - 11 - 23), older("failed")),
+        ]);
+        assert_eq!(
+            universe_sessions_due(&states, date!(2026 - 10 - 16)),
+            vec![date!(2026 - 11 - 27), date!(2026 - 11 - 26)]
+        );
+        assert_eq!(
+            universe_sessions_due(&states, date!(2025 - 10 - 06)),
+            vec![
+                date!(2026 - 11 - 27),
+                date!(2026 - 11 - 26),
+                date!(2025 - 10 - 10)
+            ]
         );
     }
 

@@ -3183,13 +3183,17 @@ O que a tela Renda precisa, numa chamada.
         "monthly": 18.25, "monthly_gross": 20.0,
         "usual": { "years": 5, "per_unit_year": 1.095, "per_unit_year_gross": 1.2, "monthly": 10.95, "monthly_gross": 12.0 },
         "above_usual": true,
-        "trailing_12m": 220.98
+        "trailing_12m": 220.98,
+        "last_payment": { "per_unit": 0.765, "per_unit_gross": 0.8, "record_date": "2026-10-15",
+                          "ex_date": "2026-10-16", "pay_date": "2026-11-10" }
       },
       {
         "asset_id": "…", "symbol": "KNRI11", "display_name": "Kinea", "quantity": 10,
         "source": "b3",
         "per_unit_12m": 12.6, "per_unit_12m_gross": 12.6, "monthly": 10.5, "monthly_gross": 10.5,
-        "usual": null, "above_usual": false, "trailing_12m": 126.0
+        "usual": null, "above_usual": false, "trailing_12m": 126.0,
+        "last_payment": { "per_unit": 1.05, "per_unit_gross": 1.05, "record_date": "2026-10-31",
+                          "ex_date": "2026-11-03", "pay_date": "2026-11-14" }
       }
     ],
     "missing": ["XPTO3"]
@@ -3271,6 +3275,21 @@ de FII mensal, bonificação, limiar) está em
 - `above_usual`: `true` quando os 12 meses passam de **1,5 ×** `usual`
   (bruto) e há cotas hoje (ativo com quantidade zero nunca é marcado). É só uma marca: nada é cortado. `above_usual_monthly` é a parte do
   `monthly` total que vem de ativos marcados.
+- `last_payment`: o **último pagamento** dos mesmos 12 meses, por cota de hoje:
+  `{ per_unit, per_unit_gross, record_date, ex_date, pay_date }`, da mesma
+  fonte e com a mesma regra de IR de `per_unit_12m` (`per_unit` líquido,
+  `per_unit_gross` bruto). `per_unit_12m` é a **soma** do ano — um fundo que
+  paga R$ 0,10 por mês tem `per_unit_12m` perto de R$ 1,20 —; `last_payment` é
+  o valor de **um** pagamento. É o da data ex mais nova da janela, com as linhas
+  dela somadas: o JCP e o dividendo da mesma data com são um pagamento só (como
+  na agenda), e as parcelas de um anúncio também, com `pay_date` da última
+  parcela. Linha de valor zero não conta. `record_date` é `null` quando a fonte
+  não diz (Yahoo, cupom de Treasury); `pay_date` é `null` no Yahoo (ele só tem
+  a data ex) e quando alguma parcela está "a definir". No Treasury é o último
+  cupom pago nos 365 dias até hoje (o dia do cupom é a data ex e a de
+  pagamento), mesmo que `per_unit_12m` lá seja o contrato dos próximos 12
+  meses. `null` sem pagamento na janela. Regra em
+  `domain::income::estimate::last_payment`.
 
 `trailing_12m` é a outra conta, a que olha para trás: o que a posição teria
 rendido nos últimos 365 dias (em reais) com as cotas que o **livro tinha na
@@ -5687,7 +5706,7 @@ requisição espera a B3 ou a CVM.
 balanço em `sector` e o segmento declarado em `segment`), `price` (fechamento do
 lote padrão, por unidade), `price_date`, `liquidity` (média diária de
 `sessions` pregões), `sessions`, `values` e `gaps`, `judicial_recovery`,
-`followed`, `in_portfolio`, `return_dates` e `is_benchmark`. `values` traz o
+`followed`, `in_portfolio`, `return_dates`, `is_benchmark` e `stale_price`. `values` traz o
 número de cada indicador que existe para o papel; `gaps`, o motivo de cada um
 que não existe — nunca os dois, nunca zero no lugar. Indicadores: `price`,
 `liquidity`, `price_to_earnings`, `price_to_book`, `dividend_yield`, `roe`,
@@ -5713,9 +5732,17 @@ total leva o motivo dele também no `excess_return`.
   fechamento-base e o do fim), para dizer quando a linha foge da janela comum
   (`period.base_session` e `period.end_date`); `null` sem a base ou o fim (o
   motivo vai em `gaps`) e fora do Rastreador.
-- `is_benchmark`: o papel é um dos benchmarks do pedido. Ele fica na lista
-  (com `excess_return` 0 quando é o único), nunca escondido; `false` fora do
+- `is_benchmark`: o papel é um dos benchmarks do pedido. Sem faixa no
+  `excess_return`, ele fica na lista (com `excess_return` 0 quando é o único);
+  com faixa no `excess_return` (`min` ou `max`), ele **sai do resultado**,
+  antes da contagem (`total`) e da página: a diferença dele para si mesmo é 0
+  e não responde "quem ficou acima (ou abaixo) dele". `false` fora do
   Rastreador.
+- `stale_price`: `true` quando o fechamento (`price_date`) ficou mais de 5
+  pregões atrás do pregão da tabela (`as_of` da resposta), contados pelo
+  calendário de pregões da B3 (feriado e fim de semana não contam; 5 pregões
+  atrás ainda é `false`). O preço e os indicadores que usam o preço são desse
+  fechamento. `false` fora do Rastreador.
 
 ### `POST /api/v1/market/screen`
 
@@ -5765,6 +5792,10 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
   - Exemplo, os bancos que no ano ficaram acima do Itaú:
     `{ "universe": "stocks", "period": "ytd", "sectors": ["Financeiro"],
     "benchmark": "ITUB4", "ranges": { "excess_return": { "min": 0 } } }`.
+    A ITUB4 não vem na resposta nem conta no `total`: com faixa no
+    `excess_return` (`min` ou `max`), todo benchmark que é papel sai do
+    resultado. Sem essa faixa (ou com ela vazia), ele vem na lista com
+    `is_benchmark: true`. O índice e o CDI não são linha da tabela.
 - Sem número, o papel **sai** de uma faixa, a menos que o indicador esteja em
   `include_missing`. Sem faixa, nada é cortado (não há liquidez mínima
   escondida).
@@ -5855,10 +5886,16 @@ classe: `422`; sem ela, o tipo da tabela do mercado (`404` fora dela).
   questionnaire }], computed_at }`, com `asset` no formato de `GET
   /market/assets/{symbol}` (ou `null` se o papel saiu da tabela) e
   `questionnaire` o andamento do questionário (abaixo).
-  - `questionnaire`: `{ answered, total, last_answer: { origin: "app" | "mcp",
-    at } | null }` — `answered` conta as respostas de estudo da pessoa e as do
-    dado público, `total` as perguntas do questionário do papel. `null` quando
-    o papel está em alguma carteira (lá vale a aba Nota) ou saiu da tabela.
+  - `questionnaire`: `{ answered, total, unanswered, score_so_far,
+    full_score_range: { min, max }, last_answer: { origin: "app" | "mcp", at }
+    | null }` — `answered` conta as respostas de estudo da pessoa e as do dado
+    público, `total` as perguntas do questionário do papel, `unanswered` as sem
+    resposta. `score_so_far` é a nota (sins menos nãos das que valem) e
+    `full_score_range` até onde ela pode ir com as que faltam: os mesmos
+    números de `GET /market/assets/{symbol}/answers`, da mesma conta. Com
+    `answered == total`, `score_so_far` é a nota completa; com `answered == 0`
+    vem `0`, e a tela diz "sem respostas" (não é nota). `null` quando o papel
+    está em alguma carteira (lá vale a aba Nota) ou saiu da tabela.
 - `PUT /market/follows/{symbol}` → `204` (seguir de novo não muda nada). Fora do
   universo, ou mais de 200 seguidos: `422`. O símbolo passa a ser cotado na
   rodada de 15 minutos e entra na assinatura do preço ao vivo.

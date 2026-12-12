@@ -140,4 +140,80 @@ describe("Estimativa líquida", () => {
     const { panel } = await openEstimate(summary);
     expect(panel).toHaveTextContent(/~R\$\s28,25\/mês de 2 ativos acima do habitual/);
   });
+
+  it("a folha separa o último pagamento por cota da soma do ano, cada um com o nome, o porquê no ⓘ e a ordem", async () => {
+    // Valores FICTÍCIOS: um fundo que paga R$ 0,10 por mês soma R$ 1,20 no ano.
+    const summary = emptySummary();
+    const day = (pay: string | null, record: string | null, ex: string) => ({ record_date: record, ex_date: ex, pay_date: pay });
+    summary.estimate = estimateOf([
+      estimateAsset({
+        asset_id: "a-fund",
+        symbol: "FUND11",
+        display_name: "Fundo Fictício Mensal",
+        quantity: 1000,
+        per_unit_12m: 1.2,
+        monthly: 100,
+        last_payment: { per_unit: 0.1, per_unit_gross: 0.1, ...day("2026-11-14", "2026-10-31", "2026-11-03") },
+      }),
+      estimateAsset({
+        asset_id: "a-abcd",
+        symbol: "ABCD4",
+        display_name: "Empresa Fictícia",
+        quantity: 120,
+        per_unit_12m: 1.8,
+        per_unit_12m_gross: 2,
+        monthly: 18,
+        monthly_gross: 20,
+        last_payment: { per_unit: 0.75, per_unit_gross: 0.8, ...day("2026-12-10", "2026-10-15", "2026-10-16") },
+      }),
+      estimateAsset({
+        asset_id: "a-wxyz",
+        symbol: "WXYZ3",
+        display_name: "Outra Fictícia",
+        quantity: 100,
+        per_unit_12m: 2.4,
+        monthly: 20,
+        source: "yahoo",
+        last_payment: { per_unit: 0.6, per_unit_gross: 0.6, ...day(null, null, "2026-10-20") },
+      }),
+      estimateAsset({
+        asset_id: "a-open",
+        symbol: "OPEN3",
+        display_name: "Aberta Fictícia",
+        quantity: 50,
+        per_unit_12m: 1.2,
+        monthly: 5,
+        last_payment: { per_unit: 0.3, per_unit_gross: 0.3, ...day(null, "2026-10-31", "2026-11-03") },
+      }),
+      estimateAsset({ asset_id: "a-none", symbol: "NADA3", display_name: "Nada Fictícia", quantity: 10, per_unit_12m: 0.6, monthly: 0.5, last_payment: null }),
+    ]);
+    const { panel, user } = await openEstimate(summary);
+    await user.click(within(panel).getByRole("button", { name: "Ver todos os 5 ativos" }));
+    const dialog = await screen.findByRole("dialog", { name: "Estimativa por ativo" });
+    expect(dialog).toHaveAccessibleDescription(/Último, por cota é o valor do pagamento mais recente; por cota em 12 meses é a soma/);
+    const table = within(dialog).getByRole("table", { name: /^Estimativa de renda por ativo/ });
+    // As duas visões à vista, cada uma com o próprio nome: nenhuma coluna é só "Por cota".
+    expect(within(table).getByRole("columnheader", { name: /^Último, por cota/ })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /^Por cota em 12 meses/ })).toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: /^Por cota$/ })).not.toBeInTheDocument();
+    const cell = (symbol: string, label: string) => rowOf(dialog, symbol).querySelector(`td[data-label="${label}"]`);
+    expect(cell("FUND11", "Último, por cota")).toHaveTextContent(/^~R\$\s0,10pago em 14\/11$/);
+    expect(cell("FUND11", "Por cota em 12 meses")).toHaveTextContent(/^~R\$\s1,20$/);
+    expect(cell("ABCD4", "Último, por cota")).toHaveTextContent(/^~R\$\s0,75bruto R\$\s0,80a pagar em 10\/12$/);
+    expect(cell("WXYZ3", "Último, por cota")).toHaveTextContent("data ex 20/10");
+    expect(cell("OPEN3", "Último, por cota")).toHaveTextContent("data com 31/10, pagamento a definir");
+    expect(cell("NADA3", "Último, por cota")).toHaveTextContent(/^sem pagamento nos 12 meses$/);
+
+    await user.click(within(table).getByRole("button", { name: "Sobre o último pagamento por cota" }));
+    expect(await within(dialog).findByText(/^O valor de um pagamento: o mais recente dos últimos 12 meses/)).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Sobre o por cota em 12 meses" }));
+    expect(await within(dialog).findByText(/^A soma de tudo o que a cota pagou nos últimos 12 meses/)).toBeInTheDocument();
+
+    // Ordena pelo último pagamento; quem não pagou nos 12 meses vai para o fim.
+    const symbols = () => within(table).getAllByRole("rowheader").map((th) => /[A-Z]{4}\d{1,2}/.exec(th.textContent ?? "")?.[0]);
+    await user.click(within(table).getByRole("button", { name: "Último, por cota" }));
+    expect(symbols()).toEqual(["ABCD4", "WXYZ3", "OPEN3", "FUND11", "NADA3"]);
+    await user.click(within(table).getByRole("button", { name: "Último, por cota" }));
+    expect(symbols()).toEqual(["FUND11", "OPEN3", "WXYZ3", "ABCD4", "NADA3"]);
+  });
 });

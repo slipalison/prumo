@@ -95,6 +95,22 @@ impl ScreenReturns {
             .iter()
             .any(|b| matches!(&b.benchmark, Benchmark::Asset(s) if s == symbol))
     }
+
+    /// Os papéis que saem do resultado do pedido: os benchmarks que são papel,
+    /// só quando o pedido filtra pelo `excess_return`
+    /// ([`Criteria::filters_excess_return`]); sem esse filtro, nenhum.
+    pub fn hidden_benchmarks(&self, criteria: &Criteria) -> Vec<String> {
+        if !criteria.filters_excess_return() {
+            return Vec::new();
+        }
+        self.benchmarks
+            .iter()
+            .filter_map(|b| match &b.benchmark {
+                Benchmark::Asset(symbol) => Some(symbol.clone()),
+                Benchmark::Index(_) => None,
+            })
+            .collect()
+    }
 }
 
 /// Os retornos guardados dos índices no período, só os da janela `window`.
