@@ -38,11 +38,12 @@ export function itemKindLabel(item: ContributionItem, context: ItemContext): str
   return kindLabel(item.kind, item.unit);
 }
 
-/** O preço na moeda do lançamento ("R$ 140,00", "US$ 1.012,50"). */
+/** O preço na moeda do lançamento ("R$ 140,00", "US$ 1.012,50", "EUR 1.250,50"), sempre com a vírgula do português. */
 function priceText(value: number, currency: string, money: Money): string {
   if (currency === "BRL") return money.brl(value);
   if (money.hidden) return MASK_BRL.replace("R$", currency === "USD" ? "US$" : currency);
-  return currency === "USD" ? formatUSD(value) : `${currency} ${value.toFixed(2)}`;
+  if (currency === "USD") return formatUSD(value);
+  return `${currency} ${value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** "5 cotas × R$ 140,00 · taxas R$ 0,40", "US$ 1.012,50 · câmbio R$ 5,42", "R$ 5.000,00 aplicados". */
