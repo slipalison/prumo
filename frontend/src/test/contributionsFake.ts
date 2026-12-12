@@ -24,6 +24,7 @@ import type {
 import type { Transaction } from "../api/ledgerTypes";
 import type { AssetClass, Contribution } from "../api/types";
 import { ASSET_CLASSES } from "../api/types";
+import { CONTRIBUTION_ORIGINS } from "../api/contributionsTypes";
 import { unitOf } from "../lib/assetClasses";
 import type { StoredAsset } from "./fixtures";
 import { readSortQuery, sortedBy, unknownField, type Direction } from "./sortQuery";
@@ -812,26 +813,38 @@ export function daysOfRequest(sources: ContributionSources, params: URLSearchPar
   return { total: ordered.length, page: q.page, page_size: q.pageSize, sort: q.sort, direction: q.direction, kinds, counts, days: page(ordered, q) };
 }
 
-const KIND_RANK: readonly ContributionEntryKind[] = ["buy", "sell", "redemption", "amortization", "opening", "transfer_in", "transfer_out", "transfer"];
+/*
+ * As ordens fixas de `GET /contributions/entries` (docs/api.md): o tipo, a
+ * classe e a origem pela posição na ordem; fora dela (a transferência inteira
+ * de "Todas") vai para o fim nos dois sentidos. Preço e taxas em reais.
+ */
+const KIND_RANK: readonly ContributionEntryKind[] = ["buy", "sell", "redemption", "amortization", "opening", "transfer_in", "transfer_out"];
+
+function rankOf<T>(order: readonly T[], value: T): number | null {
+  const index = order.indexOf(value);
+  return index === -1 ? null : index;
+}
+
+const reais = (amount: number, e: ContributionEntry) => amount * (e.fx_rate ?? 1);
 
 function entryValueOf(e: ContributionEntry, sort: string, names: ReadonlyMap<string, string>): number | string | null {
   switch (sort) {
     case "symbol":
       return e.symbol ?? e.display_name;
     case "asset_class":
-      return e.asset_class;
+      return rankOf(ASSET_CLASSES, e.asset_class);
     case "kind":
-      return KIND_RANK.indexOf(e.kind);
+      return rankOf(KIND_RANK, e.kind);
     case "quantity":
       return e.quantity;
     case "unit_price":
-      return e.unit_price;
+      return e.unit_price === null ? null : reais(e.unit_price, e);
     case "fees":
-      return e.fees;
+      return reais(e.fees, e);
     case "value":
       return e.value;
     case "origin":
-      return e.origin;
+      return rankOf(CONTRIBUTION_ORIGINS, e.origin);
     case "portfolio":
       return e.portfolio_id === null ? null : (names.get(e.portfolio_id) ?? null);
     default:

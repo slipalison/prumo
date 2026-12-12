@@ -22,7 +22,7 @@ import { AssetIcon } from "../../components/AssetIcon";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
-import { orderKey, orderParams, orderSentence, type SortSpec } from "../../lib/sort";
+import { orderKey, orderParams, orderSentence } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
@@ -30,6 +30,7 @@ import { DayBlock } from "./ContributionItems";
 import { itemDetail, itemKindLabel, itemValue, originText, type ItemContext } from "./contributionsText";
 import { dayLabel } from "./contributionsDates";
 import { daysCountText, entriesCountText } from "./contributionsStory";
+import { daysSort, entriesSort } from "./contributionsListSort";
 import type { ListState } from "./listState";
 
 type View = "days" | "entries";
@@ -49,39 +50,6 @@ const KIND_COUNT: Record<ContributionListKind | ContributionListInclude, keyof C
   opening: "opening",
   transfers: "transfers",
 };
-
-function daysSpec(all: boolean): SortSpec<ContributionDay> {
-  return {
-    id: "aportes.por-aporte",
-    defaultIs: { by: "date", dir: "desc" },
-    fields: [
-      { key: "date", label: "Data", kind: "date", value: (d) => d.date },
-      { key: "bought", label: "Valor", kind: "number", value: (d) => d.bought },
-      { key: "net", label: "Líquido", kind: "number", value: (d) => d.net },
-      { key: "items", label: "Itens", kind: "number", value: (d) => d.items.length },
-      ...(all ? [{ key: "portfolio", label: "Carteira", kind: "text" as const, value: (d: ContributionDay) => d.portfolio_id }] : []),
-    ],
-  };
-}
-
-function entriesSpec(all: boolean): SortSpec<ContributionEntry> {
-  return {
-    id: "aportes.por-lancamento",
-    defaultIs: { by: "date", dir: "desc" },
-    fields: [
-      { key: "date", label: "Data", kind: "date", value: (e) => e.date },
-      { key: "symbol", label: "Ativo", kind: "text", value: (e) => e.symbol ?? e.display_name },
-      { key: "asset_class", label: "Classe", kind: "text", value: (e) => e.asset_class },
-      { key: "kind", label: "Tipo", kind: "text", value: (e) => e.kind },
-      { key: "quantity", label: "Quantidade", kind: "number", value: (e) => e.quantity },
-      { key: "unit_price", label: "Preço", kind: "number", value: (e) => e.unit_price },
-      { key: "fees", label: "Taxas", kind: "number", value: (e) => e.fees },
-      { key: "value", label: "Valor", kind: "number", value: (e) => e.value },
-      { key: "origin", label: "Origem", kind: "text", value: (e) => e.origin },
-      ...(all ? [{ key: "portfolio", label: "Carteira", kind: "text" as const, value: (e: ContributionEntry) => e.portfolio_id }] : []),
-    ],
-  };
-}
 
 type ListProps = {
   filters: ContributionFilters;
@@ -107,12 +75,11 @@ function countText(view: View, days: ContributionDaysPage | undefined, total: nu
  * entram nos números. O servidor ordena e corta em páginas de 50.
  */
 export function ContributionsList({ filters, enabled, state, onState, periodText, context }: Readonly<ListProps>) {
-  const all = context.portfolioName !== null;
   const [view, setView] = useViewChoice<View>("aportes.lista", VIEW_IDS, "days");
   const top = useRef<HTMLDivElement>(null);
   const firstPage = () => onState({ ...state, page: 1 });
-  const dayOrder = useSort(daysSpec(all), { count: 0, server: true, onGesture: firstPage });
-  const entryOrder = useSort(entriesSpec(all), { count: 0, server: true, onGesture: firstPage });
+  const dayOrder = useSort(daysSort(context.portfolioName), { count: 0, server: true, onGesture: firstPage });
+  const entryOrder = useSort(entriesSort(context.portfolioName), { count: 0, server: true, onGesture: firstPage });
   const order = view === "days" ? orderParams(dayOrder.spec, dayOrder.state) : orderParams(entryOrder.spec, entryOrder.state);
   const query: ContributionListQuery = {
     kinds: state.kinds,

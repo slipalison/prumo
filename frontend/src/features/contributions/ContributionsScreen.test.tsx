@@ -342,6 +342,34 @@ describe("Carteira › Aportes: Mês a mês comparado com um objetivo", () => {
 });
 
 describe("Carteira › Aportes: a lista ordena e pagina no servidor", () => {
+  it("Por lançamento, Ordenar por Tipo diz a ordem dos tipos e a lista vem nela: compras, vendas, saldo inicial", async () => {
+    resetDb({ transactions: sampleBook() });
+    // Desde o saldo inicial (jun/2025), que "Tudo" deixa de fora: começa na primeira compra.
+    const { user } = await openPage("carteira/aportes?periodo=custom&de=2025-06-10&ate=2026-11-25");
+    const region = await screen.findByRole("region", { name: "Todos os aportes" });
+    await user.click(await within(region).findByRole("button", { name: "Por lançamento" }));
+    await user.click(await within(region).findByRole("button", { name: /^Saldo inicial/ }));
+    await user.selectOptions(within(region).getByRole("combobox", { name: "Ordenar por" }), "Tipo");
+    await waitFor(() => expect(lastRequest("/contributions/entries")?.searchParams.get("sort")).toBe("kind"));
+    expect(lastRequest("/contributions/entries")?.searchParams.get("direction")).toBe("asc");
+    expect(within(region).getByRole("button", { name: "Sentido: Na ordem dos tipos" })).toBeInTheDocument();
+    const table = await within(region).findByRole("table", { name: /Todos os lançamentos do recorte/ });
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(1 + 7));
+    const column = within(table)
+      .getAllByRole("columnheader")
+      .findIndex((th) => th.textContent === "Tipo");
+    const kinds = () =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.children[column]?.textContent);
+    expect(kinds()).toEqual(["Compra", "Compra", "Compra", "Compra", "Venda", "Venda", "Saldo inicial"]);
+    await user.click(within(region).getByRole("button", { name: "Sentido: Na ordem dos tipos" }));
+    await waitFor(() => expect(lastRequest("/contributions/entries")?.searchParams.get("direction")).toBe("desc"));
+    expect(await within(region).findByRole("button", { name: "Sentido: Na ordem inversa dos tipos" })).toBeInTheDocument();
+    await waitFor(() => expect(kinds()).toEqual(["Saldo inicial", "Venda", "Venda", "Compra", "Compra", "Compra", "Compra"]));
+  });
+
   it("Ordenar por Valor pede ao servidor e lembra no aparelho; a falha mantém a lista e avisa", async () => {
     resetDb({ transactions: sampleBook() });
     const { user } = await openPage();
