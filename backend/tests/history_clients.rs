@@ -22,6 +22,7 @@ const BVSP: &str = include_str!("fixtures/history/yahoo_bvsp.json");
 const KNRI11: &str = include_str!("fixtures/history/yahoo_knri11.json");
 const UNKNOWN: &str = include_str!("fixtures/history/yahoo_404.json");
 const AAPL_SPLIT: &str = include_str!("fixtures/history/yahoo_aapl_split.json");
+const MSFT_FULL: &str = include_str!("fixtures/history/yahoo_msft_full.json");
 const IFIX_2010: &str = include_str!("fixtures/history/b3_ifix_2010.json");
 const IFIX_2025: &str = include_str!("fixtures/history/b3_ifix_2025.json");
 const IFIX_2026: &str = include_str!("fixtures/history/b3_ifix_2026.json");
@@ -286,6 +287,97 @@ async fn yahoo_returns_the_splits_with_the_closes() {
         .unwrap();
     assert_eq!(closes.len(), 3);
     assert_eq!(splits, vec![(date!(2020 - 08 - 31), dec!(4))]);
+}
+
+/// A busca sob demanda pede o histórico inteiro com os proventos: o
+/// fechamento e o provento reais (o ajuste dos desdobramentos depois de cada
+/// dia desfeito), o desdobramento na data dele e a moeda.
+#[tokio::test]
+async fn yahoo_full_chart_brings_dividends_and_currency() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/MSFT"))
+        .and(query_param("events", "split,div"))
+        .and(query_param("interval", "1d"))
+        .respond_with(json(200, MSFT_FULL))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let provider = PublicHistory::with_bases(reqwest::Client::new(), &server.uri(), &server.uri());
+    let full = provider
+        .full_chart("MSFT", date!(1900 - 01 - 01), date!(2026 - 12 - 14))
+        .await
+        .unwrap();
+    assert_eq!(full.currency.as_deref(), Some("USD"));
+    let closes = &full.chart.closes;
+    assert_eq!(closes.len(), 9);
+    // 13/03/1986, o primeiro pregão: US$ 28 antes dos 9 desdobramentos (288
+    // cotas hoje por cota de então).
+    assert_eq!(closes[0].0, date!(1986 - 03 - 13));
+    assert_eq!(closes[0].1.round_dp(2), dec!(28.00));
+    // 14/02/2003, véspera do desdobro de 2 para 1: o preço do dia era o dobro.
+    assert_eq!(closes[4], (date!(2003 - 02 - 14), dec!(48.29999924)));
+    assert_eq!(closes[5], (date!(2003 - 02 - 18), dec!(24.95999908)));
+    assert_eq!(full.chart.splits.len(), 9);
+    assert!(full
+        .chart
+        .splits
+        .contains(&(date!(2003 - 02 - 18), dec!(2))));
+    assert_eq!(
+        full.dividends,
+        vec![
+            (date!(2003 - 02 - 19), dec!(0.08)),
+            (date!(2003 - 10 - 15), dec!(0.16))
+        ]
+    );
+    // O volume financeiro vem com o fechamento.
+    assert_eq!(full.chart.traded.len(), 9);
+
+    // A janela corta os fechamentos e os proventos.
+    let window = YahooHistory::with_base(reqwest::Client::new(), &server.uri())
+        .full_chart_at(
+            "MSFT",
+            date!(2003 - 02 - 18),
+            date!(2003 - 02 - 20),
+            datetime!(2026-12-14 12:00 UTC),
+        )
+        .await
+        .unwrap();
+    assert_eq!(window.chart.closes.len(), 3);
+    assert_eq!(window.dividends, vec![(date!(2003 - 02 - 19), dec!(0.08))]);
+}
+
+/// Quem não informa proventos nem moeda (o padrão do provedor) devolve o
+/// `chart` com os dois vazios.
+#[tokio::test]
+async fn the_default_full_chart_has_no_dividends() {
+    struct OnlyCharts;
+    #[async_trait::async_trait]
+    impl HistoryProvider for OnlyCharts {
+        async fn index(
+            &self,
+            _: IndexCode,
+            _: time::Date,
+            _: time::Date,
+        ) -> Result<prumo::history::Series, HistoryError> {
+            Ok(Vec::new())
+        }
+        async fn closes(
+            &self,
+            _: &str,
+            from: time::Date,
+            _: time::Date,
+        ) -> Result<prumo::history::Series, HistoryError> {
+            Ok(vec![(from, dec!(10))])
+        }
+    }
+    let full = OnlyCharts
+        .full_chart("XMPL", date!(2026 - 01 - 02), date!(2026 - 01 - 05))
+        .await
+        .unwrap();
+    assert_eq!(full.chart.closes, vec![(date!(2026 - 01 - 02), dec!(10))]);
+    assert!(full.dividends.is_empty());
+    assert_eq!(full.currency, None);
 }
 
 /// O provedor público junta os dois: índice do SGS e Ibovespa do Yahoo.

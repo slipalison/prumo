@@ -221,6 +221,16 @@ pub struct Chart {
     pub traded: Series,
 }
 
+/// O pedido com os proventos (a busca sob demanda): o
+/// [`Chart`], os proventos por cota (brutos, na data ex; dois no mesmo dia
+/// somados) e a moeda em que a fonte cota o símbolo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FullChart {
+    pub chart: Chart,
+    pub dividends: Series,
+    pub currency: Option<String>,
+}
+
 #[async_trait]
 pub trait HistoryProvider: Send + Sync {
     /// O índice de `from` a `to`, inclusive. Janela sem dado publicado é
@@ -252,6 +262,21 @@ pub trait HistoryProvider: Send + Sync {
             closes,
             splits,
             traded: Vec::new(),
+        })
+    }
+
+    /// O [`HistoryProvider::chart`] com os proventos e a moeda, no mesmo
+    /// pedido. Quem não informa proventos nem moeda devolve vazio.
+    async fn full_chart(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<FullChart, HistoryError> {
+        Ok(FullChart {
+            chart: self.chart(symbol, from, to).await?,
+            dividends: Vec::new(),
+            currency: None,
         })
     }
 }
@@ -317,6 +342,15 @@ impl HistoryProvider for PublicHistory {
 
     async fn chart(&self, symbol: &str, from: Date, to: Date) -> Result<Chart, HistoryError> {
         self.yahoo.chart(symbol, from, to).await
+    }
+
+    async fn full_chart(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<FullChart, HistoryError> {
+        self.yahoo.full_chart(symbol, from, to).await
     }
 }
 
