@@ -579,8 +579,9 @@ das carteiras). `404` em ativo que não é Treasury.
 - `position`: lotes, valor de face, valor em dólar e em reais (câmbio da
   carteira) e o principal no vencimento (no TIPS, face × index ratio com o
   **piso** da face).
-- `coupons`: os dos próximos 12 meses, com a quantidade de hoje (no TIPS, com o
-  index ratio mais recente). `withholding_rate` é **0**: juro de Treasury pago
+- `coupons`: os dos próximos 12 meses (pagamento de amanhã até 365 dias à
+  frente, os mesmos que a estimativa de renda soma), com a quantidade de hoje
+  (no TIPS, com o index ratio mais recente). `withholding_rate` é **0**: juro de Treasury pago
   a não residente é isento da retenção de 30% ("portfolio interest", IRC §
   871(h); IRS Publication 515).
 
@@ -1266,7 +1267,9 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
 
 ### `POST /api/v1/plans`
 
-Calcula, não grava.
+Calcula, não grava. O assistente lê o mesmo cálculo pelo MCP
+(`plan_contribution`, em [mcp.md](mcp.md#o-cálculo-do-aportar)): a mesma
+função, o mesmo número.
 
 ```json
 { "amount": 6000 }
@@ -6872,7 +6875,7 @@ escolha em `strategy` (`null` sem escolha).
 
 O mesmo valor em cada caminho, numa chamada só (o painel "O mesmo valor em
 cada caminho" do Aportar). Não grava nada; "Todas" responde
-`422 portfolio_required`.
+`422 portfolio_required`. O assistente lê o mesmo pelo MCP (`compare_paths`).
 
 ```json
 { "amount": 1500, "mix": [{ "asset_class": "br_reits", "share": 60 }, { "asset_class": "br_stocks", "share": 40 }],

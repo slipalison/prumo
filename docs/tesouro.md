@@ -75,6 +75,53 @@ momento do resgate.
   não quebra a leitura; coluna que falta (`PU Venda Manha`) é erro. Tipo de
   título que o Prumo não conhece vira aviso no log, não erro.
 
+## Histórico de todos os títulos (simulação)
+
+Para simular o passado (quanto teria rendido um título que a pessoa nunca
+teve, inclusive um que já venceu), o Prumo guarda **o arquivo inteiro**, não só
+os títulos das carteiras: cada linha do CSV vira um dia de um título em
+`treasury_history` (migração 0084), com a chave de sempre
+(`TD-<TIPO>-<aaaammdd>`, como `TD-PRE-20080101`), os dois preços
+(`PU Compra Manha`, `PU Venda Manha`), o `PU Base Manha` e as duas taxas da
+manhã. Preço zero no arquivo (título fora de venda ou no dia do vencimento) fica
+nulo; a taxa fica como veio, até negativa.
+
+- **Em fluxo, em lotes.** O arquivo (14,8 MB, 179.696 linhas em 14/12/2026) é
+  lido por pedaços e gravado de 2.000 em 2.000 linhas
+  (`src/treasury/archive.rs`): só um lote e um pedaço do download ficam na
+  memória, longe dos 192 MiB do pod.
+- **Uma réplica por vez, uma vez por dia, só se mudou.** A rodada confere a
+  cada hora se a última olhada tem mais de 20 horas e só então pega a vez
+  (`job_leases`, chave `0x50_52_55_4d_4f_84`). O pedido é condicional
+  (`If-None-Match` e `If-Modified-Since` com o `ETag` e o `Last-Modified` da
+  última carga completa, que o servidor do Tesouro manda): arquivo igual
+  responde `304` e nada é lido.
+- **Retomável.** Cada lote é gravado na hora e a linha igual à guardada não é
+  escrita de novo. A carga só é marcada como completa no fim
+  (`treasury_history_loads`, com o arquivo, as datas, os títulos e as linhas):
+  a que parar no meio deixa o que gravou, e a rodada seguinte baixa de novo,
+  sem condição, e completa sem duplicar. Não há retomada pelo meio do arquivo
+  (`Range`): baixar de novo os 15 MB custa menos que guardar onde parou.
+- **Leitura.** `Store::treasury_days(símbolo, de, até)` dá o dia inteiro (preços
+  e taxas); `Store::daily_series(&DailySource::Treasury(título), de, até)` dá o
+  preço de resgate, em reais, com o que está guardado do título;
+  `Store::treasury_archive()` lista todos os títulos, vencidos ou não, com a
+  cobertura de cada um. Nada disso vai à rede.
+
+**Conferido em 14/12/2026** contra o arquivo real, com o binário de release
+num Postgres local: 179.696 linhas, 150 títulos (92 já vencidos), de
+31/12/2004 a 11/12/2026, gravados em 4,9 s com pico de 17,6 MiB de memória; o
+pedido seguinte, condicional, respondeu `304` em 0,2 s. Os preços batem com as
+linhas do CSV, por exemplo o Prefixado 2008 (`TD-PRE-20080101`, vencido,
+guardado de 26/07/2005 a 27/12/2007) em 03/01/2006 (PU compra 745,97, venda
+745,34, base 744,90) e em 02/07/2007 (948,78, 948,66, 948,26), e o IPCA+ com
+Juros Semestrais 2035 em 19/01/2007, 02/01/2008 e 03/01/2012 (PU venda
+1.350,48, 1.526,05 e 2.239,46).
+
+A série da carteira (Desempenho) continua no caminho de antes
+(`price_history`, só os títulos que alguma carteira tem): as duas leituras do
+mesmo arquivo não se misturam.
+
 ## Juro real de referência
 
 O alvo de rendimento do FII de tijolo é o juro real do Tesouro mais um prêmio
@@ -205,7 +252,13 @@ unidade (valor em centavos × título em centésimos).
   traz o endereço do CSV; as linhas mais novas estão no começo do arquivo.
 - Logs: `tabela do tesouro atualizada` (com `bonds` e `pruned`),
   `tabela do tesouro nao atualizada` (erro), `ckan nao disse onde esta o csv do
-  tesouro` (usou o endereço conhecido).
+  tesouro` (usou o endereço conhecido), `historico do tesouro carregado` (com
+  `rows`, `written`, `bonds`, `first` e `last`), `historico do tesouro nao
+  carregado` (erro; o que já foi gravado fica) e `tipos de titulo do tesouro
+  que o prumo nao conhece`.
+- A carga do histórico inteiro também segue `QUOTES_ENABLED`; o estado dela
+  está em `treasury_history_loads` (`checked_at` é a última olhada,
+  `loaded_at` a última carga completa).
 
 ## Testes
 
@@ -226,3 +279,9 @@ unidade (valor em centavos × título em centésimos).
   sugere, o título é cadastrado com preço, o plano compra fração, o streamer e o
   provedor o ignoram, e o que sai da tabela só some se ninguém o guarda.
 - Telas: `PortfolioScreen.test.tsx` e `ContributeScreen.test.tsx`.
+- Histórico inteiro: unidade em `src/treasury/archive.rs` (todas as linhas,
+  vencidos, preço zero, lote, linhas ilegíveis, tipo desconhecido, colunas pelo
+  nome, arquivo sem cabeçalho) e Postgres de verdade em
+  `tests/treasury_archive.rs` (o recorte com os vencidos de 2008, 2020 e 2021,
+  falha de rede e página de erro sem marca, `304`, a vez de outra réplica,
+  arquivo novo sem nada reescrito, carga interrompida retomada).

@@ -4,9 +4,9 @@
 //! carteira moram em `portfolio`, as do mercado em `market`, as da carteira
 //! que gravam em `assets`, a gestão da carteira (caixa, criar e editar,
 //! metas) em `wallets`, o livro (lançamentos, aporte, transferência) em
-//! `book`, a importação da B3 em `imports` e o histórico das ações em
-//! `changes`. O texto de
-//! fora (nome de empresa, setor) vai curto e numa linha: é dado, não pedido.
+//! `book`, a importação da B3 em `imports`, o cálculo do Aportar em
+//! `contribute` e o histórico das ações em `changes`. O texto de fora (nome de
+//! empresa, setor) vai curto e numa linha: é dado, não pedido.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -20,7 +20,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::inputs::market_symbol;
-use super::{assets, book, changes, imports, market, portfolio, wallets, McpServices};
+use super::{
+    assets, book, changes, contribute, history, imports, market, portfolio, simulate, wallets,
+    McpServices,
+};
 use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
     clean_note, parse_answer, short_text, Answered, Client, Origin, Tally,
@@ -72,10 +75,14 @@ pub enum ToolName {
     TransferPosition,
     PreviewB3Import,
     CommitB3Import,
+    PlanContribution,
+    ComparePaths,
+    GetPriceHistory,
+    Simulate,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 27] = [
+    pub const ALL: [ToolName; 31] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
@@ -103,6 +110,10 @@ impl ToolName {
         ToolName::TransferPosition,
         ToolName::PreviewB3Import,
         ToolName::CommitB3Import,
+        ToolName::PlanContribution,
+        ToolName::ComparePaths,
+        ToolName::GetPriceHistory,
+        ToolName::Simulate,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -134,6 +145,10 @@ impl ToolName {
             ToolName::TransferPosition => "transfer_position",
             ToolName::PreviewB3Import => "preview_b3_import",
             ToolName::CommitB3Import => "commit_b3_import",
+            ToolName::PlanContribution => "plan_contribution",
+            ToolName::ComparePaths => "compare_paths",
+            ToolName::GetPriceHistory => "get_price_history",
+            ToolName::Simulate => "simulate",
         }
     }
 
@@ -197,8 +212,8 @@ pub(super) fn read_only(title: &str) -> ToolAnnotations {
 }
 
 /// O catálogo, como `tools/list` devolve: as do questionário, as leituras da
-/// carteira, as do mercado, as escritas da carteira, a gestão dela, o livro e
-/// a importação da B3.
+/// carteira, as do mercado, as escritas da carteira, a gestão dela, o livro,
+/// a importação da B3 e o cálculo do Aportar.
 pub fn catalog() -> Vec<Tool> {
     let mut all = questionnaire_tools();
     all.extend(portfolio::tools());
@@ -207,6 +222,9 @@ pub fn catalog() -> Vec<Tool> {
     all.extend(wallets::tools());
     all.extend(book::tools());
     all.extend(imports::tools());
+    all.extend(contribute::tools());
+    all.extend(history::tools());
+    all.extend(simulate::tools());
     all
 }
 
@@ -493,6 +511,10 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::TransferPosition => book::transfer(arguments, ctx).await,
         ToolName::PreviewB3Import => imports::preview(arguments, ctx).await,
         ToolName::CommitB3Import => imports::commit(arguments, ctx).await,
+        ToolName::PlanContribution => contribute::plan_contribution(arguments, ctx).await,
+        ToolName::ComparePaths => contribute::compare_paths(arguments, ctx).await,
+        ToolName::GetPriceHistory => history::get_price_history(arguments, ctx).await,
+        ToolName::Simulate => simulate::simulate_tool(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }

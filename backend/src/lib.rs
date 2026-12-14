@@ -10,6 +10,7 @@ pub mod analysis;
 pub mod answers;
 pub mod auth;
 pub mod auto_answers;
+pub mod b3_history;
 pub mod b3_xlsx;
 pub mod basket;
 pub mod benchmark;
@@ -41,6 +42,7 @@ pub mod news;
 pub mod objectives;
 pub mod performance;
 pub mod period_returns;
+pub mod price_history;
 pub mod profiles;
 pub mod projection;
 pub mod questionnaire;
@@ -350,6 +352,13 @@ fn spawn_quote_jobs(
         Arc::clone(live),
     ))
     .spawn(treasury::CHECK_EVERY, treasury::MAX_AGE);
+    // O histórico inteiro do Tesouro Direto (todos os títulos, para a
+    // simulação): o mesmo CSV, uma réplica por vez, só quando o arquivo muda.
+    Arc::new(treasury::archive::TreasuryArchive::new(
+        background.clone(),
+        TransparenteFeed::new(http.clone()),
+    ))
+    .spawn(treasury::archive::CHECK_EVERY, treasury::archive::MAX_AGE);
     // O Focus do Banco Central para a projeção: uma busca por dia.
     Arc::new(focus::FocusSync::new(
         background.clone(),
@@ -492,6 +501,15 @@ fn spawn_cvm_and_b3(
         market = market.with_history(history);
     }
     Arc::new(market).spawn(market::CHECK_EVERY);
+    // O histórico diário da B3 desde 1995 (a COTAHIST anual, lida em fluxo,
+    // e os eventos de cada emissor): a simulação lê dele.
+    Arc::new(b3_history::HistoryService::new(
+        background.clone(),
+        Arc::new(b3_history::annual::B3Annuals::new(http.clone())),
+        Arc::new(market::b3::B3Series::new(http.clone())),
+        Arc::new(b3_history::events::B3Events::new(http.clone())),
+    ))
+    .spawn(b3_history::CHECK_EVERY);
     // A renda por cota do universo (ações, units, FIIs e ETFs da B3 fora da
     // carteira): só o banco, quando o dado que ela lê muda; a primeira volta
     // é na subida.

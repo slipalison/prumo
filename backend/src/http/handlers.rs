@@ -19,6 +19,7 @@ use super::dto::{
 };
 use super::portfolios::WritablePortfolio;
 use super::references::ceiling_choice;
+use super::strategy::{PlanAsk, PlanSources};
 use super::{treasury, ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::ceiling;
 use crate::domain::allocation::{round_cents, Targets, FULL_BP};
@@ -694,13 +695,18 @@ pub async fn plan(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<PlanRequest>,
 ) -> ApiResult<Json<super::strategy::StrategyPlanDto>> {
-    let amount = non_negative("O valor do aporte", body.amount)?;
     // O plano pela estratégia (sem ela, o de sempre), com o efeito na meta da
     // carteira e nos objetivos. Só o cache: o plano não espera o provedor de
     // dividendos, e o aviso de quem está sem teto lê só o que está guardado.
-    Ok(Json(
-        super::strategy::plan(&state, user.id, portfolio, amount, body.strategy).await?,
-    ))
+    let planned = super::strategy::plan(
+        PlanSources::of(&state),
+        user.id,
+        portfolio,
+        body.amount,
+        PlanAsk::Request(body.strategy),
+    )
+    .await?;
+    Ok(Json(planned.dto))
 }
 
 /// O aporte registrado como a tela o manda, conferido: o valor, o caixa

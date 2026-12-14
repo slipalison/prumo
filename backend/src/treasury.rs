@@ -14,8 +14,11 @@
 //! os limites estão em `docs/tesouro.md`.
 //!
 //! O histórico de cada título (o preço de todos os dias, para a série
-//! retroativa do Desempenho) sai do mesmo arquivo: ver [`history`].
+//! retroativa do Desempenho) sai do mesmo arquivo: ver [`history`]. O
+//! histórico inteiro de todos os títulos, inclusive os vencidos (para a
+//! simulação), também: ver [`archive`].
 
+pub mod archive;
 pub mod history;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +36,7 @@ use crate::domain::market_rates::{is_real_rate_bond, pick_real_rate, RealRate};
 use crate::domain::treasury::{unique_names, Bond, BondKind};
 use crate::live::LiveQuotes;
 use crate::quotes::Quote;
+use crate::store::history_archive::ArchiveFile;
 use crate::store::{Store, StoreError};
 
 /// O endereço do site da fonte.
@@ -341,6 +345,58 @@ pub struct TransparenteFeed {
     base: String,
 }
 
+/// O que a abertura do CSV deu.
+enum Opened {
+    /// O arquivo não mudou desde as marcas dadas (`304`).
+    NotModified,
+    /// O arquivo, para ler linha a linha, e as marcas dele.
+    Changed(Box<CsvLines>, ArchiveFile),
+}
+
+/// O CSV lido em fluxo: o arquivo chega em pedaços que não respeitam o fim
+/// de linha, e o que sobra de um pedaço espera o próximo. Só um pedaço fica
+/// na memória por vez.
+struct CsvLines {
+    response: reqwest::Response,
+    pending: Vec<u8>,
+    /// Onde começa, em `pending`, a linha que ainda não foi entregue.
+    start: usize,
+    done: bool,
+}
+
+impl CsvLines {
+    /// A próxima linha, com o fim de linha; `None` no fim do arquivo.
+    async fn next_line(&mut self) -> Result<Option<String>, FeedError> {
+        loop {
+            let rest = &self.pending[self.start..];
+            if let Some(at) = rest.iter().position(|b| *b == b'\n') {
+                let line = String::from_utf8_lossy(&rest[..=at]).into_owned();
+                self.start += at + 1;
+                return Ok(Some(line));
+            }
+            if self.done {
+                if rest.is_empty() {
+                    return Ok(None);
+                }
+                let line = String::from_utf8_lossy(rest).into_owned();
+                self.start = self.pending.len();
+                return Ok(Some(line));
+            }
+            self.pending.drain(..self.start);
+            self.start = 0;
+            match self
+                .response
+                .chunk()
+                .await
+                .map_err(|e| FeedError::Unavailable(e.to_string()))?
+            {
+                Some(chunk) => self.pending.extend_from_slice(&chunk),
+                None => self.done = true,
+            }
+        }
+    }
+}
+
 impl TransparenteFeed {
     pub fn new(http: reqwest::Client) -> Self {
         Self::with_base(http, DEFAULT_BASE)
@@ -390,6 +446,57 @@ impl TransparenteFeed {
         }
     }
 
+    /// Abre o CSV para ler em fluxo. Com as marcas de um arquivo já lido
+    /// (`known`), o pedido é condicional: arquivo igual volta como
+    /// [`Opened::NotModified`], sem corpo.
+    async fn open_csv(
+        &self,
+        path: &str,
+        known: Option<&ArchiveFile>,
+        timeout: Duration,
+    ) -> Result<Opened, FeedError> {
+        let mut request = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .timeout(timeout);
+        if let Some(etag) = known.and_then(|k| k.etag.as_deref()) {
+            request = request.header(reqwest::header::IF_NONE_MATCH, etag);
+        }
+        if let Some(modified) = known.and_then(|k| k.last_modified.as_deref()) {
+            request = request.header(reqwest::header::IF_MODIFIED_SINCE, modified);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| FeedError::Unavailable(e.to_string()))?;
+        if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return Ok(Opened::NotModified);
+        }
+        let response = response
+            .error_for_status()
+            .map_err(|e| FeedError::Unavailable(e.to_string()))?;
+        let header = |name: reqwest::header::HeaderName| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned)
+        };
+        let marks = ArchiveFile {
+            etag: header(reqwest::header::ETAG),
+            last_modified: header(reqwest::header::LAST_MODIFIED),
+        };
+        Ok(Opened::Changed(
+            Box::new(CsvLines {
+                response,
+                pending: Vec::new(),
+                start: 0,
+                done: false,
+            }),
+            marks,
+        ))
+    }
+
     /// Baixa o CSV em fluxo e entrega cada linha a `line`, sem guardar o
     /// arquivo: são uns 15 MB, e quem lê guarda só o que precisa.
     async fn for_each_line(
@@ -397,30 +504,12 @@ impl TransparenteFeed {
         path: &str,
         mut line: impl FnMut(&str) -> Result<(), FeedError>,
     ) -> Result<(), FeedError> {
-        let mut response = self
-            .http
-            .get(format!("{}{path}", self.base))
-            .timeout(DOWNLOAD_TIMEOUT)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|e| FeedError::Unavailable(e.to_string()))?;
-        // O arquivo chega em pedaços que não respeitam o fim de linha: o que
-        // sobra do pedaço espera o próximo.
-        let mut pending: Vec<u8> = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| FeedError::Unavailable(e.to_string()))?
-        {
-            pending.extend_from_slice(&chunk);
-            while let Some(end) = pending.iter().position(|b| *b == b'\n') {
-                let bytes: Vec<u8> = pending.drain(..=end).collect();
-                line(&String::from_utf8_lossy(&bytes))?;
-            }
-        }
-        if !pending.is_empty() {
-            line(&String::from_utf8_lossy(&pending))?;
+        let Opened::Changed(mut lines, _) = self.open_csv(path, None, DOWNLOAD_TIMEOUT).await?
+        else {
+            return Err(FeedError::Unavailable("304 sem pedido condicional".into()));
+        };
+        while let Some(text) = lines.next_line().await? {
+            line(&text)?;
         }
         Ok(())
     }

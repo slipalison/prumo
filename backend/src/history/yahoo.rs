@@ -31,6 +31,15 @@
 //!
 //! O cliente devolve o fechamento **real** do dia (o que se pagava naquele
 //! dia), com o ajuste desfeito — ver `docs/desempenho.md`.
+//!
+//! A busca sob demanda ([`YahooHistory::full_chart`]) pede `events=split,div`
+//! (medido com `curl` em 14/12/2026, `MSFT` e `BTC-USD`): `events.dividends`
+//! traz cada provento com `date` (a abertura do pregão da data ex) e `amount`
+//! (bruto, por cota, no pé de hoje do desdobramento, como o `close`: o
+//! cliente desfaz o ajuste dos dois), e `meta.currency` a moeda do símbolo. O `range=max` devolve barras
+//! trimestrais (`dataGranularity: 3mo`); com `period1` antes do primeiro
+//! pregão e `interval=1d`, vem cada pregão (IBM desde 1962, `period1`
+//! negativo).
 
 use std::time::Duration;
 
@@ -38,7 +47,7 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use time::{Date, OffsetDateTime, UtcOffset};
 
-use super::{Chart, HistoryError, Series};
+use super::{Chart, FullChart, HistoryError, Series};
 use crate::domain::retro::unadjust_splits;
 
 pub struct YahooHistory {
@@ -71,6 +80,15 @@ struct Events {
     /// Chave = o mesmo `date` em texto.
     #[serde(default)]
     splits: std::collections::BTreeMap<String, Split>,
+    /// Só com `events=div`.
+    #[serde(default)]
+    dividends: std::collections::BTreeMap<String, Dividend>,
+}
+
+#[derive(Deserialize)]
+struct Dividend {
+    date: i64,
+    amount: f64,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +104,8 @@ struct Meta {
     #[serde(default)]
     gmtoffset: i32,
     current_trading_period: Option<TradingPeriods>,
+    #[serde(default)]
+    currency: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +204,43 @@ impl YahooHistory {
         to: Date,
         now: OffsetDateTime,
     ) -> Result<Chart, HistoryError> {
+        let result = self.request(symbol, from, to, now, "split").await?;
+        Ok(read(result, from, to, now).chart)
+    }
+
+    /// O [`YahooHistory::chart`] com os proventos e a moeda, no mesmo pedido
+    /// (`events=split,div`): a busca sob demanda.
+    pub async fn full_chart(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<FullChart, HistoryError> {
+        self.full_chart_at(symbol, from, to, OffsetDateTime::now_utc())
+            .await
+    }
+
+    /// [`YahooHistory::full_chart`] com o relógio dado (para teste).
+    pub async fn full_chart_at(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+        now: OffsetDateTime,
+    ) -> Result<FullChart, HistoryError> {
+        let result = self.request(symbol, from, to, now, "split,div").await?;
+        Ok(read(result, from, to, now))
+    }
+
+    /// O pedido ao `chart`, de `from` a `to` (com margem) e até hoje.
+    async fn request(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+        now: OffsetDateTime,
+        events: &str,
+    ) -> Result<ChartResult, HistoryError> {
         let unavailable = |e: &dyn std::fmt::Display| HistoryError::Unavailable(e.to_string());
         // Margem de um dia nas pontas: a data do pregão é no fuso da bolsa.
         let period1 = (from - time::Duration::days(1)).midnight().assume_utc();
@@ -205,7 +262,7 @@ impl YahooHistory {
                 ("period1", period1.unix_timestamp().to_string()),
                 ("period2", period2.unix_timestamp().to_string()),
                 ("interval", "1d".to_owned()),
-                ("events", "split".to_owned()),
+                ("events", events.to_owned()),
             ])
             .timeout(Duration::from_secs(15))
             .send()
@@ -220,84 +277,143 @@ impl YahooHistory {
             .json()
             .await
             .map_err(|e| unavailable(&e))?;
-        let result = envelope
+        envelope
             .chart
             .result
             .and_then(|r| r.into_iter().next())
-            .ok_or(HistoryError::NotFound)?;
-        let offset = UtcOffset::from_whole_seconds(result.meta.gmtoffset).unwrap_or(UtcOffset::UTC);
-        // Pregão em andamento: o último negócio é anterior ao fim do pregão
-        // regular de hoje, e o "fechamento" dele ainda é o preço do momento.
-        let open_session = result
-            .meta
-            .current_trading_period
-            .and_then(|p| p.regular)
-            .and_then(|regular| {
-                let end = OffsetDateTime::from_unix_timestamp(regular.end).ok()?;
-                (now < end).then(|| end.to_offset(offset).date())
-            });
-        let (closes, volumes) = result
-            .indicators
-            .quote
-            .into_iter()
-            .next()
-            .map(|q| (q.close, q.volume))
-            .unwrap_or_default();
-        // (data, fechamento ajustado, volume financeiro): o volume só com o
-        // fechamento do mesmo pregão.
-        let mut bars: Vec<(Date, Decimal, Option<Decimal>)> = result
-            .timestamp
-            .iter()
-            .enumerate()
-            .zip(closes)
-            .filter_map(|((i, at), close)| {
-                let date = OffsetDateTime::from_unix_timestamp(*at)
-                    .ok()?
-                    .to_offset(offset)
-                    .date();
-                let raw = Decimal::try_from(close?).ok()?;
-                let close = raw.round_dp(8);
-                let traded = volumes
-                    .get(i)
-                    .copied()
-                    .flatten()
-                    .and_then(|v| Decimal::try_from(v).ok())
-                    .filter(|v| *v >= Decimal::ZERO)
-                    .map(|v| (v * raw).round_dp(2));
-                (close > Decimal::ZERO && date >= from && date <= to && Some(date) != open_session)
-                    .then_some((date, close, traded))
-            })
-            .collect();
-        bars.sort_by_key(|(date, _, _)| *date);
-        bars.dedup_by_key(|(date, _, _)| *date);
-        let out: Series = bars.iter().map(|(d, c, _)| (*d, *c)).collect();
-        let traded: Series = bars
-            .iter()
-            .filter_map(|(d, _, t)| t.map(|t| (*d, t)))
-            .collect();
-        let splits: Vec<(Date, Decimal)> = result
-            .events
-            .map(|e| e.splits.into_values().collect::<Vec<_>>())
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|split| {
-                let date = OffsetDateTime::from_unix_timestamp(split.date)
-                    .ok()?
-                    .to_offset(offset)
-                    .date();
-                let factor = Decimal::try_from(split.numerator).ok()?
-                    / Decimal::try_from(split.denominator)
-                        .ok()
-                        .filter(|d| *d > Decimal::ZERO)?;
-                Some((date, factor))
-            })
-            .collect();
-        Ok(Chart {
-            closes: unadjust_splits(&out, &splits),
+            .ok_or(HistoryError::NotFound)
+    }
+}
+
+/// O dia do calendário da bolsa de um instante Unix.
+fn exchange_date(at: i64, offset: UtcOffset) -> Option<Date> {
+    Some(
+        OffsetDateTime::from_unix_timestamp(at)
+            .ok()?
+            .to_offset(offset)
+            .date(),
+    )
+}
+
+/// A resposta lida: os fechamentos reais de `from` a `to` (sem o pregão
+/// aberto), os desdobramentos, o volume financeiro, os proventos reais (o
+/// valor por cota do dia, com o ajuste desfeito como no fechamento) de `from`
+/// a `to` e a moeda.
+fn read(result: ChartResult, from: Date, to: Date, now: OffsetDateTime) -> FullChart {
+    let offset = UtcOffset::from_whole_seconds(result.meta.gmtoffset).unwrap_or(UtcOffset::UTC);
+    let open = open_session(result.meta.current_trading_period, offset, now);
+    let quote = result.indicators.quote.into_iter().next();
+    let (closes, traded) = bars(&result.timestamp, quote, offset, (from, to), open);
+    let (splits, dividends) = result
+        .events
+        .map(|e| (e.splits, e.dividends))
+        .unwrap_or_default();
+    let splits = splits_of(splits, offset);
+    let dividends = unadjust_splits(&dividends_of(dividends, offset, (from, to)), &splits);
+    FullChart {
+        chart: Chart {
+            closes: unadjust_splits(&closes, &splits),
             splits,
             traded,
-        })
+        },
+        dividends,
+        currency: result
+            .meta
+            .currency
+            .map(|c| c.trim().to_uppercase())
+            .filter(|c| !c.is_empty()),
     }
+}
+
+/// O dia do pregão em andamento: o último negócio é anterior ao fim do pregão
+/// regular de hoje, e o "fechamento" dele ainda é o preço do momento.
+fn open_session(
+    periods: Option<TradingPeriods>,
+    offset: UtcOffset,
+    now: OffsetDateTime,
+) -> Option<Date> {
+    let regular = periods?.regular?;
+    let end = OffsetDateTime::from_unix_timestamp(regular.end).ok()?;
+    (now < end).then(|| end.to_offset(offset).date())
+}
+
+/// Os fechamentos (ajustados por desdobramento, como a fonte dá) e o volume
+/// financeiro de cada pregão de `window`, menos o pregão aberto. O volume só
+/// entra com o fechamento do mesmo pregão.
+fn bars(
+    timestamps: &[i64],
+    quote: Option<QuoteSeries>,
+    offset: UtcOffset,
+    (from, to): (Date, Date),
+    open: Option<Date>,
+) -> (Series, Series) {
+    let (closes, volumes) = quote.map(|q| (q.close, q.volume)).unwrap_or_default();
+    let mut bars: Vec<(Date, Decimal, Option<Decimal>)> = timestamps
+        .iter()
+        .zip(closes)
+        .enumerate()
+        .filter_map(|(i, (at, close))| {
+            let date = exchange_date(*at, offset)?;
+            let raw = Decimal::try_from(close?).ok()?;
+            let close = raw.round_dp(8);
+            let traded = volumes
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|v| Decimal::try_from(v).ok())
+                .filter(|v| *v >= Decimal::ZERO)
+                .map(|v| (v * raw).round_dp(2));
+            (close > Decimal::ZERO && date >= from && date <= to && Some(date) != open)
+                .then_some((date, close, traded))
+        })
+        .collect();
+    bars.sort_by_key(|(date, _, _)| *date);
+    bars.dedup_by_key(|(date, _, _)| *date);
+    let closes: Series = bars.iter().map(|(d, c, _)| (*d, *c)).collect();
+    let traded: Series = bars
+        .iter()
+        .filter_map(|(d, _, t)| t.map(|t| (*d, t)))
+        .collect();
+    (closes, traded)
+}
+
+/// Os desdobramentos: a data do evento e o fator (cotas novas por cota
+/// antiga).
+fn splits_of(
+    splits: std::collections::BTreeMap<String, Split>,
+    offset: UtcOffset,
+) -> Vec<(Date, Decimal)> {
+    splits
+        .into_values()
+        .filter_map(|split| {
+            let date = exchange_date(split.date, offset)?;
+            let denominator = Decimal::try_from(split.denominator)
+                .ok()
+                .filter(|d| *d > Decimal::ZERO)?;
+            Some((date, Decimal::try_from(split.numerator).ok()? / denominator))
+        })
+        .collect()
+}
+
+/// Os proventos por cota de `window`, na data ex. Dois no mesmo dia
+/// (dividendo e JCP) viram um, somados; valor zero ou ilegível fica de fora.
+fn dividends_of(
+    dividends: std::collections::BTreeMap<String, Dividend>,
+    offset: UtcOffset,
+    (from, to): (Date, Date),
+) -> Series {
+    let mut paid: std::collections::BTreeMap<Date, Decimal> = std::collections::BTreeMap::new();
+    for dividend in dividends.into_values() {
+        let date = exchange_date(dividend.date, offset).filter(|d| *d >= from && *d <= to);
+        let amount = Decimal::try_from(dividend.amount)
+            .ok()
+            .map(|a| a.round_dp(8))
+            .filter(|a| *a > Decimal::ZERO);
+        if let (Some(date), Some(amount)) = (date, amount) {
+            *paid.entry(date).or_insert(Decimal::ZERO) += amount;
+        }
+    }
+    paid.into_iter().collect()
 }
 
 /// `^BVSP` e `USDBRL=X` no caminho: só `^` e `=` precisam de escape aqui.

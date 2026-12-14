@@ -13,7 +13,9 @@ mod paths;
 
 pub use board::strategies;
 pub(crate) use board::{percent_decode, MarkDto};
-pub use paths::paths;
+pub use paths::{paths, same_amount, PathsRequest};
+
+use std::collections::HashMap;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -30,6 +32,7 @@ use super::portfolios::WritablePortfolio;
 use super::{ApiJson, ApiPath, AppState};
 use crate::domain::allocation::{class_index, Plan};
 use crate::domain::asset_class::AssetClass;
+use crate::domain::ceiling::Ceiling;
 use crate::domain::income::{ObjectiveKind, YearMonth};
 use crate::domain::objectives::Eta;
 use crate::domain::portfolio::{PortfolioId, Scope};
@@ -42,7 +45,8 @@ use crate::domain::projection::{to_decimal, to_f64, Scenario};
 use crate::domain::strategy::distance::{self, ClassValues, Verdict};
 use crate::domain::strategy::{Basis, Book, ClassShare, Strategy};
 use crate::error::{ApiError, ApiResult};
-use crate::store::{ContributionStrategy, Objective, StoredStrategy, StrategyKind};
+use crate::income::IncomeService;
+use crate::store::{ContributionStrategy, Objective, Store, StoredStrategy, StrategyKind};
 use crate::strategy::Loaded;
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
@@ -792,18 +796,18 @@ fn assumptions_value(assumptions: &AssumptionsDto) -> Decimal {
 /// Os objetivos ativos da carteira e os de "Todas" da pessoa, antes e depois
 /// das compras.
 pub async fn objective_effects(
-    state: &AppState,
+    sources: PlanSources<'_>,
     user: Uuid,
     portfolio: PortfolioId,
     purchases: &[Purchase],
 ) -> ApiResult<Vec<ObjectiveEffectDto>> {
     let all = Scope::All {
         user,
-        ids: state.store.active_portfolio_ids(user).await?,
+        ids: sources.store.active_portfolio_ids(user).await?,
     };
     let mut out = Vec::new();
     for (scope, label) in [(Scope::One(portfolio), "portfolio"), (all, "all")] {
-        let objectives: Vec<Objective> = state
+        let objectives: Vec<Objective> = sources
             .store
             .objectives(&scope)
             .await?
@@ -813,7 +817,7 @@ pub async fn objective_effects(
         if objectives.is_empty() {
             continue;
         }
-        let mut evaluator = Evaluator::new(state, user, &scope).await?;
+        let mut evaluator = Evaluator::over(sources.store, sources.income, user, &scope).await?;
         for objective in &objectives {
             out.push(effect_of(&mut evaluator, objective, purchases, label).await?);
         }
@@ -821,29 +825,41 @@ pub async fn objective_effects(
     Ok(out)
 }
 
+/// Os objetivos que o aporte numa carteira alcança, conquistados inclusive:
+/// os dela (`portfolio`) e os de "Todas" da pessoa (`all`), nessa ordem.
+pub async fn objectives_in_reach(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+) -> ApiResult<Vec<(Objective, &'static str)>> {
+    let all = Scope::All {
+        user,
+        ids: store.active_portfolio_ids(user).await?,
+    };
+    let mut out = Vec::new();
+    for (scope, label) in [(Scope::One(portfolio), "portfolio"), (all, "all")] {
+        out.extend(
+            store
+                .objectives(&scope)
+                .await?
+                .into_iter()
+                .map(|o| (o, label)),
+        );
+    }
+    Ok(out)
+}
+
 /// Se o objetivo é da carteira ou de "Todas" da pessoa.
 async fn objective_in_reach(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     portfolio: PortfolioId,
     id: Uuid,
 ) -> ApiResult<bool> {
-    let all = Scope::All {
-        user,
-        ids: state.store.active_portfolio_ids(user).await?,
-    };
-    for scope in [Scope::One(portfolio), all] {
-        if state
-            .store
-            .objectives(&scope)
-            .await?
-            .iter()
-            .any(|o| o.id == id)
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(objectives_in_reach(store, user, portfolio)
+        .await?
+        .iter()
+        .any(|(o, _)| o.id == id))
 }
 
 // ------------------------------------------------------------ /plans ------
@@ -854,53 +870,114 @@ async fn objective_in_reach(
 #[derive(Debug, Serialize)]
 pub struct StrategyPlanDto {
     #[serde(flatten)]
-    plan: PlanDto,
-    strategy: StrategyDto,
-    goal_effect: GoalEffectDto,
-    objective_effects: Vec<ObjectiveEffectDto>,
+    pub plan: PlanDto,
+    pub strategy: StrategyDto,
+    pub goal_effect: GoalEffectDto,
+    pub objective_effects: Vec<ObjectiveEffectDto>,
     /// Os objetivos "ganhar de um índice": a conta de empate antes e depois.
-    benchmark_effects: Vec<super::benchmark_objectives::BenchmarkEffectDto>,
-    study: Vec<basket::StudyDto>,
+    pub benchmark_effects: Vec<super::benchmark_objectives::BenchmarkEffectDto>,
+    pub study: Vec<basket::StudyDto>,
 }
 
 /// Se o objetivo pedido é de renda: a cesta tira quem não paga provento só
 /// nele, e os caminhos usam o [`Loaded::income_book`].
 async fn income_flag(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     portfolio: PortfolioId,
     objective_id: Option<Uuid>,
 ) -> ApiResult<bool> {
-    super::criteria::income_objective(state, user, &Scope::One(portfolio), objective_id).await
+    super::criteria::income_objective(store, user, &Scope::One(portfolio), objective_id).await
 }
 
-/// O plano por uma estratégia. `objective_id`, quando dado, precisa ser da
-/// carteira ou de "Todas" da pessoa.
+/// O que a conta do aporte lê: o banco e a estimativa de renda (só o cache).
+/// A tela passa os do `AppState`; o assistente, pelo MCP, os dele — a mesma
+/// conta, o mesmo número.
+#[derive(Clone, Copy)]
+pub struct PlanSources<'a> {
+    pub store: &'a Store,
+    pub income: &'a IncomeService,
+}
+
+impl<'a> PlanSources<'a> {
+    pub fn of(state: &'a AppState) -> Self {
+        Self {
+            store: &state.store,
+            income: &state.income,
+        }
+    }
+}
+
+/// O caminho que o plano segue.
+pub enum PlanAsk {
+    /// A estratégia como a tela manda (`POST /plans`), conferida por
+    /// [`checked_strategy`]; sem ela, pela meta da carteira.
+    Request(Option<StrategyRequest>),
+    /// A cesta sem classes: as que servem à cesta e têm meta ou valor, com as
+    /// partes pela meta — a mesma linha da cesta de `POST /plans/paths`. Só o
+    /// assistente pede assim (a tela manda as classes).
+    DefaultBasket { objective_id: Option<Uuid> },
+}
+
+/// A cesta pedida sem classes e sem nenhuma classe que sirva a ela.
+fn no_basket_class() -> ApiError {
+    ApiError {
+        detail: "Nenhuma classe da carteira serve a cesta com meta ou valor: diga as classes."
+            .into(),
+        ..strategy_class_required()
+    }
+}
+
+/// O plano e o teto de hoje de cada ativo da carteira, o mesmo que o motor
+/// usou (o assistente mostra o teto ao lado de cada item; a tela já o tem na
+/// carteira).
+pub struct Planned {
+    pub dto: StrategyPlanDto,
+    pub ceilings: HashMap<Uuid, Ceiling>,
+}
+
+/// O plano por uma estratégia, para o valor (de 0 a 10^15). `objective_id`,
+/// quando dado, precisa ser da carteira ou de "Todas" da pessoa. A rota e o
+/// assistente chamam esta mesma função.
 pub async fn plan(
-    state: &AppState,
+    sources: PlanSources<'_>,
     user: Uuid,
     portfolio: PortfolioId,
     amount: Decimal,
-    request: Option<StrategyRequest>,
-) -> ApiResult<StrategyPlanDto> {
-    let (strategy, objective_id) = checked_strategy(request)?;
+    ask: PlanAsk,
+) -> ApiResult<Planned> {
+    let amount = super::handlers::non_negative("O valor do aporte", amount)?;
+    let (strategy, objective_id) = match ask {
+        PlanAsk::Request(request) => {
+            let (strategy, objective_id) = checked_strategy(request)?;
+            (Some(strategy), objective_id)
+        }
+        PlanAsk::DefaultBasket { objective_id } => (None, objective_id),
+    };
+    let store = sources.store;
     if let Some(id) = objective_id {
-        if !objective_in_reach(state, user, portfolio, id).await? {
+        if !objective_in_reach(store, user, portfolio, id).await? {
             return Err(ApiError::not_found());
         }
     }
     let now = time::OffsetDateTime::now_utc();
-    let loaded = crate::strategy::load(&state.store, user, &Scope::One(portfolio), now).await?;
-    let income = income_flag(state, user, portfolio, objective_id).await?;
+    let loaded = crate::strategy::load(store, user, &Scope::One(portfolio), now).await?;
+    let income = income_flag(store, user, portfolio, objective_id).await?;
     // No objetivo de renda, quem não paga provento fica fora do plano.
     let loaded = if income { loaded.for_income() } else { loaded };
-    let resolved = basket::resolve(state, user, &loaded, strategy, income).await?;
+    let strategy = match strategy {
+        Some(strategy) => strategy,
+        None => {
+            basket::unresolved(board::default_basket(&loaded.book).ok_or_else(no_basket_class)?)
+        }
+    };
+    let resolved = basket::resolve(store, user, &loaded, strategy, income).await?;
     let strategy = &resolved.strategy;
     let plan = resolved.book(&loaded).plan(strategy, amount);
     let today = loaded.today;
-    let income_estimate = state.income.estimate(&loaded.view, today).await;
+    let income_estimate = sources.income.estimate(&loaded.view, today).await;
     let references =
-        crate::ceiling::plan_references(&state.store, user, &plan, &loaded.view, today).await?;
+        crate::ceiling::plan_references(store, user, &plan, &loaded.view, today).await?;
     let per_holding = bought(&loaded.book, &plan);
     let purchases: Vec<Purchase> = plan
         .items
@@ -912,7 +989,7 @@ pub async fn plan(
         })
         .collect();
     let goal_effect = goal_effect(&loaded, strategy, &per_holding, plan.unallocated);
-    let objective_effects = objective_effects(state, user, portfolio, &purchases).await?;
+    let objective_effects = objective_effects(sources, user, portfolio, &purchases).await?;
     let by_class: Vec<super::benchmark_objectives::ClassPurchase> = plan
         .items
         .iter()
@@ -922,16 +999,25 @@ pub async fn plan(
         })
         .collect();
     let benchmark_effects =
-        super::benchmark_objectives::benchmark_effects(state, user, portfolio, &by_class).await?;
-    Ok(StrategyPlanDto {
-        plan: PlanDto::new(&plan, &loaded.view)
-            .with_income(&income_estimate)
-            .with_price_references(&references),
-        strategy: StrategyDto::of(strategy, objective_id),
-        goal_effect,
-        objective_effects,
-        benchmark_effects,
-        study: resolved.study,
+        super::benchmark_objectives::benchmark_effects(store, user, portfolio, &by_class).await?;
+    let ceilings = loaded
+        .book
+        .holdings
+        .iter()
+        .map(|h| (h.asset_id, h.ceiling))
+        .collect();
+    Ok(Planned {
+        dto: StrategyPlanDto {
+            plan: PlanDto::new(&plan, &loaded.view)
+                .with_income(&income_estimate)
+                .with_price_references(&references),
+            strategy: StrategyDto::of(strategy, objective_id),
+            goal_effect,
+            objective_effects,
+            benchmark_effects,
+            study: resolved.study,
+        },
+        ceilings,
     })
 }
 
@@ -946,16 +1032,17 @@ pub async fn contribution_record(
     purchases: &[Purchase],
 ) -> ApiResult<ContributionStrategy> {
     let (strategy, objective_id) = checked_strategy(Some(request))?;
+    let store = &state.store;
     if let Some(id) = objective_id {
-        if !objective_in_reach(state, user, portfolio, id).await? {
+        if !objective_in_reach(store, user, portfolio, id).await? {
             return Err(ApiError::not_found());
         }
     }
     let now = time::OffsetDateTime::now_utc();
-    let loaded = crate::strategy::load(&state.store, user, &Scope::One(portfolio), now).await?;
+    let loaded = crate::strategy::load(store, user, &Scope::One(portfolio), now).await?;
     // A cesta registrada leva os símbolos daquele dia.
-    let income = income_flag(state, user, portfolio, objective_id).await?;
-    let strategy = basket::resolve(state, user, &loaded, strategy, income)
+    let income = income_flag(store, user, portfolio, objective_id).await?;
+    let strategy = basket::resolve(store, user, &loaded, strategy, income)
         .await?
         .strategy;
     let book = &loaded.book;
@@ -971,7 +1058,7 @@ pub async fn contribution_record(
         book.targets,
     );
     let (objective_before, objective_after) = match objective_id {
-        Some(id) => objective_effects(state, user, portfolio, purchases)
+        Some(id) => objective_effects(PlanSources::of(state), user, portfolio, purchases)
             .await?
             .iter()
             .find(|e| e.objective_id == id)

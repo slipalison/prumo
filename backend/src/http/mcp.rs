@@ -74,6 +74,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         income: state.income.clone(),
         icons: state.icons.clone(),
         fundamentals: state.fundamentals.clone(),
+        on_demand: state.on_demand.clone(),
     };
     let service = StreamableHttpService::new(
         move || {

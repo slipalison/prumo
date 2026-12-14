@@ -129,11 +129,22 @@ pub async fn open_request(
     }))
 }
 
-/// O corpo como `Read`, alimentado pelo canal.
-struct ChannelReader {
+/// O corpo como `Read`, alimentado pelo canal (também a carga em fluxo da
+/// COTAHIST anual, `b3_history::annual`).
+pub(crate) struct ChannelReader {
     rx: mpsc::Receiver<Result<Vec<u8>, String>>,
     chunk: Vec<u8>,
     at: usize,
+}
+
+impl ChannelReader {
+    pub(crate) fn new(rx: mpsc::Receiver<Result<Vec<u8>, String>>) -> Self {
+        Self {
+            rx,
+            chunk: Vec::new(),
+            at: 0,
+        }
+    }
 }
 
 impl Read for ChannelReader {
@@ -168,6 +179,12 @@ fn spool(mut reader: ChannelReader, mut file: Body) -> Result<Body, FetchError> 
 }
 
 impl Download {
+    /// A resposta, para quem lê o corpo em fluxo sem passar por arquivo
+    /// (a COTAHIST anual, `b3_history::annual`).
+    pub fn into_response(self) -> reqwest::Response {
+        self.response
+    }
+
     /// Baixa o corpo inteiro (até [`MAX_DOWNLOAD`]) para um arquivo
     /// temporário e o lê com `parse` numa thread de bloqueio.
     pub async fn parse<T, F>(self, parse: F) -> Result<T, FetchError>
@@ -176,11 +193,7 @@ impl Download {
         F: FnOnce(Body) -> Result<T, FetchError> + Send + 'static,
     {
         let (tx, rx) = mpsc::channel(IN_FLIGHT);
-        let reader = ChannelReader {
-            rx,
-            chunk: Vec::new(),
-            at: 0,
-        };
+        let reader = ChannelReader::new(rx);
         let worker = tokio::task::spawn_blocking(move || {
             let file = tempfile::tempfile()
                 .map_err(|e| FetchError::Unavailable(format!("arquivo temporario: {e}")))?;
