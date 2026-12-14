@@ -58,3 +58,15 @@ manhã: o último dia é 10/12/2026. Dado público de índice, nenhum de carteir
 
 - `b3_smll_2026.json`, `b3_idiv_2026.json`, `b3_ibxx_2026.json`: 235 pregões
   cada, de 02/01 a 10/12/2026.
+
+# Amostra do histórico inteiro de um símbolo dos EUA (Yahoo)
+
+- `history/yahoo_msft_full.json`: recorte da resposta real de
+  `GET https://query1.finance.yahoo.com/v8/finance/chart/MSFT?period1=0&period2=<hoje>&interval=1d&events=split,div`,
+  gravada em **14/12/2026** (a busca sob demanda, `src/history/on_demand.rs`).
+  A resposta inteira tinha 10.267 pregões desde 13/03/1986, 9 desdobramentos e
+  92 proventos (~1 MB); ficaram os três primeiros pregões, os de 13 a
+  21/02/2003 (o desdobro de 2 para 1 em 18/02/2003 e o primeiro dividendo, de
+  US$ 0,08, em 19/02/2003), os 9 desdobramentos e os proventos até outubro de
+  2003. O `meta` ficou só com os campos que o cliente lê e alguns de contexto.
+  Dado público de mercado, nenhum de carteira.

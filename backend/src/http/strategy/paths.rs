@@ -21,9 +21,10 @@ use super::{
     bought, checked_shares, goal_effect, income_flag, objective_in_reach, GoalEffectDto,
     ShareRequest, StrategyDto,
 };
-use crate::domain::portfolio::Scope;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::strategy::{Book, Strategy};
 use crate::error::{ApiError, ApiResult};
+use crate::store::Store;
 use crate::strategy::Loaded;
 
 /// O valor e, se a pessoa montou, o direcionado sob medida, as classes da
@@ -84,18 +85,31 @@ pub async fn paths(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<PathsRequest>,
 ) -> ApiResult<Json<PathsDto>> {
+    Ok(Json(
+        same_amount(&state.store, user.id, portfolio, body).await?,
+    ))
+}
+
+/// O mesmo valor em cada caminho de uma carteira: a conta da rota, que o
+/// assistente também usa pelo MCP (`compare_paths`).
+pub async fn same_amount(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+    body: PathsRequest,
+) -> ApiResult<PathsDto> {
     let amount = non_negative("O valor do aporte", body.amount)?;
     let mix = body.mix.map(checked_shares).transpose()?;
     let chosen_basket = body.basket.map(checked_shares).transpose()?;
     if let Some(id) = body.objective_id {
-        if !objective_in_reach(&state, user.id, portfolio, id).await? {
+        if !objective_in_reach(store, user, portfolio, id).await? {
             return Err(ApiError::not_found());
         }
     }
     let now = time::OffsetDateTime::now_utc();
-    let loaded = crate::strategy::load(&state.store, user.id, &Scope::One(portfolio), now).await?;
+    let loaded = crate::strategy::load(store, user, &Scope::One(portfolio), now).await?;
     // No objetivo de renda, quem não paga provento fica fora de todo caminho.
-    let income = income_flag(&state, user.id, portfolio, body.objective_id).await?;
+    let income = income_flag(store, user, portfolio, body.objective_id).await?;
     let loaded = if income { loaded.for_income() } else { loaded };
     let book = &loaded.book;
     let mut paths: Vec<PathPlanDto> = path_list(book, &[], mix, None)
@@ -104,7 +118,7 @@ pub async fn paths(
         .collect();
     if let Some(shares) = chosen_basket.or_else(|| default_basket(book)) {
         let resolved =
-            basket::resolve(&state, user.id, &loaded, basket::unresolved(shares), income).await?;
+            basket::resolve(store, user, &loaded, basket::unresolved(shares), income).await?;
         let entry = path_plan(
             &loaded,
             resolved.book(&loaded),
@@ -115,5 +129,5 @@ pub async fn paths(
         let at = paths.iter().position(|p| p.custom).unwrap_or(paths.len());
         paths.insert(at, entry);
     }
-    Ok(Json(PathsDto { amount, paths }))
+    Ok(PathsDto { amount, paths })
 }

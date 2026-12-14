@@ -351,6 +351,13 @@ fn spawn_quote_jobs(
         Arc::clone(live),
     ))
     .spawn(treasury::CHECK_EVERY, treasury::MAX_AGE);
+    // O histórico inteiro do Tesouro Direto (todos os títulos, para a
+    // simulação): o mesmo CSV, uma réplica por vez, só quando o arquivo muda.
+    Arc::new(treasury::archive::TreasuryArchive::new(
+        background.clone(),
+        TransparenteFeed::new(http.clone()),
+    ))
+    .spawn(treasury::archive::CHECK_EVERY, treasury::archive::MAX_AGE);
     // O Focus do Banco Central para a projeção: uma busca por dia.
     Arc::new(focus::FocusSync::new(
         background.clone(),

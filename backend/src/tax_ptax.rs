@@ -10,18 +10,21 @@
 //! a 05/01/2026: os mesmos números, inclusive o 31/12, que repete a PTAX do
 //! último dia útil.
 //!
-//! A primeira rodada baixa a série desde [`FIRST_DAY`] (três janelas de dez
-//! anos por série, algumas centenas de KB); as seguintes, só os dias depois
-//! do último guardado. Falha de rede não derruba nada: o que já está no banco
-//! continua valendo, e a conta diz qual PTAX falta.
+//! A primeira rodada baixa a série desde [`FIRST_DAY`] (quatro janelas de
+//! dez anos por série, algumas centenas de KB); as seguintes, só os dias
+//! depois do último guardado. O que falta antes do primeiro dia guardado (a
+//! série começava em 2000 e passou a começar em 1995, para a simulação em
+//! dólar; `docs/desempenho.md`, "Fontes") é pedido uma vez. Falha de rede não
+//! derruba nada: o que já está no banco continua valendo, e a conta diz qual
+//! PTAX falta.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use time::macros::date;
 use time::{Date, OffsetDateTime};
 
+use crate::domain::history_archive::SIMULATION_START;
 use crate::domain::income::today_in_brazil;
 use crate::domain::tax::abroad::Ptax;
 use crate::history::bcb::BcbClient;
@@ -34,8 +37,15 @@ pub const SELL_SERIES: u32 = 1;
 pub const BUY_SERIES: u32 = 10_813;
 
 /// Desde quando a série é guardada: a compra mais velha de ativo nos EUA
-/// precisa da PTAX do dia dela para o custo em reais.
-pub const FIRST_DAY: Date = date!(2000 - 01 - 01);
+/// precisa da PTAX do dia dela para o custo em reais, e a simulação em dólar
+/// converte desde o começo do Plano Real
+/// ([`crate::domain::history_archive::SIMULATION_START`]).
+pub const FIRST_DAY: Date = SIMULATION_START;
+
+/// A folga do começo: o primeiro dia guardado até uma semana depois de
+/// [`FIRST_DAY`] conta como o começo (1º/1 é feriado; o primeiro dia útil não
+/// tem PTAX antes dele).
+pub const START_SLACK_DAYS: i64 = 7;
 
 /// Quantos dias antes do último guardado a rodada volta a pedir.
 pub const REVISIT_DAYS: i64 = 7;
@@ -64,6 +74,28 @@ pub fn join(sell: &Series, buy: &Series) -> Vec<(Date, Ptax)> {
         .collect()
 }
 
+/// Os trechos a pedir, com o primeiro e o último dia guardados (`span`): o
+/// que falta antes do primeiro (a série passou a começar mais cedo) e, se o
+/// último é de antes de hoje, desde uma semana antes dele (um dia que só uma
+/// das séries tinha na rodada anterior entra agora; gravar de novo é o mesmo
+/// valor) até hoje.
+pub fn ranges(span: Option<(Date, Date)>, today: Date) -> Vec<(Date, Date)> {
+    let Some((first, last)) = span else {
+        return vec![(FIRST_DAY, today)];
+    };
+    let mut out = Vec::new();
+    if first > FIRST_DAY + time::Duration::days(START_SLACK_DAYS) {
+        out.push((FIRST_DAY, first - time::Duration::days(1)));
+    }
+    if last < today {
+        out.push((
+            last.saturating_sub(time::Duration::days(REVISIT_DAYS)),
+            today,
+        ));
+    }
+    out
+}
+
 pub struct TaxPtaxSync {
     store: Store,
     bcb: BcbClient,
@@ -84,25 +116,22 @@ impl TaxPtaxSync {
         }
     }
 
-    /// Uma rodada: baixa os dias depois do último guardado (ou desde
-    /// [`FIRST_DAY`]) até hoje. Devolve quantos dias gravou.
+    /// Uma rodada: baixa o que falta antes do primeiro dia guardado e os dias
+    /// depois do último (ou tudo desde [`FIRST_DAY`]) até hoje. Devolve
+    /// quantos dias gravou.
     pub async fn run_once(&self, today: Date) -> Result<usize, SyncError> {
-        // Volta uma semana sobre o último dia guardado: um dia que só uma
-        // das séries tinha na rodada anterior entra agora (gravar de novo é
-        // o mesmo valor).
-        let from = match self.store.tax_ptax_span().await? {
-            Some((_, last)) if last >= today => return Ok(0),
-            Some((_, last)) => last.saturating_sub(time::Duration::days(REVISIT_DAYS)),
-            None => FIRST_DAY,
-        };
-        let sell = self.bcb.series(SELL_SERIES, from, today).await?;
-        if sell.is_empty() {
-            return Ok(0);
+        let mut stored = 0;
+        for (from, to) in ranges(self.store.tax_ptax_span().await?, today) {
+            let sell = self.bcb.series(SELL_SERIES, from, to).await?;
+            if sell.is_empty() {
+                continue;
+            }
+            let buy = self.bcb.series(BUY_SERIES, from, to).await?;
+            let days = join(&sell, &buy);
+            self.store.upsert_tax_ptax(&days).await?;
+            stored += days.len();
         }
-        let buy = self.bcb.series(BUY_SERIES, from, today).await?;
-        let days = join(&sell, &buy);
-        self.store.upsert_tax_ptax(&days).await?;
-        Ok(days.len())
+        Ok(stored)
     }
 
     /// Roda já e depois a cada `every`, até o processo encerrar.
@@ -125,6 +154,25 @@ impl TaxPtaxSync {
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+    use time::macros::date;
+
+    #[test]
+    fn asks_what_is_missing_before_and_after_what_is_stored() {
+        let today = date!(2026 - 12 - 14);
+        assert_eq!(ranges(None, today), vec![(FIRST_DAY, today)]);
+        // Guardada desde 2000 (a versão anterior): o que falta desde 1995 e a
+        // semana antes do último dia.
+        assert_eq!(
+            ranges(Some((date!(2000 - 01 - 03), date!(2026 - 12 - 10))), today),
+            vec![
+                (FIRST_DAY, date!(2000 - 01 - 02)),
+                (date!(2026 - 12 - 03), today)
+            ]
+        );
+        // O primeiro dia útil de 1995 conta como o começo; em dia, nada.
+        assert!(ranges(Some((date!(1995 - 01 - 02), today)), today).is_empty());
+        assert_eq!(FIRST_DAY, date!(1995 - 01 - 01));
+    }
 
     #[test]
     fn the_two_series_join_by_day() {

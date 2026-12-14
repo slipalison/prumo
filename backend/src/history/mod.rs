@@ -9,6 +9,7 @@
 
 pub mod b3;
 pub mod bcb;
+pub mod on_demand;
 pub mod yahoo;
 
 use async_trait::async_trait;
@@ -162,6 +163,14 @@ impl IndexCode {
         }
     }
 
+    /// Índice que simula a renda fixa privada pelo indexador (CDI, Selic e
+    /// IPCA): guardado desde
+    /// [`crate::domain::history_archive::SIMULATION_START`], o começo do Plano
+    /// Real, com ou sem carteira (decisão de 14/12/2026).
+    pub fn simulates_fixed_income(self) -> bool {
+        matches!(self, IndexCode::Cdi | IndexCode::Selic | IndexCode::Ipca)
+    }
+
     /// Índice que só o retorno no período do Rastreador usa (decisão de
     /// 11/12/2026): fica fora do Desempenho, do comparador e dos objetivos, e
     /// é guardado só pelos últimos [`crate::market::HISTORY_DAYS`] dias.
@@ -213,6 +222,16 @@ pub struct Chart {
     pub traded: Series,
 }
 
+/// O pedido com os proventos (a busca sob demanda, [`on_demand`]): o
+/// [`Chart`], os proventos por cota (brutos, na data ex; dois no mesmo dia
+/// somados) e a moeda em que a fonte cota o símbolo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FullChart {
+    pub chart: Chart,
+    pub dividends: Series,
+    pub currency: Option<String>,
+}
+
 #[async_trait]
 pub trait HistoryProvider: Send + Sync {
     /// O índice de `from` a `to`, inclusive. Janela sem dado publicado é
@@ -244,6 +263,21 @@ pub trait HistoryProvider: Send + Sync {
             closes,
             splits,
             traded: Vec::new(),
+        })
+    }
+
+    /// O [`HistoryProvider::chart`] com os proventos e a moeda, no mesmo
+    /// pedido. Quem não informa proventos nem moeda devolve vazio.
+    async fn full_chart(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<FullChart, HistoryError> {
+        Ok(FullChart {
+            chart: self.chart(symbol, from, to).await?,
+            dividends: Vec::new(),
+            currency: None,
         })
     }
 }
@@ -309,6 +343,15 @@ impl HistoryProvider for PublicHistory {
 
     async fn chart(&self, symbol: &str, from: Date, to: Date) -> Result<Chart, HistoryError> {
         self.yahoo.chart(symbol, from, to).await
+    }
+
+    async fn full_chart(
+        &self,
+        symbol: &str,
+        from: Date,
+        to: Date,
+    ) -> Result<FullChart, HistoryError> {
+        self.yahoo.full_chart(symbol, from, to).await
     }
 }
 

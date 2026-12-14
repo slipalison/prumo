@@ -28,6 +28,7 @@ pub mod fund_market;
 pub mod fund_properties;
 pub mod fundamentals;
 pub mod health;
+pub mod history_archive;
 pub mod icon;
 pub mod icon_fit;
 pub mod icon_png;

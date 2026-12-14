@@ -43,6 +43,7 @@ use crate::domain::strategy::Payer;
 use crate::error::{ApiError, ApiResult};
 use crate::service::{self, PortfolioView};
 use crate::store::market_income::PaperKind;
+use crate::store::Store;
 use crate::study_list::StudyStatus;
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
@@ -830,21 +831,15 @@ fn parse_candidates(raw: Option<&str>) -> ApiResult<CandidatesQuery> {
 /// O objetivo do alcance (ou de "Todas" da pessoa): se é de renda. 404 se não
 /// é dela.
 pub async fn income_objective(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     scope: &Scope,
     id: Option<Uuid>,
 ) -> ApiResult<bool> {
     let Some(id) = id else { return Ok(false) };
-    let all = state.store.person_scope(user).await?;
+    let all = store.person_scope(user).await?;
     for s in [scope.clone(), all] {
-        if let Some(o) = state
-            .store
-            .objectives(&s)
-            .await?
-            .into_iter()
-            .find(|o| o.id == id)
-        {
+        if let Some(o) = store.objectives(&s).await?.into_iter().find(|o| o.id == id) {
             return Ok(o.kind == ObjectiveKind::MonthlyIncome);
         }
     }
@@ -863,7 +858,7 @@ pub async fn candidates(
         .class
         .ok_or_else(|| ApiError::validation("Diga a classe (class=...)."))?;
     let preview = query.preview()?;
-    let income = income_objective(&state, user.id, &scope, query.objective_id).await?;
+    let income = income_objective(&state.store, user.id, &scope, query.objective_id).await?;
     let now = OffsetDateTime::now_utc();
     let loaded = crate::strategy::load(&state.store, user.id, &scope, now).await?;
     let questions = state.store.questions(user.id).await?;

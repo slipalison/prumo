@@ -24,6 +24,7 @@ pub mod fundamentals;
 pub mod fundamentals_history;
 mod goal_history;
 pub mod health;
+pub mod history_archive;
 pub mod icons;
 pub mod market;
 pub mod market_income;
