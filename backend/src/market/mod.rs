@@ -531,6 +531,7 @@ impl MarketService {
                     .map(|()| "read");
                 if saved.is_ok() {
                     self.save_etfs(date, text).await;
+                    self.save_history(date, text, now).await;
                 }
                 return saved;
             }
@@ -656,6 +657,14 @@ impl MarketService {
                 tracing::warn!(date = %date, reason = %reason, "etfs do pregao nao gravados");
                 false
             }
+        }
+    }
+
+    /// O pregão no histórico desde 1995 (`b3_history`). Falha só vai ao log:
+    /// a tarefa do histórico relê o pregão que faltar.
+    async fn save_history(&self, date: Date, text: &[u8], now: OffsetDateTime) {
+        if let Err(reason) = crate::b3_history::save_session(&self.store, date, text, now).await {
+            tracing::warn!(date = %date, reason = %reason, "pregao nao gravado no historico");
         }
     }
 

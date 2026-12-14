@@ -12,6 +12,7 @@ pub mod answers;
 pub mod assistant_changes;
 pub mod assistants;
 pub mod auto_answers;
+pub mod b3_history;
 mod b3_import;
 mod cash;
 mod compare;

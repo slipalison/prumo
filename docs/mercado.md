@@ -19,7 +19,11 @@ O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 `backend/src/market/` (`b3.rs` são as fontes), o banco em
 `backend/src/store/market.rs` (migração 0041), as rotas em
 `backend/src/http/market.rs` (contrato em [api.md](api.md#mercado)) e as telas em
-`frontend/src/features/market/`.
+`frontend/src/features/market/`. O histórico diário desde 1995 (para a
+simulação) tem regra pura em `backend/src/domain/b3_history.rs`, a tarefa e a
+leitura em `backend/src/b3_history/` e o banco em
+`backend/src/store/b3_history.rs` (migração 0083):
+[Histórico desde 1995](#histórico-desde-1995).
 
 ## Fontes
 
@@ -33,6 +37,8 @@ O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 | Ibovespa (`^BVSP` no Yahoo) | o mesmo do Desempenho | — | junto com os da B3 | o fechamento de cada pregão |
 | SGS do Banco Central (série 12) | o mesmo do Desempenho | — | junto com os índices | o CDI de cada dia útil |
 | Histórico de proventos do Yahoo (`dividend_cache`) | o mesmo da Renda ([renda.md](renda.md)) | — | não é pedido pelo mercado: usa o que a Renda guardou | proventos antes do que a B3 cobre, no retorno total |
+| Série anual de cotações da B3 (COTAHIST) | `https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A<AAAA>.ZIP` (o mesmo host do diário) | de 5 MB (1995) a 108 MiB compactado (2026 até 11/12; 889 MiB aberto); os 32 anos somam 725 MiB compactados, 5,5 GiB abertos | uma vez por ano de 1995 até hoje, lido em fluxo ([Histórico desde 1995](#histórico-desde-1995)) | todo pregão do ano de todo papel |
+| Histórico de proventos do emissor na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetListedCashDividends/<base64>` (o mesmo host da página do emissor), pelo nome de pregão, 120 linhas por página | ~38 KB por página | cada companhia do histórico a cada 7 dias (a que saiu da bolsa, a cada 180) | os proventos em dinheiro de toda a história que a B3 tem (desde 1995–1998, conforme o emissor), por espécie |
 
 O retorno no período não traz host novo: a B3 dos índices, o SGS e o Yahoo já
 eram usados pelo Desempenho e pela Renda. A metodologia de cada índice, na B3
@@ -134,7 +140,10 @@ continua valendo.
    conta como ainda não lido **para o papel novo** (`history_pending` no
    retorno no período, nunca `listed_after_base_date`); para os outros, vale
    como lido. Toda releitura (do universo ou dos ETFs) refaz a tabela e o
-   retorno no período na mesma rodada, como o pregão novo.
+   retorno no período na mesma rodada, como o pregão novo. Todo pregão lido
+   (o do dia, o do preenchimento, o relido) vai também para o histórico desde
+   1995, do mesmo arquivo ([abaixo](#histórico-desde-1995)); falha ali só vai
+   ao log, e a tarefa do histórico relê o pregão que faltar.
 2. **Emissores.** A página de cada emissor do universo, nunca lido primeiro e
    depois o mais velho, a cada 3 dias; até 400 por rodada, com 0,8 s entre
    pedidos (como as outras buscas na B3). O código CVM e o total de ações vão
@@ -619,6 +628,332 @@ com `QUOTES_ENABLED`. **Host novo: `fc.yahoo.com`** (só o cookie).
 
 **Rastreador dos EUA: não entregue**, e por quê (a fonte de preço em lote que
 falta) em [fundamentos.md](fundamentos.md#limites-1).
+
+## Histórico desde 1995
+
+O preço diário de **todo papel à vista do lote padrão da B3 desde
+02/01/1995** — ações, units, FIIs, Fiagro, fundos de índice, FI-Infra e BDRs,
+inclusive os que saíram da bolsa (sem viés de sobrevivência) — e os eventos que
+ajustam a série (desdobramento, grupamento, bonificação e proventos em
+dinheiro), para a simulação. Nenhuma tela lê ainda: a porta é
+`b3_history::read::price_history` ([A leitura](#a-leitura)). Fontes só da B3
+(as mesmas do mercado) e, para os fundos, o Yahoo que a Renda já guarda.
+
+### O que entra
+
+A linha de 245 posições da COTAHIST (os mesmos campos de [Lendo a
+COTAHIST](#lendo-a-cotahist), mais abertura 57–69, máxima 70–82, mínima 83–95,
+média 96–108, quantidade 153–170 e a especificação 40–49), pela regra pura
+`domain::b3_history::history_kind`:
+
+- **Mercado à vista** (`010`), lote padrão. O fracionário (`020`) fica fora:
+  o preço do histórico é o do lote padrão, igual ao arquivo da B3, e o volume é
+  só o do lote padrão (diferente do `traded_value` do rastreador, que soma os
+  dois). Guardar o fracionário dobraria as linhas sem mudar preço nenhum.
+- **O tipo, pelo BDI e pela classe do ISIN** (a tabela saiu da varredura dos
+  32 arquivos anuais, conferida em 14/12/2026):
+
+  | BDI | Classe do ISIN | Tipo |
+  |---|---|---|
+  | `02`, `05`–`09`, `11`, `58`, `61` | `ACN`, `ARN` (preferencial resgatável dos anos 90), `A01`... (emissão nova que negocia à parte) | ação (`stock`) |
+  | os mesmos | `CDA`, `UNT` | unit |
+  | os mesmos | `BDR` (até 2022 os BDRs ficavam no `02`: 317 mil linhas de 2007 a 2022) | BDR |
+  | os mesmos | `CTF` (FII fora do `12`: no `02` até 2019, no `05`, `58` e `61`) | FII |
+  | `12` | `CTF` | FII |
+  | `13` | `CTF` | Fiagro |
+  | `14` | `CTF` | fundo de índice (`etf`) |
+  | `14` | `BDR` (2000 a 2007) | BDR |
+  | `14` | `CDA` (até 2007: as units do Unibanco, o certificado da YPF) | unit |
+  | `34`, `36`; `35` | `BDR`; `BDR` e `UNT` (a PPLA11) | BDR |
+
+  O `61` é um segmento de 1996 a 2001 em que alguns papéis negociavam só ali
+  (nunca no mesmo dia que no `02`). O BDI `14` com `CTF` também traz os
+  **FI-Infra** (JURO11, KDIF11...), um Fiagro ou outro em alguns pregões e, nos
+  anos 90, os certificados de investimento (FINOR, FINAM): todos ficam como
+  `etf` (o arquivo não separa). Fora: opção, termo, direito e recibo (BDI `10`
+  e as classes `Dnn`/`Rnn`), bônus (`22`), CEPAC (`CPA`), debênture (`DBP`,
+  `DBS`, `CPB`), recibo de subscrição (`CSA`), título (`TRV`), índice (`IND`)
+  e o papel sem fechamento.
+- **Preço por ação**: o preço do arquivo dividido pelo **fator de cotação**
+  (`FATCOT`): nos anos 90 quase tudo era cotado por lote de mil (1995: 50 mil
+  linhas com fator 1000, 7 mil com fator 1). A PETR4 fechou 30/06/1995 a
+  R$ 78,00 o lote de mil, R$ 0,078 por ação; o grupamento de 100 para 1 de
+  2000 mudou o fator de 1000 para 1. O fator fica na linha (`quote_factor`).
+  Nos 32 anos o fator muda 511 vezes num papel: em 121 o preço por ação segue
+  sem salto (só a base de cotação mudou, e a divisão basta); nas outras 390 a
+  troca veio com um grupamento, que o ajuste desfaz quando a lista da B3 tem
+  o evento e marca como salto quando não tem.
+- **1995 tem dois códigos.** De janeiro a maio de 1995 o arquivo traz um
+  código antigo no lugar do ISIN (`PETRACPN`, `BRGEACPNF`: emissor, `AC` de
+  ação, ou `S1` e `B1` de emissão nova, e a espécie); de junho em diante, o
+  ISIN. A carga liga o código antigo ao ISIN
+  que o **mesmo ticker** passou a usar até 31 dias depois do último pregão com
+  o código antigo (`b3_history_links`), e grava as linhas com o ISIN. O código
+  sem sucessor fica como está (papel que sumiu antes de junho de 1995). O
+  ticker também muda de formato: `PET 4` até março de 1998, `PETR4` depois.
+- **A chave é o ISIN e o dia**; o ticker do dia fica na linha. O ticker é
+  reutilizado e muda: a leitura por ticker vale o ISIN que negociava com ele na
+  data pedida (`b3_history_symbols`).
+
+### A carga
+
+A tarefa `b3_history::HistoryService`, na chave dos fundamentos
+(`FUNDAMENTALS_ENABLED`, como o mercado), uma rodada a cada 10 minutos com a
+vez em `job_leases` (`b3_history::LOCK_KEY`; duas réplicas, uma roda). Três
+passos, cada um falhando sozinho:
+
+1. **Anos.** O arquivo anual de cada ano que falta, do mais novo ao mais
+   velho, **dois por rodada** com 30 s entre eles: a carga inteira leva umas 16
+   rodadas (perto de 3 horas). O andamento fica por ano em `b3_history_years`
+   (baixado, linhas, pregões, versão do arquivo, quando, erro): ano com falha
+   volta em 1 hora, ano ausente (404) em 12 horas. O ano em curso é lido uma
+   vez; depois, **cada pregão novo vem do arquivo do dia** que o mercado já
+   baixa ([A tarefa](#a-tarefa), passo 1), gravado no histórico logo depois do
+   universo. O ano lido antes de a B3 fechar o arquivo (antes de 8 de janeiro
+   do ano seguinte) é conferido uma vez por dia com GET condicional; 304 depois
+   disso, completo (`complete`).
+2. **Pregões que faltam.** O pregão que o mercado leu (`market_sessions`) num
+   ano já carregado e que o histórico não tem (a gravação do dia falhou) é lido
+   de novo pelo arquivo do dia, até 40 por rodada.
+3. **Eventos das companhias.** A página do emissor (o nome de pregão e os
+   eventos em ações, numa lista longa mas incompleta: a PETR traz a
+   bonificação de 1994, o grupamento de 2000 e o desdobramento de 2008; a
+   MGLU não traz os desdobramentos de 2017 e 2019) e todas as páginas do
+   histórico de proventos dele (`GetListedCashDividends`). O nunca lido
+   primeiro; o que negociou nos últimos 45 dias, a cada 7 dias; o que saiu da
+   bolsa, a cada 180; com falha, de novo em 6 horas. Até 40 emissores por
+   rodada, 1 s entre pedidos. Grava tudo ou nada: falha numa página deixa o que
+   estava (`b3_history_issuers` anota o erro). O valor é bruto e por ação da
+   época (o publicado dividido pelo lote de cotação, `quotedPerShares`: 1000
+   nos anos 90).
+
+**Memória** (o pod tem 192 MiB e atende as telas ao mesmo tempo): o anual
+nunca fica inteiro na memória nem em disco. O corpo HTTP passa por um canal de
+8 pedaços a uma thread de bloqueio que abre o zip em fluxo (sem o diretório
+central, que fica no fim do arquivo), descompacta, lê linha a linha e devolve
+lotes de 5 mil linhas, gravados na área de passagem (`b3_history_staging`,
+sem WAL) enquanto o resto chega; com a gravação atrás, a leitura espera, e com
+a leitura cheia, a rede espera. O zip até 2024 traz o tamanho no cabeçalho e o
+CRC é conferido; o de 2025 em diante é gravado em fluxo (tamanho e CRC só
+depois dos dados) e é lido até o fim do deflate, sem o CRC. Nos dois, o rodapé
+da COTAHIST (o total de registros) tem de bater com o lido: arquivo cortado é
+falha, nunca ano pela metade. Da área de passagem para o histórico vai **um mês
+por transação** (curta: o pool das tarefas tem uma conexão por réplica, e a vez
+renova pela mesma), com a linha igual à gravada intocada; depois do ano, a
+área de passagem vazia é truncada (o `delete` deixaria ~300 MB marcados).
+Medido em 14/12/2026 com os 32 anuais de verdade (725 MiB compactados, 5,5 GiB
+abertos) servidos de uma pasta local, a tarefa de verdade num Postgres 17
+(`tests/b3_history_measure.rs`, build de debug, Windows): **pico do processo de
+43,7 MiB** (14,0 MiB antes da carga; o pico do processo inteiro, não uma
+amostra), 301 s para os 32 anos (16 rodadas sem as pausas); o ano de 2026
+(108 MiB compactado, 889 MiB aberto, 333.756 linhas) em ~25 s. No pod, a rede
+da B3 e as pausas deixam a carga em umas 16 rodadas de 10 minutos.
+
+**Tamanho** (medido na carga dos 32 anos, até 11/12/2026): **4.078.006
+linhas** em `b3_history_quotes`, **710 MB** (464 MB de dados, 246 MB da chave
+primária; ~180 bytes por linha), 7.914 pregões e 4.270 papéis (1.929 ações,
+1.553 delas com o último pregão antes de novembro de 2026, quase todas fora
+da bolsa; 1.306 BDRs; 647 FIIs; 332 fundos do BDI 14; 47 units; 9 Fiagro);
+261 códigos antigos de 1995 ligados ao ISIN e 93 sem sucessor. Cada ano novo soma ~330 mil linhas (~60 MB). Preço em
+`numeric` por ação: a divisão pelo fator é exata, e o `numeric` desses
+valores ocupa 5 a 7 bytes (menos que um `bigint` em centavos, que nem
+serviria: R$ 0,078 por ação); volume em centavos (`bigint`). Só a chave
+primária como índice.
+
+### O ajuste
+
+Pela regra pura `domain::b3_history::adjust_series`, na leitura (os eventos
+ficam guardados; nenhum fator por dia):
+
+- **Cada evento pela data com.** Quem tinha a ação nesse dia leva; o efeito
+  entra no primeiro pregão do papel depois dela. Do Yahoo vem a data ex: a
+  data com é o dia anterior, que basta para a conta.
+- **O passo de um pregão ao seguinte** junta os eventos com data com no
+  intervalo: `M`, quantas ações uma ação virou (desdobramento de 1 para 2: 2;
+  grupamento de 100 para 1: 0,01; bonificação de 10%: 1,1), e `D`, o dinheiro
+  por ação de antes (o provento com data com depois de um desdobramento no
+  mesmo passo é por ação nova, e vale `M` vezes). O nível só por desdobramento
+  anda `M × fechamento ÷ fechamento anterior`; o de **retorno total**,
+  `(M × fechamento + D) ÷ fechamento anterior`: o provento bruto é reinvestido
+  no fechamento do pregão em que sai do preço, a mesma regra do [retorno no
+  período](#retorno-no-período).
+- **A série ajustada é ancorada no último pregão pedido** (o ajustado dele é o
+  cru), como o `adjclose` do Yahoo; o retorno entre duas datas é o mesmo em
+  qualquer âncora. Abertura, máxima, mínima e média levam o mesmo fator do dia
+  (`factor`); o fechamento cru fica ao lado (`raw_close`).
+- **Fechamento suspeito** (um a cinco pregões que saltam e voltam,
+  `price_check::bad_closes`, na série já sem os desdobramentos conhecidos)
+  fica fora da série ajustada e aparece na cobertura.
+- **Salto sem explicação**: o passo que, já com os eventos conhecidos, dobra
+  ou mais (`JUMP_UP`) ou cai 44% ou mais (`JUMP_DOWN`: o desdobramento de 1
+  para 2 mesmo num pregão de alta de até 12%) marca a data
+  (`unexplained_jump`, com a razão): evento que a B3 não lista, ou movimento
+  de verdade. O Prumo não sabe qual, e **a janela que passa por ali é
+  incerta**; nunca some. O evento em ações que o Prumo não ajusta (cisão,
+  incorporação, resgate) marca a data do mesmo jeito (`unadjusted_event`, com
+  o rótulo da B3). A lista de eventos em ações da página do emissor é
+  incompleta nos anos velhos (a conferência achou três faltando), e a
+  bonificação pequena que falta (de 10% a 70%) não passa do limite: anda como
+  um pregão comum e não é marcada.
+
+**De onde vêm os eventos** (`b3_history::read::known_events`):
+
+- **Companhia** (ação e unit): os eventos em ações da página do emissor, pelo
+  ISIN, e os proventos do histórico da B3, pela espécie do ISIN (`ACNOR` é ON,
+  `ACNPR` PN, `ACNPA` PNA; `CDA` e `UNT`, UNT); depois do dia da leitura, os
+  que o mercado acumula da página (`market_dividends`, `market_stock_events`).
+  Os proventos valem desde o mais velho que a B3 lista para o emissor
+  (`cash_since`): dezembro de 1995 no Bradesco, 1996 na Petrobras, agosto de
+  1998 na Vale, dezembro de 2004 na WEG.
+- **Fundo e BDR** (FII, Fiagro, fundo de índice, BDR): a B3 não publica o
+  histórico. Valem os ~12 meses por leitura que o mercado acumula desde a
+  primeira leitura do emissor e, antes disso, o histórico do Yahoo guardado
+  pela Renda (`dividend_cache`, 10 anos), levado da base de cotas do dia em que
+  foi baixado para a da época (os desdobramentos entre as duas datas). Sem a
+  leitura da B3, a lista do Yahoo para no dia em que foi baixada
+  (`dividends_until`). Desdobramento de fundo só os da B3 acumulados (e a
+  detecção de saltos para os outros).
+
+**A cobertura** (`domain::b3_history::Coverage`): o primeiro e o último pregão,
+desde quando os eventos em ações vêm de uma lista da B3 (`splits_from`), desde
+e até quando os proventos são conhecidos (`dividends_from`,
+`dividends_until`), e os pontos de atenção (`issues`: data, tipo, pregão
+anterior, razão, rótulo). `Coverage::reliable(ajuste, de, até)` diz se a
+janela vale: sem ajuste, sempre; por desdobramento, sem salto nem evento não
+ajustado dentro dela; retorno total, isso e os proventos conhecidos desde o
+começo e até o fim dela. `reliable_from` diz a partir de quando vale até o fim.
+
+### A leitura
+
+Para a simulação e o MCP (parte D):
+
+```rust
+b3_history::read::price_history(&store, &HistoryQuery {
+    key: HistoryKey::Symbol("PETR4".into()), // ou HistoryKey::Isin("BRPETRACNPR6".into())
+    from: Some(date!(2016 - 01 - 04)),       // None: desde o primeiro pregão
+    to: Some(date!(2025 - 12 - 30)),         // None: até o último
+    adjust: Adjust::TotalReturn,             // None | Splits | TotalReturn ("none" | "splits" | "total_return")
+}).await? // -> Option<PriceHistory>
+```
+
+`PriceHistory` traz o ISIN, o emissor, o tipo (`stock`, `unit`, `fii`,
+`fiagro`, `etf`, `bdr`), o último ticker, o nome, os pregões (`Bar`: data,
+ticker do dia, abertura, máxima, mínima, média, fechamento ajustado,
+fechamento cru, fator, negócios, quantidade, volume em reais, fator de
+cotação), a cobertura, `reliable` (o ajuste vale na janela inteira devolvida)
+e `reliable_from`. O ticker com `.SA` ou em minúsculas também serve
+(`read::normalize_symbol`); o ticker reutilizado vale o ISIN que negociava com
+ele em `to` (ou em `from`; sem datas, o uso mais novo, `read::resolve`). O
+andamento da carga (anos, pregões, papéis, emissores lidos) é
+`Store::b3_history_status`.
+
+### A conferência
+
+Feita em 14/12/2026 no banco carregado com os 32 anuais
+(`tests/b3_history_measure.rs`, `confer_with_the_b3_and_the_yahoo`; os
+números saem do `price_history`, a mesma leitura da simulação).
+
+**Fechamento cru contra o arquivo.** O fechamento de 30/06 (ou o pregão
+anterior) de PETR4, VALE3, ITUB4 (ITAU4 até 2009) e BBDC4 em 1995, 2000,
+2008, 2020 e 2025 bate **na casa do centavo, 20 de 20**, com a leitura do
+arquivo anual por um script à parte (`PREULT ÷ FATCOT`). Exemplos: PETR4
+0,078 (1995, cotação por lote de mil: 78,00), 54,50 (2000), 46,21 (2008),
+21,55 (2020), 31,38 (2025); BBDC4 0,0078 (1995) e 0,0157 (2000), também por
+lote de mil; VALE3 de 1995 é o de 29/06 (não negociou em 30/06). A ligação do
+código antigo (`PETRACPN` até março de 1995) ao ISIN deixa a PETR4 com uma
+série só desde 02/01/1995.
+
+**Desdobramento, grupamento e bonificação.** O passo do pregão do evento, cru
+→ ajustado (`splits`):
+
+| Papel | Evento (lista da B3) | Cru | Ajustado |
+|---|---|---|---|
+| PETR4 | grupamento de 100 para 1, 06/2000 | 100,02 | 1,0002 |
+| PETR4 | desdobramento de 1 para 2, 04/2008 | 0,5052 | 1,0104 |
+| MGLU3 | desdobramento de 1 para 4, 10/2020 | 0,2461 | 0,9842 |
+| MGLU3 | grupamento de 10 para 1, 05/2024 | 9,9621 | 0,9962 |
+| MGLU3 | bonificação de 5%, 12/2025 | 0,9561 | 1,0040 |
+| WEGE3 | bonificação de 30%, 04/2018 | 0,7530 | 0,9789 |
+| WEGE3 | desdobramento de 1 para 2, 04/2021 | 0,4931 | 0,9862 |
+| ITUB4 | desdobramento de 50% (cada ação virou 1,5), 11/2018 | 0,6580 | 0,9870 |
+| ITUB4 | bonificação de 3%, 12/2025 | 0,9712 | 1,0003 |
+
+**O que a lista da B3 não tem** fica marcado como salto sem explicação, e a
+janela que passa por ali sai como incerta: os desdobramentos de 1 para 8 da
+MGLU3 em 05/09/2017 (passo 0,1319) e 06/08/2019 (0,1326) e a bonificação de
+100% da WEGE3 em 01/04/2015 (0,5079; foi ela que levou o limite de queda de
+0,5 para 0,56). A cisão do Itaú com a XP (`CIS RED CAP`, 01/10/2021, passo
+0,8204) é evento que o Prumo não ajusta e fica marcada do mesmo jeito.
+
+**Retorno total contra o `adjclose` do Yahoo.** A conta do Yahoo é outra: ele
+multiplica o passado por `1 − provento ÷ fechamento anterior` na data ex, o
+que dá `fechamento ÷ (anterior − provento)` no passo; o Prumo reinveste no
+fechamento ex, `(fechamento + provento) ÷ anterior`. A diferença por evento é
+`d × (r − 1 + d) ÷ (1 − d)` (`d` o provento sobre o preço, `r` o passo do
+preço): zero quando o preço cai exatamente o provento, e de segunda ordem
+fora disso, pequena com proventos pequenos e visível nos grandes.
+
+| Papel | Janela | Prumo | Yahoo | Diferença | De onde vem |
+|---|---|---|---|---|---|
+| PETR4 | 2025 | −6,80% | −6,66% | −0,14 p.p. | a conta (a do Yahoo com os proventos da B3 dá −6,68%) |
+| PETR4 | 2021–2025 | 288,47% | 271,23% | +17,25 p.p. | dado: o Yahoo tem R$ 1,75 no provento de 21/11/2022 e a B3, R$ 3,35 (+24,6 p.p.); a conta, −7,3 p.p. |
+| PETR4 | 2016–2025 | 1.658% | 1.584% | +74 p.p. (0,43 p.p./ano) | o mesmo provento de 2022 e a conta |
+| HGLG11 | 2025 | 10,11% | 10,08% | +0,03 p.p. | a conta |
+| HGLG11 | 2021–2025 | 21,86% | 24,18% | −2,32 p.p. | o preço do Yahoo: o fechamento dele antes de 19/05/2023 é 1,8% menor que o da B3 (o Yahoo ajusta o passado por um evento de 2023 que não é provento nem está na lista da B3, provavelmente a emissão de cotas); com os fechamentos da B3 as duas contas dão 21,86% e 21,77% |
+| KNRI11 | 2025; 2021–2025; 2016–2025 | 21,32%; 29,11%; 97,85% | 21,31%; 29,04%; 97,73% | até 0,12 p.p. | a conta |
+| BOVA11 | as três | 34,93%; 38,49%; 284,43% | iguais | 0,00 | sem distribuição |
+
+As contas separadas são de um script à parte sobre os mesmos fechamentos e
+proventos (a conta do Prumo nele dá os mesmos 288,47%; a do Yahoo com os
+proventos do Yahoo reproduz o `adjclose` dele a 0,06 p.p.). A janela de 2016
+dos fundos sai **incerta**, e certo: os proventos do Yahoo guardados começam
+em 16/12/2016 (dez anos antes da leitura).
+
+**Sem o histórico de proventos da B3 não há retorno total.** No dia da
+conferência o `GetListedCashDividends` da B3 não respondeu (tempo esgotado em
+todas as tentativas depois das 8h; a página do emissor respondia). A PETR4
+saiu das páginas salvas às 7h37 do mesmo dia (343 proventos desde 1996), por
+um servidor local que as repete; VALE3, ITUB4, BBDC4, WEGE3 e ABEV3 ficaram
+sem proventos, e o `price_history` devolveu o retorno total delas igual ao
+preço **com `reliable: false` e `dividends_from` vazio**, como tem de ser. A
+tarefa relê o emissor com falha em 6 horas.
+
+**Tolerância**: com os mesmos proventos, a diferença é só a da conta, e fica
+até 0,15 p.p. em um ano (PETR4 em 2025, provento de ~11% no ano) e até 0,12
+p.p. em dez anos nos FIIs; em cinco anos de PETR4, com proventos de até 15%
+por evento, a conta do Prumo dá 7,3 p.p. a menos que a do Yahoo sobre ~290%.
+Diferença maior que isso é dado, e a conferência mostra de onde vem cada uma.
+
+### Limites
+
+- **Troca de código do emissor é outra série.** Quando a companhia troca o
+  código e o ISIN (o Banco Itaú, `ITAU4`/`BRITAUACNPR3`, virou `ITUB4`/
+  `BRITUBACNPR1` em 2009), o histórico tem duas séries, sem costura: a leitura
+  por `ITUB4` começa em 2009, e a de `ITAU4` termina ali. O arquivo não diz que
+  uma é a continuação da outra.
+- **Proventos antes da lista da B3**: os de 1995 (e até 1998, conforme o
+  emissor) não estão no histórico da B3; o retorno total dessas janelas sai
+  como incerto (`reliable: false`). O histórico de proventos é lido pelo nome
+  de pregão: o emissor cujo nome a B3 não acha no histórico (resposta vazia)
+  fica sem proventos conhecidos, e o retorno total dele também.
+- **Fundos e BDRs**: os proventos antes da primeira leitura do mercado vêm do
+  Yahoo só para o papel que a Renda já buscou (o da carteira, o seguido, o ETF
+  do benchmark); os outros ficam com o retorno total incerto antes da
+  cobertura da B3. Desdobramento de fundo antes disso só aparece como salto.
+- **A lista de eventos em ações da B3 é incompleta** nos anos velhos (a MGLU
+  sem os desdobramentos de 2017 e 2019, a WEG sem a bonificação de 100% de
+  2015). O que falta e mexe muito no preço vira salto marcado; a bonificação
+  pequena que falta passa sem marca e deixa o ajuste dessa data errado na
+  proporção dela. `splits_from` diz só que a lista existe, não que está
+  inteira. O gráfico do Yahoo também traz os desdobramentos (os da MGLU de
+  2017 e 2019 estão lá); completar a lista com eles seria usar o Yahoo para
+  eventos em ações, uma fonte nova para isso: fica para decidir.
+- **O código antigo de 1995 sem sucessor** (papel que sumiu antes de junho de
+  1995) fica com o código antigo no lugar do ISIN.
+- **JCP bruto**, como no retorno no período; atualização monetária que a B3
+  registra como `RENDIMENTO` de companhia entra como provento.
+- **BDI 14** junta fundo de índice, FI-Infra e os certificados dos anos 90
+  (`etf`).
 
 ## Histórico para a simulação
 
