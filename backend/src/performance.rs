@@ -25,6 +25,7 @@ use time::{Date, Duration, OffsetDateTime, Time, UtcOffset};
 
 use crate::domain::asset_class::{AssetClass, Market, UnitKind};
 use crate::domain::fund_market::TRADED_LOOKBACK_DAYS;
+use crate::domain::history_archive::SIMULATION_START;
 use crate::domain::market_rates::CDI_LOOKBACK_DAYS;
 use crate::domain::monthly_stats::{self, Beat, MonthStats};
 use crate::domain::net_worth::{self, Bridge, FlowPoint};
@@ -143,7 +144,9 @@ fn deep_index(code: IndexCode) -> bool {
 
 /// O que a tarefa diária quer de um índice: desde um pouco antes da primeira
 /// foto (`first`), o CDI desde [`CDI_LOOKBACK_DAYS`] com ou sem foto, os do
-/// histórico fundo ([`deep_index`]) desde 2011 e os só do Rastreador desde
+/// histórico fundo ([`deep_index`]) desde 2011, os que simulam a renda fixa
+/// pelo indexador ([`IndexCode::simulates_fixed_income`]: CDI, Selic, IPCA)
+/// desde 1995, com ou sem foto, e os só do Rastreador desde
 /// [`crate::market::HISTORY_DAYS`] dias atrás. `None`: o índice feito de
 /// fechamentos (vem com os preços, `sync_prices`) e, sem foto, os que só
 /// servem à carteira.
@@ -160,9 +163,15 @@ fn index_want(code: IndexCode, first: Option<Date>, today: Date) -> Option<Want>
         });
     }
     let cdi_floor = today - Duration::days(CDI_LOOKBACK_DAYS);
-    // CDI, IPCA, Ibovespa e IFIX vêm desde 2011 (a frequência histórica do
-    // objetivo de índice, `crate::benchmark`), com ou sem série.
-    let deep = deep_index(code).then_some(crate::benchmark::HISTORY_START);
+    // CDI, Selic e IPCA vêm desde 1995 (a simulação da renda fixa pelo
+    // indexador, `domain::history_archive`); Ibovespa e IFIX, desde 2011 (a
+    // frequência histórica do objetivo de índice, `crate::benchmark`). Com ou
+    // sem série.
+    let deep = if code.simulates_fixed_income() {
+        Some(SIMULATION_START)
+    } else {
+        deep_index(code).then_some(crate::benchmark::HISTORY_START)
+    };
     let start = match (code, first) {
         (IndexCode::Cdi, first) => first.map_or(cdi_floor, |f| f.min(cdi_floor)),
         (_, Some(first)) => first,
@@ -1496,6 +1505,24 @@ mod tests {
     use rust_decimal_macros::dec;
     use time::macros::{date, datetime, time};
     use time::Month;
+
+    #[test]
+    fn the_fixed_income_indexes_start_in_1995_with_or_without_a_series() {
+        let today = date!(2026 - 12 - 14);
+        for code in [IndexCode::Cdi, IndexCode::Selic, IndexCode::Ipca] {
+            for first in [None, Some(date!(2024 - 03 - 10))] {
+                let want = index_want(code, first, today).unwrap();
+                assert_eq!(want.start, SIMULATION_START, "{code:?} {first:?}");
+                assert!(want.floor);
+                assert_eq!(want.to, today);
+            }
+        }
+        // O Ibovespa segue em 2011 (o histórico fundo do objetivo de índice).
+        let ibov = index_want(IndexCode::Ibov, None, today).unwrap();
+        assert_eq!(ibov.start, crate::benchmark::HISTORY_START);
+        // O feito de fechamentos não é pedido como índice.
+        assert_eq!(index_want(IndexCode::Sp500Brl, None, today), None);
+    }
 
     #[test]
     fn the_traded_value_gap_rides_on_the_request_to_today() {

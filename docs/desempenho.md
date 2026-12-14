@@ -413,18 +413,25 @@ e o cliente trata como lista vazia. Os índices se estendem para trás sozinhos
 quando a série passa a começar mais cedo; o Ibovespa começa, no mínimo, no
 começo da janela longa do risco.
 
-**Histórico fundo (objetivo de índice).** CDI, IPCA, Ibovespa e IFIX são
+**Histórico fundo (objetivo de índice e simulação).** Ibovespa e IFIX são
 guardados desde **1º/01/2011**, com ou sem carteira (`deep_index` em
 `performance.rs`): a frequência histórica do objetivo "ganhar de um índice"
 compara janelas móveis de até 60 meses desde então ([`estrategias.md`](estrategias.md#ganhar-de-um-índice)).
-O primeiro pedido traz os 15 anos (o CDI em duas janelas de 3.600 dias, o IFIX
-em um pedido por ano); depois, a tarefa diária pede só o que vem depois do
-último dia. O começo de 2011 cai em feriado e fim de semana: a primeira data
-guardada até 7 dias depois do começo pedido conta como o começo, para o buraco
-não ser pedido de novo a cada rodada. Selic e Bitcoin seguem como estavam; o
-S&P 500 em reais é montado de fechamentos e segue o começo dos preços — a tela
-diz desde quando há dado de cada índice (`indexes[].since` em
-`GET /benchmark-objectives`).
+**CDI, Selic e IPCA** vêm desde **1º/01/1995**, o começo do Plano Real, com ou
+sem carteira (`IndexCode::simulates_fixed_income`): são os indexadores com que
+a simulação reconstrói a renda fixa privada (CDB, LCI, debênture), que não tem
+preço publicado — só o indexador, a taxa contratada e as datas. O primeiro
+pedido traz os 32 anos (CDI e Selic em quatro janelas de 3.600 dias, o IPCA em
+um pedido, o IFIX em um pedido por ano); depois, a tarefa diária pede só o que
+vem depois do último dia. O banco que já tinha o índice desde 2011 (ou desde a
+primeira foto) recebe o que falta antes na rodada seguinte, porque o começo
+pedido passou a ser mais cedo. O começo de 1995 e o de 2011 caem em feriado: a
+primeira data guardada até 7 dias depois do começo pedido conta como o começo,
+para o buraco não ser pedido de novo a cada rodada. Bitcoin segue como estava;
+o S&P 500 em reais é montado de fechamentos e segue o começo dos preços — a
+tela diz desde quando há dado de cada índice (`indexes[].since` em
+`GET /benchmark-objectives`). O dólar da simulação é a PTAX de venda do Banco
+Central (`tax_ptax_daily`), também desde 1995 ([`ir.md`](ir.md#104-conversão-em-reais-a-ptax)).
 
 **IFIX, estatísticas da B3** (medido com `curl` em 27/11/2026, com o cliente do
 app): a página pública "Estatísticas históricas" do IFIX no site da B3 lê

@@ -343,3 +343,48 @@ async fn ptax_sync_joins_the_two_series_and_revisits_the_last_week() {
         date!(2026 - 01 - 02)
     );
 }
+
+/// A PTAX passou a começar em 1995 (a simulação em dólar): o banco que já
+/// tinha a série desde 2000 recebe o que falta antes, uma vez só.
+#[tokio::test]
+async fn ptax_sync_fills_the_years_before_the_first_stored_day() {
+    use prumo::tax_ptax::{TaxPtaxSync, FIRST_DAY};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    assert_eq!(FIRST_DAY, date!(1995 - 01 - 01));
+    let server = MockServer::start().await;
+    // Como o SGS respondeu em 14/12/2026 (séries 1 e 10813, janeiro de 1995).
+    let sell = r#"[{"data":"02/01/1995","valor":"0.8450"},{"data":"03/01/1995","valor":"0.8460"}]"#;
+    let buy = r#"[{"data":"02/01/1995","valor":"0.8430"},{"data":"03/01/1995","valor":"0.8440"}]"#;
+    for (series, body) in [("1", sell), ("10813", buy)] {
+        Mock::given(method("GET"))
+            .and(path(format!("/dados/serie/bcdata.sgs.{series}/dados")))
+            .and(query_param("dataInicial", "01/01/1995"))
+            .and(query_param("dataFinal", "02/01/2000"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let db = database().await;
+    db.store
+        .upsert_tax_ptax(&[
+            ptax(date!(2000 - 01 - 03), dec!(1.8003), dec!(1.8011)),
+            ptax(date!(2026 - 01 - 02), dec!(5.4366), dec!(5.4372)),
+        ])
+        .await
+        .unwrap();
+    let sync = TaxPtaxSync::with_base(db.store.clone(), reqwest::Client::new(), &server.uri());
+    assert_eq!(sync.run_once(date!(2026 - 01 - 02)).await.unwrap(), 2);
+    let early = db
+        .store
+        .tax_ptax(date!(1995 - 01 - 01), date!(1995 - 01 - 31))
+        .await
+        .unwrap();
+    assert_eq!(early[&date!(1995 - 01 - 02)].sell, dec!(0.8450));
+    assert_eq!(early[&date!(1995 - 01 - 03)].buy, dec!(0.8440));
+    // Completa: a rodada seguinte não pede o começo de novo (cada mock espera
+    // uma chamada só).
+    assert_eq!(sync.run_once(date!(2026 - 01 - 02)).await.unwrap(), 0);
+}

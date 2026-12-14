@@ -162,6 +162,14 @@ impl IndexCode {
         }
     }
 
+    /// Índice que simula a renda fixa privada pelo indexador (CDI, Selic e
+    /// IPCA): guardado desde
+    /// [`crate::domain::history_archive::SIMULATION_START`], o começo do Plano
+    /// Real, com ou sem carteira (decisão de 14/12/2026).
+    pub fn simulates_fixed_income(self) -> bool {
+        matches!(self, IndexCode::Cdi | IndexCode::Selic | IndexCode::Ipca)
+    }
+
     /// Índice que só o retorno no período do Rastreador usa (decisão de
     /// 11/12/2026): fica fora do Desempenho, do comparador e dos objetivos, e
     /// é guardado só pelos últimos [`crate::market::HISTORY_DAYS`] dias.

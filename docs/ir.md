@@ -1001,8 +1001,11 @@ Fontes (consultadas em 02/12/2026):
   (`CotacaoDolarPeriodo`) de 26/12/2025 a 05/01/2026: os mesmos números; o
   31/12 repete a PTAX do último dia útil (o Olinda também publica o 31/12).
 - A tarefa `tax_ptax` roda a cada 6 horas: a primeira rodada baixa desde
-  1/1/2000 (em janelas de dez anos), as seguintes, da semana antes do último
-  dia guardado até hoje. Guarda em `tax_ptax_daily` (migração 0049),
+  1/1/1995 (o começo do Plano Real, para a simulação em dólar; em janelas de
+  dez anos), as seguintes, da semana antes do último dia guardado até hoje. O
+  banco que guardava desde 1/1/2000 recebe, uma vez, o que falta antes do
+  primeiro dia guardado (as duas séries têm a PTAX desde 02/01/1995: venda
+  0,8450 e compra 0,8430, medido em 14/12/2026). Guarda em `tax_ptax_daily` (migração 0049),
   compartilhada entre as carteiras, sob advisory lock. Falha da fonte não
   derruba nada.
 - Dia sem PTAX (fim de semana, feriado): a do último dia útil antes, até 7
