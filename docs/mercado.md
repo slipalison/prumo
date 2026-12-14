@@ -620,6 +620,89 @@ com `QUOTES_ENABLED`. **Host novo: `fc.yahoo.com`** (só o cookie).
 **Rastreador dos EUA: não entregue**, e por quê (a fonte de preço em lote que
 falta) em [fundamentos.md](fundamentos.md#limites-1).
 
+## Histórico para a simulação
+
+A simulação ("quanto teria rendido") precisa da série diária de qualquer coisa
+que o Prumo suporta, não só do que está na carteira. Fora das ações e fundos da
+B3 (que vêm da COTAHIST), cada fonte guarda o seu:
+
+| O quê | Desde | Fonte | Onde mora |
+|---|---|---|---|
+| Título do Tesouro Direto, inclusive vencido | 31/12/2004 (a primeira data do CSV) | Tesouro Transparente ([tesouro.md](tesouro.md#histórico-de-todos-os-títulos-simulação)) | `treasury_history` |
+| CDI, Selic, IPCA (renda fixa privada pelo indexador) | 1º/01/1995 | SGS do Banco Central, séries 12, 11 e 433 ([desempenho.md](desempenho.md#fontes)) | `index_history` |
+| Dólar (PTAX de venda) | 02/01/1995 | SGS, séries 1 e 10813 ([ir.md](ir.md#104-conversão-em-reais-a-ptax)) | `tax_ptax_daily` |
+| Ação ou ETF dos EUA, cripto | o primeiro pregão que o Yahoo tem | Yahoo `chart`, sob demanda (abaixo) | `price_history`, `price_splits`, `dividend_archive` |
+
+O IGP-M não entra: o Prumo não usa o IGP-M como índice (só o título IGP-M+ do
+Tesouro, que já vem com preço pelo CSV). O Treasury americano (`UST-…`) é
+avaliado pela curva do Tesouro americano ([treasuries.md](treasuries.md)) e não
+tem série de preço para buscar. A renda fixa privada não tem preço publicado: a
+simulação a reconstrói pelo indexador, a taxa e as datas.
+
+### Busca sob demanda (EUA e cripto)
+
+`OnDemandHistory::ensure_history(mercado, símbolo, desde)`
+(`src/history/on_demand.rs`) garante guardado o histórico de um símbolo dos EUA
+(`Market::Us`, o símbolo como está) ou de cripto (`Market::Crypto`, `BTC` vira
+`BTC-USD`), mesmo que ninguém o tenha:
+
+- **Primeira vez: tudo, num pedido só.** `chart` do Yahoo com `interval=1d`,
+  `period1` em 1900 e `events=split,div`. O `range=max` não serve: devolve
+  barras trimestrais (medido em 14/12/2026). O fechamento real (o ajuste de
+  desdobramento desfeito) vai para `price_history` pelo caminho de sempre (o
+  filtro de fechamento ruim, o pregão aberto de fora), os desdobramentos para
+  `price_splits`, os proventos (também no valor do dia, com o ajuste desfeito)
+  para `dividend_archive` — à parte de `dividend_history`, que é a janela de
+  10 anos da estimativa de renda e apaga o que sai dela — e a busca para
+  `price_demands` (a moeda, o primeiro pregão, quando terminou).
+- **Depois: nada vai à rede** se o pedido está guardado. A ponta (do dia
+  seguinte ao último guardado, ou da revisão dos últimos 7 dias, o que vier
+  antes) é pedida no máximo a cada 6 horas; se falhar, vale o guardado.
+  Símbolo que a fonte não conhece fica lembrado por 24 horas.
+- **Limite.** Uma busca por vez em cada réplica, um pedido por segundo, 20 por
+  minuto, e no máximo 20 segundos de espera, com a fila. Passou disso, o erro
+  diz (`RateLimited`, `Timeout`).
+- **Erros claros.** `EnsureError` e o texto para a pessoa
+  (`user_message()`): "Símbolo desconhecido: …", "O Yahoo não respondeu
+  agora…", "O Yahoo demorou mais de 20 s…", "Muitas buscas seguidas…"; B3,
+  valor informado e Treasury americano respondem `Unsupported` com o porquê. O
+  título do Tesouro (`Market::Treasury`) responde pelo que a carga do CSV
+  guardou, sem rede (`TreasuryNotLoaded` antes da primeira carga).
+- Se alguém tem o ativo e entrou passado novo, a série da carteira é marcada
+  para refazer desde ele (como na sincronia do Desempenho).
+
+**Conferido em 14/12/2026** contra o Yahoo de verdade, com o binário de
+release: `MSFT`, que ninguém tinha, veio inteiro em 1,5 s (10.267 pregões de
+13/03/1986 a 11/12/2026, 9 desdobramentos, 92 proventos; US$ 28,00 no
+primeiro pregão e US$ 48,30 na véspera do desdobro de 2003, os preços do
+dia); `BTC` (`BTC-USD`) em 0,5 s (4.471 dias de 17/09/2014 a 13/12/2026; o
+de hoje ainda não fechou). A segunda chamada de cada um respondeu do
+guardado, sem rede, em 6 ms; um símbolo inexistente respondeu "Símbolo
+desconhecido" em 0,7 s.
+
+Mora em `AppState::on_demand`, sobre o mesmo provedor de séries do comparador
+(`QUOTES_ENABLED=false` não busca nada).
+
+### A leitura
+
+`Store::daily_series(&DailySource, de, até)` (`src/store/history_archive.rs`)
+dá a série diária de um intervalo, a unidade e o que está guardado no total
+(`Coverage`: primeiro dia, último dia, quantos dias). Não vai à rede.
+
+| `DailySource` | Pontos | Unidade |
+|---|---|---|
+| `Treasury(título)` | preço de resgate (`PU Venda Manha`) | `Price { currency: "BRL" }` |
+| `Index(IndexCode::Cdi \| Selic)` | taxa do dia | `PercentPerDay` |
+| `Index(IndexCode::Ipca)` | taxa do mês, datada no dia 1º | `PercentPerMonth` |
+| `Index(Ibov \| Ifix \| …)` | pontos | `Points` |
+| `UsdBrl` | PTAX de venda | `Price { currency: "BRL" }` |
+| `Symbol("MSFT")` | fechamento real (sem ajuste) | `Price { currency }` (a do Yahoo ou a da cotação) |
+
+Os eventos do símbolo saem de `Store::price_splits` e os proventos de
+`Store::simulation_dividends(símbolo, de, até)` (todo o histórico, se a busca
+sob demanda completa já rodou; senão, a janela da renda). O dia inteiro do
+título do Tesouro (os dois preços e as taxas) sai de `Store::treasury_days`.
+
 ## Limites
 
 - **Atraso**: o fechamento é do último pregão publicado (a B3 publica à noite);

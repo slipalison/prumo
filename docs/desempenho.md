@@ -432,6 +432,8 @@ o S&P 500 em reais é montado de fechamentos e segue o começo dos preços — a
 tela diz desde quando há dado de cada índice (`indexes[].since` em
 `GET /benchmark-objectives`). O dólar da simulação é a PTAX de venda do Banco
 Central (`tax_ptax_daily`), também desde 1995 ([`ir.md`](ir.md#104-conversão-em-reais-a-ptax)).
+A leitura que a simulação usa (`Store::daily_series`: a série, a unidade e o
+que está guardado) está em [`mercado.md`](mercado.md#histórico-para-a-simulação).
 
 **IFIX, estatísticas da B3** (medido com `curl` em 27/11/2026, com o cliente do
 app): a página pública "Estatísticas históricas" do IFIX no site da B3 lê

@@ -9,6 +9,7 @@
 
 pub mod b3;
 pub mod bcb;
+pub mod on_demand;
 pub mod yahoo;
 
 use async_trait::async_trait;
@@ -221,7 +222,7 @@ pub struct Chart {
     pub traded: Series,
 }
 
-/// O pedido com os proventos (a busca sob demanda): o
+/// O pedido com os proventos (a busca sob demanda, [`on_demand`]): o
 /// [`Chart`], os proventos por cota (brutos, na data ex; dois no mesmo dia
 /// somados) e a moeda em que a fonte cota o símbolo.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

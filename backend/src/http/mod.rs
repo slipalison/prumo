@@ -86,6 +86,7 @@ use crate::auth::Authenticator;
 use crate::dividends::DividendProvider;
 use crate::error::ApiError;
 use crate::fundamentals::FundamentalsService;
+use crate::history::on_demand::OnDemandHistory;
 use crate::history::{DisabledHistory, HistoryProvider};
 use crate::icons::IconService;
 use crate::income::IncomeService;
@@ -111,6 +112,9 @@ pub struct AppState {
     pub fundamentals: Arc<FundamentalsService>,
     /// As séries públicas que o comparador busca sob demanda.
     pub history: Arc<dyn HistoryProvider>,
+    /// O histórico de um símbolo dos EUA ou cripto buscado na hora, para a
+    /// simulação (`OnDemandHistory::ensure_history`), sobre o mesmo `history`.
+    pub on_demand: Arc<OnDemandHistory>,
     /// O Treasury americano: a consulta pelo CUSIP, o preço e os cupons.
     pub us_treasury: Arc<UsTreasuryService>,
     pub info: Arc<BuildInfo>,
@@ -139,6 +143,10 @@ impl AppState {
             icons: Arc::new(IconService::disabled(store.clone())),
             fundamentals: Arc::new(FundamentalsService::disabled(store.clone())),
             history: Arc::new(DisabledHistory),
+            on_demand: Arc::new(OnDemandHistory::new(
+                store.clone(),
+                Arc::new(DisabledHistory),
+            )),
             us_treasury: Arc::new(UsTreasuryService::disabled(store.clone())),
             store,
             auth,
@@ -190,6 +198,10 @@ impl AppState {
     /// Usa a fonte de séries históricas (o comparador busca o preço de um
     /// ativo fora da carteira na hora; sem ela, só vale o que está no cache).
     pub fn with_history_provider(mut self, history: Arc<dyn HistoryProvider>) -> Self {
+        self.on_demand = Arc::new(OnDemandHistory::new(
+            self.store.clone(),
+            Arc::clone(&history),
+        ));
         self.history = history;
         self
     }

@@ -294,7 +294,11 @@ impl Store {
 
     /// Marca como suja, desde `since`, a série de cada carteira que tem um ativo cotado por
     /// `symbol` (o símbolo da fonte: `KNRI11.SA`, `AAPL`, `TD-…`).
-    async fn mark_symbol_holders(&self, symbol: &str, since: Date) -> Result<(), StoreError> {
+    pub(super) async fn mark_symbol_holders(
+        &self,
+        symbol: &str,
+        since: Date,
+    ) -> Result<(), StoreError> {
         let holders: Vec<PortfolioId> = self
             .held_symbols()
             .await?
