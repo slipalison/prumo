@@ -171,6 +171,9 @@ pub struct Uncertain {
 pub struct Known {
     pub splits_since: Option<Date>,
     pub dividends_since: Option<Date>,
+    /// Até quando os proventos são conhecidos, quando a lista para antes do
+    /// último dado.
+    pub dividends_until: Option<Date>,
     pub uncertain: Vec<Uncertain>,
 }
 
@@ -219,6 +222,14 @@ pub fn reliability(adjustment: Adjustment, first: Date, last: Date, known: &Know
         Adjustment::TotalReturn => {
             need(known.splits_since, "desdobramentos e grupamentos");
             need(known.dividends_since, "proventos");
+            if let Some(until) = known.dividends_until.filter(|u| *u < last) {
+                uncertain.push(Uncertain {
+                    from: until.next_day().unwrap_or(until).max(first),
+                    to: last,
+                    reason: format!("proventos conhecidos só até {until}"),
+                });
+                reliable = None;
+            }
         }
     }
     for period in known
@@ -549,6 +560,7 @@ mod tests {
         let known = Known {
             splits_since: Some(date!(1990 - 01 - 01)),
             dividends_since: Some(date!(2016 - 12 - 14)),
+            dividends_until: None,
             uncertain: Vec::new(),
         };
         let none = reliability(Adjustment::None, first, last, &known);
@@ -565,6 +577,20 @@ mod tests {
                 to: date!(2016 - 12 - 13),
                 reason: "proventos conferidos na fonte só desde 2016-12-14".to_owned(),
             }]
+        );
+        let until = Known {
+            dividends_until: Some(date!(2026 - 06 - 30)),
+            ..known.clone()
+        };
+        let total = reliability(Adjustment::TotalReturn, first, last, &until);
+        assert_eq!(total.reliable_from, None);
+        assert_eq!(
+            total.uncertain.last().unwrap(),
+            &Uncertain {
+                from: date!(2026 - 07 - 01),
+                to: last,
+                reason: "proventos conhecidos só até 2026-06-30".to_owned(),
+            }
         );
         let never = Known {
             dividends_since: None,

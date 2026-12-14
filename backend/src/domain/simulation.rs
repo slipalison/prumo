@@ -390,17 +390,32 @@ impl Book {
         out: &mut Outcome,
     ) {
         let since = |d: Date| previous.is_none_or(|p| d > p) && d <= day.date;
-        for (_, factor) in holding
+        // Na ordem das datas: o provento depois de um desdobramento no mesmo
+        // intervalo é por cota nova; o de antes, pela cota de antes. Na mesma
+        // data, o desdobramento primeiro (a data ex dos dois é a mesma).
+        let mut events: Vec<(Date, Option<&Payment>, Decimal)> = holding
             .splits
             .iter()
             .filter(|(d, f)| since(*d) && *f > Decimal::ZERO)
-        {
-            self.units *= factor;
-        }
-        for payment in holding.payments.iter().filter(|p| since(p.ex_date)) {
-            let amount = self.units * payment.net;
-            if amount > Decimal::ZERO {
-                self.receivable.push((payment.arrives(), amount));
+            .map(|(d, f)| (*d, None, *f))
+            .chain(
+                holding
+                    .payments
+                    .iter()
+                    .filter(|p| since(p.ex_date))
+                    .map(|p| (p.ex_date, Some(p), Decimal::ONE)),
+            )
+            .collect();
+        events.sort_by_key(|(d, payment, _)| (*d, payment.is_some()));
+        for (_, payment, factor) in events {
+            match payment {
+                None => self.units *= factor,
+                Some(payment) => {
+                    let amount = self.units * payment.net;
+                    if amount > Decimal::ZERO {
+                        self.receivable.push((payment.arrives(), amount));
+                    }
+                }
             }
         }
         let received = self.receive(day, plan.reinvest);
@@ -487,19 +502,20 @@ impl Book {
 }
 
 /// O nível de retorno total de um preço: o valor de uma unidade comprada no
-/// primeiro pregão, com os proventos líquidos reinvestidos (fração, na data
-/// em que entram, como na simulação), escalado para começar em `base` (o
-/// primeiro preço na base de cotas de hoje). `prices` é o fechamento real.
+/// primeiro pregão, com os proventos de `payments` (o valor em `net`)
+/// reinvestidos em fração na data em que entram, como na simulação, escalado
+/// para terminar em `last` (o último preço ajustado: a âncora, como o
+/// `adjclose` do Yahoo). `prices` é o fechamento real.
 pub fn total_return_levels(
     prices: &[(Date, Decimal)],
     splits: &[(Date, Decimal)],
     payments: &[Payment],
-    base: Decimal,
+    last: Decimal,
 ) -> Series {
     let Some(&(first, price)) = prices.first() else {
         return Vec::new();
     };
-    let Some(&(last, _)) = prices.last() else {
+    let Some(&(final_day, _)) = prices.last() else {
         return Vec::new();
     };
     let holding = Holding {
@@ -512,7 +528,7 @@ pub fn total_return_levels(
     };
     let plan = Plan {
         from: first,
-        to: last,
+        to: final_day,
         initial: price,
         monthly: Decimal::ZERO,
         day_of_month: 1,
@@ -521,12 +537,12 @@ pub fn total_return_levels(
     let Some(run) = simulate(&holding, &plan, &[(first, price)]) else {
         return Vec::new();
     };
-    let Some(&(_, start)) = run.values.first().filter(|(_, v)| *v > Decimal::ZERO) else {
+    let Some(&(_, end)) = run.values.last().filter(|(_, v)| *v > Decimal::ZERO) else {
         return Vec::new();
     };
     run.values
         .iter()
-        .map(|(d, v)| (*d, (base * v / start).round_dp(8)))
+        .map(|(d, v)| (*d, (last * v / end).round_dp(8)))
         .collect()
 }
 
@@ -698,6 +714,48 @@ mod tests {
         );
     }
 
+    /// Sem pregão entre eles, um provento de R$ 1 (data ex 05/01) antes do
+    /// desdobramento de 2 para 1 (06/01) é pela cota de antes: 10 cotas levam
+    /// R$ 10; o de R$ 0,50 (07/01), depois dele, pela cota nova: 20 × 0,50.
+    #[test]
+    fn events_between_two_sessions_follow_their_dates() {
+        let prices = [
+            (date!(2026 - 01 - 02), dec!(10)),
+            (date!(2026 - 01 - 09), dec!(5)),
+        ];
+        let splits = [(date!(2026 - 01 - 06), dec!(2))];
+        let payments = [
+            Payment {
+                ex_date: date!(2026 - 01 - 05),
+                pay_date: None,
+                gross: dec!(1),
+                net: dec!(1),
+            },
+            Payment {
+                ex_date: date!(2026 - 01 - 07),
+                pay_date: None,
+                gross: dec!(0.5),
+                net: dec!(0.5),
+            },
+        ];
+        let h = Holding {
+            splits: &splits,
+            payments: &payments,
+            ..holding(&prices, Step::Whole)
+        };
+        let p = Plan {
+            reinvest: false,
+            ..plan(
+                date!(2026 - 01 - 02),
+                date!(2026 - 01 - 09),
+                dec!(100),
+                dec!(0),
+            )
+        };
+        let run = simulate(&h, &p, &schedule(&p)).unwrap();
+        assert_eq!((run.units, run.dividends), (dec!(20), dec!(20)));
+    }
+
     /// Ativo em dólar: R$ 1.000 com PTAX 5 e preço US$ 10 compram 20 (inteiras);
     /// no fim, US$ 11 com PTAX 5,50: 20 × 11 × 5,5 = R$ 1.210. O sábado sem
     /// PTAX usa a de sexta.
@@ -822,8 +880,9 @@ mod tests {
     }
 
     /// Uma cota a R$ 10 que paga R$ 1 (ex no 2º pregão, sem data de
-    /// pagamento) e cai para R$ 9: o nível de retorno total fica em 10 (o
-    /// provento reinvestido compensa a queda), e sobe 10% com o preço depois.
+    /// pagamento) e cai para R$ 9: o valor fica em 10 (o provento reinvestido
+    /// compensa a queda) e sobe 10% com o preço depois (11). Ancorado no
+    /// último preço (9,90): 9, 9 e 9,90.
     #[test]
     fn the_total_return_level_reinvests_like_the_simulation() {
         let prices = [
@@ -837,13 +896,13 @@ mod tests {
             gross: dec!(1),
             net: dec!(1),
         }];
-        let levels = total_return_levels(&prices, &[], &payments, dec!(10));
+        let levels = total_return_levels(&prices, &[], &payments, dec!(9.9));
         assert_eq!(
             levels,
             vec![
-                (date!(2026 - 01 - 02), dec!(10)),
-                (date!(2026 - 01 - 05), dec!(10)),
-                (date!(2026 - 01 - 06), dec!(11)),
+                (date!(2026 - 01 - 02), dec!(9)),
+                (date!(2026 - 01 - 05), dec!(9)),
+                (date!(2026 - 01 - 06), dec!(9.9)),
             ]
         );
         assert!(total_return_levels(&[], &[], &[], dec!(1)).is_empty());
