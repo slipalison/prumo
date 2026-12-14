@@ -38,7 +38,7 @@ use crate::domain::projection::rates::first_day;
 use crate::domain::projection::{fraction, to_decimal, to_f64, Scenario, DEFAULT_SPREAD_PERCENT};
 use crate::domain::strategy::Basis;
 use crate::error::{ApiError, ApiResult};
-use crate::income::PortfolioIncome;
+use crate::income::{IncomeService, PortfolioIncome};
 use crate::objectives::{
     class_value, current_value, estimated_income, income_progress, needs_estimate, received_income,
 };
@@ -48,7 +48,7 @@ use crate::projection::{
 use crate::service::{self, PortfolioView};
 use crate::store::{
     ContributionFlows, IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner,
-    ObjectivePremises, StoreError,
+    ObjectivePremises, Store, StoreError,
 };
 
 /// Quantos itens o corpo de `/objectives/impact` aceita (o plano tem um por ativo).
@@ -642,7 +642,7 @@ struct Defaults {
 /// agora, a estimativa de renda, o Focus, as premissas padrão e os fluxos do
 /// livro (o aporte médio) por classe —, cada coisa buscada uma vez só.
 pub(super) struct Evaluator<'a> {
-    state: &'a AppState,
+    store: &'a Store,
     user: Uuid,
     /// Onde os objetivos são medidos: a carteira, ou a soma ("Todas").
     scope: Scope,
@@ -661,13 +661,24 @@ pub(super) struct Evaluator<'a> {
 
 impl<'a> Evaluator<'a> {
     pub(super) async fn new(state: &'a AppState, user: Uuid, scope: &Scope) -> ApiResult<Self> {
+        Self::over(&state.store, &state.income, user, scope).await
+    }
+
+    /// O mesmo, só com o banco e a estimativa de renda (o cálculo do aporte
+    /// pelo assistente, que não tem o `AppState`).
+    pub(super) async fn over(
+        store: &'a Store,
+        income: &IncomeService,
+        user: Uuid,
+        scope: &Scope,
+    ) -> ApiResult<Self> {
         let now = OffsetDateTime::now_utc();
         let today = today_in_brazil(now);
-        let view = service::portfolio(&state.store, user, scope).await?;
-        let income = state.income.estimate(&view, today).await;
-        let outlook = Outlook::load(&state.store, today).await?;
+        let view = service::portfolio(store, user, scope).await?;
+        let income = income.estimate(&view, today).await;
+        let outlook = Outlook::load(store, today).await?;
         Ok(Self {
-            state,
+            store,
             user,
             scope: scope.clone(),
             now,
@@ -686,7 +697,7 @@ impl<'a> Evaluator<'a> {
     pub(super) async fn scenario(&mut self) -> ApiResult<&crate::strategy::Loaded> {
         if self.scenario.is_none() {
             let loaded =
-                crate::strategy::load(&self.state.store, self.user, &self.scope, self.now).await?;
+                crate::strategy::load(self.store, self.user, &self.scope, self.now).await?;
             self.scenario = Some(loaded);
         }
         self.scenario.as_ref().ok_or_else(ApiError::internal)
@@ -707,15 +718,14 @@ impl<'a> Evaluator<'a> {
         }
         let inflation = self.outlook.default_inflation(self.today);
         let expected = fraction(inflation.percent);
-        let points: Vec<QuotaPoint> =
-            crate::performance::stored_series(&self.state.store, &self.scope)
-                .await?
-                .into_iter()
-                .map(|p| QuotaPoint {
-                    date: p.date,
-                    value: p.quota_value,
-                })
-                .collect();
+        let points: Vec<QuotaPoint> = crate::performance::stored_series(self.store, &self.scope)
+            .await?
+            .into_iter()
+            .map(|p| QuotaPoint {
+                date: p.date,
+                value: p.quota_value,
+            })
+            .collect();
         let measured =
             period_return(&points, months_before(self.today, 12), self.today).and_then(|w| {
                 let annual = annualize(w.ret, (w.to - w.from).whole_days())?;
@@ -763,7 +773,6 @@ impl<'a> Evaluator<'a> {
         if !self.flows.contains_key(&class) {
             let since = months_before(self.today, CONTRIBUTION_WINDOW_MONTHS);
             let flows = self
-                .state
                 .store
                 .contribution_flows(&self.scope, class, since)
                 .await?;
@@ -782,7 +791,7 @@ impl<'a> Evaluator<'a> {
 
     async fn entries(&mut self) -> ApiResult<&[crate::domain::income::Entry]> {
         if self.entries.is_none() {
-            let ledger = self.state.store.income_ledger(&self.scope).await?;
+            let ledger = self.store.income_ledger(&self.scope).await?;
             self.entries = Some(ledger.iter().filter_map(IncomeEvent::entry).collect());
         }
         Ok(self.entries.as_deref().unwrap_or(&[]))
@@ -1021,7 +1030,6 @@ impl<'a> Evaluator<'a> {
         let (current, percent, basis, reached) = self.progress(&objective).await?;
         if objective.achieved_at.is_none() && reached {
             objective.achieved_at = self
-                .state
                 .store
                 .mark_objective_achieved(self.user, objective.id, self.now)
                 .await?;
@@ -1055,7 +1063,6 @@ impl<'a> Evaluator<'a> {
             curve: None,
             income_capacity: None,
             strategy: self
-                .state
                 .store
                 .objective_strategies(&[objective.id])
                 .await?

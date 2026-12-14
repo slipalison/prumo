@@ -10,12 +10,12 @@ use uuid::Uuid;
 
 use super::super::criteria::{market_code, CandidateDto, CriteriaDto, RowYieldDto};
 use super::super::dto::decimal_out;
-use super::super::AppState;
 use crate::basket::{ClassBasket, Inputs, Row};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::strategy::{BasketMix, Book, ClassShare, Strategy};
 use crate::error::ApiResult;
 use crate::store::market_income::PaperKind;
+use crate::store::Store;
 use crate::strategy::Loaded;
 use crate::study_list::StudyStatus;
 
@@ -140,7 +140,7 @@ impl Resolved {
 /// Monta a cesta de agora de uma estratégia `basket` ainda sem membros; as
 /// outras passam como vieram.
 pub async fn resolve(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     loaded: &Loaded,
     strategy: Strategy,
@@ -154,8 +154,8 @@ pub async fn resolve(
             study: Vec::new(),
         });
     };
-    let questions = state.store.questions(user).await?;
-    let settings = state.store.strategy_settings(user).await?;
+    let questions = store.questions(user).await?;
+    let settings = store.strategy_settings(user).await?;
     let inputs = Inputs {
         user,
         loaded,
@@ -165,7 +165,7 @@ pub async fn resolve(
         today: loaded.today,
     };
     let classes: Vec<AssetClass> = mix.shares.iter().map(|s| s.asset_class).collect();
-    let baskets = crate::basket::baskets(&state.store, &inputs, &classes).await?;
+    let baskets = crate::basket::baskets(store, &inputs, &classes).await?;
     let (book, resolved) = crate::basket::scenario_book(&loaded.book, &baskets, &mix.shares);
     let study = baskets
         .iter()

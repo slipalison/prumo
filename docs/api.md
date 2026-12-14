@@ -1267,7 +1267,9 @@ Regras, fontes e limites em [respostas-automaticas.md](respostas-automaticas.md)
 
 ### `POST /api/v1/plans`
 
-Calcula, não grava.
+Calcula, não grava. O assistente lê o mesmo cálculo pelo MCP
+(`plan_contribution`, em [mcp.md](mcp.md#o-cálculo-do-aportar)): a mesma
+função, o mesmo número.
 
 ```json
 { "amount": 6000 }
@@ -6873,7 +6875,7 @@ escolha em `strategy` (`null` sem escolha).
 
 O mesmo valor em cada caminho, numa chamada só (o painel "O mesmo valor em
 cada caminho" do Aportar). Não grava nada; "Todas" responde
-`422 portfolio_required`.
+`422 portfolio_required`. O assistente lê o mesmo pelo MCP (`compare_paths`).
 
 ```json
 { "amount": 1500, "mix": [{ "asset_class": "br_reits", "share": 60 }, { "asset_class": "br_stocks", "share": 40 }],

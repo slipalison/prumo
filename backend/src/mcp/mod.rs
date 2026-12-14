@@ -1,10 +1,10 @@
 //! O servidor MCP do Prumo em `/mcp` (docs/mcp.md): um assistente de IA da
 //! própria pessoa lê a carteira (posições, aportes, proventos, IR), o
-//! mercado (busca, rastreador, perfil) e o questionário; e, com a confirmação
-//! dela, responde perguntas, segue e deixa de seguir, adiciona à carteira e
-//! escolhe teto — tudo com histórico e "Desfazer". Nenhum documento sai
-//! daqui (CPF, CNPJ, conta de corretora, e-mail), e nada registra compra,
-//! venda ou aporte.
+//! mercado (busca, rastreador, perfil) e o questionário, e calcula o aporte
+//! como o Aportar (sem gravar); e, com a confirmação dela, responde
+//! perguntas, segue e deixa de seguir, adiciona à carteira, escolhe teto e
+//! gere as carteiras e o livro — tudo com histórico e "Desfazer". Nenhum
+//! documento sai daqui (CPF, CNPJ, conta de corretora, e-mail).
 //!
 //! O SDK oficial (`rmcp`) roda sem sessão: cada pedido HTTP se resolve
 //! sozinho, nas duas réplicas. Quem chama vem do token do Access (o
@@ -15,6 +15,7 @@
 mod assets;
 mod book;
 pub mod changes;
+mod contribute;
 mod imports;
 mod inputs;
 mod market;
@@ -102,12 +103,17 @@ const INSTRUCTIONS: &str = "Prumo: a carteira de investimentos da pessoa e o est
 ativos. Leitura: get_portfolio (posições e metas), list_contributions (aportes), \
 list_transactions (lançamentos, com os ids), get_cash (caixa), get_income (proventos), \
 get_taxes (IR), search_assets e screen_assets (mercado), get_asset_profile, \
-list_followed_assets, get_questionnaire e preview_b3_import (a prévia da importação do \
-extrato da B3). Escrita: answer_questions, follow_asset, \
+list_followed_assets, get_questionnaire, preview_b3_import (a prévia da importação do \
+extrato da B3), plan_contribution (o cálculo do Aportar: quanto do valor vai para cada ativo \
+pela meta da carteira, ou pelo caminho pedido, com o efeito na meta e nos objetivos) e \
+compare_paths (o mesmo valor em cada caminho). Os dois só calculam, nada gravam: o plano é a \
+conta da meta que a pessoa definiu, não conselho; o Prumo informa, não recomenda. Escrita: \
+answer_questions, follow_asset, \
 unfollow_asset, add_to_portfolio (o cadastro, com o saldo inicial), set_ceiling, \
 create_portfolio, update_portfolio (nome, ordem, titular do IR, arquivar; carteira não se \
 apaga), set_class_targets (metas por classe), add_transaction, update_transaction e \
-delete_transaction (o livro), register_contribution (o aporte feito, com as compras), \
+delete_transaction (o livro), register_contribution (o aporte feito, com as compras que a \
+pessoa de fato fez), \
 transfer_position (entre carteiras) e commit_b3_import (o extrato da Área do Investidor da \
 B3, depois de preview_b3_import, com o digest da prévia). Antes de \
 qualquer escrita, diga à pessoa o que vai mudar e espere a confirmação dela. Toda escrita \

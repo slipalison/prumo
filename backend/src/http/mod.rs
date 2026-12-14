@@ -46,7 +46,7 @@ pub(crate) mod references;
 mod results;
 mod risk;
 mod sorting;
-mod strategy;
+pub(crate) mod strategy;
 mod study_list;
 pub(crate) mod tax;
 pub(crate) mod tax_abroad;
