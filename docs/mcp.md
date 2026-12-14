@@ -148,6 +148,8 @@ JSON, como no resto da API (a não ser o `after` da adição no histórico, abai
 | `preview_b3_import` | `files?` (`[{ name, content_base64 }]`) e/ou `sheets?` (`[{ name?, headers, rows }]`), `decisions?`, `portfolio?` | A prévia da importação do extrato da B3, a mesma do app ([importacao-b3.md](importacao-b3.md#pelo-assistente)): cada arquivo (`files`: lido, tipo, linhas), o que foi lido (`read`), cada corretora e a carteira dela (`institutions`, `needs_portfolio`), por carteira os ativos (todos os com conflito ou classe por confirmar, e até 100 outros; `omitted_assets` conta o resto) e o resumo, as linhas não reconhecidas (até 20, com a contagem), `ready` e o `digest` que a gravação confere. Detalhe em [Importação da B3](#importação-da-b3). |
 | `plan_contribution` | `amount` (R$, de 0 a 10^15), `portfolio?` (obrigatório com mais de uma carteira ativa; "Todas" não vale), `strategy?` (`balanced`, o padrão, `directed` ou `basket`), `classes?` (`[{ asset_class, share }]`, somando 100: obrigatório no `directed`; na `basket`, sem elas, as classes que servem à cesta e têm meta ou valor, com as partes pela meta, a mesma linha da cesta do `compare_paths`), `objective?` (o id, ou o nome como o app mostra — "Renda mensal (média)", "Renda mensal (todo mês)", "Patrimônio total", "Valor em Ações Nacionais"… — ou o tipo, `monthly_income`, `net_worth`, `class_value`, entre os em andamento) | O "Calcular" do Aportar, a **mesma função** de `POST /plans` (`http::strategy::plan`, o mesmo número da tela) e **só cálculo**: nada é gravado, não conta no limite de escritas e não entra no histórico. Os campos de `POST /plans` ([api.md](api.md#post-apiv1plans)): `amount`, `invested`, `change` (troco), `unallocated` (sem destino; o motivo em `notices`), `total_before`, `total_after`, `classes`, `notices`, `income` (a renda estimada), `goal_effect` (a distância da meta da carteira antes e depois, o veredito, a renda que entra), `objective_effects` (cada um com `name`), `benchmark_effects` (os objetivos de ganhar de um índice) e `study` (na cesta, os membros de fora da carteira, só para estudar, sem valor; nome curto); `strategy` com `name` (o nome do caminho, como na tela) e `objective` (o nome do objetivo); `items` pelo símbolo: `symbol`, `market`, `name`, `asset_class`, `quantity`, `unit_price`, `value`, `divisible`, `class_percent_after`, `estimated_monthly_income`, `ceiling` (o teto da pessoa que o motor usou: método, valor de hoje ou motivo; `null` sem teto) e `price_references` (sem teto, as referências públicas); `portfolio`, `calculation_only: true` e `note`. Num objetivo de renda, quem não paga provento fica fora, como na tela. |
 | `compare_paths` | `amount`, `portfolio?`, `objective?` (como em `plan_contribution`), `mix?` (o direcionado sob medida, `[{ asset_class, share }]`), `basket?` (as classes da cesta; sem elas, as da cesta pela meta) | O painel "O mesmo valor em cada caminho" do Aportar, a **mesma função** de `POST /plans/paths` (`http::strategy::same_amount`), só cálculo: `amount` e `paths` na ordem fixa do quadro de Estratégias — pela meta da carteira, um direcionado por classe com meta ou valor, a cesta e, com `mix`, o sob medida —, cada um com `name` (como na tela: "Pela meta da carteira", "Direcionado a FIIs", "Cesta pelos seus critérios", "Direcionado: FIIs 60% · Ações Nacionais 40%"), `strategy`, `custom` e o `goal_effect` de `POST /plans`; `portfolio`, `objective` (id, nome, tipo, meta, alcance), `calculation_only: true` e `note`. |
+| `get_price_history` | `assets` (1 a 10: o código ou `{ symbol, market }`, ver [Histórico e simulação](#histórico-e-simulação)), `date?` (um dia) ou `from?`/`to?` (AAAA-MM-DD; padrão: os 12 meses até hoje), `interval?` (`day`, padrão, `week`, `month`), `max_points?` (padrão 400, até 2000), `adjustment?` (`none`, `splits`, padrão, `total_return`), `currency?` (`native`, padrão, ou `BRL`) | O histórico guardado de cada um: `symbol`, `market`, `name`, `series` (`price`, `points` ou `rate_index`), `currency`, `source`, `fields` (o que cada campo é), `adjustment` (pedido, aplicado, nota), `conversion`, `coverage` (`first`, `last`, `days`, `reliable_from`, `uncertain` com período e motivo), `warnings`, `notes`, `points` (`date`, `value`; o Tesouro com `sell_price`, `buy_price`, `sell_rate`, `buy_rate`; a taxa com `rate` e, por semana ou mês, `period_change_percent`) e `stats` (primeiro, último, mínimo e máximo com as datas, média, mediana, variação, variação anualizada, volatilidade anualizada, maior queda com pico, vale e recuperação; nas taxas, a taxa do período e ao ano). No dia exato, o valor do dia (ou do anterior, com `price_date`). B3: `isin` e `kind`. `openWorldHint: true` (EUA e cripto vêm do Yahoo na primeira vez). |
+| `simulate` | `asset` (como em `get_price_history`, ou a renda fixa `{ indexer: "CDI", rate_percent }`, `"SELIC"`, `{ indexer: "IPCA", spread }`, `{ indexer: "PRE", rate }`), `from`, `to?` (padrão hoje), `initial?`, `monthly?` (reais), `day_of_month?` (padrão 1), `reinvest_dividends?` (padrão `true`), `whole_units?` (padrão `true`), `compare_with?` (até 4, no formato de `asset`) | `request`, `contributions_scheduled`, `premises` e `results` (o ativo pedido e os comparados, na ordem): `symbol`/`name`, `market`, `unit`, `source`, `conversion`, `first_session`, `last_session`, `invested`, `final_value`, `gain`, `total_return_percent`, `xirr_annual_percent`, `time_weighted_percent`, `time_weighted_annual_percent`, `max_drawdown` (datas do pico, do vale e da recuperação, %), `dividends_received`, `leftover_cash`, `purchases`, `units`, `years` (ano, valor no fim, investido, proventos e retorno da cota no ano), `coverage` e `warnings`. Só cálculo. `openWorldHint: true`. |
 | `screen_assets` | `universe` (`stocks`\|`funds`), `period?` (`ytd`\|`12m`, padrão `12m`), `benchmark?` ou `beat?` (1 a 6), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `sort?`, `direction?` (padrão `asc`), `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela ([api.md](api.md#post-apiv1marketscreen)): `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, `indicators` com `price_return`, `total_return` e `excess_return`, `gaps` com o motivo de cada número que falta, `return_dates`, `is_benchmark`, `stale_price` (`true` quando o fechamento, `price_date`, ficou mais de 5 pregões atrás do pregão da tabela, `as_of`, pelo calendário da B3), recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa), as facetas (com `returns_pending`), `period { code, base_date, base_session, end_date }` (`null` antes da primeira montagem da tabela) e `benchmarks [{ code, label, kind, total_return, base_date, end_date, value_as_of, gap }]`. Faixas na unidade da resposta: percentuais e retornos em fração (`0.06` = 6%; `excess_return` `0.04` = 4 p.p.). `benchmark`: `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker de uma ação, unit, FII ou ETF da B3; sem ele nem `beat`, `IBOV` nas ações e `IFIX` nos FIIs; com `beat`, o excesso mede contra o maior. Exemplo: `{universe:"stocks", period:"ytd", sectors:["Financeiro"], benchmark:"ITUB4", ranges:{excess_return:{min:0}}}`. Com faixa no `excess_return` (`min` ou `max`), o papel escolhido como benchmark sai do resultado e do `total`; sem ela, vem na lista com `is_benchmark`. Benchmark escolhido sem número: `refused_invalid` com o motivo. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem (`benchmark` ou `beat` no pedido troca os dois do filtro). |
 
 ### O cálculo do Aportar
@@ -183,6 +185,160 @@ assistente e a tela dão o mesmo número para a mesma entrada.
   `POST /plans` continua exigindo-as.
 - **Valores** saem como na tela, em reais; não há máscara de privacidade no
   MCP (as outras leituras também devolvem os valores).
+
+### Histórico e simulação
+
+`get_price_history` e `simulate` leem o que o Prumo guarda de fontes públicas
+(`backend/src/price_history.rs`, [mercado.md](mercado.md#histórico-para-a-simulação))
+e fazem as contas em `domain::price_history` e `domain::simulation`, sem
+banco: a mesma entrada dá a mesma saída. São leituras (`readOnlyHint: true`):
+nada da pessoa é gravado; a única coisa que muda é o histórico público de um
+símbolo dos EUA ou cripto, buscado no Yahoo na primeira vez
+(`openWorldHint: true`). O Prumo informa, não recomenda; a descrição das duas,
+as instruções do servidor e a resposta dizem que rentabilidade passada não
+garante a futura.
+
+**O identificador**, sem `market`, nesta ordem: o índice (`CDI`, `SELIC`,
+`IPCA`, `IBOV`/`IBOVESPA`, `IFIX`, `SMLL`, `IDIV`, `IBXX`) ou o dólar
+(`USDBRL`, `DOLAR`, `PTAX`); a chave do título (`TD-PRE-20320101`) ou o nome
+dele ("Tesouro IPCA+ 2035", entre os guardados, vencidos inclusive; mais de
+um, `refused_ambiguous` com a lista); cripto com `-USD` (`BTC-USD`); o código
+no formato da B3 (`PETR4`, `HGLG11`); o resto, dos EUA (`MSFT`). `BTC`
+sozinho é o código dos EUA: a cripto é `BTC-USD` ou
+`{ symbol: "BTC", market: "crypto" }`. `market` é `b3`, `us`, `crypto`,
+`treasury` ou `index`.
+
+**De onde vem** (`price_history::load`, um braço por fonte):
+
+| O quê | Fonte | Desde |
+| --- | --- | --- |
+| Ação, unit, FII, Fiagro, ETF e BDR da B3 | o histórico da B3 desde 1995 (`b3_history::read`, [mercado.md](mercado.md#histórico-desde-1995)): o fechamento do lote padrão, por ação da época, os ajustes e a cobertura dele | 02/01/1995 |
+| O mesmo, enquanto a carga não tem os anos do período | o que o Prumo guarda do Yahoo (`PETR4.SA`: os ativos de alguma carteira, os seguidos, os de referência), com a cobertura real e o aviso dos anos que faltam | o que estiver guardado |
+| Ação e ETF dos EUA, cripto | o Yahoo sob demanda (`history::on_demand`): a série inteira na primeira vez | o primeiro pregão do Yahoo |
+| Título do Tesouro Direto | o CSV do Tesouro Transparente | 31/12/2004 |
+| CDI, Selic, IPCA, Ibovespa, IFIX, dólar | `index_history` e a PTAX | 1995 (SMLL, IDIV e IBrX 100 só os últimos 420 dias) |
+
+O braço da B3 usa o histórico desde 1995 quando todos os anos do período
+estão carregados (`Store::b3_history_status`, ano `loaded`); senão, o
+provisório do Yahoo; sem ele, o que a carga já tem, com o aviso. Papel que
+nenhum dos dois tem: `refused_not_found`.
+
+**A janela.** Data no futuro, `from` depois de `to` ou mais de 35 anos:
+`refused_invalid` com o motivo. `from` pedido mais de 7 dias antes do
+primeiro dado guardado: recusa com a cobertura (de quando a quando) e, na B3,
+o porquê quando se sabe (a série começa numa listagem nova ou numa troca de
+código). Sem `from`, os 12 meses até `to`, cortados no primeiro dado (com
+aviso). `to` depois do último dado: até o último, com aviso. Buraco de mais de
+10 dias sem dado: aviso com o período.
+
+**O dia exato** (`date`, sem `from`/`to`): sem pregão ou divulgação no dia,
+vale o anterior, com `price_date` e aviso; nada nos 10 dias antes (45 no
+IPCA, mensal): recusa com a cobertura.
+
+**Os pontos.** `week` e `month` levam o último pregão de cada semana (segunda
+a domingo) ou mês, nunca média; a resposta diz a regra (`interval_rule`).
+Passou de `max_points`: `refused_invalid` com quantos pontos cada intervalo
+daria ("daria 522 pontos (semanal: 105; mensal: 24)"), para pedir `week`,
+`month`, período menor ou `max_points` maior. Nunca corta calado.
+
+**O ajuste** (preço de ação, ETF, FII e cripto):
+
+- `none`: o fechamento real do dia, como foi negociado.
+- `splits` (padrão): na base de cotas de hoje, o fechamento dividido pelos
+  desdobramentos e grupamentos depois dele.
+- `total_return`: termina no ajustado do último dia e, para trás, desconta os
+  proventos **brutos** reinvestidos no pregão em que saem do preço (data ex):
+  um índice de retorno, como o `adjclose` do Yahoo e o retorno no período do
+  Prumo. Na B3, é o retorno total do próprio histórico (o JCP bruto). A
+  simulação, ao contrário, usa o dinheiro **líquido** (abaixo).
+- Não se aplica (a resposta diz, `applied: "not_applicable"`): índice (o
+  Ibovespa e o IFIX já são de retorno total), taxa, dólar e Tesouro (o título
+  não tem evento; o que paga cupom cai no pagamento, que o histórico do
+  Tesouro não traz, e a resposta avisa quando há pagamento no período).
+
+**A cobertura** de cada ativo: o primeiro e o último dia guardados, desde
+quando o ajuste pedido é confiável (`reliable_from`; `null`: em nenhum trecho)
+e os períodos de ajuste incerto (`uncertain`), com o motivo: desdobramentos ou
+proventos conferidos na fonte só desde uma data, proventos conhecidos só até
+uma data, e, na B3, cada salto sem explicação ou evento não ajustado (cisão,
+incorporação), que deixa incerto o que vem antes dele. O fechamento suspeito da
+B3 (salta e volta) fica fora dos ajustados e da simulação, com aviso.
+
+**Moeda.** `native` devolve na moeda do ativo (o dólar dos EUA e da cripto);
+`BRL` multiplica pela PTAX de venda do dia (sem PTAX no dia, a do último dia
+útil antes), e a resposta diz (`conversion`). Sem PTAX antes do período:
+recusa.
+
+**O Tesouro** traz os dois preços: `sell_price`, o PU de venda, o que o Tesouro
+paga no resgate (o valor do título, o `value`); `buy_price`, o PU de compra
+(`null` fora de venda); e as duas taxas.
+
+**As taxas** (CDI e Selic em % ao dia, o IPCA em % no mês, datado no dia 1º):
+`rate` é a taxa publicada e `value` o índice acumulado, base 1 no primeiro dado
+do período (a taxa de cada data rende até a seguinte). Por semana ou mês, cada
+ponto traz `period_change_percent`, a variação do índice no período, com a
+taxa do último dia dele.
+
+**As estatísticas** saem sempre dos pontos diários do período (com o ajuste e a
+moeda da resposta), não dos agregados: primeiro, último, mínimo e máximo (com
+as datas; no empate, o primeiro), média simples e mediana, variação, variação
+anualizada (só com um ano ou mais: `(último ÷ primeiro)^(365,25 ÷ dias) − 1`),
+volatilidade anualizada (desvio-padrão amostral dos retornos logarítmicos entre
+pontos seguidos, vezes a raiz de quantos pontos a série tem por ano) e a maior
+queda (do pico ao vale seguinte, com a data em que voltou ao pico). Nas taxas:
+a taxa do período (o produto) e ao ano (252 dias úteis ou 12 meses), mínimo,
+máximo, média e mediana das taxas publicadas.
+
+**A simulação** (`simulate`):
+
+- **Os aportes**: o inicial em `from` e o mensal no `day_of_month` de cada mês
+  (31 em fevereiro é o último dia), de `from` a `to`. Sem pregão no dia, o
+  seguinte; depois do último pregão, não entra (aviso com as datas). Os
+  comparados recebem os mesmos aportes nas mesmas datas, cada um no próprio
+  pregão seguinte.
+- **O preço** é o de fechamento. O Tesouro compra pelo PU de compra e vale pelo
+  PU de venda; no dia fora de venda, o dinheiro espera em caixa (aviso). O
+  título que paga antes do vencimento (juros semestrais, Renda+ e Educa+ na
+  fase de pagamentos) com pagamento no período é recusado: o histórico não
+  traz o que foi pago; a recusa sugere o título sem pagamentos ou o indexador.
+- **A unidade** (`whole_units`, padrão `true`): a do mercado, cota inteira na
+  B3 e nos EUA, título em centésimos, cripto e índice em fração; a sobra fica
+  em caixa e entra na compra seguinte. `false`: fração (8 casas) em todos.
+- **Desdobramentos** mudam a quantidade no pregão em que o preço muda de base.
+- **Proventos** líquidos do IR retido na fonte pela regra da Renda: JCP com
+  15% (17,5% desde 2026, pela data em que sai do preço, já que o histórico não
+  traz a data de pagamento), dividendo e rendimento da B3 inteiros, dos EUA
+  com os 30% retidos lá. Pelo provisório do Yahoo, o JCP vem somado ao
+  dividendo, sem o IR (a Renda faz igual com essa fonte). Cada provento é de
+  quem tinha a cota na véspera da data ex, entra na data em que a fonte diz
+  que é pago e, sem essa data (nenhuma fonte de hoje traz a do histórico), na
+  data ex; com `reinvest_dividends`, compra no mesmo pregão; sem, fica em
+  caixa parado. O que tem data ex no período e pagamento depois soma ao valor
+  final (aviso).
+- **Em dólar**: compra e valor em reais pela PTAX de venda do dia.
+- **Sem custos**: sem corretagem, custódia, emolumentos, IR sobre o ganho,
+  come-cotas nem câmbio além da PTAX.
+- **Renda fixa pelo indexador**: o valor de R$ 1 aplicado no primeiro dia útil,
+  rendendo a cada dia útil o CDI do dia vezes o percentual, a Selic do dia, o
+  prefixado em 252 dias úteis (`(1 + taxa)^(1/252)`) ou o IPCA do mês
+  espalhado pelos dias úteis dele vezes a taxa real em 252 dias úteis; o
+  calendário são as datas do CDI (da Selic, na Selic). Só a conta do
+  indexador: sem IR, IOF, FGC, carência nem marcação a mercado. Mês sem IPCA
+  publicado rende só a taxa real (aviso). `CDI`, `SELIC` e `IPCA` sozinhos são
+  100% do CDI, a Selic e IPCA + 0%.
+- **As medidas**: total investido, valor final (cotas vezes o preço, mais o a
+  receber e o caixa), ganho, retorno sobre o investido, TIR ao ano pelo
+  dinheiro (365 dias, os aportes como saídas e o valor final como entrada),
+  retorno pelo tempo da cota (o que R$ 1 do começo virou, sem o efeito dos
+  aportes) e ao ano (só com um ano ou mais), a maior queda da cota, proventos
+  recebidos, sobra em caixa, quantas compras (aporte e reinvestimento) e o ano
+  a ano (valor no último pregão do ano, investido e proventos no ano, retorno
+  da cota no ano).
+- **Limites**: até 35 anos por série; antes do primeiro dado guardado, recusa
+  com a cobertura; `compare_with` até 4; `initial` e `monthly` de 0 a
+  R$ 1 bilhão, ao menos um maior que zero; nenhum aporte num dia com preço:
+  recusa. A cobertura de cada um traz os períodos incertos que caem dentro do
+  período simulado (o salto depois dele não mexe no preço real).
 
 ### Escrita
 
@@ -460,7 +616,7 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as vinte e nove ferramentas na ordem, com a leitura
+recusado; o catálogo tem as trinta e uma ferramentas na ordem, com a leitura
 marcada e destrutivas só as que trocam uma escolha ou apagam; o interruptor desligado
 recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
@@ -576,6 +732,30 @@ e, com duas carteiras, o pedido sem carteira (com o motivo e os nomes);
 desconhecida. O livro e os aportes ficam iguais, e as recusas ficam no
 registro. Os testes de unidade cobrem a carteira do cálculo, o nome do
 objetivo e do caminho e a escolha do objetivo.
+
+`backend/tests/mcp_history.rs` cobre `get_price_history` e `simulate` com
+dados inventados: CDI, IPCA, Ibovespa, dólar e um título do Tesouro por mês
+(a taxa do período e ao ano, o índice acumulado, os dois PUs, o ajuste que não
+se aplica), o dia exato num sábado (vale a sexta) e o título fora de venda; um
+símbolo dos EUA por um Yahoo falso, em reais pela PTAX do dia e com retorno
+total bruto, e a simulação em cota inteira conta a conta (sobra para a compra
+seguinte, provento com os 30% retidos, reinvestido, PTAX de cada dia); a
+renda fixa a 100% e 110% do CDI, IPCA + 6% (com o aviso do mês sem IPCA) e
+prefixado, com os mesmos aportes; um papel da B3 pelo provisório (`.SA`, com o
+aviso da carga) e outro pelo histórico desde 1995 (desdobramento e JCP: o
+retorno total bruto na leitura e o JCP líquido de 15% na simulação); as
+recusas (data futura, antes da cobertura, pontos demais com a contagem por
+semana e mês, identificador desconhecido, mais de 10 ativos, `date` com
+`from`, simulação sem aporte, mais de 4 comparados); o determinismo; e os
+proventos da janela da Renda voltando à base de cotas da data ex. Os testes
+de unidade cobrem a agregação por semana (semana ISO entre anos) e mês, o dia
+exato, a janela, as estatísticas contadas à mão, o índice das taxas, a
+conversão com PTAX de sábado, os pagamentos do Tesouro, a confiabilidade do
+ajuste, a TIR, a simulação (cota inteira com sobra, desdobramento, provento
+na data de pagamento e na data ex, eventos entre dois pregões, Tesouro fora
+de venda, PTAX, TIR e retorno pelo tempo, ano a ano, nível de retorno total),
+a renda fixa (CDI 100% e 110%, prefixado, IPCA + taxa) e o braço da B3
+(ajustes da fonte, JCP líquido, saltos como período incerto, troca de código).
 
 `backend/tests/study_answers.rs` cobre as rotas
 da tela (respostas de estudo, histórico, Desfazer e Refazer, levar e devolver

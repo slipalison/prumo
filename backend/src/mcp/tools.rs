@@ -20,7 +20,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::inputs::market_symbol;
-use super::{assets, book, changes, contribute, imports, market, portfolio, wallets, McpServices};
+use super::{
+    assets, book, changes, contribute, history, imports, market, portfolio, simulate, wallets,
+    McpServices,
+};
 use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
     clean_note, parse_answer, short_text, Answered, Client, Origin, Tally,
@@ -74,10 +77,12 @@ pub enum ToolName {
     CommitB3Import,
     PlanContribution,
     ComparePaths,
+    GetPriceHistory,
+    Simulate,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 29] = [
+    pub const ALL: [ToolName; 31] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
@@ -107,6 +112,8 @@ impl ToolName {
         ToolName::CommitB3Import,
         ToolName::PlanContribution,
         ToolName::ComparePaths,
+        ToolName::GetPriceHistory,
+        ToolName::Simulate,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -140,6 +147,8 @@ impl ToolName {
             ToolName::CommitB3Import => "commit_b3_import",
             ToolName::PlanContribution => "plan_contribution",
             ToolName::ComparePaths => "compare_paths",
+            ToolName::GetPriceHistory => "get_price_history",
+            ToolName::Simulate => "simulate",
         }
     }
 
@@ -214,6 +223,8 @@ pub fn catalog() -> Vec<Tool> {
     all.extend(book::tools());
     all.extend(imports::tools());
     all.extend(contribute::tools());
+    all.extend(history::tools());
+    all.extend(simulate::tools());
     all
 }
 
@@ -502,6 +513,8 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::CommitB3Import => imports::commit(arguments, ctx).await,
         ToolName::PlanContribution => contribute::plan_contribution(arguments, ctx).await,
         ToolName::ComparePaths => contribute::compare_paths(arguments, ctx).await,
+        ToolName::GetPriceHistory => history::get_price_history(arguments, ctx).await,
+        ToolName::Simulate => simulate::simulate_tool(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }
