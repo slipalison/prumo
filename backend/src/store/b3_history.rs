@@ -97,6 +97,8 @@ pub struct HistoryStatus {
     pub sessions: i64,
     pub assets: i64,
     pub issuers_read: i64,
+    /// Papéis com a lista de desdobramentos do Yahoo lida.
+    pub yahoo_read: i64,
 }
 
 /// O emissor de companhia que a leitura de eventos visita, e quando.
@@ -961,6 +963,10 @@ impl Store {
             sqlx::query_as("select count(*) from b3_history_issuers where fetched_at is not null")
                 .fetch_one(&self.pool)
                 .await?;
+        let (yahoo_read,): (i64,) =
+            sqlx::query_as("select count(*) from b3_history_yahoo where checked_at is not null")
+                .fetch_one(&self.pool)
+                .await?;
         Ok(HistoryStatus {
             years,
             first_session,
@@ -968,6 +974,7 @@ impl Store {
             sessions,
             assets,
             issuers_read,
+            yahoo_read,
         })
     }
 }

@@ -13,6 +13,7 @@ pub mod assistant_changes;
 pub mod assistants;
 pub mod auto_answers;
 pub mod b3_history;
+pub mod b3_history_yahoo;
 mod b3_import;
 mod cash;
 mod compare;

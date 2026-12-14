@@ -21,10 +21,11 @@ use crate::domain::answers::short_text;
 use crate::domain::asset_class::AssetClass;
 use crate::domain::b3_history::{
     adjust_series, Adjust, Bar, Coverage as B3Coverage, HistoryKind, Issue, IssueKind,
-    PriceEventKind, SeriesInput, FIRST_YEAR,
+    PriceEventKind, SeriesInput, YahooSplit, FIRST_YEAR,
 };
 use crate::domain::history_archive::Coverage;
 use crate::domain::income::jcp_withholding_rate;
+use crate::domain::income::today_in_brazil;
 use crate::domain::income::withholding::Origin;
 use crate::domain::income::IncomeKind;
 use crate::domain::income_auto::cash_kind;
@@ -141,15 +142,33 @@ async fn history(
     } else {
         Vec::new()
     };
-    let known = known_events(store, asset).await?;
+    let yahoo = store.b3_history_yahoo_splits(&asset.isin).await?;
+    let yahoo_splits: &[YahooSplit] = yahoo.as_ref().map_or(&[], |(_, s)| s.as_slice());
+    let known = known_events(store, asset, yahoo.as_ref().map(|(_, s)| s.as_slice())).await?;
+    let yahoo_checked_on = yahoo
+        .as_ref()
+        .and_then(|(check, _)| check.checked_at)
+        .map(today_in_brazil);
     let name = store
         .market_screen_rows(std::slice::from_ref(&asset.symbol))
         .await?
         .remove(&asset.symbol)
         .and_then(|row| short_text(&row.name, NAME_MAX));
-    let mut data = from_history(asset, &bars, &known, (from, to));
+    let yahoo = YahooInput {
+        splits: yahoo_splits,
+        checked_on: yahoo_checked_on,
+    };
+    let mut data = from_history(asset, &bars, &known, yahoo, (from, to));
     data.name = name.or(data.name);
     Ok(data)
+}
+
+/// Os desdobramentos do Yahoo do papel e o dia em que foram conferidos
+/// (`docs/mercado.md`, "O ajuste"): entram no ajuste só onde o preço confirma.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct YahooInput<'a> {
+    pub splits: &'a [YahooSplit],
+    pub checked_on: Option<Date>,
 }
 
 /// A série da B3 pronta (puro: testável sem banco).
@@ -157,6 +176,7 @@ pub fn from_history(
     asset: &HistoryAsset,
     bars: &[Bar],
     known: &KnownEvents,
+    yahoo: YahooInput<'_>,
     (from, to): (Date, Date),
 ) -> AssetData {
     let input = SeriesInput {
@@ -165,6 +185,8 @@ pub fn from_history(
         splits_from: known.splits_from,
         dividends_from: known.dividends_from,
         dividends_until: known.dividends_until,
+        yahoo_splits: yahoo.splits,
+        yahoo_checked_on: yahoo.checked_on,
     };
     let raw = adjust_series(&input, Adjust::None);
     let closes = |adjust: Adjust| -> Series {
@@ -197,7 +219,7 @@ pub fn from_history(
         .filter(|i| i.kind == IssueKind::SuspectClose)
         .map(|i| i.date)
         .collect();
-    data.splits = splits(known);
+    data.splits = splits(&raw.coverage);
     data.payments = payments(known, asset.kind, from, to);
     data.coverage = Some(Coverage {
         first: asset.first_date,
@@ -210,17 +232,15 @@ pub fn from_history(
     data
 }
 
-/// Os eventos em ações como (o dia seguinte à data com, quantas cotas uma
-/// vira): o preço da B3 já está na base nova no primeiro pregão depois da
-/// data com.
-fn splits(known: &KnownEvents) -> Vec<(Date, Decimal)> {
-    known
-        .events
+/// Os eventos em ações que o ajuste aplicou, como (o primeiro pregão depois
+/// da data com, quantas cotas uma vira): os da B3 e os do Yahoo que o preço
+/// confirmou. A simulação conta as cotas pelos mesmos eventos que ajustam o
+/// preço; o do Yahoo sem confirmação fica fora dos dois.
+fn splits(coverage: &B3Coverage) -> Vec<(Date, Decimal)> {
+    coverage
+        .stock_events
         .iter()
-        .filter_map(|e| match e.kind {
-            PriceEventKind::Split { multiplier } => Some((e.record_date.next_day()?, multiplier)),
-            _ => None,
-        })
+        .map(|e| (e.date, e.multiplier))
         .collect()
 }
 
@@ -303,6 +323,12 @@ fn issue_reason(issue: &Issue) -> String {
             issue.label.as_deref().unwrap_or("sem rótulo")
         ),
         IssueKind::SuspectClose => format!("fechamento suspeito em {}", issue.date),
+        IssueKind::UnconfirmedEvent => format!(
+            "evento em ações que só o Yahoo lista e o preço não confirma em {} ({}): fica fora \
+             do ajuste, e o ajuste antes dele pode estar errado",
+            issue.date,
+            issue.label.as_deref().unwrap_or("sem rótulo")
+        ),
     }
 }
 
@@ -352,7 +378,7 @@ fn notes(coverage: &B3Coverage) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::b3_history::{EventSource, PriceEvent};
+    use crate::domain::b3_history::{EventSource, PriceEvent, StockSource};
     use crate::fundamentals::download::Validators;
     use rust_decimal_macros::dec;
     use time::macros::{date, datetime};
@@ -455,6 +481,7 @@ mod tests {
                     label: "DESDOBRAMENTO".to_owned(),
                     kind: PriceEventKind::Split {
                         multiplier: dec!(2),
+                        source: StockSource::B3,
                     },
                 },
                 cash(date!(2026 - 01 - 07), "JRS CAP PROPRIO", dec!(1)),
@@ -469,6 +496,7 @@ mod tests {
             &a,
             &bars,
             &known,
+            YahooInput::default(),
             (date!(2026 - 01 - 05), date!(2026 - 01 - 09)),
         );
         assert_eq!(data.points[0], (date!(2026 - 01 - 05), dec!(20)));
@@ -519,6 +547,55 @@ mod tests {
         assert_eq!(paid[0].net, dec!(0.85));
     }
 
+    /// O desdobramento de 1 para 8 que só o Yahoo lista (data ex 06/03): com
+    /// o preço caindo de 80 para 10,50, ele entra no ajuste E na conta de
+    /// cotas da simulação, no mesmo pregão; com o preço parado em 80, fica
+    /// fora dos dois e a janela fica incerta. A simulação nunca conta cotas
+    /// por um evento que o preço não ajusta, nem o contrário.
+    #[test]
+    fn the_simulation_counts_shares_by_the_same_events_that_adjust_the_price() {
+        let known = KnownEvents {
+            splits_from: Some(date!(1995 - 01 - 01)),
+            ..KnownEvents::default()
+        };
+        let split = [YahooSplit {
+            ex_date: date!(2024 - 03 - 06),
+            factor: dec!(8),
+        }];
+        let yahoo = YahooInput {
+            splits: &split,
+            checked_on: Some(date!(2024 - 03 - 10)),
+        };
+        let a = asset(date!(2024 - 03 - 04), date!(2024 - 03 - 07));
+        let window = (date!(2024 - 03 - 04), date!(2024 - 03 - 07));
+        let confirmed = [
+            bar(date!(2024 - 03 - 04), dec!(80)),
+            bar(date!(2024 - 03 - 05), dec!(80)),
+            bar(date!(2024 - 03 - 06), dec!(10.5)),
+            bar(date!(2024 - 03 - 07), dec!(10.5)),
+        ];
+        let data = from_history(&a, &confirmed, &known, yahoo, window);
+        assert_eq!(data.splits, vec![(date!(2024 - 03 - 06), dec!(8))]);
+        let adjusted = data.adjusted.as_ref().unwrap();
+        assert_eq!(adjusted.splits[0], (date!(2024 - 03 - 04), dec!(10)));
+        assert!(data.known.uncertain.is_empty());
+
+        let flat = [
+            bar(date!(2024 - 03 - 04), dec!(80)),
+            bar(date!(2024 - 03 - 05), dec!(80)),
+            bar(date!(2024 - 03 - 06), dec!(80)),
+            bar(date!(2024 - 03 - 07), dec!(80)),
+        ];
+        let data = from_history(&a, &flat, &known, yahoo, window);
+        assert!(data.splits.is_empty());
+        assert_eq!(data.known.uncertain.len(), 1);
+        assert!(
+            data.known.uncertain[0].reason.contains("só o Yahoo lista"),
+            "{}",
+            data.known.uncertain[0].reason
+        );
+    }
+
     /// Um salto sem explicação de 10 para 50 (sem evento) deixa incerto
     /// tudo antes dele; a série que começa em 2009 e termina antes do fim
     /// pedido diz por quê.
@@ -536,6 +613,7 @@ mod tests {
             &a,
             &bars,
             &known,
+            YahooInput::default(),
             (date!(2008 - 01 - 02), date!(2010 - 01 - 04)),
         );
         assert_eq!(data.known.uncertain.len(), 1);

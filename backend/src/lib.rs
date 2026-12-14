@@ -503,12 +503,15 @@ fn spawn_cvm_and_b3(
     Arc::new(market).spawn(market::CHECK_EVERY);
     // O histórico diário da B3 desde 1995 (a COTAHIST anual, lida em fluxo,
     // e os eventos de cada emissor): a simulação lê dele.
-    Arc::new(b3_history::HistoryService::new(
-        background.clone(),
-        Arc::new(b3_history::annual::B3Annuals::new(http.clone())),
-        Arc::new(market::b3::B3Series::new(http.clone())),
-        Arc::new(b3_history::events::B3Events::new(http.clone())),
-    ))
+    Arc::new(
+        b3_history::HistoryService::new(
+            background.clone(),
+            Arc::new(b3_history::annual::B3Annuals::new(http.clone())),
+            Arc::new(market::b3::B3Series::new(http.clone())),
+            Arc::new(b3_history::events::B3Events::new(http.clone())),
+        )
+        .with_yahoo(Arc::new(history::yahoo::YahooHistory::new(http.clone()))),
+    )
     .spawn(b3_history::CHECK_EVERY);
     // A renda por cota do universo (ações, units, FIIs e ETFs da B3 fora da
     // carteira): só o banco, quando o dado que ela lê muda; a primeira volta

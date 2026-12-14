@@ -22,7 +22,8 @@ O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 `frontend/src/features/market/`. O histórico diário desde 1995 (para a
 simulação) tem regra pura em `backend/src/domain/b3_history.rs`, a tarefa e a
 leitura em `backend/src/b3_history/` e o banco em
-`backend/src/store/b3_history.rs` (migração 0083):
+`backend/src/store/b3_history.rs` (migração 0083; a conferência dos
+desdobramentos do Yahoo, em `backend/src/store/b3_history_yahoo.rs`, na 0085):
 [Histórico desde 1995](#histórico-desde-1995).
 
 ## Fontes
@@ -636,8 +637,10 @@ O preço diário de **todo papel à vista do lote padrão da B3 desde
 inclusive os que saíram da bolsa (sem viés de sobrevivência) — e os eventos que
 ajustam a série (desdobramento, grupamento, bonificação e proventos em
 dinheiro), para a simulação. Nenhuma tela lê ainda: a porta é
-`b3_history::read::price_history` ([A leitura](#a-leitura)). Fontes só da B3
-(as mesmas do mercado) e, para os fundos, o Yahoo que a Renda já guarda.
+`b3_history::read::price_history` ([A leitura](#a-leitura)). Fontes: a B3 (as
+mesmas do mercado); para os fundos, os proventos do Yahoo que a Renda já
+guarda; e, onde a lista da B3 não tem o evento e o preço confirma, os
+desdobramentos do Yahoo que o comparador já guarda (`price_splits`).
 
 ### O que entra
 
@@ -699,7 +702,7 @@ média 96–108, quantidade 153–170 e a especificação 40–49), pela regra p
 
 A tarefa `b3_history::HistoryService`, na chave dos fundamentos
 (`FUNDAMENTALS_ENABLED`, como o mercado), uma rodada a cada 10 minutos com a
-vez em `job_leases` (`b3_history::LOCK_KEY`; duas réplicas, uma roda). Três
+vez em `job_leases` (`b3_history::LOCK_KEY`; duas réplicas, uma roda). Quatro
 passos, cada um falhando sozinho:
 
 1. **Anos.** O arquivo anual de cada ano que falta, do mais novo ao mais
@@ -726,6 +729,23 @@ passos, cada um falhando sozinho:
    estava (`b3_history_issuers` anota o erro). O valor é bruto e por ação da
    época (o publicado dividido pelo lote de cotação, `quotedPerShares`: 1000
    nos anos 90).
+4. **Desdobramentos do Yahoo** (`b3_history::splits`). A lista de
+   desdobramentos, grupamentos e bonificações de cada papel **listado** (que
+   negociou nos últimos 45 dias antes do último pregão do histórico) pelo
+   `chart` do Yahoo (`TICKER.SA`), o cliente que o comparador já usa, num
+   pedido leve: barras mensais (`interval=1mo&events=split`, umas 380 barras
+   desde 1995), que trazem os eventos com a data do dia. Até 40 papéis por
+   rodada, 1 s entre pedidos (os 2.024 listados em 11/12/2026, 988 BDRs, 380
+   ações, 366 FIIs, 275 fundos de índice, 12 units e 3 Fiagro, em umas 51
+   rodadas, perto de 9 horas, na primeira vez); depois, de novo a cada 30
+   dias; o ticker que o Yahoo não conhece (404), a cada 30 dias; com falha,
+   em 6 horas. Os eventos vão para o
+   cache do comparador (`price_splits`, com o `.SA`; a lista desde 1995
+   substitui a anterior) e a conferência de cada papel para
+   `b3_history_yahoo` (ISIN, ticker, `read`/`absent`/`failed`, quantos
+   eventos, quando foi lida, erro). A releitura que falha não apaga a lista
+   lida; o ticker trocado (o papel mudou de código) a invalida até a próxima
+   leitura. O papel que saiu da bolsa não é consultado: fica só com a B3.
 
 **Memória** (o pod tem 192 MiB e atende as telas ao mesmo tempo): o anual
 nunca fica inteiro na memória nem em disco. O corpo HTTP passa por um canal de
@@ -791,10 +811,43 @@ ficam guardados; nenhum fator por dia):
   de verdade. O Prumo não sabe qual, e **a janela que passa por ali é
   incerta**; nunca some. O evento em ações que o Prumo não ajusta (cisão,
   incorporação, resgate) marca a data do mesmo jeito (`unadjusted_event`, com
-  o rótulo da B3). A lista de eventos em ações da página do emissor é
-  incompleta nos anos velhos (a conferência achou três faltando), e a
-  bonificação pequena que falta (de 10% a 70%) não passa do limite: anda como
-  um pregão comum e não é marcada.
+  o rótulo da B3).
+- **Os desdobramentos do Yahoo completam a lista da B3**
+  (`domain::b3_history::confirm_yahoo_splits`), que é incompleta nos anos
+  velhos (a conferência achou a MGLU3 sem os desdobramentos de 2017 e 2019 e
+  a WEGE3 sem a bonificação de 100% de 2015). Só do papel listado com a lista
+  do Yahoo lida ([A carga](#a-carga), passo 4). Regras, nesta ordem:
+  1. **A B3 vence.** O evento do Yahoo com data ex a até 10 dias corridos
+     (`SAME_EVENT_DAYS`) da data com de um evento em ações da B3 fica de fora
+     sem marca: é o mesmo evento, com a data e o fator da B3 (a data ex é o
+     pregão seguinte à data com; a folga cobre uma semana de pregões e um
+     feriado). Pelo calendário, não pelos pregões do papel, para a decisão
+     não mudar com a janela pedida. Dois do Yahoo no mesmo pregão contam como
+     um (o produto dos fatores).
+  2. **O preço tem de confirmar.** O evento cai no primeiro pregão do papel na
+     data ex ou depois, e o passo cru desse pregão (`s`, fechamento sobre o
+     anterior) tem de bater com o fator (`f`): `f × s` estritamente entre 0,8
+     e 1,25 (`CONFIRM_LIMIT`; `|ln(f × s)| < ln 1,25 = 0,223`) **e** mais
+     perto de 1 que `s` (`|ln(f × s)| < |ln s|`), em conta exata. A primeira
+     diz que, tirado o evento, o pregão andou menos de 25% para cima ou 20%
+     para baixo: um pregão comum, mesmo com um provento grande saindo no mesmo
+     dia, e menos que a distância entre dois fatores vizinhos (`ln 4/3 =
+     0,29`: o 1 para 3 não passa por 1 para 4). O limite é aberto: o passo
+     redondo que dá 0,8 ou 1,25 exatos com o fator do Yahoo (o 1 para 4 num
+     pregão de 0,2, que o 1 para 5 explica sem movimento; o papel de centavos
+     que foi de R$ 0,01 a R$ 0,80) não confirma. A segunda diz que o pregão
+     andou no sentido do evento pelo menos metade dele (em log): é a que segura
+     a bonificação pequena (de 10%, o preço tem de cair pelo menos 4,7%), que
+     a primeira sozinha aceitaria num dia parado. Confirmado, entra no ajuste
+     como desdobramento, com data com no pregão anterior e fonte `yahoo`.
+  3. **Sem confirmação, fica de fora** e marca a data
+     (`unconfirmed_event`, com o passo cru e o rótulo `YAHOO <fator>`): a
+     janela que passa por ali é incerta, como no salto sem explicação. O
+     salto que o evento confirmado explica deixa de ser salto.
+
+  Isso cobre também a bonificação pequena (de 10% a 70%) que falta na lista
+  da B3, que fica abaixo do limite do salto e passaria sem ajuste nem marca.
+  A bonificação pequena que nem a B3 nem o Yahoo listam continua assim.
 
 **De onde vêm os eventos** (`b3_history::read::known_events`):
 
@@ -804,24 +857,34 @@ ficam guardados; nenhum fator por dia):
   que o mercado acumula da página (`market_dividends`, `market_stock_events`).
   Os proventos valem desde o mais velho que a B3 lista para o emissor
   (`cash_since`): dezembro de 1995 no Bradesco, 1996 na Petrobras, agosto de
-  1998 na Vale, dezembro de 2004 na WEG.
+  1998 na Vale, dezembro de 2004 na WEG. Os desdobramentos do Yahoo
+  confirmados pelo preço completam os eventos em ações.
 - **Fundo e BDR** (FII, Fiagro, fundo de índice, BDR): a B3 não publica o
   histórico. Valem os ~12 meses por leitura que o mercado acumula desde a
   primeira leitura do emissor e, antes disso, o histórico do Yahoo guardado
   pela Renda (`dividend_cache`, 10 anos), levado da base de cotas do dia em que
-  foi baixado para a da época (os desdobramentos entre as duas datas). Sem a
+  foi baixado para a da época pelos desdobramentos entre as duas datas: os da
+  lista do próprio Yahoo, quando lida (é por eles que o Yahoo divide os
+  proventos, confirmados pelo preço ou não), e, sem ela, os da B3. Sem a
   leitura da B3, a lista do Yahoo para no dia em que foi baixada
-  (`dividends_until`). Desdobramento de fundo só os da B3 acumulados (e a
-  detecção de saltos para os outros).
+  (`dividends_until`). Desdobramento de fundo: os da B3 acumulados e os do
+  Yahoo confirmados pelo preço (e a detecção de saltos para os outros).
 
 **A cobertura** (`domain::b3_history::Coverage`): o primeiro e o último pregão,
 desde quando os eventos em ações vêm de uma lista da B3 (`splits_from`), desde
 e até quando os proventos são conhecidos (`dividends_from`,
-`dividends_until`), e os pontos de atenção (`issues`: data, tipo, pregão
-anterior, razão, rótulo). `Coverage::reliable(ajuste, de, até)` diz se a
-janela vale: sem ajuste, sempre; por desdobramento, sem salto nem evento não
-ajustado dentro dela; retorno total, isso e os proventos conhecidos desde o
-começo e até o fim dela. `reliable_from` diz a partir de quando vale até o fim.
+`dividends_until`), os eventos em ações que entraram no ajuste
+(`stock_events`: o pregão em que entram, a data com, o fator, a fonte, `b3`
+ou `yahoo`, e o rótulo), o dia em que a lista do Yahoo do papel foi lida
+(`yahoo_checked_on`; vazio é papel que não teve a lista consultada: fora da
+bolsa, não conhecido pelo Yahoo ou ainda na fila, e o ajuste dele é só o da
+B3), e os pontos de atenção (`issues`: data, tipo, pregão anterior, razão,
+rótulo; o tipo é `suspect_close`, `unexplained_jump`, `unadjusted_event` ou
+`unconfirmed_event`). `Coverage::reliable(ajuste, de, até)` diz se a janela
+vale: sem ajuste, sempre; por desdobramento, sem salto, evento não ajustado
+nem evento do Yahoo sem confirmação dentro dela; retorno total, isso e os
+proventos conhecidos desde o começo e até o fim dela. `reliable_from` diz a
+partir de quando vale até o fim.
 
 ### A leitura
 
@@ -844,8 +907,8 @@ cotação), a cobertura, `reliable` (o ajuste vale na janela inteira devolvida)
 e `reliable_from`. O ticker com `.SA` ou em minúsculas também serve
 (`read::normalize_symbol`); o ticker reutilizado vale o ISIN que negociava com
 ele em `to` (ou em `from`; sem datas, o uso mais novo, `read::resolve`). O
-andamento da carga (anos, pregões, papéis, emissores lidos) é
-`Store::b3_history_status`.
+andamento da carga (anos, pregões, papéis, emissores lidos, papéis com a lista
+do Yahoo lida) é `Store::b3_history_status`.
 
 ### A conferência
 
@@ -878,12 +941,67 @@ série só desde 02/01/1995.
 | ITUB4 | desdobramento de 50% (cada ação virou 1,5), 11/2018 | 0,6580 | 0,9870 |
 | ITUB4 | bonificação de 3%, 12/2025 | 0,9712 | 1,0003 |
 
-**O que a lista da B3 não tem** fica marcado como salto sem explicação, e a
-janela que passa por ali sai como incerta: os desdobramentos de 1 para 8 da
-MGLU3 em 05/09/2017 (passo 0,1319) e 06/08/2019 (0,1326) e a bonificação de
-100% da WEGE3 em 01/04/2015 (0,5079; foi ela que levou o limite de queda de
-0,5 para 0,56). A cisão do Itaú com a XP (`CIS RED CAP`, 01/10/2021, passo
-0,8204) é evento que o Prumo não ajusta e fica marcada do mesmo jeito.
+**O que a lista da B3 não tem.** Só com a B3, ficavam marcados como salto
+sem explicação, e a janela que passa por ali saía incerta: os desdobramentos
+de 1 para 8 da MGLU3 em 05/09/2017 e 06/08/2019 e a bonificação de 100% da
+WEGE3 em 01/04/2015 (foi ela que levou o limite de queda de 0,5 para 0,56).
+Com os desdobramentos do Yahoo (conferência abaixo), os três entram no ajuste,
+com fonte `yahoo`:
+
+| Papel | Evento (Yahoo) | Cru | Só a B3 | Com o Yahoo |
+|---|---|---|---|---|
+| MGLU3 | desdobramento de 1 para 8, 05/09/2017 | 0,1319 | 0,1319, salto marcado | 1,0550 |
+| MGLU3 | desdobramento de 1 para 8, 06/08/2019 | 0,1326 | 0,1326, salto marcado | 1,0609 |
+| WEGE3 | bonificação de 100%, 01/04/2015 | 0,5079 | 0,5079, salto marcado | 1,0157 |
+| HGLG11 | desdobramento de 1 para 10, 18/04/2018 | 0,0998 | 0,0998, salto marcado | 0,9982 |
+
+A cisão do Itaú com a XP (`CIS RED CAP`, 01/10/2021, passo 0,8204) é evento
+que o Prumo não ajusta e continua marcada (o Yahoo não a lista como
+desdobramento).
+
+**Desdobramentos do Yahoo** (`confer_the_yahoo_splits`, 14/12/2026, no
+mesmo banco). A lista do Yahoo de 395 papéis (as ações e units que
+negociaram nos 45 dias antes do último pregão, e HGLG11, KNRI11 e BOVA11),
+pelo pedido leve da tarefa, um por segundo: 395 lidas, nenhum ticker
+desconhecido, nenhuma falha; 734 eventos (128 kB em `price_splits`). Antes,
+a página do emissor na B3 de cada companhia, para a regra 1: o
+`GetListedSupplementCompany` da B3 parou de responder perto das 13h UTC
+(tempo esgotado e respostas vazias, também com `curl`), e só 51 companhias
+(de A a B, na ordem alfabética) ficaram com a página lida; MGLU, WEGE, ITUB,
+PETR e VALE não. Nesses papéis, todos os eventos vieram do Yahoo, e os que a
+B3 tem deram o mesmo passo ajustado da tabela de cima (MGLU3 em 10/2020: 0,9842;
+WEGE3 em 04/2021: 0,9862; ITUB4 em 11/2018: 0,9870). O resultado:
+
+- 91 fora do período do papel no histórico (antes do primeiro pregão ou
+  depois do último);
+- **49 que a B3 já tem** (nas 51 companhias lidas), fora sem marca;
+- **504 confirmados pelo preço**: 134 grupamentos, 211 de fator até 1,75
+  (bonificações e desdobramentos de até 75%) e 159 maiores. Nas 51
+  companhias lidas, 42, todos fora da página da B3: os do Bradesco de 2004 a
+  2021 (o grupamento de 2004, os desdobramentos de 2005 e 2007 e as
+  bonificações anuais de 10% e 20%; a página só traz os de 2000, 2009 e
+  2022), o desdobramento de 1 para 3 do Banco do Brasil em 2007, os
+  grupamentos da Azevedo em 2005 e 2019. Ajustado pelo fator, o passo do
+  pregão andou `|ln|` 0,022 na mediana, 0,102 no p90, 0,174 no p99 e 0,213 no
+  máximo (MAPT4, grupamento de 10 para 1 num passo de 8,08);
+- **90 sem confirmação**, fora do ajuste e marcados: 21 pela direção (a
+  bonificação pequena num pregão parado ou de alta: a de 1% da Klabin em
+  18/12/2025, com o preço subindo 1,3% a 2,2%; as bonificações fracionárias
+  da Panatlântica); 39 entre 0,223 e 0,7 (os mais perto do limite caíram
+  nele: o 1 para 4 da CGRA3 num passo de 0,2 exato, os grupamentos de 100
+  para 1 da PDGR3 e da VIVR3 num papel de centavos que foi a 80 vezes); 30
+  além de 0,7, fator errado ou em outra base: na BRAP3 em 05/07/2004 o Yahoo
+  diz grupamento de 50 para 1 e o passo por ação é 49.057 (o Yahoo conta pelo
+  lote de mil que a B3 cotava até ali).
+
+**O que o Yahoo diz e o preço não confirma**, nas companhias com a página da
+B3 lida, fica de fora e marca a data (`unconfirmed_event`): a ABEV3 em
+12/11/2013 (o Yahoo diz desdobramento de 1 para 5; o passo é 0,9805: é a
+troca das ações da Ambev antiga, e o ISIN da ABEV3 já negocia depois dela),
+a ALPA3 em 02/05/2012 e 24/04/2014 (bonificação de 10%, passos de 0,966 e
+0,980; a da ALPA4 de 2012 confirma em 26/04), a BALM3 em 09/03/2009 (1 para
+2, passo 0,278) e a BBDC3 em 14/12/2004 (1 para 2, passo 0,3285: nem o fator
+do Yahoo nem a lista da B3 explicam; fica salto e evento sem confirmação).
 
 **Retorno total contra o `adjclose` do Yahoo.** A conta do Yahoo é outra: ele
 multiplica o passado por `1 − provento ÷ fechamento anterior` na data ex, o
@@ -939,15 +1057,19 @@ Diferença maior que isso é dado, e a conferência mostra de onde vem cada uma.
 - **Fundos e BDRs**: os proventos antes da primeira leitura do mercado vêm do
   Yahoo só para o papel que a Renda já buscou (o da carteira, o seguido, o ETF
   do benchmark); os outros ficam com o retorno total incerto antes da
-  cobertura da B3. Desdobramento de fundo antes disso só aparece como salto.
-- **A lista de eventos em ações da B3 é incompleta** nos anos velhos (a MGLU
-  sem os desdobramentos de 2017 e 2019, a WEG sem a bonificação de 100% de
-  2015). O que falta e mexe muito no preço vira salto marcado; a bonificação
-  pequena que falta passa sem marca e deixa o ajuste dessa data errado na
-  proporção dela. `splits_from` diz só que a lista existe, não que está
-  inteira. O gráfico do Yahoo também traz os desdobramentos (os da MGLU de
-  2017 e 2019 estão lá); completar a lista com eles seria usar o Yahoo para
-  eventos em ações, uma fonte nova para isso: fica para decidir.
+  cobertura da B3. Desdobramento de fundo antes disso vem do Yahoo quando o
+  preço confirma; o resto só aparece como salto.
+- **A lista de eventos em ações da B3 é incompleta** nos anos velhos, e o
+  Yahoo completa só uma parte. O Yahoo é consultado só para o papel listado:
+  **o que saiu da bolsa fica só com a B3** (`yahoo_checked_on` vazio), e o
+  evento que falta nele e mexe muito no preço continua salto marcado. O evento
+  do Yahoo que o preço não confirma fica de fora e marcado
+  (`unconfirmed_event`). A bonificação pequena que nem a B3 nem o Yahoo
+  listam passa sem marca e deixa o ajuste dessa data errado na proporção
+  dela. `splits_from` diz só que a lista da B3 existe, não que está inteira.
+- **O Yahoo só conhece o ticker de hoje.** A lista é pedida pelo último
+  ticker do ISIN; o papel que trocou de código no mesmo ISIN tem os eventos
+  de antes da troca só se o Yahoo os guardou no ticker novo.
 - **O código antigo de 1995 sem sucessor** (papel que sumiu antes de junho de
   1995) fica com o código antigo no lugar do ISIN.
 - **JCP bruto**, como no retorno no período; atualização monetária que a B3

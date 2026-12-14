@@ -14,6 +14,9 @@
 //!   provento reinvestido no fechamento do pregão em que sai do preço). O
 //!   salto que nenhum evento explica marca a janela como de ajuste incerto
 //!   ([`Coverage`]), nunca some.
+//! - **Os eventos do Yahoo** ([`confirm_yahoo_splits`]): o desdobramento, o
+//!   grupamento ou a bonificação que o Yahoo lista e a B3 não entra só onde
+//!   a B3 não tem evento perto e se o preço confirmar.
 
 use std::collections::BTreeSet;
 
@@ -406,12 +409,26 @@ pub enum EventSource {
     Yahoo,
 }
 
+/// De onde veio um evento em ações.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StockSource {
+    /// A página do emissor na B3 (ou a do mercado, para os recentes).
+    B3,
+    /// Os desdobramentos do Yahoo (`price_splits`), só onde a B3 não tem
+    /// evento e o preço confirma ([`confirm_yahoo_splits`]).
+    Yahoo,
+}
+
 /// O que o evento faz com o preço.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PriceEventKind {
     /// Quantas ações uma ação vira: 2 no desdobramento de 1 para 2; 0,01 no
     /// grupamento de 100 para 1; 1,1 na bonificação de 10%.
-    Split { multiplier: Decimal },
+    Split {
+        multiplier: Decimal,
+        source: StockSource,
+    },
     /// Provento em dinheiro, bruto, por ação na data com.
     Cash {
         amount: Decimal,
@@ -439,7 +456,10 @@ pub fn stock_event(event: &StockAnnouncement) -> PriceEvent {
         record_date: event.record_date,
         label: event.label.clone(),
         kind: stock_multiplier(event).map_or(PriceEventKind::Other, |multiplier| {
-            PriceEventKind::Split { multiplier }
+            PriceEventKind::Split {
+                multiplier,
+                source: StockSource::B3,
+            }
         }),
     }
 }
@@ -459,10 +479,7 @@ pub fn yahoo_event(
     let after: Decimal = splits
         .iter()
         .filter(|e| e.record_date >= record_date && e.record_date < fetched_on)
-        .filter_map(|e| match e.kind {
-            PriceEventKind::Split { multiplier } => Some(multiplier),
-            _ => None,
-        })
+        .filter_map(split_multiplier)
         .product();
     Some(PriceEvent {
         record_date,
@@ -510,6 +527,10 @@ pub enum IssueKind {
     SuspectClose,
     /// Evento em ações que o Prumo não ajusta (cisão, incorporação...).
     UnadjustedEvent,
+    /// Evento em ações que o Yahoo lista, a B3 não, e o preço não confirma
+    /// ([`confirm_yahoo_splits`]): fica fora do ajuste, e a janela que passa
+    /// por aqui fica incerta (o Prumo não sabe se houve o evento).
+    UnconfirmedEvent,
 }
 
 /// Um ponto de atenção da série.
@@ -521,8 +542,22 @@ pub struct Issue {
     pub previous: Option<Date>,
     /// A razão entre os dois fechamentos, já com os eventos conhecidos.
     pub ratio: Option<Decimal>,
-    /// O rótulo do evento, como a B3 escreve.
+    /// O rótulo do evento, como a B3 escreve (`YAHOO <fator>` no evento do
+    /// Yahoo).
     pub label: Option<String>,
+}
+
+/// Um evento em ações que o ajuste usou.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppliedEvent {
+    /// O pregão em que o evento entra no preço (o primeiro depois da data
+    /// com).
+    pub date: Date,
+    pub record_date: Date,
+    /// Quantas ações uma ação virou.
+    pub multiplier: Decimal,
+    pub source: StockSource,
+    pub label: String,
 }
 
 /// O quanto se pode confiar no ajuste da série.
@@ -541,6 +576,13 @@ pub struct Coverage {
     pub dividends_until: Option<Date>,
     /// Os pontos de atenção, por data.
     pub issues: Vec<Issue>,
+    /// Os eventos em ações que o ajuste usou na janela, com a fonte de cada
+    /// um (`b3` ou `yahoo`).
+    pub stock_events: Vec<AppliedEvent>,
+    /// O dia em que os desdobramentos do Yahoo do papel foram conferidos
+    /// (`None`: não foram; o papel fora da bolsa, que o Yahoo não lista, fica
+    /// só com a B3).
+    pub yahoo_checked_on: Option<Date>,
 }
 
 impl Coverage {
@@ -600,6 +642,134 @@ pub struct SeriesInput<'a> {
     pub splits_from: Option<Date>,
     pub dividends_from: Option<Date>,
     pub dividends_until: Option<Date>,
+    /// Os desdobramentos que o Yahoo lista para o papel, a conferir
+    /// ([`confirm_yahoo_splits`]).
+    pub yahoo_splits: &'a [YahooSplit],
+    pub yahoo_checked_on: Option<Date>,
+}
+
+/// Um desdobramento do Yahoo: a data ex e o fator (ações novas por ação
+/// velha: 8 no desdobramento de 1 para 8, 0,1 no grupamento de 10 para 1,
+/// 1,05 na bonificação de 5%).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YahooSplit {
+    pub ex_date: Date,
+    pub factor: Decimal,
+}
+
+/// Quantos dias corridos para cada lado da data com de um evento em ações da
+/// B3 contam como o mesmo evento: o do Yahoo nessa distância fica de fora (a
+/// B3 vence). Para o mesmo evento, a data ex do Yahoo é o pregão seguinte à
+/// data com da B3 (um a quatro dias); a folga cobre uma semana de pregões e
+/// um feriado de data trocada. Pelo calendário, não pelos pregões do papel:
+/// a decisão não muda com a janela pedida (o evento da B3 logo fora dela
+/// conta igual).
+pub const SAME_EVENT_DAYS: i64 = 10;
+
+/// Quanto o pregão do evento, já ajustado pelo fator do Yahoo, pode andar e
+/// ainda confirmar o evento, como razão: menos de 1,25 para cima ou para
+/// baixo (alta de menos de 25%, queda de menos de 20%; `ln 1,25` = 0,223).
+/// É o pregão comum mais o provento que às vezes sai no mesmo dia, e fica
+/// abaixo da distância entre os fatores vizinhos que o Yahoo pode trocar (1
+/// para 3 e 1 para 4 distam `4/3`; 1 para 2 e 2 para 3, também). O limite é
+/// aberto: o passo cru redondo que dá 1,25 ou 0,8 com o fator do Yahoo
+/// (preço de centavos, ou um 1 para 4 num pregão de 0,2, que o 1 para 5
+/// explica sem movimento) não confirma. Além disso, o pregão tem de andar
+/// para o lado do evento, pelo menos metade dele (o ajustado mais perto de 1
+/// que o cru): a bonificação de 10% num pregão parado não se confirma. A
+/// conferência com os papéis listados (docs/mercado.md § A conferência):
+/// os 503 confirmados andaram, ajustados, até 0,213 em `|ln|` (p99 0,174);
+/// os recusados mais perto do limite estavam nele ou além (0,2231 em
+/// diante).
+pub const CONFIRM_LIMIT: Decimal = Decimal::from_parts(125, 0, 0, false, 2);
+
+/// A distância de uma razão a 1, como razão de 1 para cima: 0,8 e 1,25
+/// distam igual (1,25). `None`: razão que não é positiva.
+fn spread(ratio: Decimal) -> Option<Decimal> {
+    if ratio <= Decimal::ZERO {
+        None
+    } else if ratio >= Decimal::ONE {
+        Some(ratio)
+    } else {
+        Decimal::ONE.checked_div(ratio)
+    }
+}
+
+/// Se o degrau cru `step` (fechamento do pregão ex ÷ o anterior) confirma o
+/// evento de fator `factor`: ajustado, o passo fica a menos de
+/// [`CONFIRM_LIMIT`] de 1 e mais perto de 1 que o cru. Conta exata, em
+/// `Decimal`.
+fn price_confirms(factor: Decimal, step: Decimal) -> bool {
+    let adjusted = factor.checked_mul(step).and_then(spread);
+    match (adjusted, spread(step)) {
+        (Some(adjusted), Some(raw)) => adjusted < CONFIRM_LIMIT && adjusted < raw,
+        _ => false,
+    }
+}
+
+/// O que a conferência dos eventos do Yahoo decidiu: os que entram no ajuste
+/// e os pontos de atenção dos que o preço não confirmou.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConfirmedSplits {
+    pub events: Vec<PriceEvent>,
+    pub issues: Vec<Issue>,
+}
+
+fn yahoo_label(factor: Decimal) -> String {
+    format!("YAHOO {}", factor.normalize())
+}
+
+/// Os eventos do Yahoo que entram no ajuste. Cada um cai no primeiro pregão
+/// do papel na data ex ou depois; fica de fora o que está a até
+/// [`SAME_EVENT_DAYS`] dias de um evento em ações da B3 (a B3 vence)
+/// e o que o degrau do preço não confirma ([`CONFIRM_LIMIT`]), que vira
+/// ponto de atenção. Dois do Yahoo no mesmo pregão contam como um (o produto
+/// dos fatores). `bars` em ordem de data, com o fechamento cru.
+pub fn confirm_yahoo_splits(
+    bars: &[Bar],
+    events: &[PriceEvent],
+    yahoo: &[YahooSplit],
+) -> ConfirmedSplits {
+    let b3_dates: Vec<Date> = events
+        .iter()
+        .filter(|e| !matches!(e.kind, PriceEventKind::Cash { .. }))
+        .map(|e| e.record_date)
+        .collect();
+    let mut by_session: std::collections::BTreeMap<usize, Decimal> =
+        std::collections::BTreeMap::new();
+    for split in yahoo.iter().filter(|s| s.factor > Decimal::ZERO) {
+        let at = bars.partition_point(|b| b.date < split.ex_date);
+        let near_b3 = b3_dates
+            .iter()
+            .any(|&d| (split.ex_date - d).whole_days().abs() <= SAME_EVENT_DAYS);
+        if at > 0 && at < bars.len() && !near_b3 {
+            *by_session.entry(at).or_insert(Decimal::ONE) *= split.factor;
+        }
+    }
+    let mut out = ConfirmedSplits::default();
+    for (at, factor) in by_session.into_iter().filter(|(_, f)| *f != Decimal::ONE) {
+        let (before, after) = (&bars[at - 1], &bars[at]);
+        let step = after.close / before.close;
+        if price_confirms(factor, step) {
+            out.events.push(PriceEvent {
+                record_date: before.date,
+                label: yahoo_label(factor),
+                kind: PriceEventKind::Split {
+                    multiplier: factor,
+                    source: StockSource::Yahoo,
+                },
+            });
+        } else {
+            out.issues.push(Issue {
+                date: after.date,
+                kind: IssueKind::UnconfirmedEvent,
+                previous: Some(before.date),
+                ratio: Some(step.round_dp(6)),
+                label: Some(yahoo_label(factor)),
+            });
+        }
+    }
+    out
 }
 
 /// A série ajustada e a cobertura.
@@ -643,7 +813,7 @@ fn step_events(
 
 fn split_multiplier(event: &PriceEvent) -> Option<Decimal> {
     match event.kind {
-        PriceEventKind::Split { multiplier } => Some(multiplier),
+        PriceEventKind::Split { multiplier, .. } => Some(multiplier),
         _ => None,
     }
 }
@@ -656,6 +826,7 @@ fn split_multiplier(event: &PriceEvent) -> Option<Decimal> {
 struct Step<'a> {
     multiplier: Decimal,
     cash: Decimal,
+    splits: Vec<&'a PriceEvent>,
     unadjusted: Vec<&'a PriceEvent>,
 }
 
@@ -676,6 +847,11 @@ fn step<'a>(events: &'a [PriceEvent], previous: Date, date: Date) -> Step<'a> {
             _ => None,
         })
         .sum();
+    let splits = inside
+        .iter()
+        .copied()
+        .filter(|e| split_multiplier(e).is_some())
+        .collect();
     let unadjusted = inside
         .into_iter()
         .filter(|e| e.kind == PriceEventKind::Other)
@@ -683,6 +859,7 @@ fn step<'a>(events: &'a [PriceEvent], previous: Date, date: Date) -> Step<'a> {
     Step {
         multiplier,
         cash,
+        splits,
         unadjusted,
     }
 }
@@ -718,11 +895,44 @@ type Levels = Vec<(Date, Decimal, Decimal)>;
 /// Anda os pregões bons (sem os suspeitos), encadeando os níveis e anotando
 /// os saltos que os eventos conhecidos não explicam e os eventos não
 /// ajustados.
+/// O que a caminhada anota: os pontos de atenção e os eventos em ações usados.
+#[derive(Default)]
+struct Notes {
+    issues: Vec<Issue>,
+    applied: Vec<AppliedEvent>,
+}
+
+impl Notes {
+    /// Os eventos em ações do passo que termina no pregão `date`.
+    fn note_step(&mut self, step: &Step<'_>, before: Date, date: Date) {
+        for event in &step.unadjusted {
+            self.issues.push(Issue {
+                date,
+                kind: IssueKind::UnadjustedEvent,
+                previous: Some(before),
+                ratio: None,
+                label: Some(event.label.clone()),
+            });
+        }
+        for event in &step.splits {
+            if let PriceEventKind::Split { multiplier, source } = event.kind {
+                self.applied.push(AppliedEvent {
+                    date,
+                    record_date: event.record_date,
+                    multiplier,
+                    source,
+                    label: event.label.clone(),
+                });
+            }
+        }
+    }
+}
+
 fn walk(
     bars: &[Bar],
     events: &[PriceEvent],
     suspect: &BTreeSet<Date>,
-    issues: &mut Vec<Issue>,
+    notes: &mut Notes,
 ) -> Levels {
     let mut levels: Levels = Vec::with_capacity(bars.len());
     let mut previous: Option<(Date, Decimal)> = None;
@@ -730,19 +940,11 @@ fn walk(
     for bar in bars.iter().filter(|b| !suspect.contains(&b.date)) {
         if let Some((before, price)) = previous {
             let step = step(events, before, bar.date);
-            for event in &step.unadjusted {
-                issues.push(Issue {
-                    date: bar.date,
-                    kind: IssueKind::UnadjustedEvent,
-                    previous: Some(before),
-                    ratio: None,
-                    label: Some(event.label.clone()),
-                });
-            }
+            notes.note_step(&step, before, bar.date);
             let moved = step.multiplier * bar.close;
             let total_ratio = ((moved + step.cash) / price).round_dp(LEVEL_PLACES);
             if far(total_ratio) {
-                issues.push(Issue {
+                notes.issues.push(Issue {
                     date: bar.date,
                     kind: IssueKind::UnexplainedJump,
                     previous: Some(before),
@@ -781,14 +983,19 @@ fn scaled(bar: &Bar, factor: Decimal) -> Bar {
 /// qualquer âncora. Sem ajuste, a série vem inteira (com os suspeitos); com
 /// ajuste, sem os fechamentos suspeitos.
 pub fn adjust_series(input: &SeriesInput<'_>, adjust: Adjust) -> Adjusted {
+    let yahoo = confirm_yahoo_splits(input.bars, input.events, input.yahoo_splits);
     let mut events: Vec<PriceEvent> = input.events.to_vec();
+    events.extend(yahoo.events);
     events.sort_by_key(|e| e.record_date);
-    let mut issues = Vec::new();
+    let mut notes = Notes {
+        issues: yahoo.issues,
+        ..Notes::default()
+    };
     let suspect: BTreeSet<Date> = bad_closes(&split_adjusted_closes(input.bars, &events), &[])
         .into_iter()
         .collect();
     for date in &suspect {
-        issues.push(Issue {
+        notes.issues.push(Issue {
             date: *date,
             kind: IssueKind::SuspectClose,
             previous: None,
@@ -796,7 +1003,11 @@ pub fn adjust_series(input: &SeriesInput<'_>, adjust: Adjust) -> Adjusted {
             label: None,
         });
     }
-    let levels = walk(input.bars, &events, &suspect, &mut issues);
+    let levels = walk(input.bars, &events, &suspect, &mut notes);
+    let Notes {
+        mut issues,
+        applied,
+    } = notes;
     issues.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.label.cmp(&b.label)));
     let coverage = Coverage {
         first_date: input.bars.first().map(|b| b.date),
@@ -805,6 +1016,8 @@ pub fn adjust_series(input: &SeriesInput<'_>, adjust: Adjust) -> Adjusted {
         dividends_from: input.dividends_from,
         dividends_until: input.dividends_until,
         issues,
+        stock_events: applied,
+        yahoo_checked_on: input.yahoo_checked_on,
     };
     let bars = match (adjust, levels.last()) {
         (Adjust::None, _) | (_, None) => input.bars.to_vec(),
@@ -1054,7 +1267,10 @@ mod tests {
         PriceEvent {
             record_date: day(record),
             label: "DESDOBRAMENTO".into(),
-            kind: PriceEventKind::Split { multiplier },
+            kind: PriceEventKind::Split {
+                multiplier,
+                source: StockSource::B3,
+            },
         }
     }
 
@@ -1076,6 +1292,8 @@ mod tests {
             splits_from: Some(day(0)),
             dividends_from: Some(day(0)),
             dividends_until: None,
+            yahoo_splits: &[],
+            yahoo_checked_on: None,
         }
     }
 
@@ -1121,6 +1339,141 @@ mod tests {
             let out = adjust_series(&input(&moved, &[]), Adjust::Splits);
             assert_eq!(out.coverage.issues.len(), jumps, "{close}");
         }
+    }
+
+    fn yahoo(ex: i64, factor: Decimal) -> YahooSplit {
+        YahooSplit {
+            ex_date: day(ex),
+            factor,
+        }
+    }
+
+    #[test]
+    fn a_yahoo_split_the_price_confirms_fills_the_gap_of_the_b3() {
+        // A B3 não lista o desdobramento de 1 para 8 (data ex no dia 2); o
+        // Yahoo lista, e o preço cai de 80 para 10,5.
+        let bars = [
+            bar(0, dec!(80)),
+            bar(1, dec!(80)),
+            bar(2, dec!(10.5)),
+            bar(3, dec!(10.5)),
+        ];
+        let splits = [yahoo(2, dec!(8))];
+        let with = SeriesInput {
+            yahoo_splits: &splits,
+            yahoo_checked_on: Some(day(10)),
+            ..input(&bars, &[])
+        };
+        let out = adjust_series(&with, Adjust::Splits);
+        let closes: Vec<Decimal> = out.bars.iter().map(|b| b.close).collect();
+        assert_eq!(closes, vec![dec!(10), dec!(10), dec!(10.5), dec!(10.5)]);
+        assert!(out.coverage.issues.is_empty());
+        assert!(out.coverage.reliable(Adjust::Splits, day(0), day(3)));
+        assert_eq!(out.coverage.yahoo_checked_on, Some(day(10)));
+        assert_eq!(
+            out.coverage.stock_events,
+            vec![AppliedEvent {
+                date: day(2),
+                record_date: day(1),
+                multiplier: dec!(8),
+                source: StockSource::Yahoo,
+                label: "YAHOO 8".into(),
+            }]
+        );
+        // Sem o Yahoo, o mesmo degrau é salto sem explicação.
+        let without = adjust_series(&input(&bars, &[]), Adjust::Splits);
+        assert_eq!(without.coverage.issues[0].kind, IssueKind::UnexplainedJump);
+    }
+
+    #[test]
+    fn the_b3_wins_and_a_yahoo_split_the_price_denies_stays_out() {
+        let closes = [100, 100]
+            .into_iter()
+            .chain(std::iter::repeat_n(50, 17))
+            .chain([46]);
+        let bars: Vec<Bar> = closes
+            .enumerate()
+            .map(|(i, c)| bar(i as i64, Decimal::from(c)))
+            .collect();
+        // A B3 tem o desdobramento (data com no dia 1, efeito no dia 2); o
+        // Yahoo diz o mesmo três dias depois: fica de fora, sem marca.
+        let b3 = [split(1, dec!(2))];
+        let near = [yahoo(4, dec!(2))];
+        let out = adjust_series(
+            &SeriesInput {
+                yahoo_splits: &near,
+                ..input(&bars, &b3)
+            },
+            Adjust::Splits,
+        );
+        assert_eq!(out.coverage.stock_events.len(), 1);
+        assert_eq!(out.coverage.stock_events[0].source, StockSource::B3);
+        assert!(out.coverage.issues.is_empty());
+        // Bonificação de 10% que o preço não mostra (o pregão parado no dia
+        // 18): fora do ajuste, e a janela fica incerta. A de 10% com queda de
+        // 8% (dia 19) entra.
+        let small = [yahoo(18, dec!(1.1)), yahoo(19, dec!(1.1))];
+        let out = adjust_series(
+            &SeriesInput {
+                yahoo_splits: &small,
+                ..input(&bars, &b3)
+            },
+            Adjust::Splits,
+        );
+        let unconfirmed = &out.coverage.issues;
+        assert_eq!(unconfirmed.len(), 1);
+        assert_eq!(
+            (
+                unconfirmed[0].kind,
+                unconfirmed[0].date,
+                unconfirmed[0].ratio
+            ),
+            (IssueKind::UnconfirmedEvent, day(18), Some(dec!(1)))
+        );
+        assert_eq!(unconfirmed[0].label.as_deref(), Some("YAHOO 1.1"));
+        assert!(!out.coverage.reliable(Adjust::Splits, day(0), day(19)));
+        assert!(out.coverage.reliable(Adjust::Splits, day(18), day(19)));
+        let sources: Vec<StockSource> =
+            out.coverage.stock_events.iter().map(|e| e.source).collect();
+        assert_eq!(sources, vec![StockSource::B3, StockSource::Yahoo]);
+        // O fator errado (1 para 4 onde o preço caiu à metade) não se
+        // confirma; nem o evento antes do primeiro pregão ou depois do último.
+        let wrong = [yahoo(-3, dec!(2)), yahoo(2, dec!(4)), yahoo(30, dec!(2))];
+        let out = confirm_yahoo_splits(&bars, &[], &wrong);
+        assert!(out.events.is_empty());
+        assert_eq!(out.issues.len(), 1);
+        assert_eq!(out.issues[0].ratio, Some(dec!(0.5)));
+        // A distância à B3 é pelo calendário, mesmo com o evento da B3 fora
+        // da janela: a 6 dias do último pregão, é o mesmo evento; a 21, não.
+        let last = [yahoo(19, dec!(1.1))];
+        assert!(confirm_yahoo_splits(&bars, &[split(25, dec!(1.1))], &last)
+            .events
+            .is_empty());
+        assert_eq!(
+            confirm_yahoo_splits(&bars, &[split(40, dec!(1.1))], &last)
+                .events
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_price_confirms_within_the_tolerance_and_in_the_direction() {
+        assert!(price_confirms(dec!(2), dec!(0.5)));
+        assert!(price_confirms(dec!(2), dec!(0.6)));
+        assert!(!price_confirms(dec!(2), dec!(0.65)));
+        assert!(price_confirms(dec!(0.1), dec!(10.2)));
+        assert!(price_confirms(dec!(1.05), dec!(0.95)));
+        assert!(!price_confirms(dec!(1.05), dec!(0.99)));
+        assert!(!price_confirms(dec!(1.05), dec!(1.02)));
+        assert!(!price_confirms(dec!(0), dec!(1)));
+        assert!(!price_confirms(dec!(2), dec!(0)));
+        // O limite é aberto: 0,8 e 1,25 redondos não confirmam.
+        assert!(!price_confirms(dec!(4), dec!(0.2)));
+        assert!(!price_confirms(dec!(0.01), dec!(80)));
+        assert!(!price_confirms(dec!(0.8), dec!(1.5625)));
+        assert!(price_confirms(dec!(4), dec!(0.21)));
+        assert!(price_confirms(dec!(0.01), dec!(124)));
     }
 
     #[test]
@@ -1242,19 +1595,22 @@ mod tests {
         assert_eq!(
             stock_event(&announcement("DESDOBRAMENTO", dec!(100))).kind,
             PriceEventKind::Split {
-                multiplier: dec!(2)
+                multiplier: dec!(2),
+                source: StockSource::B3,
             }
         );
         assert_eq!(
             stock_event(&announcement("GRUPAMENTO", dec!(0.01))).kind,
             PriceEventKind::Split {
-                multiplier: dec!(0.01)
+                multiplier: dec!(0.01),
+                source: StockSource::B3,
             }
         );
         assert_eq!(
             stock_event(&announcement("BONIFICACAO", dec!(10))).kind,
             PriceEventKind::Split {
-                multiplier: dec!(1.1)
+                multiplier: dec!(1.1),
+                source: StockSource::B3,
             }
         );
         assert_eq!(

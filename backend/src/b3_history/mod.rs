@@ -4,7 +4,7 @@
 //! [`read::price_history`].
 //!
 //! Uma rodada a cada [`CHECK_EVERY`], com a vez em `job_leases` (duas
-//! réplicas), três passos, cada um falhando sozinho:
+//! réplicas), quatro passos, cada um falhando sozinho:
 //!
 //! 1. **Anos.** O arquivo anual da COTAHIST de cada ano que falta, do mais
 //!    novo ao mais velho, até [`YEARS_PER_ROUND`] por rodada, com pausa entre
@@ -19,10 +19,13 @@
 //! 3. **Eventos.** A página de cada emissor de companhia e o histórico de
 //!    proventos dele ([`events`]): o nunca lido primeiro; o que negocia, a
 //!    cada 7 dias; o que saiu da bolsa, a cada 180.
+//! 4. **Desdobramentos do Yahoo.** A lista de cada papel listado
+//!    ([`splits`]), que completa a da B3 onde o preço confirma.
 
 pub mod annual;
 pub mod events;
 pub mod read;
+pub mod splits;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +34,7 @@ use time::{Date, OffsetDateTime};
 
 use self::annual::{stage_annual, AnnualSource, BATCH_ROWS};
 use self::events::{EventSource, MAX_CASH_PAGES};
+use self::splits::SplitSource;
 use crate::domain::b3_history::{parse_history_text, year_complete, FIRST_YEAR};
 use crate::domain::income::today_in_brazil;
 use crate::fundamentals::download::{FetchError, Opened, Validators};
@@ -109,6 +113,8 @@ pub struct RoundReport {
     pub sessions_failed: u32,
     pub issuers_read: u32,
     pub issuers_failed: u32,
+    pub yahoo_read: u32,
+    pub yahoo_failed: u32,
     /// Outra réplica estava com a vez.
     pub skipped: bool,
 }
@@ -118,6 +124,7 @@ pub struct HistoryService {
     annuals: Arc<dyn AnnualSource>,
     sessions: Arc<dyn SessionSource>,
     events: Arc<dyn EventSource>,
+    yahoo: Option<Arc<dyn SplitSource>>,
     year_pause: Duration,
     request_pause: Duration,
 }
@@ -134,9 +141,17 @@ impl HistoryService {
             annuals,
             sessions,
             events,
+            yahoo: None,
             year_pause: YEAR_PAUSE,
             request_pause: REQUEST_PAUSE,
         }
+    }
+
+    /// Com a lista de desdobramentos do Yahoo dos papéis listados (o quarto
+    /// passo da rodada, [`splits`]).
+    pub fn with_yahoo(mut self, yahoo: Arc<dyn SplitSource>) -> Self {
+        self.yahoo = Some(yahoo);
+        self
     }
 
     /// Sem pausas (testes).
@@ -168,6 +183,9 @@ impl HistoryService {
         }
         if let Err(error) = self.read_issuers(now, &mut report).await {
             tracing::error!(error = %error, "historico da b3: emissores nao conferidos");
+        }
+        if let Err(error) = self.read_yahoo_splits(now, &mut report).await {
+            tracing::error!(error = %error, "historico da b3: desdobramentos do yahoo nao conferidos");
         }
         lock.release().await;
         report

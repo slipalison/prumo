@@ -20,7 +20,7 @@ use time::{Date, Duration};
 
 use crate::domain::b3_history::{
     adjust_series, stock_event, type_stock_of, yahoo_event, Adjust, Bar, Coverage, EventSource,
-    HistoryKind, PriceEvent, PriceEventKind, SeriesInput, FIRST_YEAR,
+    HistoryKind, PriceEvent, PriceEventKind, SeriesInput, StockSource, YahooSplit, FIRST_YEAR,
 };
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::StockAnnouncement;
@@ -124,7 +124,9 @@ pub async fn price_history(
     } else {
         Vec::new()
     };
-    let known = known_events(store, &asset).await?;
+    let yahoo = store.b3_history_yahoo_splits(&isin).await?;
+    let yahoo_splits: &[YahooSplit] = yahoo.as_ref().map_or(&[], |(_, s)| s.as_slice());
+    let known = known_events(store, &asset, yahoo.as_ref().map(|(_, s)| s.as_slice())).await?;
     let adjusted = adjust_series(
         &SeriesInput {
             bars: &bars,
@@ -132,6 +134,11 @@ pub async fn price_history(
             splits_from: known.splits_from,
             dividends_from: known.dividends_from,
             dividends_until: known.dividends_until,
+            yahoo_splits,
+            yahoo_checked_on: yahoo
+                .as_ref()
+                .and_then(|(check, _)| check.checked_at)
+                .map(today_in_brazil),
         },
         query.adjust,
     );
@@ -183,8 +190,15 @@ fn cash_event(record_date: Date, label: &str, amount: Decimal, source: EventSour
     }
 }
 
-/// Os eventos de um papel, pela fonte do tipo dele.
-pub async fn known_events(store: &Store, asset: &HistoryAsset) -> Result<KnownEvents, StoreError> {
+/// Os eventos de um papel, pela fonte do tipo dele. `yahoo_splits`: a lista
+/// de desdobramentos do Yahoo do papel, quando lida (os proventos do Yahoo
+/// vêm na base de cotas dela). Os desdobramentos do Yahoo que entram no
+/// ajuste são decididos depois, com o preço (`adjust_series`).
+pub async fn known_events(
+    store: &Store,
+    asset: &HistoryAsset,
+    yahoo_splits: Option<&[YahooSplit]>,
+) -> Result<KnownEvents, StoreError> {
     let isins = vec![asset.isin.clone()];
     let recent_stock = store
         .market_stock_events(&isins)
@@ -203,8 +217,43 @@ pub async fn known_events(store: &Store, asset: &HistoryAsset) -> Result<KnownEv
     if asset.kind.is_company() {
         company_events(store, asset, &recent_stock, &recent_cash, market_since).await
     } else {
-        fund_events(store, asset, &recent_stock, &recent_cash, market_since).await
+        let recent = Recent {
+            stock: &recent_stock,
+            cash: &recent_cash,
+            since: market_since,
+        };
+        fund_events(store, asset, recent, yahoo_splits).await
     }
+}
+
+/// O que o mercado acumula da página do emissor desde a primeira leitura.
+#[derive(Clone, Copy)]
+struct Recent<'a> {
+    stock: &'a [StockAnnouncement],
+    cash: &'a [crate::domain::market::CashDividend],
+    since: Option<Date>,
+}
+
+/// Os desdobramentos com que o Yahoo ajustou os proventos dele: a lista do
+/// próprio Yahoo, quando lida (o Yahoo divide os proventos pelos eventos
+/// dele, confirmados ou não); sem ela, os da B3.
+fn yahoo_base(yahoo_splits: Option<&[YahooSplit]>, b3: &[PriceEvent]) -> Vec<PriceEvent> {
+    let Some(splits) = yahoo_splits else {
+        return b3.to_vec();
+    };
+    splits
+        .iter()
+        .filter_map(|s| {
+            Some(PriceEvent {
+                record_date: s.ex_date.previous_day()?,
+                label: "YAHOO".to_owned(),
+                kind: PriceEventKind::Split {
+                    multiplier: s.factor,
+                    source: StockSource::Yahoo,
+                },
+            })
+        })
+        .collect()
 }
 
 async fn company_events(
@@ -269,14 +318,14 @@ async fn company_events(
 async fn fund_events(
     store: &Store,
     asset: &HistoryAsset,
-    recent_stock: &[StockAnnouncement],
-    recent_cash: &[crate::domain::market::CashDividend],
-    market_since: Option<Date>,
+    recent: Recent<'_>,
+    yahoo_splits: Option<&[YahooSplit]>,
 ) -> Result<KnownEvents, StoreError> {
-    let mut events = merge_stock([recent_stock, &[]]);
-    let splits: Vec<PriceEvent> = events.clone();
+    let market_since = recent.since;
+    let mut events = merge_stock([recent.stock, &[]]);
+    let splits = yahoo_base(yahoo_splits, &events);
     events.extend(
-        distinct_dividends(recent_cash)
+        distinct_dividends(recent.cash)
             .into_iter()
             .filter(|d| market_since.is_some_and(|since| d.record_date >= since))
             .map(|d| cash_event(d.record_date, &d.label, d.rate, EventSource::B3Recent)),
