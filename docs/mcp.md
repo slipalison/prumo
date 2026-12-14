@@ -303,7 +303,10 @@ máximo, média e mediana das taxas publicadas.
   traz o que foi pago; a recusa sugere o título sem pagamentos ou o indexador.
 - **A unidade** (`whole_units`, padrão `true`): a do mercado, cota inteira na
   B3 e nos EUA, título em centésimos, cripto e índice em fração; a sobra fica
-  em caixa e entra na compra seguinte. `false`: fração (8 casas) em todos.
+  em caixa e entra na compra seguinte. A fração que um grupamento ou uma
+  bonificação deixa (100 para 1 sobre 150 cotas dá 1,5) vira dinheiro no
+  pregão do evento, pelo fechamento na base nova, como o leilão de frações da
+  B3, e também vai para a compra seguinte. `false`: fração (8 casas) em todos.
 - **Desdobramentos** mudam a quantidade no pregão em que o preço muda de base.
 - **Proventos** líquidos do IR retido na fonte pela regra da Renda: JCP com
   15% (17,5% desde 2026, pela data em que sai do preço, já que o histórico não

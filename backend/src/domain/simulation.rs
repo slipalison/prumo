@@ -409,7 +409,7 @@ impl Book {
         events.sort_by_key(|(d, payment, _)| (*d, payment.is_some()));
         for (_, payment, factor) in events {
             match payment {
-                None => self.units *= factor,
+                None => self.split(holding.step, factor, day),
                 Some(payment) => {
                     let amount = self.units * payment.net;
                     if amount > Decimal::ZERO {
@@ -429,6 +429,20 @@ impl Book {
             self.buy(holding, day, out);
         }
         self.value(day, out, received);
+    }
+
+    /// Um desdobramento, grupamento ou bonificação: as cotas vezes o fator,
+    /// cortadas na unidade do mercado. A fração que sobra (o grupamento de 100
+    /// para 1 sobre 150 cotas, a bonificação de 1 para 3 sobre 10) a B3 vende
+    /// no leilão de frações e paga em dinheiro: entra no caixa pelo fechamento
+    /// do pregão, na base nova, e vai para a compra seguinte.
+    fn split(&mut self, step: Step, factor: Decimal, day: &Day) {
+        let units = self.units * factor;
+        self.units = units.trunc_with_scale(step.places());
+        let fraction = units - self.units;
+        if fraction > Decimal::ZERO {
+            self.cash = (self.cash + fraction * day.price * day.fx).round_dp(10);
+        }
     }
 
     /// Os proventos que entram no dia, em reais: para a compra (reinvestidos)
@@ -712,6 +726,65 @@ mod tests {
             (run.units, run.cash, run.final_value),
             (dec!(22), dec!(2), dec!(222))
         );
+    }
+
+    /// O grupamento de 100 para 1 sobre 150 cotas dá 1,5: em cota inteira,
+    /// fica 1 e a meia cota vira R$ 50 (o leilão de frações, pelo fechamento
+    /// de R$ 100 na base nova), que entra na compra seguinte. A bonificação
+    /// de 10% sobre 15 cotas dá 16,5: 16 e meia cota em dinheiro. Em fração,
+    /// nada sobra.
+    #[test]
+    fn whole_units_turn_the_fraction_of_a_reverse_split_into_cash() {
+        let prices = [
+            (date!(2026 - 01 - 02), dec!(1)),
+            (date!(2026 - 01 - 05), dec!(100)),
+            (date!(2026 - 02 - 02), dec!(100)),
+        ];
+        let splits = [(date!(2026 - 01 - 05), dec!(0.01))];
+        let h = Holding {
+            splits: &splits,
+            ..holding(&prices, Step::Whole)
+        };
+        let p = plan(
+            date!(2026 - 01 - 02),
+            date!(2026 - 02 - 28),
+            dec!(150),
+            dec!(0),
+        );
+        let run = simulate(&h, &p, &schedule(&p)).unwrap();
+        assert_eq!((run.units, run.cash), (dec!(1), dec!(50)));
+        assert_eq!(run.final_value, dec!(150));
+        let mut monthly = p;
+        monthly.monthly = dec!(50);
+        let run = simulate(&h, &monthly, &schedule(&monthly)).unwrap();
+        // O mensal de 01/01 fica fora (antes de from); o de 01/02 vai ao pregão
+        // de 02/02: R$ 50 mais os R$ 50 da fração compram 1 cota de R$ 100.
+        assert_eq!((run.units, run.cash), (dec!(2), dec!(0)));
+        let fractional = Holding {
+            step: Step::Fractional,
+            ..h
+        };
+        let run = simulate(&fractional, &p, &schedule(&p)).unwrap();
+        assert_eq!((run.units, run.cash), (dec!(1.5), dec!(0)));
+
+        let prices = [
+            (date!(2026 - 01 - 02), dec!(11)),
+            (date!(2026 - 01 - 05), dec!(10)),
+        ];
+        let bonus = [(date!(2026 - 01 - 05), dec!(1.1))];
+        let h = Holding {
+            splits: &bonus,
+            ..holding(&prices, Step::Whole)
+        };
+        let p = plan(
+            date!(2026 - 01 - 02),
+            date!(2026 - 01 - 05),
+            dec!(165),
+            dec!(0),
+        );
+        let run = simulate(&h, &p, &schedule(&p)).unwrap();
+        assert_eq!((run.units, run.cash), (dec!(16), dec!(5)));
+        assert_eq!(run.final_value, dec!(165));
     }
 
     /// Sem pregão entre eles, um provento de R$ 1 (data ex 05/01) antes do
