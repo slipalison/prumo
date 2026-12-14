@@ -1339,7 +1339,7 @@ pub async fn strategies(
         .or_else(|| default_basket(book))
     {
         let resolved = basket::resolve(
-            &state,
+            &state.store,
             user.id,
             loaded,
             basket::unresolved(shares.clone()),

@@ -30,7 +30,7 @@ use crate::domain::projection::rates::PathSource;
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
 use crate::store::{
-    BenchmarkFields, BenchmarkObjective, BenchmarkRule, BenchmarkWindow, ObjectiveOwner,
+    BenchmarkFields, BenchmarkObjective, BenchmarkRule, BenchmarkWindow, ObjectiveOwner, Store,
     BENCHMARK_INDEXES,
 };
 
@@ -573,14 +573,14 @@ pub struct ClassPurchase {
 /// Os objetivos de índice da carteira e os de "Todas", com a conta de empate
 /// antes e depois das compras.
 pub async fn benchmark_effects(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     portfolio: PortfolioId,
     purchases: &[ClassPurchase],
 ) -> ApiResult<Vec<BenchmarkEffectDto>> {
     let all = Scope::All {
         user,
-        ids: state.store.active_portfolio_ids(user).await?,
+        ids: store.active_portfolio_ids(user).await?,
     };
     let invested: Decimal = purchases.iter().map(|p| p.value).sum();
     let fixed_added: Decimal = purchases
@@ -591,20 +591,20 @@ pub async fn benchmark_effects(
     let mut out = Vec::new();
     let mut forward: Option<Forward> = None;
     for (scope, label) in [(Scope::One(portfolio), "portfolio"), (all, "all")] {
-        let objectives = state.store.benchmark_objectives(&scope).await?;
+        let objectives = store.benchmark_objectives(&scope).await?;
         if objectives.is_empty() {
             continue;
         }
         let now = OffsetDateTime::now_utc();
         let today = crate::performance::local_date(now);
         if forward.is_none() {
-            let outlook = crate::projection::Outlook::load(&state.store, today).await?;
+            let outlook = crate::projection::Outlook::load(store, today).await?;
             forward = Some(Forward::of(&outlook, today));
         }
         let Some(path) = forward.as_ref() else {
             continue;
         };
-        let view = crate::service::portfolio(&state.store, user, &scope).await?;
+        let view = crate::service::portfolio(store, user, &scope).await?;
         let fixed = service::fixed_income_value(&view);
         let share = |part: Decimal, whole: Decimal| {
             if whole > Decimal::ZERO {

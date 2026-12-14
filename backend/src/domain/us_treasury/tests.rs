@@ -476,6 +476,24 @@ fn coupons_between_two_days_list_payment_and_amount() {
 }
 
 #[test]
+fn the_next_twelve_months_hold_two_semiannual_coupons_even_on_the_eve_of_one() {
+    let note = five_year_note();
+    // Véspera do cupom de 30/11/2026: os de 30/11/2026 e 31/05/2027, sem o de
+    // 30/11/2027, que é 12 meses e um dia à frente.
+    let eve = note.coupons_ahead(date!(2026 - 11 - 29));
+    assert_eq!(
+        eve.iter().map(|(day, _)| *day).collect::<Vec<_>>(),
+        vec![date!(2026 - 11 - 30), date!(2027 - 05 - 31)]
+    );
+    // No dia do cupom, ele já passou: os dois seguintes.
+    let paid = note.coupons_ahead(date!(2026 - 11 - 30));
+    assert_eq!(
+        paid.iter().map(|(day, _)| *day).collect::<Vec<_>>(),
+        vec![date!(2027 - 05 - 31), date!(2027 - 11 - 30)]
+    );
+}
+
+#[test]
 fn kinds_and_curves_round_trip() {
     for kind in SecurityKind::ALL {
         assert_eq!(SecurityKind::parse(kind.as_str()), Some(kind));

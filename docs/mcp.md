@@ -4,7 +4,8 @@ O Prumo tem um servidor [MCP](https://modelcontextprotocol.io) em `/mcp`: um
 assistente de IA da própria pessoa (Claude, ChatGPT, um agente de linha de
 comando) lê a carteira dela (posições, preço médio, valores, lançamentos,
 aportes, caixa, proventos e IR), busca ativos, usa o Rastreador, lê o
-questionário de cada ativo e, com a confirmação da pessoa, responde perguntas,
+questionário de cada ativo, calcula o aporte como o Aportar (sem gravar nada) e,
+com a confirmação da pessoa, responde perguntas,
 segue e deixa de seguir, adiciona um ativo à carteira, escolhe o teto e gere as
 carteiras: cria e edita carteira, muda as metas por classe, lança, edita e
 apaga lançamentos, registra o aporte feito, transfere entre carteiras e
@@ -145,7 +146,43 @@ JSON, como no resto da API (a não ser o `after` da adição no histórico, abai
 | `get_cash` | `portfolio?` | O caixa do Aportar, como `GET /cash` ([api.md](api.md#caixa)): `balance`, `since`, `income` e `sales` (o que entrou), `used` (o que os aportes tiraram), os movimentos recentes (`recent`, do mais novo, cada um com o nome da carteira) e `how`. Calculado: não há lançamento de caixa; o que o muda é provento, venda, resgate e aporte com caixa usado. |
 | `list_transactions` | `portfolio?`, `symbol?`, `kind?`, `from?`, `to?` (AAAA-MM-DD), `direction?` (`desc`, padrão, ou `asc`), `limit?` (padrão 50, até 200) | Os lançamentos do livro com o `id` de cada um (para editar ou apagar): carteira, símbolo, nome, classe, tipo, data, quantidade, preço, taxa, moeda, câmbio, origem, `contribution_id` e `transfer_id`. Ordem pela data (e a ordem de entrada) antes do corte; `total`, `shown` e `truncated`. Renda fixa sem código: `symbol` é o nome. |
 | `preview_b3_import` | `files?` (`[{ name, content_base64 }]`) e/ou `sheets?` (`[{ name?, headers, rows }]`), `decisions?`, `portfolio?` | A prévia da importação do extrato da B3, a mesma do app ([importacao-b3.md](importacao-b3.md#pelo-assistente)): cada arquivo (`files`: lido, tipo, linhas), o que foi lido (`read`), cada corretora e a carteira dela (`institutions`, `needs_portfolio`), por carteira os ativos (todos os com conflito ou classe por confirmar, e até 100 outros; `omitted_assets` conta o resto) e o resumo, as linhas não reconhecidas (até 20, com a contagem), `ready` e o `digest` que a gravação confere. Detalhe em [Importação da B3](#importação-da-b3). |
+| `plan_contribution` | `amount` (R$, de 0 a 10^15), `portfolio?` (obrigatório com mais de uma carteira ativa; "Todas" não vale), `strategy?` (`balanced`, o padrão, `directed` ou `basket`), `classes?` (`[{ asset_class, share }]`, somando 100: obrigatório no `directed`; na `basket`, sem elas, as classes que servem à cesta e têm meta ou valor, com as partes pela meta, a mesma linha da cesta do `compare_paths`), `objective?` (o id, ou o nome como o app mostra — "Renda mensal (média)", "Renda mensal (todo mês)", "Patrimônio total", "Valor em Ações Nacionais"… — ou o tipo, `monthly_income`, `net_worth`, `class_value`, entre os em andamento) | O "Calcular" do Aportar, a **mesma função** de `POST /plans` (`http::strategy::plan`, o mesmo número da tela) e **só cálculo**: nada é gravado, não conta no limite de escritas e não entra no histórico. Os campos de `POST /plans` ([api.md](api.md#post-apiv1plans)): `amount`, `invested`, `change` (troco), `unallocated` (sem destino; o motivo em `notices`), `total_before`, `total_after`, `classes`, `notices`, `income` (a renda estimada), `goal_effect` (a distância da meta da carteira antes e depois, o veredito, a renda que entra), `objective_effects` (cada um com `name`), `benchmark_effects` (os objetivos de ganhar de um índice) e `study` (na cesta, os membros de fora da carteira, só para estudar, sem valor; nome curto); `strategy` com `name` (o nome do caminho, como na tela) e `objective` (o nome do objetivo); `items` pelo símbolo: `symbol`, `market`, `name`, `asset_class`, `quantity`, `unit_price`, `value`, `divisible`, `class_percent_after`, `estimated_monthly_income`, `ceiling` (o teto da pessoa que o motor usou: método, valor de hoje ou motivo; `null` sem teto) e `price_references` (sem teto, as referências públicas); `portfolio`, `calculation_only: true` e `note`. Num objetivo de renda, quem não paga provento fica fora, como na tela. |
+| `compare_paths` | `amount`, `portfolio?`, `objective?` (como em `plan_contribution`), `mix?` (o direcionado sob medida, `[{ asset_class, share }]`), `basket?` (as classes da cesta; sem elas, as da cesta pela meta) | O painel "O mesmo valor em cada caminho" do Aportar, a **mesma função** de `POST /plans/paths` (`http::strategy::same_amount`), só cálculo: `amount` e `paths` na ordem fixa do quadro de Estratégias — pela meta da carteira, um direcionado por classe com meta ou valor, a cesta e, com `mix`, o sob medida —, cada um com `name` (como na tela: "Pela meta da carteira", "Direcionado a FIIs", "Cesta pelos seus critérios", "Direcionado: FIIs 60% · Ações Nacionais 40%"), `strategy`, `custom` e o `goal_effect` de `POST /plans`; `portfolio`, `objective` (id, nome, tipo, meta, alcance), `calculation_only: true` e `note`. |
 | `screen_assets` | `universe` (`stocks`\|`funds`), `period?` (`ytd`\|`12m`, padrão `12m`), `benchmark?` ou `beat?` (1 a 6), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `sort?`, `direction?` (padrão `asc`), `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela ([api.md](api.md#post-apiv1marketscreen)): `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, `indicators` com `price_return`, `total_return` e `excess_return`, `gaps` com o motivo de cada número que falta, `return_dates`, `is_benchmark`, `stale_price` (`true` quando o fechamento, `price_date`, ficou mais de 5 pregões atrás do pregão da tabela, `as_of`, pelo calendário da B3), recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa), as facetas (com `returns_pending`), `period { code, base_date, base_session, end_date }` (`null` antes da primeira montagem da tabela) e `benchmarks [{ code, label, kind, total_return, base_date, end_date, value_as_of, gap }]`. Faixas na unidade da resposta: percentuais e retornos em fração (`0.06` = 6%; `excess_return` `0.04` = 4 p.p.). `benchmark`: `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker de uma ação, unit, FII ou ETF da B3; sem ele nem `beat`, `IBOV` nas ações e `IFIX` nos FIIs; com `beat`, o excesso mede contra o maior. Exemplo: `{universe:"stocks", period:"ytd", sectors:["Financeiro"], benchmark:"ITUB4", ranges:{excess_return:{min:0}}}`. Com faixa no `excess_return` (`min` ou `max`), o papel escolhido como benchmark sai do resultado e do `total`; sem ela, vem na lista com `is_benchmark`. Benchmark escolhido sem número: `refused_invalid` com o motivo. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem (`benchmark` ou `beat` no pedido troca os dois do filtro). |
+
+### O cálculo do Aportar
+
+`plan_contribution` e `compare_paths` são o Aportar por outra porta: a entrada
+vira o mesmo pedido da tela e passa pelas mesmas funções de `POST /plans` e
+`POST /plans/paths` (a validação do valor e das partes, o objetivo no alcance,
+a cesta, o efeito na meta e nos objetivos). Nenhuma conta é repetida: o
+assistente e a tela dão o mesmo número para a mesma entrada.
+
+- **Só cálculo.** Nada é gravado; são leituras (`readOnlyHint: true`), não
+  contam no limite de escritas e não entram no histórico. O que a pessoa de
+  fato comprou se registra com `register_contribution`, com a confirmação dela.
+- **Informa, não recomenda.** O plano é a conta da meta por classe que a pessoa
+  definiu (ou do caminho que ela pediu): quanto do valor vai para cada ativo
+  para aproximar a carteira da meta dela, nunca conselho. A descrição das
+  ferramentas, as instruções do servidor e a `note` da resposta dizem isso.
+- **Uma carteira só**, como a rota (`WritablePortfolio`): o plano segue a meta
+  por classe e o limite por ativo de uma carteira, e "Todas" não tem meta
+  própria. `portfolio: "Todas"` (sem carteira com esse nome) recusa com
+  `refused_invalid` e o motivo; sem `portfolio` com mais de uma carteira ativa,
+  `refused_ambiguous` com o motivo e os nomes. Carteira de outra pessoa, ou
+  arquivada, é `refused_not_found`.
+- **O objetivo** é um dos que o aporte alcança: os da carteira e os de "Todas".
+  Pelo id vale qualquer um deles (conquistado inclusive, como na rota); pelo
+  nome ou pelo tipo, só os em andamento. Nenhum é `refused_not_found`, com a
+  lista dos em andamento (nome, meta, alcance e id); mais de um (dois degraus de
+  renda, por exemplo) é `refused_ambiguous`, com a lista. O objetivo de outra
+  carteira ou de outra pessoa não é encontrado.
+- **A cesta sem classes** (`strategy: "basket"` sem `classes`) usa as classes
+  que servem à cesta e têm meta ou valor, com as partes pela meta: a mesma
+  linha da cesta de `compare_paths`. A tela sempre manda as classes, e
+  `POST /plans` continua exigindo-as.
+- **Valores** saem como na tela, em reais; não há máscara de privacidade no
+  MCP (as outras leituras também devolvem os valores).
 
 ### Escrita
 
@@ -423,7 +460,7 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as vinte e sete ferramentas na ordem, com a leitura
+recusado; o catálogo tem as vinte e nove ferramentas na ordem, com a leitura
 marcada e destrutivas só as que trocam uma escolha ou apagam; o interruptor desligado
 recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
@@ -522,6 +559,23 @@ reconhecida no extrato por uma importação mais nova não se desfaz por cima
 dela (`changed_later`); desfeita a importação, ela sai. Os testes de unidade cobrem a leitura das
 células transcritas, o base64, a mensagem sem eco, os códigos de recusa, o
 resumo do histórico e o 413.
+
+`backend/tests/mcp_aportar.rs` cobre o cálculo do Aportar, com uma carteira
+fictícia (FIIs, ações com teto próprio e renda fixa, metas por classe, um
+objetivo de renda e um de ganhar do CDI): pela meta, direcionado, com o
+objetivo (pelo nome, pelo tipo e pelo id) e na cesta com classes,
+`plan_contribution` dá campo a campo o que `POST /plans` dá para a mesma
+entrada (valores, itens, classes, avisos, renda, efeito na meta, nos objetivos
+e nos de índice), com o teto da pessoa no item; a cesta sem classes é a linha
+da cesta de `compare_paths`; `compare_paths`, sem nada e com `mix` e objetivo,
+dá os caminhos de `POST /plans/paths`, com o nome de cada um. As duas recusam
+valor negativo, objetivo que não existe (com a lista dos em andamento), "Todas",
+a carteira e o objetivo de outra pessoa, o objetivo de outra carteira da pessoa
+e, com duas carteiras, o pedido sem carteira (com o motivo e os nomes);
+`plan_contribution` recusa também partes que não somam 100 e estratégia
+desconhecida. O livro e os aportes ficam iguais, e as recusas ficam no
+registro. Os testes de unidade cobrem a carteira do cálculo, o nome do
+objetivo e do caminho e a escolha do objetivo.
 
 `backend/tests/study_answers.rs` cobre as rotas
 da tela (respostas de estudo, histórico, Desfazer e Refazer, levar e devolver
