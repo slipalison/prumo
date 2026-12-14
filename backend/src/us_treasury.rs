@@ -957,10 +957,7 @@ pub async fn estimate(
             })
         };
         let payments: Vec<UnitPayment> = security
-            .coupons_between(
-                today + time::Duration::days(1),
-                today + time::Duration::days(365),
-            )
+            .coupons_ahead(today)
             .into_iter()
             .filter_map(unit)
             .collect();

@@ -579,8 +579,9 @@ das carteiras). `404` em ativo que não é Treasury.
 - `position`: lotes, valor de face, valor em dólar e em reais (câmbio da
   carteira) e o principal no vencimento (no TIPS, face × index ratio com o
   **piso** da face).
-- `coupons`: os dos próximos 12 meses, com a quantidade de hoje (no TIPS, com o
-  index ratio mais recente). `withholding_rate` é **0**: juro de Treasury pago
+- `coupons`: os dos próximos 12 meses (pagamento de amanhã até 365 dias à
+  frente, os mesmos que a estimativa de renda soma), com a quantidade de hoje
+  (no TIPS, com o index ratio mais recente). `withholding_rate` é **0**: juro de Treasury pago
   a não residente é isento da retenção de 30% ("portfolio interest", IRC §
   871(h); IRS Publication 515).
 

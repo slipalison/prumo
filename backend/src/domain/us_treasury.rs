@@ -323,6 +323,16 @@ impl Security {
             .collect()
     }
 
+    /// Os cupons dos próximos 12 meses: pagamento de amanhã até 365 dias à
+    /// frente. A ficha do título lista estes, e a estimativa de renda
+    /// (`per_unit_12m`) soma estes: os dois contam os mesmos cupons.
+    pub fn coupons_ahead(&self, today: Date) -> Vec<(Date, Decimal)> {
+        self.coupons_between(
+            today + time::Duration::days(1),
+            today + time::Duration::days(365),
+        )
+    }
+
     /// As datas da grade depois da liquidação (`q1 … qn`, `qn` = vencimento),
     /// com o valor que cada uma paga por 100 de face (zero na data da grade
     /// que não é pagamento, como a primeira do cupom longo), e o começo do

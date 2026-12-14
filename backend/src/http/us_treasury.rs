@@ -37,9 +37,6 @@ time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 /// Teto do valor de face (US$ 10 bilhões): número absurdo não vira overflow.
 const MAX_FACE: Decimal = Decimal::from_parts(1_410_065_408, 2, 0, false, 0);
 
-/// Quantos cupons à frente a folha lista.
-const COUPONS_AHEAD_DAYS: i64 = 366;
-
 // ------------------------------------------------------------------- DTOs --
 
 #[derive(Debug, Serialize)]
@@ -371,10 +368,7 @@ pub async fn asset_treasury(
         IncomeKind::Interest,
     );
     let coupons = security
-        .coupons_between(
-            today + time::Duration::days(1),
-            today + time::Duration::days(COUPONS_AHEAD_DAYS),
-        )
+        .coupons_ahead(today)
         .into_iter()
         .filter_map(|(pay_date, amount)| {
             let per_lot_usd = (amount * coupon_ratio?).round_dp(6);
