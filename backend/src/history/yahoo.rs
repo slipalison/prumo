@@ -204,7 +204,9 @@ impl YahooHistory {
         to: Date,
         now: OffsetDateTime,
     ) -> Result<Chart, HistoryError> {
-        let result = self.request(symbol, from, to, now, "split").await?;
+        let result = self
+            .request(symbol, (from, to), now, ("split", "1d"))
+            .await?;
         Ok(read(result, from, to, now).chart)
     }
 
@@ -228,18 +230,41 @@ impl YahooHistory {
         to: Date,
         now: OffsetDateTime,
     ) -> Result<FullChart, HistoryError> {
-        let result = self.request(symbol, from, to, now, "split,div").await?;
+        let result = self
+            .request(symbol, (from, to), now, ("split,div", "1d"))
+            .await?;
         Ok(read(result, from, to, now))
     }
 
-    /// O pedido ao `chart`, de `from` a `to` (com margem) e até hoje.
-    async fn request(
+    /// Só os desdobramentos de `from` até hoje (a data do evento e o fator,
+    /// cotas novas por cota antiga), num pedido leve: barras mensais
+    /// (`interval=1mo`), que trazem os mesmos eventos com a data do dia
+    /// (medido com `curl` em 14/12/2026, `MGLU3.SA`: os cinco eventos de 2017
+    /// a 2025, ~380 barras). O histórico da B3 completa a lista dela com eles
+    /// (`b3_history`).
+    pub async fn splits(
         &self,
         symbol: &str,
         from: Date,
-        to: Date,
+    ) -> Result<Vec<(Date, Decimal)>, HistoryError> {
+        let now = OffsetDateTime::now_utc();
+        let result = self
+            .request(symbol, (from, now.date()), now, ("split", "1mo"))
+            .await?;
+        let offset = UtcOffset::from_whole_seconds(result.meta.gmtoffset).unwrap_or(UtcOffset::UTC);
+        let mut splits = splits_of(result.events.map(|e| e.splits).unwrap_or_default(), offset);
+        splits.sort_by_key(|(date, _)| *date);
+        Ok(splits)
+    }
+
+    /// O pedido ao `chart`, de `from` a `to` (com margem) e até hoje, com os
+    /// eventos e o intervalo das barras pedidos.
+    async fn request(
+        &self,
+        symbol: &str,
+        (from, to): (Date, Date),
         now: OffsetDateTime,
-        events: &str,
+        (events, interval): (&str, &str),
     ) -> Result<ChartResult, HistoryError> {
         let unavailable = |e: &dyn std::fmt::Display| HistoryError::Unavailable(e.to_string());
         // Margem de um dia nas pontas: a data do pregão é no fuso da bolsa.
@@ -261,7 +286,7 @@ impl YahooHistory {
             .query(&[
                 ("period1", period1.unix_timestamp().to_string()),
                 ("period2", period2.unix_timestamp().to_string()),
-                ("interval", "1d".to_owned()),
+                ("interval", interval.to_owned()),
                 ("events", events.to_owned()),
             ])
             .timeout(Duration::from_secs(15))

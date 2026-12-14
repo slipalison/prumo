@@ -23,8 +23,9 @@ use prumo::b3_history::events::{B3Events, CashPage, CashRecord, CompanyPage, Eve
 use prumo::b3_history::read::{price_history, resolve, HistoryKey, HistoryQuery};
 use prumo::b3_history::{save_session, HistoryService};
 use prumo::dividends::{DividendEvent, DividendHistory};
-use prumo::domain::b3_history::{Adjust, HistoryKind, IssueKind};
+use prumo::domain::b3_history::{Adjust, AppliedEvent, HistoryKind, IssueKind, StockSource};
 use prumo::domain::income_auto::StockAnnouncement;
+use prumo::history::yahoo::YahooHistory;
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
 use prumo::store::market::IssuerFacts;
@@ -35,7 +36,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};
-use wiremock::matchers::{header, method, path, path_regex};
+use wiremock::matchers::{header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 // ------------------------------------------------------ a B3 falsa --
@@ -1000,6 +1001,269 @@ async fn a_fund_uses_the_market_dividends_and_the_yahoo_history_before_them() {
     );
     assert!(!yahoo_only.reliable);
     assert_eq!(yahoo_only.bars[0].close, yahoo_only.bars[1].close);
+
+    // Com a lista de desdobramentos do Yahoo lida, o provento dele volta à
+    // base da época pelos eventos do próprio Yahoo (o 1 para 2 de dezembro
+    // de 2024: o R$ 1 de hoje eram R$ 2), e o desdobramento que o preço não
+    // mostra (de 99 para 100) fica fora do ajuste, marcado.
+    lone.store
+        .save_b3_history_yahoo(
+            "BRFAKECTF001",
+            "FAKE11",
+            &[(date!(2024 - 12 - 02), dec!(2))],
+            datetime!(2025-01-10 12:00 UTC),
+        )
+        .await
+        .unwrap();
+    let rebased = price_history(
+        &lone.store,
+        &HistoryQuery {
+            key: HistoryKey::Isin("BRFAKECTF001".into()),
+            from: None,
+            to: None,
+            adjust: Adjust::TotalReturn,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        (rebased.bars[1].close / rebased.bars[0].close).round_dp(6),
+        dec!(1.01)
+    );
+    let denied = &rebased.coverage.issues[0];
+    assert_eq!(
+        (denied.kind, denied.date, denied.label.as_deref()),
+        (
+            IssueKind::UnconfirmedEvent,
+            date!(2026 - 02 - 02),
+            Some("YAHOO 2")
+        )
+    );
+    assert!(rebased.coverage.stock_events.is_empty());
+    assert_eq!(
+        rebased.coverage.yahoo_checked_on,
+        Some(date!(2025 - 01 - 10))
+    );
+}
+
+/// O `chart` do Yahoo com só os desdobramentos (`[data, numerador,
+/// denominador]`).
+fn yahoo_chart(splits: &[(i64, u32, u32)]) -> serde_json::Value {
+    let events: serde_json::Map<String, serde_json::Value> = splits
+        .iter()
+        .map(|(at, numerator, denominator)| {
+            (
+                at.to_string(),
+                json!({"date": at, "numerator": numerator, "denominator": denominator}),
+            )
+        })
+        .collect();
+    json!({"chart": {"result": [{
+        "meta": {"gmtoffset": -10800, "currency": "BRL"},
+        "timestamp": [],
+        "indicators": {"quote": [{}]},
+        "events": {"splits": events}
+    }], "error": null}})
+}
+
+#[tokio::test]
+async fn yahoo_splits_fill_the_gaps_the_price_confirms() {
+    let db = database().await;
+    let s = setup(&db).await;
+    // FICT3 caiu de 80 para 10 no dia 03/03 (o Yahoo diz 1 para 8; a B3 não
+    // lista) e ficou parada no dia 05/03 (o Yahoo diz bonificação de 10%).
+    let days = [
+        (date!(2026 - 03 - 02), 8_000),
+        (date!(2026 - 03 - 03), 1_000),
+        (date!(2026 - 03 - 04), 1_000),
+        (date!(2026 - 03 - 05), 1_000),
+        (date!(2026 - 03 - 06), 1_010),
+    ];
+    for (day, cents) in days {
+        let text = session(
+            day,
+            &[
+                paper("FICT3", "BRFICTACNOR4", cents, 1_000_000),
+                paper("NOVO3", "BRNOVOACNOR5", 500, 1_000_000),
+                paper("ERRO3", "BRERROACNOR6", 500, 1_000_000),
+            ],
+        );
+        save_session(&s.store, day, &text, IN_1996).await.unwrap();
+    }
+    // Fora da bolsa há mais de 45 dias: o Yahoo não é consultado.
+    let gone = date!(2025 - 06 - 02);
+    let text = session(gone, &[paper("OLDY3", "BROLDYACNOR1", 700, 1_000_000)]);
+    save_session(&s.store, gone, &text, IN_1996).await.unwrap();
+
+    let yahoo = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/FICT3.SA"))
+        .and(query_param("interval", "1mo"))
+        .and(query_param("events", "split"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(yahoo_chart(&[
+            (1_772_542_800, 8, 1),
+            (1_772_715_600, 11, 10),
+        ])))
+        .mount(&yahoo)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/NOVO3.SA"))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_json(json!({"chart": {"result": null, "error": {"code": "Not Found"}}})),
+        )
+        .mount(&yahoo)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/ERRO3.SA"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&yahoo)
+        .await;
+    let service = || {
+        s.service().with_yahoo(Arc::new(YahooHistory::with_base(
+            reqwest::Client::new(),
+            &yahoo.uri(),
+        )))
+    };
+    let asked = |symbol: &'static str| {
+        let yahoo = &yahoo;
+        async move {
+            yahoo
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .filter(|r| r.url.path().contains(symbol))
+                .count()
+        }
+    };
+
+    let now = datetime!(2026-03-07 15:00 UTC);
+    let report = service().round(now).await;
+    assert_eq!((report.yahoo_read, report.yahoo_failed), (1, 1));
+    assert_eq!(
+        s.count("select count(*) from price_splits where symbol = 'FICT3.SA'")
+            .await,
+        2
+    );
+    let states: Vec<(String, String, Option<i32>)> =
+        sqlx::query_as("select symbol, status, splits from b3_history_yahoo order by symbol")
+            .fetch_all(&s.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        states,
+        vec![
+            ("ERRO3".into(), "failed".into(), None),
+            ("FICT3".into(), "read".into(), Some(2)),
+            ("NOVO3".into(), "absent".into(), None),
+        ]
+    );
+    assert_eq!(asked("OLDY3").await, 0);
+    assert_eq!(s.store.b3_history_status().await.unwrap().yahoo_read, 1);
+
+    // Uma hora depois nada vai ao Yahoo; sete horas depois, só o que falhou.
+    service().round(now + time::Duration::hours(1)).await;
+    assert_eq!(
+        (
+            asked("FICT3").await,
+            asked("NOVO3").await,
+            asked("ERRO3").await
+        ),
+        (1, 1, 1)
+    );
+    service().round(now + time::Duration::hours(7)).await;
+    assert_eq!(
+        (
+            asked("FICT3").await,
+            asked("NOVO3").await,
+            asked("ERRO3").await
+        ),
+        (1, 1, 2)
+    );
+
+    // A leitura: o 1 para 8 que o preço confirma entra (fonte: Yahoo); a
+    // bonificação que o preço não mostra fica fora e marca a data.
+    let series = price_history(
+        &s.store,
+        &HistoryQuery {
+            key: HistoryKey::Symbol("FICT3".into()),
+            from: None,
+            to: None,
+            adjust: Adjust::Splits,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let closes: Vec<Decimal> = series.bars.iter().map(|b| b.close).collect();
+    assert_eq!(
+        closes,
+        vec![dec!(10), dec!(10), dec!(10), dec!(10), dec!(10.10)]
+    );
+    assert_eq!(
+        series.coverage.stock_events,
+        vec![AppliedEvent {
+            date: date!(2026 - 03 - 03),
+            record_date: date!(2026 - 03 - 02),
+            multiplier: dec!(8),
+            source: StockSource::Yahoo,
+            label: "YAHOO 8".into(),
+        }]
+    );
+    let issue = &series.coverage.issues[0];
+    assert_eq!(
+        (issue.kind, issue.date, issue.ratio),
+        (
+            IssueKind::UnconfirmedEvent,
+            date!(2026 - 03 - 05),
+            Some(dec!(1))
+        )
+    );
+    assert!(!series.reliable);
+    assert_eq!(series.reliable_from, Some(date!(2026 - 03 - 05)));
+    assert_eq!(
+        series.coverage.yahoo_checked_on,
+        Some(date!(2026 - 03 - 07))
+    );
+    // O papel fora da bolsa fica só com a B3, e a cobertura diz.
+    let old = price_history(
+        &s.store,
+        &HistoryQuery {
+            key: HistoryKey::Symbol("OLDY3".into()),
+            from: None,
+            to: None,
+            adjust: Adjust::Splits,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(old.coverage.yahoo_checked_on, None);
+
+    // A releitura que falha não apaga a lista lida; o ticker trocado, sim.
+    let later = now + time::Duration::days(31);
+    s.store
+        .record_b3_history_yahoo("BRFICTACNOR4", "FICT3", "failed", Some("tempo"), later)
+        .await
+        .unwrap();
+    assert!(s
+        .store
+        .b3_history_yahoo_splits("BRFICTACNOR4")
+        .await
+        .unwrap()
+        .is_some());
+    s.store
+        .record_b3_history_yahoo("BRFICTACNOR4", "FICX3", "absent", None, later)
+        .await
+        .unwrap();
+    assert!(s
+        .store
+        .b3_history_yahoo_splits("BRFICTACNOR4")
+        .await
+        .unwrap()
+        .is_none());
 }
 
 // ------------------------------------------------ a B3 de verdade --
