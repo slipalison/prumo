@@ -38,7 +38,7 @@ const MAX_AMOUNT: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
 const PREMISES: [&str; 9] = [
     "Preço de fechamento do dia (o Tesouro: compra pelo PU de compra, valor pelo PU de venda, o que o Tesouro paga no resgate).",
     "Aporte no dia do mês pedido; sem pregão nele, no pregão seguinte. O mesmo aporte, nas mesmas datas, em cada ativo comparado.",
-    "whole_units: cota inteira na B3 e nos EUA, título em centésimos, cripto em fração; a sobra fica em caixa e entra na compra seguinte. Sem whole_units, fração (8 casas).",
+    "whole_units: cota inteira na B3 e nos EUA, título em centésimos, cripto em fração; a sobra fica em caixa e entra na compra seguinte, como a fração que um grupamento ou uma bonificação deixa (o leilão de frações da B3, pelo fechamento do dia). Sem whole_units, fração (8 casas).",
     "Proventos líquidos do IR retido na fonte pela regra da Renda do Prumo: JCP com 15% (17,5% desde 2026); dividendo da B3 inteiro; dos EUA, 30% retidos lá. Pelo Yahoo, o JCP da B3 vem somado ao dividendo, sem o IR.",
     "Provento entra na data ex (nenhuma fonte de hoje traz a data de pagamento do histórico) e, com reinvest_dividends, compra no mesmo pregão; sem reinvestir, fica em caixa parado.",
     "Ativo em dólar: compra e valor em reais pela PTAX de venda do dia (sem PTAX no dia, a do último dia útil antes).",
