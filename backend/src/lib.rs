@@ -42,6 +42,7 @@ pub mod news;
 pub mod objectives;
 pub mod performance;
 pub mod period_returns;
+pub mod price_history;
 pub mod profiles;
 pub mod projection;
 pub mod questionnaire;

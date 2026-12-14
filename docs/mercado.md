@@ -1079,8 +1079,10 @@ Diferença maior que isso é dado, e a conferência mostra de onde vem cada uma.
 ## Histórico para a simulação
 
 A simulação ("quanto teria rendido") precisa da série diária de qualquer coisa
-que o Prumo suporta, não só do que está na carteira. Fora das ações e fundos da
-B3 (que vêm da COTAHIST), cada fonte guarda o seu:
+que o Prumo suporta, não só do que está na carteira. Quem lê são as
+ferramentas `get_price_history` e `simulate` do MCP, por uma leitura só para
+todas as fontes (`price_history::load`, [mcp.md](mcp.md#histórico-e-simulação)).
+Fora das ações e fundos da B3 (que vêm da COTAHIST), cada fonte guarda o seu:
 
 | O quê | Desde | Fonte | Onde mora |
 |---|---|---|---|

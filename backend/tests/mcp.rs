@@ -104,7 +104,7 @@ async fn one_token_does_not_open_the_other_door() {
     .await;
     assert_eq!(other_host.status, StatusCode::FORBIDDEN);
 
-    // O catálogo: as vinte e nove ferramentas, leitura marcada como leitura
+    // O catálogo: as trinta e uma ferramentas, leitura marcada como leitura
     // e destrutivas só as escritas que trocam uma escolha ou apagam.
     let list = rpc(
         &f.router,
@@ -146,6 +146,8 @@ async fn one_token_does_not_open_the_other_door() {
             "commit_b3_import",
             "plan_contribution",
             "compare_paths",
+            "get_price_history",
+            "simulate",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -193,6 +195,8 @@ const READS: &[&str] = &[
     "preview_b3_import",
     "plan_contribution",
     "compare_paths",
+    "get_price_history",
+    "simulate",
 ];
 
 /// As escritas do catálogo.

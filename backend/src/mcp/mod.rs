@@ -16,10 +16,12 @@ mod assets;
 mod book;
 pub mod changes;
 mod contribute;
+mod history;
 mod imports;
 mod inputs;
 mod market;
 mod portfolio;
+mod simulate;
 mod tools;
 mod wallets;
 
@@ -37,6 +39,7 @@ use uuid::Uuid;
 
 use crate::auth::Authenticator;
 use crate::domain::answers::{clean_client_name, Client, UNKNOWN_CLIENT};
+use crate::history::on_demand::OnDemandHistory;
 use crate::income::IncomeService;
 use crate::service::QuoteService;
 use crate::store::assistants::{CallKind, NewAccess};
@@ -96,6 +99,9 @@ pub struct McpServices {
     pub income: Arc<IncomeService>,
     pub icons: Arc<IconService>,
     pub fundamentals: Arc<FundamentalsService>,
+    /// O histórico dos EUA e da cripto buscado na hora (`get_price_history`,
+    /// `simulate`).
+    pub on_demand: Arc<OnDemandHistory>,
 }
 
 /// As instruções que o assistente lê ao conectar.
@@ -106,8 +112,12 @@ get_taxes (IR), search_assets e screen_assets (mercado), get_asset_profile, \
 list_followed_assets, get_questionnaire, preview_b3_import (a prévia da importação do \
 extrato da B3), plan_contribution (o cálculo do Aportar: quanto do valor vai para cada ativo \
 pela meta da carteira, ou pelo caminho pedido, com o efeito na meta e nos objetivos) e \
-compare_paths (o mesmo valor em cada caminho). Os dois só calculam, nada gravam: o plano é a \
-conta da meta que a pessoa definiu, não conselho; o Prumo informa, não recomenda. Escrita: \
+compare_paths (o mesmo valor em cada caminho), get_price_history (o histórico de preços de \
+ativos, índices e títulos, com as estatísticas e a cobertura) e simulate (quanto teria \
+rendido aportar num ativo ou numa renda fixa, comparando com outros). Os quatro só \
+calculam, nada gravam: o plano é a conta da meta que a pessoa definiu, não conselho; o \
+histórico e a simulação são o passado, que não garante o futuro; o Prumo informa, não \
+recomenda. Escrita: \
 answer_questions, follow_asset, \
 unfollow_asset, add_to_portfolio (o cadastro, com o saldo inicial), set_ceiling, \
 create_portfolio, update_portfolio (nome, ordem, titular do IR, arquivar; carteira não se \

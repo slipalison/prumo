@@ -468,7 +468,7 @@ struct IncomeArgs {
     symbol: Option<String>,
 }
 
-fn date_arg(name: &str, raw: Option<&str>) -> Result<Option<Date>, Refusal> {
+pub(super) fn date_arg(name: &str, raw: Option<&str>) -> Result<Option<Date>, Refusal> {
     let Some(raw) = raw.map(str::trim).filter(|r| !r.is_empty()) else {
         return Ok(None);
     };

@@ -20,11 +20,28 @@ use super::{Store, StoreError};
 use crate::domain::history_archive::{
     ArchiveSummary, Coverage, DemandState, TreasuryDay, TreasuryRow,
 };
+use crate::domain::price_history::add_years;
+use crate::domain::retro::unadjust_splits;
 use crate::domain::treasury::Bond;
 use crate::history::{IndexCode, IndexSource, Series};
 
 /// A chave da linha de `treasury_history_loads`.
 const TREASURY_SOURCE: &str = "tesouro_transparente";
+
+/// Quantos anos o histórico de proventos da estimativa de renda cobre (o
+/// `range=10y` de `crate::dividends`).
+const DIVIDEND_WINDOW_YEARS: i32 = 10;
+
+/// Desde quando os proventos de um símbolo estão todos guardados.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DividendCoverage {
+    /// Todo o histórico da fonte (a busca sob demanda completa).
+    All,
+    /// Desde a data (a janela da estimativa de renda).
+    Since(Date),
+    /// Nunca buscados: nenhum provento conhecido.
+    Unknown,
+}
 
 /// O que a fonte disse do arquivo do Tesouro: as marcas do GET condicional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -388,20 +405,20 @@ impl Store {
         Ok(())
     }
 
-    /// Os proventos por cota (brutos, na data ex) de `from` a `to`, em ordem:
-    /// os de todo o histórico (`dividend_archive`) quando o símbolo foi
+    /// Os proventos por cota (brutos, na data ex) de `from` a `to`, em ordem,
+    /// sempre na base de cotas da data ex (como o fechamento real): os de todo
+    /// o histórico (`dividend_archive`, já nessa base) quando o símbolo foi
     /// buscado sob demanda desde o começo; senão, os da janela de 10 anos da
-    /// estimativa de renda (`dividend_history`).
+    /// estimativa de renda (`dividend_history`), que o Yahoo dá na base de
+    /// cotas de hoje e aqui voltam à da data ex pelos desdobramentos guardados.
+    /// Até onde a lista é completa: [`Store::simulation_dividend_coverage`].
     pub async fn simulation_dividends(
         &self,
         symbol: &str,
         from: Date,
         to: Date,
     ) -> Result<Series, StoreError> {
-        let full = self
-            .price_demand(symbol)
-            .await?
-            .is_some_and(|d| d.found && d.full_at.is_some());
+        let full = self.full_demand(symbol).await?;
         let sql = if full {
             "select ex_date, amount from dividend_archive
               where symbol = $1 and ex_date between $2 and $3 order by ex_date"
@@ -415,7 +432,47 @@ impl Store {
             .bind(to)
             .fetch_all(&self.pool)
             .await?;
-        Ok(rows.into_iter().map(|(d, a)| (d, a.normalize())).collect())
+        let points: Series = rows.into_iter().map(|(d, a)| (d, a.normalize())).collect();
+        if full {
+            return Ok(points);
+        }
+        let splits = self
+            .price_splits(&[symbol.to_owned()])
+            .await?
+            .remove(symbol)
+            .unwrap_or_default();
+        Ok(unadjust_splits(&points, &splits)
+            .into_iter()
+            .map(|(d, a)| (d, a.normalize()))
+            .collect())
+    }
+
+    /// Desde quando a lista de [`Store::simulation_dividends`] é completa:
+    /// todo o histórico (a busca sob demanda completa), os 10 anos antes da
+    /// última busca da estimativa de renda, ou nada (nunca buscado).
+    pub async fn simulation_dividend_coverage(
+        &self,
+        symbol: &str,
+    ) -> Result<DividendCoverage, StoreError> {
+        if self.full_demand(symbol).await? {
+            return Ok(DividendCoverage::All);
+        }
+        let fetched: Option<(OffsetDateTime,)> =
+            sqlx::query_as("select fetched_at from dividend_fetches where symbol = $1")
+                .bind(symbol)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(fetched.map_or(DividendCoverage::Unknown, |(at,)| {
+            DividendCoverage::Since(add_years(at.date(), -DIVIDEND_WINDOW_YEARS))
+        }))
+    }
+
+    /// A busca sob demanda desde o primeiro pregão já terminou.
+    async fn full_demand(&self, symbol: &str) -> Result<bool, StoreError> {
+        Ok(self
+            .price_demand(symbol)
+            .await?
+            .is_some_and(|d| d.found && d.full_at.is_some()))
     }
 
     /// O que está guardado de um símbolo em `price_history`.

@@ -14,6 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use http_body_util::BodyExt;
 use prumo::auth::{AccessAuthenticator, Authenticator};
+use prumo::history::HistoryProvider;
 use prumo::mcp::McpSettings;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -109,6 +110,20 @@ impl Fixture {
 
 /// O app de teste com o MCP ligado e `writes_per_minute` escritas por minuto.
 pub async fn fixture(db: &Database, writes_per_minute: u32) -> Fixture {
+    build(db, writes_per_minute, None).await
+}
+
+/// O app de teste com o MCP ligado e o histórico sob demanda (EUA e cripto)
+/// pelo provedor dado.
+pub async fn fixture_with_history(db: &Database, history: Arc<dyn HistoryProvider>) -> Fixture {
+    build(db, 30, Some(history)).await
+}
+
+async fn build(
+    db: &Database,
+    writes_per_minute: u32,
+    history: Option<Arc<dyn HistoryProvider>>,
+) -> Fixture {
     let key = key();
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -127,7 +142,11 @@ pub async fn fixture(db: &Database, writes_per_minute: u32) -> Fixture {
         writes_per_minute,
         missing: Vec::new(),
     };
-    let router = prumo::http::public_router(app.state.with_mcp(settings), &dir.path());
+    let state = match history {
+        Some(history) => app.state.with_history_provider(history),
+        None => app.state,
+    };
+    let router = prumo::http::public_router(state.with_mcp(settings), &dir.path());
     Fixture {
         router,
         issuer: server.uri(),
