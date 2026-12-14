@@ -22,7 +22,8 @@ O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 `frontend/src/features/market/`. O histórico diário desde 1995 (para a
 simulação) tem regra pura em `backend/src/domain/b3_history.rs`, a tarefa e a
 leitura em `backend/src/b3_history/` e o banco em
-`backend/src/store/b3_history.rs` (migração 0083):
+`backend/src/store/b3_history.rs` (migração 0083; a conferência dos
+desdobramentos do Yahoo, em `backend/src/store/b3_history_yahoo.rs`, na 0085):
 [Histórico desde 1995](#histórico-desde-1995).
 
 ## Fontes
