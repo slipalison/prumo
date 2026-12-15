@@ -145,6 +145,34 @@ describe("a atividade", () => {
     expect(ok("nova_ferramenta")).toBe("Usou nova_ferramenta");
   });
 
+  it("as leituras do cálculo, do histórico e das áreas que chegaram depois viram frase", () => {
+    const phrases: [string, string, string][] = [
+      ["plan_contribution", "Calculou um aporte", "Pediu para calcular um aporte"],
+      ["compare_paths", "Comparou os caminhos do aporte", "Pediu para comparar os caminhos do aporte"],
+      ["get_price_history", "Leu o histórico de preços", "Pediu para ler o histórico de preços"],
+      ["simulate", "Simulou um aporte no passado", "Pediu para simular um aporte no passado"],
+      ["get_performance", "Leu a rentabilidade", "Pediu para ler a rentabilidade"],
+      ["get_risk", "Leu o risco da carteira", "Pediu para ler o risco da carteira"],
+      ["get_analysis", "Leu os pontos a ver", "Pediu para ler os pontos a ver"],
+      ["get_income_history", "Leu o histórico da renda", "Pediu para ler o histórico da renda"],
+      ["get_income_projection", "Leu a projeção da renda", "Pediu para ler a projeção da renda"],
+      ["get_agenda", "Leu a agenda", "Pediu para ler a agenda"],
+      ["get_news", "Leu as notícias", "Pediu para ler as notícias"],
+      ["get_objectives", "Leu os objetivos", "Pediu para ler os objetivos"],
+      ["get_objective_strategies", "Leu as estratégias de um objetivo", "Pediu para ler as estratégias de um objetivo"],
+      ["get_basket_candidates", "Leu a cesta", "Pediu para ler a cesta"],
+      ["calculate", "Usou uma calculadora", "Pediu para usar uma calculadora"],
+      ["get_composition", "Leu a composição da carteira", "Pediu para ler a composição da carteira"],
+      ["get_results", "Leu os resultados trimestrais", "Pediu para ler os resultados trimestrais"],
+      ["compare_assets", "Comparou ativos", "Pediu para comparar ativos"],
+      ["get_tax_return", "Leu a declaração anual", "Pediu para ler a declaração anual"],
+    ];
+    for (const [tool, done, asked] of phrases) {
+      expect(toolText({ tool, symbol: null, count: null, market: null, outcome: "ok" })).toBe(done);
+      expect(toolText({ tool, symbol: null, count: null, market: null, outcome: "refused_invalid" })).toBe(asked);
+    }
+  });
+
   it("as ferramentas do MCP 2: o aceito no passado, o recusado como pedido", () => {
     const entry = (tool: string, outcome: string, symbol: string | null = null, market: "b3" | "us" | null = null, count: number | null = null) =>
       toolText({ tool, symbol, count, market, outcome });

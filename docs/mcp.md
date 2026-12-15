@@ -343,6 +343,30 @@ máximo, média e mediana das taxas publicadas.
   recusa. A cobertura de cada um traz os períodos incertos que caem dentro do
   período simulado (o salto depois dele não mexe no preço real).
 
+### Composição, resultados e comparação
+
+`get_composition`, `get_results` e `compare_assets`: em construção na branch `mcp-leitura`.
+
+### Desempenho, risco e análise
+
+`get_performance`, `get_risk` e `get_analysis`: em construção na branch `mcp-leitura`.
+
+### Renda: histórico e projeção
+
+`get_income_history` e `get_income_projection`: em construção na branch `mcp-leitura`.
+
+### Agenda e notícias
+
+`get_agenda` e `get_news`: em construção na branch `mcp-leitura`.
+
+### Objetivos, estratégias, cesta e calculadoras
+
+`get_objectives`, `get_objective_strategies`, `get_basket_candidates` e `calculate`: em construção na branch `mcp-leitura`.
+
+### Declaração anual
+
+`get_tax_return`: em construção na branch `mcp-leitura`.
+
 ### Escrita
 
 Antes de qualquer escrita, o assistente diz à pessoa o que vai mudar e espera

@@ -5,8 +5,13 @@
 //! que gravam em `assets`, a gestão da carteira (caixa, criar e editar,
 //! metas) em `wallets`, o livro (lançamentos, aporte, transferência) em
 //! `book`, a importação da B3 em `imports`, o cálculo do Aportar em
-//! `contribute` e o histórico das ações em `changes`. O texto de fora (nome de
-//! empresa, setor) vai curto e numa linha: é dado, não pedido.
+//! `contribute`, o histórico de preços em `history`, a simulação em
+//! `simulate`, o desempenho, o risco e a análise em `performance`, a renda no
+//! tempo em `income_views`, a agenda e as notícias em `events`, os objetivos,
+//! a cesta e as calculadoras em `planning`, a composição, os resultados e a
+//! comparação em `research`, a declaração anual em `tax_return` e o histórico
+//! das ações em `changes`. O texto de fora (nome de empresa, setor, manchete)
+//! vai curto e numa linha: é dado, não pedido.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -21,8 +26,8 @@ use uuid::Uuid;
 
 use super::inputs::market_symbol;
 use super::{
-    assets, book, changes, contribute, history, imports, market, portfolio, simulate, wallets,
-    McpServices,
+    assets, book, changes, contribute, events, history, imports, income_views, market, performance,
+    planning, portfolio, research, simulate, tax_return, wallets, McpServices,
 };
 use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
@@ -79,10 +84,25 @@ pub enum ToolName {
     ComparePaths,
     GetPriceHistory,
     Simulate,
+    GetPerformance,
+    GetRisk,
+    GetAnalysis,
+    GetIncomeHistory,
+    GetIncomeProjection,
+    GetAgenda,
+    GetNews,
+    GetObjectives,
+    GetObjectiveStrategies,
+    GetBasketCandidates,
+    Calculate,
+    GetComposition,
+    GetResults,
+    CompareAssets,
+    GetTaxReturn,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 31] = [
+    pub const ALL: [ToolName; 46] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
@@ -114,6 +134,21 @@ impl ToolName {
         ToolName::ComparePaths,
         ToolName::GetPriceHistory,
         ToolName::Simulate,
+        ToolName::GetPerformance,
+        ToolName::GetRisk,
+        ToolName::GetAnalysis,
+        ToolName::GetIncomeHistory,
+        ToolName::GetIncomeProjection,
+        ToolName::GetAgenda,
+        ToolName::GetNews,
+        ToolName::GetObjectives,
+        ToolName::GetObjectiveStrategies,
+        ToolName::GetBasketCandidates,
+        ToolName::Calculate,
+        ToolName::GetComposition,
+        ToolName::GetResults,
+        ToolName::CompareAssets,
+        ToolName::GetTaxReturn,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -149,6 +184,21 @@ impl ToolName {
             ToolName::ComparePaths => "compare_paths",
             ToolName::GetPriceHistory => "get_price_history",
             ToolName::Simulate => "simulate",
+            ToolName::GetPerformance => "get_performance",
+            ToolName::GetRisk => "get_risk",
+            ToolName::GetAnalysis => "get_analysis",
+            ToolName::GetIncomeHistory => "get_income_history",
+            ToolName::GetIncomeProjection => "get_income_projection",
+            ToolName::GetAgenda => "get_agenda",
+            ToolName::GetNews => "get_news",
+            ToolName::GetObjectives => "get_objectives",
+            ToolName::GetObjectiveStrategies => "get_objective_strategies",
+            ToolName::GetBasketCandidates => "get_basket_candidates",
+            ToolName::Calculate => "calculate",
+            ToolName::GetComposition => "get_composition",
+            ToolName::GetResults => "get_results",
+            ToolName::CompareAssets => "compare_assets",
+            ToolName::GetTaxReturn => "get_tax_return",
         }
     }
 
@@ -225,6 +275,12 @@ pub fn catalog() -> Vec<Tool> {
     all.extend(contribute::tools());
     all.extend(history::tools());
     all.extend(simulate::tools());
+    all.extend(performance::tools());
+    all.extend(income_views::tools());
+    all.extend(events::tools());
+    all.extend(planning::tools());
+    all.extend(research::tools());
+    all.extend(tax_return::tools());
     all
 }
 
@@ -515,6 +571,23 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::ComparePaths => contribute::compare_paths(arguments, ctx).await,
         ToolName::GetPriceHistory => history::get_price_history(arguments, ctx).await,
         ToolName::Simulate => simulate::simulate_tool(arguments, ctx).await,
+        ToolName::GetPerformance => performance::get_performance(arguments, ctx).await,
+        ToolName::GetRisk => performance::get_risk(arguments, ctx).await,
+        ToolName::GetAnalysis => performance::get_analysis(arguments, ctx).await,
+        ToolName::GetIncomeHistory => income_views::get_income_history(arguments, ctx).await,
+        ToolName::GetIncomeProjection => income_views::get_income_projection(arguments, ctx).await,
+        ToolName::GetAgenda => events::get_agenda(arguments, ctx).await,
+        ToolName::GetNews => events::get_news(arguments, ctx).await,
+        ToolName::GetObjectives => planning::get_objectives(arguments, ctx).await,
+        ToolName::GetObjectiveStrategies => {
+            planning::get_objective_strategies(arguments, ctx).await
+        }
+        ToolName::GetBasketCandidates => planning::get_basket_candidates(arguments, ctx).await,
+        ToolName::Calculate => planning::calculate(arguments, ctx).await,
+        ToolName::GetComposition => research::get_composition(arguments, ctx).await,
+        ToolName::GetResults => research::get_results(arguments, ctx).await,
+        ToolName::CompareAssets => research::compare_assets(arguments, ctx).await,
+        ToolName::GetTaxReturn => tax_return::get_tax_return(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }
