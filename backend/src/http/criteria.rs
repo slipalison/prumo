@@ -43,7 +43,7 @@ use crate::domain::strategy::Payer;
 use crate::error::{ApiError, ApiResult};
 use crate::service::{self, PortfolioView};
 use crate::store::market_income::PaperKind;
-use crate::store::Store;
+use crate::store::{Store, StoredStrategy};
 use crate::study_list::StudyStatus;
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
@@ -734,8 +734,10 @@ fn facets_of(rows: &[RowFacts]) -> FacetsDto {
     }
 }
 
+/// O pedido da régua: a consulta de `GET /strategies/candidates` ou, pelo
+/// assistente, [`CandidatesQuery::screen`].
 #[derive(Debug, Default)]
-struct CandidatesQuery {
+pub struct CandidatesQuery {
     class: Option<AssetClass>,
     objective_id: Option<Uuid>,
     page: Option<usize>,
@@ -748,6 +750,40 @@ struct CandidatesQuery {
 }
 
 impl CandidatesQuery {
+    /// A régua como a página Cesta abre (`rulerStory.ts` › `defaultFilter`):
+    /// `narrowed` liga "sem nenhum Não" e, com `paying`, "pagam proventos" (o
+    /// padrão do objetivo de renda); sem `narrowed`, todos ("Ver todos"). A
+    /// ordem é a da regra (os membros primeiro), na página `page` de
+    /// `page_size` linhas.
+    pub fn screen(
+        objective_id: Option<Uuid>,
+        narrowed: bool,
+        paying: bool,
+        page: usize,
+        page_size: usize,
+    ) -> Self {
+        let filter = CandidateFilter {
+            answers: if narrowed {
+                Answers::WithoutNo
+            } else {
+                Answers::All
+            },
+            payer: if narrowed && paying {
+                PayerFilter::Paying
+            } else {
+                PayerFilter::All
+            },
+            ..CandidateFilter::default()
+        };
+        Self {
+            objective_id,
+            page: Some(page),
+            page_size: Some(page_size),
+            filter,
+            ..Self::default()
+        }
+    }
+
     /// A regra "só para ver" da consulta, conferida como no `PUT`; `None`
     /// sem ela. Os três números vão juntos.
     fn preview(&self) -> ApiResult<Option<Settings>> {
@@ -857,24 +893,96 @@ pub async fn candidates(
     let class = query
         .class
         .ok_or_else(|| ApiError::validation("Diga a classe (class=...)."))?;
+    rulers(
+        &state.store,
+        user.id,
+        &scope,
+        &query,
+        RulerClasses::One(class),
+    )
+    .await?
+    .pages
+    .pop()
+    .map(Json)
+    .ok_or_else(ApiError::internal)
+}
+
+/// As réguas pedidas, com a regra da cesta que valeu (a guardada, ou a "só
+/// para ver" da consulta), mesmo quando nenhuma classe entrou.
+pub struct Rulers {
+    pub settings: StrategySettingsDto,
+    pub pages: Vec<CandidatesDto>,
+}
+
+/// As classes da régua: uma (a rota), ou as da cesta de um objetivo como a
+/// página Cesta abre (a estratégia escolhida, senão a cesta padrão:
+/// [`super::strategy::basket_shares`]).
+pub enum RulerClasses<'a> {
+    One(AssetClass),
+    Basket(Option<&'a StoredStrategy>),
+}
+
+/// A conta de `GET /strategies/candidates`, de cada classe pedida, com a
+/// carteira lida uma vez: a rota pede uma classe; o assistente
+/// (`get_basket_candidates`), as da cesta. O mesmo número da tela.
+pub async fn rulers(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    query: &CandidatesQuery,
+    classes: RulerClasses<'_>,
+) -> ApiResult<Rulers> {
     let preview = query.preview()?;
-    let income = income_objective(&state.store, user.id, &scope, query.objective_id).await?;
+    let income = income_objective(store, user, scope, query.objective_id).await?;
     let now = OffsetDateTime::now_utc();
-    let loaded = crate::strategy::load(&state.store, user.id, &scope, now).await?;
-    let questions = state.store.questions(user.id).await?;
+    let loaded = crate::strategy::load(store, user, scope, now).await?;
+    let classes = match classes {
+        RulerClasses::One(class) => vec![class],
+        RulerClasses::Basket(chosen) => {
+            let book = if income {
+                loaded.income_book()
+            } else {
+                loaded.book.clone()
+            };
+            super::strategy::basket_shares(&book, chosen)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| s.asset_class)
+                .collect()
+        }
+    };
+    let questions = store.questions(user).await?;
     let settings = match preview {
         Some(settings) => settings,
-        None => state.store.strategy_settings(user.id).await?,
+        None => store.strategy_settings(user).await?,
     };
     let inputs = Inputs {
-        user: user.id,
+        user,
         loaded: &loaded,
         questions: &questions,
         settings,
         income_objective: income,
         today: loaded.today,
     };
-    let basket = crate::basket::class_basket(&state.store, &inputs, class).await?;
+    let mut pages = Vec::with_capacity(classes.len());
+    for class in classes {
+        let basket = crate::basket::class_basket(store, &inputs, class).await?;
+        pages.push(ruler_page(&basket, query, &inputs, preview.is_some()));
+    }
+    Ok(Rulers {
+        settings: settings.into(),
+        pages,
+    })
+}
+
+/// A régua de uma classe montada, filtrada, ordenada e na página pedida.
+fn ruler_page(
+    basket: &ClassBasket,
+    query: &CandidatesQuery,
+    inputs: &Inputs<'_>,
+    preview: bool,
+) -> CandidatesDto {
+    let class = basket.asset_class;
     let page = query.page.unwrap_or(1).max(1);
     let page_size = query
         .page_size
@@ -891,7 +999,7 @@ pub async fn candidates(
     let all: Vec<CandidateDto> = positions
         .iter()
         .enumerate()
-        .map(|(i, position)| CandidateDto::of(&basket, i, *position))
+        .map(|(i, position)| CandidateDto::of(basket, i, *position))
         .collect();
     let facets = facets_of(&all.iter().map(RowFacts::of).collect::<Vec<_>>());
     let kept = query.filter.apply(all);
@@ -901,14 +1009,14 @@ pub async fn candidates(
         .skip((page - 1).saturating_mul(page_size))
         .take(page_size)
         .collect();
-    Ok(Json(CandidatesDto {
+    CandidatesDto {
         asset_class: class,
         objective_id: query.objective_id,
-        income_objective: income,
-        settings: settings.into(),
-        preview: preview.is_some(),
+        income_objective: inputs.income_objective,
+        settings: inputs.settings.into(),
+        preview,
         criteria_count: class_questionnaire(class)
-            .map_or(0, |q| criteria::linked_count(&questions, q)),
+            .map_or(0, |q| criteria::linked_count(inputs.questions, q)),
         total,
         matched,
         facets,
@@ -919,7 +1027,7 @@ pub async fn candidates(
         page,
         page_size,
         rows,
-    }))
+    }
 }
 
 // ------------------------------------------- a folha da Página do ativo ----

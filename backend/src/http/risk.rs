@@ -19,13 +19,14 @@ use crate::domain::risk::{
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
 use crate::risk::{self as service, AssetRisk, CurvePoint, ModelReport, PairReport};
+use crate::store::Store;
 
 #[derive(Debug, Deserialize)]
 pub struct RiskQuery {
-    window: Option<String>,
+    pub(crate) window: Option<String>,
 }
 
-fn window(query: &RiskQuery) -> ApiResult<RiskWindow> {
+pub(crate) fn window(query: &RiskQuery) -> ApiResult<RiskWindow> {
     match query.window.as_deref().map(str::trim) {
         None | Some("") => Ok(RiskWindow::TwelveMonths),
         Some(value) => RiskWindow::parse(value)
@@ -229,16 +230,29 @@ pub async fn risk(
     ApiQuery(query): ApiQuery<RiskQuery>,
 ) -> ApiResult<Json<RiskResponse>> {
     let window = window(&query)?;
-    let report = service::report(
-        &state.store,
-        user.id,
-        &scope,
-        window,
-        OffsetDateTime::now_utc(),
-    )
-    .await?;
-    let rebuilding_since = state.store.rebuilding_since(&scope).await?.map(day);
-    Ok(Json(RiskResponse {
+    Ok(Json(
+        risk_response(
+            &state.store,
+            user.id,
+            &scope,
+            window,
+            OffsetDateTime::now_utc(),
+        )
+        .await?,
+    ))
+}
+
+/// O risco da janela (a conta de `GET /risk`, também do MCP).
+pub(crate) async fn risk_response(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    window: RiskWindow,
+    now: OffsetDateTime,
+) -> ApiResult<RiskResponse> {
+    let report = service::report(store, user, scope, window, now).await?;
+    let rebuilding_since = store.rebuilding_since(scope).await?.map(day);
+    Ok(RiskResponse {
         window: window.as_str(),
         from: report.from.map(day),
         to: report.to.map(day),
@@ -283,7 +297,7 @@ pub async fn risk(
             .iter()
             .map(CurvePointDto::from)
             .collect(),
-    }))
+    })
 }
 
 /// Um par da diversificação, com o nome dos dois ativos.
@@ -327,10 +341,21 @@ pub async fn diversification(
     user: CurrentUser,
     scope: Scope,
 ) -> ApiResult<Json<DiversificationResponse>> {
-    let reports =
-        service::report_all_windows(&state.store, user.id, &scope, OffsetDateTime::now_utc())
-            .await?;
-    let rebuilding_since = state.store.rebuilding_since(&scope).await?.map(day);
+    Ok(Json(
+        diversification_response(&state.store, user.id, &scope, OffsetDateTime::now_utc()).await?,
+    ))
+}
+
+/// A correlação média e os pares em cada janela (a conta de
+/// `GET /risk/diversification`, também do MCP).
+pub(crate) async fn diversification_response(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    now: OffsetDateTime,
+) -> ApiResult<DiversificationResponse> {
+    let reports = service::report_all_windows(store, user, scope, now).await?;
+    let rebuilding_since = store.rebuilding_since(scope).await?.map(day);
     // Os nomes são os da carteira de hoje, os mesmos em todas as janelas.
     let labels: HashMap<Uuid, &str> = reports
         .iter()
@@ -360,12 +385,12 @@ pub async fn diversification(
                 .collect(),
         })
         .collect();
-    Ok(Json(DiversificationResponse {
+    Ok(DiversificationResponse {
         to: reports.last().and_then(|r| r.to).map(day),
         min_common: MIN_COMMON_RETURNS,
         rebuilding_since,
         windows,
-    }))
+    })
 }
 
 #[cfg(test)]

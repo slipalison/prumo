@@ -37,7 +37,7 @@ use crate::domain::health::{RuleSetting, Unit};
 use crate::domain::income::today_in_brazil;
 use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
-use crate::store::{rules_portfolio, SettingsChange};
+use crate::store::{rules_portfolio, SettingsChange, Store};
 
 fn day(date: Date) -> String {
     date.format(format_description!("[year]-[month]-[day]"))
@@ -583,17 +583,22 @@ pub async fn analysis(
     user: CurrentUser,
     scope: Scope,
 ) -> ApiResult<Json<AnalysisDto>> {
-    let fundamentals = state.store.fundamentals_for_scope(&scope).await?;
-    let report = service::report(
-        &state.store,
-        user.id,
-        &scope,
-        OffsetDateTime::now_utc(),
-        &fundamentals,
-    )
-    .await?;
-    let sources = state.store.sector_sync_states().await?;
-    Ok(Json(AnalysisDto::new(&report, sources_dto(&sources))))
+    Ok(Json(
+        analysis_dto(&state.store, user.id, &scope, OffsetDateTime::now_utc()).await?,
+    ))
+}
+
+/// O painel da Análise (a conta de `GET /analysis`, também do MCP).
+pub(crate) async fn analysis_dto(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    now: OffsetDateTime,
+) -> ApiResult<AnalysisDto> {
+    let fundamentals = store.fundamentals_for_scope(scope).await?;
+    let report = service::report(store, user, scope, now, &fundamentals).await?;
+    let sources = store.sector_sync_states().await?;
+    Ok(AnalysisDto::new(&report, sources_dto(&sources)))
 }
 
 /// As regras da carteira (em "Todas", as da carteira 1, que valem lá) e as

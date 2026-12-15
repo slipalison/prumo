@@ -1248,6 +1248,44 @@ pub(crate) async fn assessments_for(
     Ok(out)
 }
 
+/// A declaração do ano do titular já carregado (`year` já conferido): Bens e
+/// Direitos, rendimentos por fonte pagadora e o saldo. A de
+/// `GET /tax/irpf/{year}`, que o assistente também lê pelo MCP
+/// (`get_tax_return`).
+pub(crate) fn irpf_dto(loaded: &Loaded, taxpayer: &Taxpayer, year: i32) -> ApiResult<IrpfDto> {
+    let report = annual_report(&loaded.input(), &loaded.incomes, year).map_err(tax_error)?;
+    let skipped = loaded
+        .book
+        .skipped
+        .iter()
+        .chain(
+            loaded
+                .income_skipped
+                .iter()
+                .filter(|s| s.date.is_some_and(|d| d.year() == year)),
+        )
+        .map(SkippedDto::from)
+        .collect();
+    Ok(IrpfDto::new(&report, loaded, taxpayer, skipped))
+}
+
+/// A multa e os juros de um DARF a pagar (`amount`, vencido em `due_date`)
+/// pago em `pay_on`, com a Selic guardada: a conta de
+/// `GET /tax/darfs/{year}/{month}/late`, que o assistente também lê pelo MCP
+/// (`get_taxes`, nos DARFs em atraso).
+pub(crate) fn late_dto(
+    code: &'static str,
+    period: YearMonth,
+    amount: Decimal,
+    due_date: Date,
+    pay_on: Date,
+    selic: &BTreeMap<YearMonth, Decimal>,
+) -> ApiResult<LateDto> {
+    let rules = rules_for(period.year).map_err(tax_error)?;
+    let charge = late_charge(&rules.late_payment, amount, due_date, pay_on, selic);
+    Ok(LateDto::new(code, period, &charge, &rules))
+}
+
 fn darf_code(code: &str) -> ApiResult<&'static str> {
     match code {
         "6015" => Ok("6015"),
@@ -1332,25 +1370,7 @@ pub async fn irpf(
 ) -> ApiResult<Json<IrpfDto>> {
     let year = check_year(year)?;
     let loaded = load(&state.store, &scope, today()).await?;
-    let report = annual_report(&loaded.input(), &loaded.incomes, year).map_err(tax_error)?;
-    let skipped = loaded
-        .book
-        .skipped
-        .iter()
-        .chain(
-            loaded
-                .income_skipped
-                .iter()
-                .filter(|s| s.date.is_some_and(|d| d.year() == year)),
-        )
-        .map(SkippedDto::from)
-        .collect();
-    Ok(Json(IrpfDto::new(
-        &report,
-        &loaded,
-        &scope.taxpayer,
-        skipped,
-    )))
+    Ok(Json(irpf_dto(&loaded, &scope.taxpayer, year)?))
 }
 
 /// `POST /tax/darfs/{year}/{month}/paid`: marca o DARF do mês como pago, com o
@@ -1432,21 +1452,15 @@ pub async fn late(
         .and_then(|report| report.darfs.iter().find(|darf| darf.code == code))
         .filter(|darf| darf.payable)
         .ok_or_else(|| not_due(code, year, month))?;
-    let rules = rules_for(year).map_err(tax_error)?;
     let selic = state.store.tax_selic().await?;
-    let charge = late_charge(
-        &rules.late_payment,
+    Ok(Json(late_dto(
+        darf.code,
+        YearMonth { year, month },
         darf.amount,
         darf.due_date,
         pay_on,
         &selic,
-    );
-    Ok(Json(LateDto::new(
-        darf.code,
-        YearMonth { year, month },
-        &charge,
-        &rules,
-    )))
+    )?))
 }
 
 /// `PUT /tax/withholding/{year}/{month}`: o IR retido do mês, da nota.

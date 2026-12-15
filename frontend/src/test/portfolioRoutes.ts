@@ -120,6 +120,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/objectives/impact"],
   ["PATCH", "/objectives/{id}"],
   ["DELETE", "/objectives/{id}"],
+  ["GET", "/objectives/{id}/need"],
   ["GET", "/strategies/candidates"],
   ["GET", "/benchmark-objectives"],
   ["POST", "/benchmark-objectives"],

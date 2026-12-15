@@ -425,21 +425,32 @@ pub async fn list(
     ApiQuery(query): ApiQuery<BenchmarkQuery>,
 ) -> ApiResult<Json<BenchmarkListDto>> {
     let fixed = fixed_rate(&query)?;
+    Ok(Json(listing(&state.store, user.id, &scope, fixed).await?))
+}
+
+/// A conta de `GET /benchmark-objectives`: a rota e o assistente
+/// (`get_objectives`) chamam esta mesma função. `fixed`: a taxa da renda fixa
+/// na conta de empate, em fração ao ano (`None`: 100% do CDI do Focus).
+pub async fn listing(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    fixed: Option<Decimal>,
+) -> ApiResult<BenchmarkListDto> {
     let now = OffsetDateTime::now_utc();
-    let ctx = service::context(&state.store, user.id, &scope, now).await?;
-    let objectives = state
-        .store
-        .benchmark_objectives(&scope)
+    let ctx = service::context(store, user, scope, now).await?;
+    let objectives = store
+        .benchmark_objectives(scope)
         .await?
         .iter()
         .map(|objective| evaluate(&ctx, objective, fixed, false))
         .collect();
-    Ok(Json(BenchmarkListDto {
+    Ok(BenchmarkListDto {
         indexes: bounds(&ctx),
         forward: ForwardDto::from(&ctx.forward),
         fixed_share_percent: percent(ctx.fixed_share()),
         objectives,
-    }))
+    })
 }
 
 /// A folha de um objetivo: o placar e a frequência histórica dos índices.

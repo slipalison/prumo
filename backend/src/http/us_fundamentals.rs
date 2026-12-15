@@ -30,7 +30,7 @@ use crate::domain::income::today_in_brazil;
 use crate::error::{ApiError, ApiResult};
 use crate::sec::views::{snapshots, UsEntry, UsSnapshot, USD_BRL};
 use crate::service::PortfolioView;
-use crate::store::StoreError;
+use crate::store::{Store, StoreError};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -326,7 +326,7 @@ pub fn asset_dto(asset_id: Uuid, symbol: &str, entry: &UsEntry) -> AssetFundamen
 
 /// Os fundamentos dos papéis dos EUA da carteira, por id do ativo.
 pub async fn for_assets(
-    state: &AppState,
+    store: &Store,
     view: &PortfolioView,
     today: Date,
 ) -> Result<HashMap<Uuid, UsEntry>, StoreError> {
@@ -340,7 +340,7 @@ pub async fn for_assets(
         return Ok(HashMap::new());
     }
     let symbols: Vec<String> = us.iter().map(|(_, s)| s.clone()).collect();
-    let mut found = snapshots(&state.store, None, &symbols, today).await?;
+    let mut found = snapshots(store, None, &symbols, today).await?;
     Ok(us
         .into_iter()
         .filter_map(|(id, symbol)| found.remove(&symbol).map(|entry| (id, entry)))
@@ -349,14 +349,13 @@ pub async fn for_assets(
 
 /// O ativo da carteira da pessoa com este símbolo dos EUA.
 pub(super) async fn held(
-    state: &AppState,
+    store: &Store,
     user: Uuid,
     symbol: &str,
 ) -> ApiResult<Option<(Uuid, AssetClass)>> {
     let wanted = sec_ticker(symbol);
-    Ok(state
-        .store
-        .assets(&state.store.person_scope(user).await?)
+    Ok(store
+        .assets(&store.person_scope(user).await?)
         .await?
         .into_iter()
         .filter(|a| us_class(a.asset_class) && !a.listed_on_b3)
@@ -385,7 +384,7 @@ pub async fn symbol_fundamentals(
     .await?
     .remove(&symbol)
     .unwrap_or(UsEntry::Unsupported(Unsupported::Pending));
-    let asset_id = held(state, user, &symbol)
+    let asset_id = held(&state.store, user, &symbol)
         .await?
         .map_or(Uuid::nil(), |(id, _)| id);
     Ok(Json(SymbolFundamentalsDto {
@@ -447,7 +446,7 @@ pub async fn asset(
     )
     .await?
     .remove(&symbol);
-    let held = held(&state, user.id, &symbol).await?;
+    let held = held(&state.store, user.id, &symbol).await?;
     let quote_symbol = Market::Us.quote_symbol(&symbol).unwrap_or_default();
     let mut stored = state
         .store

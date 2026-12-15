@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::dto::decimal_out;
 use super::objectives::{
-    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ProjectionDto,
+    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ObjectivesReading, ProjectionDto,
 };
 use super::{ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::income::YearMonth;
@@ -30,7 +30,8 @@ use crate::domain::projection::need::{
     Lever, NoContribution, Required,
 };
 use crate::domain::projection::{percent, to_decimal, to_f64, Scenario};
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
+use crate::store::Objective;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -214,27 +215,33 @@ pub async fn need(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<NeedQuery>,
 ) -> ApiResult<Json<NeedDto>> {
-    let objective = state
-        .store
-        .objectives(&scope)
+    ObjectivesReading::open(&state.store, &state.income, user.id, &scope)
         .await?
-        .into_iter()
-        .find(|o| o.id == id)
-        .ok_or_else(ApiError::not_found)?;
-    let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
+        .need(id, query.deadline.as_deref())
+        .await
+        .map(Json)
+}
+
+/// Quanto falta e o aporte para o prazo de um objetivo (a conta de
+/// [`super::objectives::ObjectivesReading::need`]).
+pub(super) async fn need_of(
+    evaluator: &mut Evaluator<'_>,
+    objective: &Objective,
+    deadline: Option<&str>,
+) -> ApiResult<NeedDto> {
     let today = evaluator.today;
-    let choice = choose_deadline(query.deadline.as_deref(), objective.target_date, today)?;
+    let choice = choose_deadline(deadline, objective.target_date, today)?;
     let (deadline, source, months) = (choice.month, choice.source, choice.months);
-    let assumptions = evaluator.assumptions(&objective).await?;
+    let assumptions = evaluator.assumptions(objective).await?;
     let inputs = Inputs {
         start: assumptions.start(),
         target: to_f64(objective.target),
-        measure: evaluator.measure(&objective),
+        measure: evaluator.measure(objective),
         premises: assumptions.premises(),
         today,
     };
     let current = evaluator
-        .current_measure(&objective, inputs.start, inputs.measure)
+        .current_measure(objective, inputs.start, inputs.measure)
         .await?;
 
     let target_nominal_today = months.map(|n| {
@@ -285,7 +292,7 @@ pub async fn need(
     })
     .collect();
 
-    Ok(Json(NeedDto {
+    Ok(NeedDto {
         objective_id: objective.id,
         measure: measure_name(inputs.measure),
         deadline: deadline.map(YearMonth::label),
@@ -304,5 +311,5 @@ pub async fn need(
         },
         months_by_contribution,
         assumptions,
-    }))
+    })
 }

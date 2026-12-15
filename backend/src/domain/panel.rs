@@ -274,6 +274,127 @@ pub fn day_reference(
     })
 }
 
+/// O dia de um ativo cotado contra a referência dele: a regra da tela
+/// (`frontend/src/lib/panel.ts`, `dayMovers`), aqui para o assistente pelo
+/// MCP ler o mesmo número.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayMove {
+    /// A variação do preço contra o fechamento anterior, em fração. `None` para
+    /// o ativo comprado pela primeira vez depois do fechamento (não tinha
+    /// fechamento) e para o vendido inteiro: não há preço a comparar.
+    pub change: Option<Decimal>,
+    /// O resultado do dia em reais: o valor de agora menos o do fechamento, sem
+    /// o dinheiro das compras e vendas depois dele.
+    pub delta: Decimal,
+    /// A base do percentual: a posição no fechamento mais o comprado depois.
+    pub base: Decimal,
+    /// O dia do fechamento anterior.
+    pub since: Date,
+}
+
+/// O dia de um ativo com `quantity` cotas a `price` (em reais, a cotação de
+/// agora). Sem fechamento anterior, as cotas que já havia entram pelo preço de
+/// agora (não há o que medir nelas) e só o negócio conta. `None` quando não há
+/// nada a medir (nada no fechamento e nada comprado).
+pub fn day_move(quantity: Decimal, price: Decimal, reference: &DayReference) -> Option<DayMove> {
+    let close = reference.previous_close.filter(|c| *c > Decimal::ZERO);
+    let previous_value = reference.previous_quantity * close.unwrap_or(price);
+    let base = previous_value + reference.bought;
+    if base <= Decimal::ZERO {
+        return None;
+    }
+    let change = close
+        .filter(|_| quantity > Decimal::ZERO)
+        .and_then(|c| price.checked_div(c))
+        .map(|ratio| ratio - Decimal::ONE);
+    Some(DayMove {
+        change,
+        delta: quantity * price - previous_value - reference.bought + reference.sold,
+        base,
+        since: reference.date,
+    })
+}
+
+/// O dia de um conjunto de ativos (a carteira ou uma classe): a soma dos
+/// resultados sobre a soma das bases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayTotal {
+    pub delta: Decimal,
+    pub base: Decimal,
+    /// Quantos ativos foram medidos.
+    pub count: usize,
+    /// O fechamento mais recente contra o qual se mediu.
+    pub since: Date,
+}
+
+impl DayTotal {
+    /// O resultado sobre a base, em fração (zero sem base).
+    pub fn change(&self) -> Decimal {
+        self.delta.checked_div(self.base).unwrap_or(Decimal::ZERO)
+    }
+}
+
+/// A soma do dia dos ativos medidos. `None` sem nenhum.
+pub fn day_total<'a>(moves: impl IntoIterator<Item = &'a DayMove>) -> Option<DayTotal> {
+    moves.into_iter().fold(None, |total: Option<DayTotal>, m| {
+        Some(match total {
+            None => DayTotal {
+                delta: m.delta,
+                base: m.base,
+                count: 1,
+                since: m.since,
+            },
+            Some(t) => DayTotal {
+                delta: t.delta + m.delta,
+                base: t.base + m.base,
+                count: t.count + 1,
+                since: t.since.max(m.since),
+            },
+        })
+    })
+}
+
+/// A variação como a tela mostra nas altas e baixas, em décimos de ponto
+/// percentual arredondados como o `Math.round` da tela (meio para cima):
+/// "0,0%" não é alta nem baixa.
+fn shown_tenths(change: Decimal) -> Decimal {
+    (change * Decimal::ONE_THOUSAND + Decimal::new(5, 1)).floor()
+}
+
+/// As maiores altas e baixas do dia.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TopMoves<'a, K> {
+    /// Da maior alta para a menor.
+    pub gainers: Vec<&'a (K, DayMove)>,
+    /// Da pior baixa para a menos pior.
+    pub losers: Vec<&'a (K, DayMove)>,
+}
+
+/// As `limit` maiores altas e baixas pela variação do preço; quem não tem
+/// variação, ou mostra "0,0%", fica fora.
+pub fn top_moves<K>(moves: &[(K, DayMove)], limit: usize) -> TopMoves<'_, K> {
+    let priced: Vec<(Decimal, &(K, DayMove))> = moves
+        .iter()
+        .filter_map(|m| m.1.change.map(|c| (c, m)))
+        .collect();
+    let mut up: Vec<(Decimal, &(K, DayMove))> = priced
+        .iter()
+        .copied()
+        .filter(|(c, _)| shown_tenths(*c) > Decimal::ZERO)
+        .collect();
+    let mut down: Vec<(Decimal, &(K, DayMove))> = priced
+        .iter()
+        .copied()
+        .filter(|(c, _)| shown_tenths(*c) < Decimal::ZERO)
+        .collect();
+    up.sort_by_key(|m| std::cmp::Reverse(m.0));
+    down.sort_by_key(|m| m.0);
+    TopMoves {
+        gainers: up.into_iter().take(limit).map(|(_, m)| m).collect(),
+        losers: down.into_iter().take(limit).map(|(_, m)| m).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -697,6 +818,149 @@ mod tests {
         let r = day_reference(Some(&unpriced), close, today, today, dec!(8), sold).unwrap();
         assert_eq!(r.previous_close, None);
         assert_eq!(r.previous_quantity, dec!(10));
+    }
+
+    fn reference_of(
+        close: Option<Decimal>,
+        held: Decimal,
+        bought: Decimal,
+        sold: Decimal,
+    ) -> DayReference {
+        DayReference {
+            previous_close: close,
+            date: date!(2026 - 11 - 24),
+            previous_quantity: held,
+            bought,
+            sold,
+        }
+    }
+
+    #[test]
+    fn the_day_move_follows_the_screen() {
+        // Tinha 10 a 10,00; agora 11,00: +10% e R$ 10.
+        let up = day_move(
+            dec!(10),
+            dec!(11),
+            &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(0)),
+        )
+        .unwrap();
+        assert_eq!(up.change, Some(dec!(0.1)));
+        assert_eq!((up.delta, up.base), (dec!(10), dec!(100)));
+        assert_eq!(up.since, date!(2026 - 11 - 24));
+        // Comprou 5 hoje a 10,80 (+ R$ 1 de taxa): ganha a partir do preço pago.
+        let bought = day_move(
+            dec!(15),
+            dec!(11),
+            &reference_of(Some(dec!(10)), dec!(10), dec!(55), dec!(0)),
+        )
+        .unwrap();
+        assert_eq!((bought.delta, bought.base), (dec!(10), dec!(155)));
+        assert_eq!(bought.change, Some(dec!(0.1)));
+        // Vendeu tudo por R$ 104: realiza até o preço de venda, sem variação.
+        let sold = day_move(
+            dec!(0),
+            dec!(11),
+            &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(104)),
+        )
+        .unwrap();
+        assert_eq!(sold.delta, dec!(4));
+        assert_eq!(sold.change, None);
+        // Primeira compra hoje: só o negócio; o saldo de hoje vale o preço de agora.
+        let first = day_move(
+            dec!(2),
+            dec!(11),
+            &reference_of(None, dec!(0), dec!(21), dec!(0)),
+        )
+        .unwrap();
+        assert_eq!(
+            (first.delta, first.base, first.change),
+            (dec!(1), dec!(21), None)
+        );
+        let opening = day_move(
+            dec!(7),
+            dec!(11),
+            &reference_of(None, dec!(5), dec!(21), dec!(0)),
+        )
+        .unwrap();
+        assert_eq!((opening.delta, opening.base), (dec!(1), dec!(76)));
+        // Nada no fechamento e nada comprado: nada a medir.
+        assert_eq!(
+            day_move(
+                dec!(0),
+                dec!(11),
+                &reference_of(None, dec!(0), dec!(0), dec!(5))
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn the_day_total_sums_and_takes_the_newest_close() {
+        assert_eq!(day_total(&[]), None);
+        let a = day_move(
+            dec!(10),
+            dec!(11),
+            &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(0)),
+        )
+        .unwrap();
+        let mut b_ref = reference_of(Some(dec!(20)), dec!(5), dec!(0), dec!(0));
+        b_ref.date = date!(2026 - 11 - 23);
+        let b = day_move(dec!(5), dec!(19), &b_ref).unwrap();
+        let total = day_total(&[a, b]).unwrap();
+        assert_eq!(
+            (total.delta, total.base, total.count),
+            (dec!(5), dec!(200), 2)
+        );
+        assert_eq!(total.since, date!(2026 - 11 - 24));
+        assert_eq!(total.change(), dec!(0.025));
+        let empty = DayTotal {
+            delta: dec!(1),
+            base: dec!(0),
+            count: 1,
+            since: total.since,
+        };
+        assert_eq!(empty.change(), Decimal::ZERO);
+    }
+
+    #[test]
+    fn top_moves_order_and_drop_what_shows_as_zero() {
+        let at = |close: Decimal, now: Decimal| {
+            day_move(
+                dec!(10),
+                now,
+                &reference_of(Some(close), dec!(10), dec!(0), dec!(0)),
+            )
+            .unwrap()
+        };
+        let moves = vec![
+            ("UP3", at(dec!(10), dec!(11))),
+            ("DN3", at(dec!(20), dec!(19))),
+            // +0,04% aparece como 0,0%; +0,05% já é 0,1%; −0,05% ainda é 0,0%.
+            ("FL3", at(dec!(100), dec!(100.04))),
+            ("HF3", at(dec!(100), dec!(100.05))),
+            ("NH3", at(dec!(100), dec!(99.95))),
+            ("BG3", at(dec!(10), dec!(13))),
+            (
+                "SD3",
+                day_move(
+                    dec!(0),
+                    dec!(11),
+                    &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(104)),
+                )
+                .unwrap(),
+            ),
+        ];
+        fn names(list: Vec<&(&'static str, DayMove)>) -> Vec<&'static str> {
+            list.into_iter().map(|m| m.0).collect()
+        }
+        let top = top_moves(&moves, 5);
+        assert_eq!(names(top.gainers), vec!["BG3", "UP3", "HF3"]);
+        assert_eq!(names(top.losers), vec!["DN3"]);
+        let top = top_moves(&moves, 1);
+        assert_eq!(names(top.gainers), vec!["BG3"]);
+        assert_eq!(names(top.losers), vec!["DN3"]);
+        let top = top_moves(&moves, 0);
+        assert!(top.gainers.is_empty() && top.losers.is_empty());
     }
 
     proptest! {

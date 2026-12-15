@@ -22,8 +22,8 @@ use crate::domain::income_history::{
 };
 use crate::domain::portfolio::Scope;
 use crate::error::ApiResult;
-use crate::service;
-use crate::store::IncomeEvent;
+use crate::service::{self, PortfolioView};
+use crate::store::{IncomeEvent, Store};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -31,7 +31,7 @@ time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
 /// `GET /income/history`: tudo opcional; o padrão é mês, data de pagamento,
 /// total e líquido.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HistoryQuery {
     #[serde(default)]
@@ -45,7 +45,7 @@ pub struct HistoryQuery {
 }
 
 /// `GET /income/heatmap`: data de pagamento e líquido por padrão.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HeatmapQuery {
     #[serde(default)]
@@ -273,9 +273,33 @@ pub async fn show_history(
     scope: Scope,
     ApiQuery(query): ApiQuery<HistoryQuery>,
 ) -> ApiResult<Json<HistoryDto>> {
-    let today = today();
-    let ledger = state.store.income_ledger(&scope).await?;
-    let view = service::portfolio(&state.store, user.id, &scope).await?;
+    Ok(Json(
+        history_dto(&state.store, user.id, &scope, &query, today()).await?,
+    ))
+}
+
+/// O histórico da Renda (`GET /income/history`); o assistente lê o mesmo pelo
+/// MCP (`get_income_history`).
+pub(crate) async fn history_dto(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    query: &HistoryQuery,
+    today: Date,
+) -> ApiResult<HistoryDto> {
+    let ledger = store.income_ledger(scope).await?;
+    let view = service::portfolio(store, user, scope).await?;
+    Ok(history_of(&ledger, &view, query, today))
+}
+
+/// O histórico sobre o livro e a carteira já lidos: quem precisa de mais de
+/// uma visão (o MCP) lê uma vez só.
+pub(crate) fn history_of(
+    ledger: &[IncomeEvent],
+    view: &PortfolioView,
+    query: &HistoryQuery,
+    today: Date,
+) -> HistoryDto {
     let classes: Classification = view
         .assets
         .iter()
@@ -290,8 +314,8 @@ pub async fn show_history(
         grouping: query.group,
         amount: query.value,
     };
-    let result = history(&history_events(&ledger, &classes), options, today);
-    Ok(Json(HistoryDto::new(today, options, &result)))
+    let result = history(&history_events(ledger, &classes), options, today);
+    HistoryDto::new(today, options, &result)
 }
 
 pub async fn show_heatmap(
@@ -299,14 +323,25 @@ pub async fn show_heatmap(
     scope: Scope,
     ApiQuery(query): ApiQuery<HeatmapQuery>,
 ) -> ApiResult<Json<HeatmapDto>> {
-    let today = today();
-    let ledger = state.store.income_ledger(&scope).await?;
+    Ok(Json(
+        heatmap_dto(&state.store, &scope, &query, today()).await?,
+    ))
+}
+
+/// O mapa de calor da Renda (`GET /income/heatmap`); também lido pelo MCP.
+pub(crate) async fn heatmap_dto(
+    store: &Store,
+    scope: &Scope,
+    query: &HeatmapQuery,
+    today: Date,
+) -> ApiResult<HeatmapDto> {
+    let ledger = store.income_ledger(scope).await?;
     let events = history_events(&ledger, &Classification::new());
     let years = match range(&events, query.basis, today) {
         None => Vec::new(),
         Some((from, to)) => {
-            let market = state.store.monthly_market_values(&scope).await?;
-            let books = state.store.entries_by_asset(&scope).await?;
+            let market = store.monthly_market_values(scope).await?;
+            let books = store.entries_by_asset(scope).await?;
             let costs = monthly_costs(&books, from, to, today);
             for asset in &costs.broken {
                 tracing::error!(asset = %asset, "livro nao fecha no mapa de calor da renda");
@@ -314,10 +349,10 @@ pub async fn show_heatmap(
             heatmap(&events, query.basis, query.value, today, &market, &costs)
         }
     };
-    Ok(Json(HeatmapDto {
+    Ok(HeatmapDto {
         today,
         basis: query.basis,
         value: query.value,
         years: years.iter().map(HeatYearDto::from).collect(),
-    }))
+    })
 }

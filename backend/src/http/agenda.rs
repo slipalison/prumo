@@ -25,7 +25,7 @@ use crate::domain::income::{today_in_brazil, IncomeKind, IncomeSource};
 use crate::domain::portfolio::Scope;
 use crate::domain::tax::calendar::Closure;
 use crate::error::{ApiError, ApiResult};
-use crate::store::Asset;
+use crate::store::{Asset, Store};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -348,6 +348,17 @@ pub async fn show(
     ApiQuery(query): ApiQuery<AgendaQuery>,
 ) -> ApiResult<Json<AgendaDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
+    Ok(Json(agenda_dto(&state.store, &scope, &query, today).await?))
+}
+
+/// A Agenda do período (`GET /agenda`); o assistente lê a mesma pelo MCP
+/// (`get_agenda`).
+pub(crate) async fn agenda_dto(
+    store: &Store,
+    scope: &Scope,
+    query: &AgendaQuery,
+    today: Date,
+) -> ApiResult<AgendaDto> {
     let from = query
         .from
         .unwrap_or_else(|| today.saturating_sub(Duration::days(DEFAULT_BACK)));
@@ -359,8 +370,8 @@ pub async fn show(
             "O periodo precisa comecar antes de terminar e ter no maximo {MAX_RANGE_DAYS} dias."
         )));
     }
-    let agenda = agenda::agenda(&state.store, &scope, today, from, to).await?;
-    Ok(Json(AgendaDto {
+    let agenda = agenda::agenda(store, scope, today, from, to).await?;
+    Ok(AgendaDto {
         today,
         from,
         to,
@@ -374,7 +385,7 @@ pub async fn show(
             .iter()
             .map(|e| event_dto(e, &agenda))
             .collect(),
-    }))
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -417,8 +428,18 @@ pub async fn unusual_income(
     scope: Scope,
 ) -> ApiResult<Json<UnusualIncomeListDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let items = agenda::unusual_income(&state.store, &scope, today).await?;
-    Ok(Json(UnusualIncomeListDto {
+    Ok(Json(unusual_income_dto(&state.store, &scope, today).await?))
+}
+
+/// Os proventos a receber fora do comum (`GET /agenda/unusual-income`); também
+/// lidos pelo MCP.
+pub(crate) async fn unusual_income_dto(
+    store: &Store,
+    scope: &Scope,
+    today: Date,
+) -> ApiResult<UnusualIncomeListDto> {
+    let items = agenda::unusual_income(store, scope, today).await?;
+    Ok(UnusualIncomeListDto {
         items: items.iter().map(UnusualIncomeDto::from).collect(),
-    }))
+    })
 }

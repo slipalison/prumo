@@ -158,7 +158,7 @@ pub(super) fn tools() -> Vec<Tool> {
 // ------------------------------------------------------------ carteira --
 
 /// O pedido quer dizer "Todas" (quando nenhuma carteira se chama assim).
-fn means_all(raw: &str) -> bool {
+pub(super) fn means_all(raw: &str) -> bool {
     matches!(
         raw.trim().to_lowercase().as_str(),
         "todas" | "all" | "todas as carteiras"
@@ -168,6 +168,17 @@ fn means_all(raw: &str) -> bool {
 /// A carteira do cálculo: a pedida; sem pedido, a única ativa. "Todas", ou
 /// nenhuma com mais de uma ativa, recusa com o motivo e os nomes.
 fn plan_portfolio(active: &[PortfolioRef], raw: Option<&str>) -> Result<PortfolioRef, Refusal> {
+    one_portfolio(active, raw, ONE_PORTFOLIO)
+}
+
+/// Uma carteira só, pelo motivo `why` (o Aportar, as Estratégias): a
+/// pedida; sem pedido, a única ativa. "Todas", ou nenhuma com mais de uma
+/// ativa, recusa com o motivo e os nomes.
+pub(super) fn one_portfolio(
+    active: &[PortfolioRef],
+    raw: Option<&str>,
+    why: &str,
+) -> Result<PortfolioRef, Refusal> {
     let all = raw.is_some_and(means_all);
     match inputs::pick_portfolio(active, raw) {
         Ok(Some(chosen)) => return Ok(chosen),
@@ -186,7 +197,7 @@ fn plan_portfolio(active: &[PortfolioRef], raw: Option<&str>) -> Result<Portfoli
     Err(Refusal::new(
         outcome,
         format!(
-            "{ONE_PORTFOLIO} Pergunte qual e mande portfolio com o nome: {}.",
+            "{why} Pergunte qual e mande portfolio com o nome: {}.",
             inputs::names(active)
         ),
     ))
@@ -195,7 +206,7 @@ fn plan_portfolio(active: &[PortfolioRef], raw: Option<&str>) -> Result<Portfoli
 // ------------------------------------------------------------ objetivo --
 
 /// O nome do objetivo como o app mostra (`objectiveName` da interface).
-fn objective_name(objective: &Objective) -> String {
+pub(super) fn objective_name(objective: &Objective) -> String {
     match (objective.kind, objective.asset_class) {
         (ObjectiveKind::ClassValue, Some(class)) => format!("Valor em {}", class.screen_name()),
         (ObjectiveKind::MonthlyIncome, _) => match objective.income_mode.unwrap_or_default() {
@@ -208,33 +219,58 @@ fn objective_name(objective: &Objective) -> String {
 
 /// Um objetivo que o aporte alcança: o da carteira ou o de "Todas".
 #[derive(Debug)]
-struct Reached {
-    objective: Objective,
-    scope: &'static str,
-    name: String,
+pub(super) struct Reached {
+    pub(super) objective: Objective,
+    pub(super) scope: &'static str,
+    pub(super) name: String,
+    /// A carteira do objetivo, quando a busca passou por mais de uma (as
+    /// leituras de Planejar sem `portfolio`).
+    pub(super) portfolio: Option<PortfolioRef>,
 }
 
 impl Reached {
+    /// O objetivo, com o nome do app e o alcance (`portfolio` ou `all`).
+    pub(super) fn new(objective: Objective, scope: &'static str) -> Self {
+        Self {
+            name: objective_name(&objective),
+            objective,
+            scope,
+            portfolio: None,
+        }
+    }
+
+    /// O objetivo de uma carteira dita pelo nome.
+    pub(super) fn of_portfolio(objective: Objective, portfolio: &PortfolioRef) -> Self {
+        Self {
+            portfolio: Some(portfolio.clone()),
+            ..Self::new(objective, "portfolio")
+        }
+    }
+
     fn active(&self) -> bool {
         self.objective.achieved_at.is_none()
     }
 
-    fn json(&self) -> Value {
-        json!({
+    pub(super) fn json(&self) -> Value {
+        let mut out = json!({
             "id": self.objective.id,
             "name": self.name,
             "kind": self.objective.kind.as_str(),
             "target": number(self.objective.target),
             "scope": self.scope,
-        })
+        });
+        if let Some(portfolio) = &self.portfolio {
+            out["portfolio"] = portfolio.json();
+        }
+        out
     }
 
     /// "Renda mensal (média), meta 500, da carteira, id …".
     fn line(&self) -> String {
-        let place = if self.scope == "all" {
-            "de \"Todas\""
-        } else {
-            "da carteira"
+        let place = match (self.scope, &self.portfolio) {
+            ("all", _) => "de \"Todas\"".to_owned(),
+            (_, Some(portfolio)) => format!("da carteira {}", portfolio.name),
+            _ => "da carteira".to_owned(),
         };
         format!(
             "{}, meta {}, {place}, id {}",
@@ -245,16 +281,16 @@ impl Reached {
     }
 }
 
-async fn reached(ctx: &Ctx<'_>, portfolio: &PortfolioRef) -> Result<Vec<Reached>, Refusal> {
+/// Os objetivos que um aporte na carteira alcança: os dela e os de "Todas".
+pub(super) async fn reached(
+    ctx: &Ctx<'_>,
+    portfolio: &PortfolioRef,
+) -> Result<Vec<Reached>, Refusal> {
     Ok(
         strategy::objectives_in_reach(ctx.store, ctx.user, portfolio.id)
             .await?
             .into_iter()
-            .map(|(objective, scope)| Reached {
-                name: objective_name(&objective),
-                objective,
-                scope,
-            })
+            .map(|(objective, scope)| Reached::new(objective, scope))
             .collect(),
     )
 }
@@ -266,6 +302,16 @@ fn lines(list: &[&Reached]) -> String {
 /// O objetivo pedido: pelo id (conquistado inclusive, como na rota), ou pelo
 /// nome ou tipo entre os em andamento. Nenhum ou mais de um recusa com a lista.
 fn pick_objective<'a>(reached: &'a [Reached], raw: &str) -> Result<&'a Reached, Refusal> {
+    pick_objective_in(reached, raw, "nesta carteira nem em \"Todas\"")
+}
+
+/// O mesmo, com o lugar da busca na frase de quem não foi encontrado
+/// (`place`: "nesta carteira nem em \"Todas\"", "em \"Todas\"").
+pub(super) fn pick_objective_in<'a>(
+    reached: &'a [Reached],
+    raw: &str,
+    place: &str,
+) -> Result<&'a Reached, Refusal> {
     let found: Vec<&Reached> = match raw.parse::<Uuid>() {
         Ok(id) => reached.iter().filter(|r| r.objective.id == id).collect(),
         Err(_) => {
@@ -282,13 +328,13 @@ fn pick_objective<'a>(reached: &'a [Reached], raw: &str) -> Result<&'a Reached, 
         [] => {
             let active: Vec<&Reached> = reached.iter().filter(|r| r.active()).collect();
             let known = if active.is_empty() {
-                "A pessoa não tem objetivo em andamento nesta carteira nem em \"Todas\".".to_owned()
+                format!("A pessoa não tem objetivo em andamento {place}.")
             } else {
                 format!("Os objetivos em andamento: {}.", lines(&active))
             };
             Err(Refusal::new(
                 "refused_not_found",
-                format!("Objetivo \"{raw}\" não encontrado nesta carteira nem em \"Todas\". {known}"),
+                format!("Objetivo \"{raw}\" não encontrado {place}. {known}"),
             ))
         }
         several => Err(Refusal::new(
@@ -335,7 +381,7 @@ fn share_text(share: f64) -> String {
 
 /// O nome do caminho de uma estratégia como a API a devolve, igual na tela
 /// (`pathName` da interface).
-fn path_name(strategy: &Value) -> String {
+pub(super) fn path_name(strategy: &Value) -> String {
     match strategy["kind"].as_str() {
         Some("basket") => BASKET_NAME.to_owned(),
         Some("directed") => {
@@ -550,11 +596,7 @@ mod tests {
 
     fn reached_of(list: Vec<Objective>) -> Vec<Reached> {
         list.into_iter()
-            .map(|objective| Reached {
-                name: objective_name(&objective),
-                objective,
-                scope: "portfolio",
-            })
+            .map(|objective| Reached::new(objective, "portfolio"))
             .collect()
     }
 

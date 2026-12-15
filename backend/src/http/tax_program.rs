@@ -17,7 +17,9 @@ use serde::Serialize;
 use time::Date;
 
 use super::dto::decimal_out;
-use super::tax::{check_year, load, pending_of, tax_error, today, PaidDto, PendingTransferDto};
+use super::tax::{
+    check_year, load, pending_of, tax_error, today, Loaded, PaidDto, PendingTransferDto,
+};
 use super::taxpayers::{TaxScope, TaxpayerDto};
 use super::{ApiPath, AppState};
 use crate::domain::income_auto::parse_ticker;
@@ -31,6 +33,7 @@ use crate::domain::tax::Instrument;
 use crate::domain::tax_book::{program_doubts, Doubt};
 use crate::error::ApiResult;
 use crate::store::tax::DarfPayment;
+use crate::store::Store;
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -258,6 +261,20 @@ pub async fn program(
 ) -> ApiResult<Json<ProgramDto>> {
     let year = check_year(year)?;
     let loaded = load(&state.store, &scope, today()).await?;
+    Ok(Json(
+        program_dto(&state.store, &scope, &loaded, year).await?,
+    ))
+}
+
+/// As fichas do programa IRPF do titular já carregado (`year` já conferido):
+/// as de `GET /tax/irpf/{year}/program`, que o assistente também lê pelo MCP
+/// (`get_tax_return`).
+pub(crate) async fn program_dto(
+    store: &Store,
+    scope: &TaxScope,
+    loaded: &Loaded,
+    year: i32,
+) -> ApiResult<ProgramDto> {
     let sheets = program_sheets(&loaded.input(), year).map_err(tax_error)?;
 
     let mut companies: HashSet<String> = HashSet::new();
@@ -278,8 +295,8 @@ pub async fn program(
     let companies: Vec<String> = companies.into_iter().collect();
     let funds: Vec<String> = funds.into_iter().collect();
     let (by_company, by_fund): (HashMap<String, Payer>, HashMap<String, Payer>) =
-        state.store.tax_payers(&companies, &funds).await?;
-    let payments = state.store.darf_payments(scope.taxpayer.id, year).await?;
+        store.tax_payers(&companies, &funds).await?;
+    let payments = store.darf_payments(scope.taxpayer.id, year).await?;
 
     let assets = sheets
         .assets
@@ -295,7 +312,7 @@ pub async fn program(
         .collect();
     let mut doubts = program_doubts(&sheets);
     doubts.extend(loaded.doubts());
-    Ok(Json(ProgramDto {
+    Ok(ProgramDto {
         taxpayer: TaxpayerDto::from(&scope.taxpayer),
         year,
         exercise: year + 1,
@@ -307,8 +324,8 @@ pub async fn program(
             .map(|month| ProgramMonthDto::new(year, month, &payments))
             .collect(),
         doubts,
-        pending_transfers: pending_of(&loaded),
-    }))
+        pending_transfers: pending_of(loaded),
+    })
 }
 
 #[cfg(test)]

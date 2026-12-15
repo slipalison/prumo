@@ -148,6 +148,21 @@ async fn one_token_does_not_open_the_other_door() {
             "compare_paths",
             "get_price_history",
             "simulate",
+            "get_performance",
+            "get_risk",
+            "get_analysis",
+            "get_income_history",
+            "get_income_projection",
+            "get_agenda",
+            "get_news",
+            "get_objectives",
+            "get_objective_strategies",
+            "get_basket_candidates",
+            "calculate",
+            "get_composition",
+            "get_results",
+            "compare_assets",
+            "get_tax_return",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -197,6 +212,21 @@ const READS: &[&str] = &[
     "compare_paths",
     "get_price_history",
     "simulate",
+    "get_performance",
+    "get_risk",
+    "get_analysis",
+    "get_income_history",
+    "get_income_projection",
+    "get_agenda",
+    "get_news",
+    "get_objectives",
+    "get_objective_strategies",
+    "get_basket_candidates",
+    "calculate",
+    "get_composition",
+    "get_results",
+    "compare_assets",
+    "get_tax_return",
 ];
 
 /// As escritas do catálogo.
@@ -572,7 +602,7 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     assert_eq!(before["summary"]["contributions"], 0, "{before}");
     assert!(refused(&f, "list_contributions", json!({ "limit": 500 }))
         .await
-        .contains("limite"));
+        .contains("limit vai de 1 a 100"));
     assert!(refused(&f, "list_contributions", json!({ "to": day(1) }))
         .await
         .contains("depois de hoje"));
@@ -657,6 +687,10 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     assert_eq!(profile["followed"], false);
     assert_eq!(profile["in_portfolio"], false);
     assert_eq!(profile["kind"], "stock");
+    // As referências de preço e o cadastro da Página do ativo, sem a carteira.
+    assert_eq!(profile["price_references"]["kind"], "stock");
+    assert!(profile["price_references"].get("ceiling").is_none());
+    assert!(profile.get("company_profile").is_some());
     assert!(
         refused(&f, "get_asset_profile", json!({ "symbol": "ZZZZ3" }))
             .await
@@ -2130,4 +2164,161 @@ async fn changes_of_a_newer_version_are_read_and_never_undone() {
     let nothing = ok(&f, "undo_last_batch", json!({})).await;
     assert_eq!(nothing["undone"], 0, "{nothing}");
     assert_eq!(nothing["passed_over"].as_array().unwrap().len(), 4);
+}
+
+/// Os fechamentos do pregão anterior, em memória (a foto diária do painel).
+#[derive(Default)]
+struct Closes {
+    by_symbol: std::sync::Mutex<std::collections::HashMap<String, prumo::history::Series>>,
+}
+
+#[async_trait::async_trait]
+impl prumo::history::HistoryProvider for Closes {
+    async fn index(
+        &self,
+        _: prumo::history::IndexCode,
+        _: time::Date,
+        _: time::Date,
+    ) -> Result<prumo::history::Series, prumo::history::HistoryError> {
+        Ok(prumo::history::Series::new())
+    }
+
+    async fn closes(
+        &self,
+        symbol: &str,
+        from: time::Date,
+        to: time::Date,
+    ) -> Result<prumo::history::Series, prumo::history::HistoryError> {
+        let all = self.by_symbol.lock().unwrap();
+        Ok(all
+            .get(symbol)
+            .map(|s| {
+                s.iter()
+                    .filter(|(d, _)| *d >= from && *d <= to)
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+}
+
+/// Os lançamentos do ativo passam para `date` (o saldo inicial de ontem).
+async fn backdate_by_app(f: &Fixture, asset_id: &str, date: time::Date) {
+    let list = site(
+        f,
+        "GET",
+        &format!("/api/v1/transactions?asset_id={asset_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    for item in list.body.as_array().unwrap() {
+        let id = item["id"].as_str().unwrap();
+        let moved = site(
+            f,
+            "PATCH",
+            &format!("/api/v1/transactions/{id}"),
+            Some(json!({ "trade_date": date.to_string() })),
+        )
+        .await;
+        assert_eq!(moved.status, StatusCode::OK, "{}", moved.text);
+    }
+}
+
+#[tokio::test]
+async fn get_portfolio_brings_the_day_and_the_month_of_the_panel() {
+    use prumo::performance::{local_date, Performance, BRASILIA};
+    use rust_decimal_macros::dec;
+
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+
+    // Sem fechamento anterior, o dia fica sem número; o mês, sem série.
+    let empty = ok(&f, "get_portfolio", json!({})).await;
+    assert_eq!(empty["day"], Value::Null, "{empty}");
+    assert_eq!(empty["month"]["as_of"], Value::Null);
+    assert_eq!(empty["month"]["patrimony_change"], Value::Null);
+
+    // Ontem fechou a 140 (agora 142, +1,43%) e a 52 (agora 50, −3,85%).
+    let knri = add_by_app(
+        &f,
+        json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 10 }),
+    )
+    .await;
+    let wege = add_by_app(
+        &f,
+        json!({ "asset_class": "br_stocks", "symbol": "WEGE3", "quantity": 20 }),
+    )
+    .await;
+    let now = time::OffsetDateTime::now_utc();
+    let today = local_date(now);
+    let yesterday = today - time::Duration::days(1);
+    backdate_by_app(&f, &knri, yesterday).await;
+    backdate_by_app(&f, &wege, yesterday).await;
+    let closes = std::sync::Arc::new(Closes::default());
+    {
+        let mut all = closes.by_symbol.lock().unwrap();
+        all.insert("KNRI11.SA".to_owned(), vec![(yesterday, dec!(140))]);
+        all.insert("WEGE3.SA".to_owned(), vec![(yesterday, dec!(52))]);
+    }
+    // A tarefa de ontem roda depois do fechamento (19h30 de Brasília).
+    let at = yesterday
+        .with_time(time::macros::time!(19:30))
+        .assume_offset(BRASILIA);
+    assert!(
+        Performance::new(db.store.clone(), closes)
+            .run_daily(at)
+            .await
+            .unwrap()
+            .ran
+    );
+
+    let portfolio = ok(&f, "get_portfolio", json!({})).await;
+    // Nada do que já havia saiu.
+    assert_eq!(portfolio["totals"]["current_value"], 2420.0, "{portfolio}");
+    assert_eq!(portfolio["positions"].as_array().unwrap().len(), 2);
+    let day = &portfolio["day"];
+    assert_eq!(day["since"], yesterday.to_string(), "{day}");
+    // 10 × (142 − 140) + 20 × (50 − 52) = −20 sobre 1.400 + 1.040.
+    assert_eq!(day["result"], -20.0);
+    assert_eq!(day["change_percent"], -0.82);
+    assert_eq!(day["assets_measured"], 2);
+    assert_eq!(
+        day["by_class"],
+        json!([
+            { "asset_class": "br_stocks", "result": -40.0, "change_percent": -3.85, "assets": 1 },
+            { "asset_class": "br_reits", "result": 20.0, "change_percent": 1.43, "assets": 1 },
+        ])
+    );
+    assert_eq!(day["gainers"][0]["symbol"], "KNRI11");
+    assert_eq!(day["gainers"][0]["change_percent"], 1.43);
+    assert_eq!(day["gainers"].as_array().unwrap().len(), 1);
+    assert_eq!(day["losers"][0]["symbol"], "WEGE3");
+    assert_eq!(day["losers"][0]["result"], -40.0);
+    assert!(portfolio["note"].as_str().unwrap().contains("fechamento"));
+
+    // O mês: o mesmo de GET /portfolio/month, com a variação do patrimônio.
+    let page = site(&f, "GET", "/api/v1/portfolio/month", None).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    let month = &portfolio["month"];
+    for key in [
+        "as_of",
+        "month_starts_on",
+        "previous_month_end",
+        "current_return",
+        "previous_return",
+        "current",
+        "previous",
+    ] {
+        assert_eq!(month[key], page.body[key], "{key}");
+    }
+    assert_eq!(month["as_of"], today.to_string());
+    let flow = month["current"]["contribution"].as_f64().unwrap()
+        + month["previous"]["contribution"].as_f64().unwrap();
+    assert_eq!(flow, 2440.0);
+    assert_eq!(
+        month["patrimony_change"].is_object(),
+        month["previous_month_end"].is_object()
+    );
 }

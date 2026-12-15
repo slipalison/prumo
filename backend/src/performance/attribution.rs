@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{labeled_asset_histories, local_date, quota_points, series, window};
+use super::{labeled_asset_histories, local_date, quota_points, series, window, SeriesPoint};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::attribution::{self, Attribution};
 use crate::domain::performance::{Period, Window};
@@ -37,9 +37,20 @@ pub async fn attribution_report(
     period: Period,
     now: OffsetDateTime,
 ) -> Result<AttributionReport, StoreError> {
-    let today = local_date(now);
     let points = series(store, scope, now).await?;
-    let Some(window) = window(&points, period, today) else {
+    attribution_report_from(store, scope, &points, period, now).await
+}
+
+/// Como [`attribution_report`], com a série do alcance já carregada.
+pub async fn attribution_report_from(
+    store: &Store,
+    scope: &Scope,
+    points: &[SeriesPoint],
+    period: Period,
+    now: OffsetDateTime,
+) -> Result<AttributionReport, StoreError> {
+    let today = local_date(now);
+    let Some(window) = window(points, period, today) else {
         return Ok(AttributionReport {
             period,
             window: None,
@@ -59,7 +70,7 @@ pub async fn attribution_report(
         .into_iter()
         .map(|h| (h.class, h.history))
         .collect();
-    let official = quota_points(&points);
+    let official = quota_points(points);
     let attribution = attribution::attribute(&assets, &income, &official, window.from, window.to);
     Ok(AttributionReport {
         period,

@@ -153,6 +153,7 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("POST", "/objectives/impact"),
     ("PATCH", "/objectives/{id}"),
     ("DELETE", "/objectives/{id}"),
+    ("GET", "/objectives/{id}/need"),
     // A régua da cesta em "Todas": "na carteira" é estar em alguma delas.
     ("GET", "/strategies/candidates"),
     ("GET", "/benchmark-objectives"),
@@ -535,6 +536,7 @@ mod tests {
         assert!(!allowed_in_all(&Method::GET, "/income/entitlement"));
         assert!(!allowed_in_all(&Method::GET, "/settings/allocation"));
         assert!(allowed_in_all(&Method::POST, "/objectives"));
+        assert!(allowed_in_all(&Method::GET, "/objectives/{id}/need"));
     }
 
     #[test]

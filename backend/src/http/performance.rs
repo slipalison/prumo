@@ -18,7 +18,10 @@ use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
 use crate::performance::attribution as attribution_service;
 use crate::performance::classes::{self as class_service, ClassRow};
-use crate::performance::{self as service, Card, MonthIndex, NetWorthPoint, YearReport};
+use crate::performance::{
+    self as service, Card, MonthIndex, NetWorthPoint, SeriesPoint, YearReport,
+};
+use crate::store::Store;
 
 /// Os índices quando a tela não diz quais.
 const DEFAULT_BENCHMARKS: [IndexCode; 4] = [
@@ -32,11 +35,11 @@ const PERCENT_DP: u32 = 4;
 
 #[derive(Debug, Deserialize)]
 pub struct PeriodQuery {
-    period: Option<String>,
-    benchmarks: Option<String>,
+    pub(crate) period: Option<String>,
+    pub(crate) benchmarks: Option<String>,
 }
 
-fn period(query: &PeriodQuery) -> ApiResult<Period> {
+pub(crate) fn period(query: &PeriodQuery) -> ApiResult<Period> {
     match query.period.as_deref().map(str::trim) {
         None | Some("") => Ok(Period::TwelveMonths),
         Some(value) => Period::parse(value).ok_or_else(|| {
@@ -45,7 +48,7 @@ fn period(query: &PeriodQuery) -> ApiResult<Period> {
     }
 }
 
-fn benchmarks(query: &PeriodQuery) -> ApiResult<Vec<IndexCode>> {
+pub(crate) fn benchmarks(query: &PeriodQuery) -> ApiResult<Vec<IndexCode>> {
     let Some(list) = query.benchmarks.as_deref() else {
         return Ok(DEFAULT_BENCHMARKS.to_vec());
     };
@@ -80,8 +83,8 @@ fn percent(fraction: Decimal) -> f64 {
 
 /// A data da marca de "sujo", se a série do alcance espera ser refeita (em
 /// "Todas", a marca mais antiga das carteiras).
-async fn rebuilding_since(state: &AppState, scope: &Scope) -> ApiResult<Option<String>> {
-    Ok(state.store.rebuilding_since(scope).await?.map(day))
+pub(crate) async fn rebuilding_since(store: &Store, scope: &Scope) -> ApiResult<Option<String>> {
+    Ok(store.rebuilding_since(scope).await?.map(day))
 }
 
 #[derive(Debug, Serialize)]
@@ -166,15 +169,28 @@ pub async fn net_worth(
     let period = period(&query)?;
     let now = OffsetDateTime::now_utc();
     let points = service::series(&state.store, &scope, now).await?;
+    Ok(Json(
+        net_worth_response(&state.store, &scope, &points, period, now).await?,
+    ))
+}
+
+/// O patrimônio no tempo (a conta de `GET /history/net-worth`, também do MCP).
+pub(crate) async fn net_worth_response(
+    store: &Store,
+    scope: &Scope,
+    points: &[SeriesPoint],
+    period: Period,
+    now: OffsetDateTime,
+) -> ApiResult<NetWorthResponse> {
     let today = service::local_date(now);
-    let worth = service::net_worth(&points, period, today);
-    Ok(Json(NetWorthResponse {
+    let worth = service::net_worth(points, period, today);
+    Ok(NetWorthResponse {
         period: period.as_str(),
         starts_on: points.first().map(|p| day(p.date)),
-        rebuilding_since: rebuilding_since(&state, &scope).await?,
+        rebuilding_since: rebuilding_since(store, scope).await?,
         points: worth.iter().map(NetWorthPointDto::from).collect(),
-        summary: service::net_worth_bridge(&points, period, today).map(BridgeDto::from),
-    }))
+        summary: service::net_worth_bridge(points, period, today).map(BridgeDto::from),
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -396,14 +412,29 @@ pub async fn performance(
     let period = period(&query)?;
     let codes = benchmarks(&query)?;
     let now = OffsetDateTime::now_utc();
-    let today = service::local_date(now);
     let points = service::series(&state.store, &scope, now).await?;
-    let indexes = service::load_indexes(&state.store, &codes, &points, today).await?;
-    let report = service::performance(&points, period, &codes, &indexes, today);
-    Ok(Json(PerformanceResponse {
+    Ok(Json(
+        performance_response(&state.store, &scope, &points, period, &codes, now).await?,
+    ))
+}
+
+/// A rentabilidade contra os índices (a conta de `GET /performance`, também
+/// do MCP).
+pub(crate) async fn performance_response(
+    store: &Store,
+    scope: &Scope,
+    points: &[SeriesPoint],
+    period: Period,
+    codes: &[IndexCode],
+    now: OffsetDateTime,
+) -> ApiResult<PerformanceResponse> {
+    let today = service::local_date(now);
+    let indexes = service::load_indexes(store, codes, points, today).await?;
+    let report = service::performance(points, period, codes, &indexes, today);
+    Ok(PerformanceResponse {
         period: period.as_str(),
         starts_on: report.starts_on.map(day),
-        rebuilding_since: rebuilding_since(&state, &scope).await?,
+        rebuilding_since: rebuilding_since(store, scope).await?,
         window: report.window.map(WindowDto::from),
         return_percent: report.window.map(|w| percent(w.ret)),
         benchmarks: report
@@ -447,7 +478,7 @@ pub async fn performance(
                 })
                 .collect(),
         },
-    }))
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -501,18 +532,32 @@ pub async fn classes(
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<ClassesResponse>> {
     let period = period(&query)?;
-    let report =
-        class_service::class_report(&state.store, &scope, period, OffsetDateTime::now_utc())
-            .await?;
-    Ok(Json(ClassesResponse {
+    let now = OffsetDateTime::now_utc();
+    let points = service::series(&state.store, &scope, now).await?;
+    Ok(Json(
+        classes_response(&state.store, &scope, &points, period, now).await?,
+    ))
+}
+
+/// A rentabilidade por classe (a conta de `GET /performance/classes`, também
+/// do MCP).
+pub(crate) async fn classes_response(
+    store: &Store,
+    scope: &Scope,
+    points: &[SeriesPoint],
+    period: Period,
+    now: OffsetDateTime,
+) -> ApiResult<ClassesResponse> {
+    let report = class_service::class_report_from(store, scope, points, period, now).await?;
+    Ok(ClassesResponse {
         period: period.as_str(),
-        rebuilding_since: rebuilding_since(&state, &scope).await?,
+        rebuilding_since: rebuilding_since(store, scope).await?,
         window: report.window.map(WindowDto::from),
         classes: report
             .window
             .map(|w| report.classes.iter().map(|c| ClassDto::new(c, w)).collect())
             .unwrap_or_default(),
-    }))
+    })
 }
 
 // ---- De onde veio o retorno (atribuição) ----
@@ -601,16 +646,27 @@ pub async fn attribution(
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<AttributionResponse>> {
     let period = period(&query)?;
-    let report = attribution_service::attribution_report(
-        &state.store,
-        &scope,
-        period,
-        OffsetDateTime::now_utc(),
-    )
-    .await?;
-    let rebuilding_since = rebuilding_since(&state, &scope).await?;
+    let now = OffsetDateTime::now_utc();
+    let points = service::series(&state.store, &scope, now).await?;
+    Ok(Json(
+        attribution_response(&state.store, &scope, &points, period, now).await?,
+    ))
+}
+
+/// De onde veio o retorno (a conta de `GET /performance/attribution`, também
+/// do MCP).
+pub(crate) async fn attribution_response(
+    store: &Store,
+    scope: &Scope,
+    points: &[SeriesPoint],
+    period: Period,
+    now: OffsetDateTime,
+) -> ApiResult<AttributionResponse> {
+    let report =
+        attribution_service::attribution_report_from(store, scope, points, period, now).await?;
+    let rebuilding_since = rebuilding_since(store, scope).await?;
     let Some(result) = report.attribution else {
-        return Ok(Json(AttributionResponse {
+        return Ok(AttributionResponse {
             period: period.as_str(),
             rebuilding_since,
             window: report.window.map(WindowDto::from),
@@ -618,7 +674,7 @@ pub async fn attribution(
             total_pp: None,
             classes: Vec::new(),
             assets: Vec::new(),
-        }));
+        });
     };
     let total = to_percent(result.total, PERCENT_DP);
     let total_pp = total.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
@@ -640,7 +696,7 @@ pub async fn attribution(
             share: share_dto(&a.share, pp),
         })
         .collect();
-    Ok(Json(AttributionResponse {
+    Ok(AttributionResponse {
         period: period.as_str(),
         rebuilding_since,
         window: report.window.map(WindowDto::from),
@@ -648,7 +704,7 @@ pub async fn attribution(
         total_pp: Some(money(total_pp)),
         classes,
         assets,
-    }))
+    })
 }
 
 #[cfg(test)]
