@@ -21,7 +21,7 @@ use crate::domain::news::clean_symbol;
 use crate::domain::portfolio::Scope;
 use crate::domain::sorting::{lookup, sorted, Direction, KeyEntry, Order, TextKey};
 use crate::error::{ApiError, ApiResult};
-use crate::store::StoredNews;
+use crate::store::{Store, StoredNews};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -182,6 +182,19 @@ pub async fn list(
     scope: Scope,
     ApiQuery(query): ApiQuery<NewsQuery>,
 ) -> ApiResult<Json<NewsDto>> {
+    Ok(Json(
+        news_dto(&state.store, &scope, &query, OffsetDateTime::now_utc()).await?,
+    ))
+}
+
+/// As manchetes da carteira (`GET /news`); o assistente lê as mesmas pelo MCP
+/// (`get_news`).
+pub(crate) async fn news_dto(
+    store: &Store,
+    scope: &Scope,
+    query: &NewsQuery,
+    now: OffsetDateTime,
+) -> ApiResult<NewsDto> {
     let days = query.days.unwrap_or(DEFAULT_DAYS);
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT);
     if !(1..=MAX_DAYS).contains(&days) || !(1..=MAX_LIMIT).contains(&limit) {
@@ -198,9 +211,8 @@ pub async fn list(
             ApiError::validation("symbol precisa ser um ticker (letras e digitos).")
         })?],
         None => {
-            let held: BTreeSet<String> = state
-                .store
-                .assets(&scope)
+            let held: BTreeSet<String> = store
+                .assets(scope)
                 .await?
                 .iter()
                 .filter(|a| a.market() == Market::B3)
@@ -209,17 +221,15 @@ pub async fn list(
             held.into_iter().collect()
         }
     };
-    let since = OffsetDateTime::now_utc() - Duration::days(days);
+    let since = now - Duration::days(days);
     // A mesma matéria que cita dois tickers é uma linha só, com os dois.
     let items = match NewsReading::of(order, limit) {
-        NewsReading::Rows(limit) => {
-            merged(&state.store.news_for(&symbols, since, Some(limit)).await?)
-        }
+        NewsReading::Rows(limit) => merged(&store.news_for(&symbols, since, Some(limit)).await?),
         NewsReading::NewestHeadlines(limit) => {
-            merged(&state.store.newest_headlines(&symbols, since, limit).await?)
+            merged(&store.newest_headlines(&symbols, since, limit).await?)
         }
         NewsReading::Window(order) => {
-            let window = state.store.news_for(&symbols, since, None).await?;
+            let window = store.news_for(&symbols, since, None).await?;
             let mut items = sorted_items(merged(&window), order);
             items.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             items
@@ -227,15 +237,15 @@ pub async fn list(
     };
     // As contagens são da janela inteira e não dependem da ordem nem do
     // corte: o banco conta, sem devolver a janela.
-    let (total, counts) = state.store.news_counts(&symbols, since).await?;
-    let updated = state.store.news_freshness(&symbols).await?;
-    Ok(Json(NewsDto {
+    let (total, counts) = store.news_counts(&symbols, since).await?;
+    let updated = store.news_freshness(&symbols).await?;
+    Ok(NewsDto {
         days,
         updated,
         items,
         total: usize::try_from(total).unwrap_or(0),
         by_symbol: by_symbol(counts),
-    }))
+    })
 }
 
 #[derive(Debug, Deserialize)]

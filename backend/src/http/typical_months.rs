@@ -14,6 +14,7 @@
 //! ainda não está guardado volta `pending` e dispara a busca.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::Json;
@@ -32,10 +33,10 @@ use crate::domain::typical_months::{
     analyze, Analysis, Cadence, MonthStat, Payment, WINDOW_MONTHS,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::income::payer_symbol;
+use crate::income::{payer_symbol, IncomeService};
 use crate::quotes::fx_symbol;
 use crate::service;
-use crate::store::CachedDividends;
+use crate::store::{CachedDividends, Store};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -213,10 +214,25 @@ pub async fn show(
     ApiQuery(query): ApiQuery<TypicalQuery>,
 ) -> ApiResult<Json<TypicalMonthsDto>> {
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let targets: Vec<Target> = match targets_of_query(&query)? {
+    Ok(Json(
+        typical_months_dto(&state.store, &state.income, user.id, &scope, &query, today).await?,
+    ))
+}
+
+/// Os meses em que cada ativo costuma pagar (`GET /income/typical-months`);
+/// o assistente lê o mesmo pelo MCP (`get_income_history`).
+pub(crate) async fn typical_months_dto(
+    store: &Store,
+    income: &Arc<IncomeService>,
+    user: Uuid,
+    scope: &Scope,
+    query: &TypicalQuery,
+    today: Date,
+) -> ApiResult<TypicalMonthsDto> {
+    let targets: Vec<Target> = match targets_of_query(query)? {
         Some(target) => vec![target],
         None => {
-            let view = service::portfolio(&state.store, user.id, &scope).await?;
+            let view = service::portfolio(store, user, scope).await?;
             view.assets
                 .iter()
                 .filter_map(|a| {
@@ -235,13 +251,13 @@ pub async fn show(
         .map(|t| payer_symbol(t.market, Some(&t.symbol)))
         .collect();
     let symbols: Vec<String> = provider.iter().flatten().cloned().collect();
-    let cache = state.store.dividend_cache(&symbols).await?;
+    let cache = store.dividend_cache(&symbols).await?;
     let currencies: Vec<String> = cache
         .values()
         .filter(|c| c.currency != "BRL")
         .map(|c| fx_symbol(&c.currency))
         .collect();
-    let fx = state.store.quotes(&currencies).await?;
+    let fx = store.quotes(&currencies).await?;
 
     let mut assets = Vec::with_capacity(targets.len());
     for (target, provider_symbol) in targets.iter().zip(&provider) {
@@ -255,15 +271,15 @@ pub async fn show(
         };
         let source = source_of(&cache, &fx, provider_symbol);
         if matches!(source, Source::Missing) {
-            state.income.prefetch(target.market, Some(&target.symbol));
+            income.prefetch(target.market, Some(&target.symbol));
         }
         assets.push(analyze_target(target, &source, today));
     }
-    Ok(Json(TypicalMonthsDto {
+    Ok(TypicalMonthsDto {
         today,
         window_months: WINDOW_MONTHS,
         assets,
-    }))
+    })
 }
 
 fn unsupported(target: &Target) -> TypicalAssetDto {
