@@ -21,8 +21,10 @@ use crate::domain::projection::income::{project, Driver, Group, IncomePremises};
 use crate::domain::projection::rates::PathSource;
 use crate::domain::projection::{fraction, percent, to_decimal, DEFAULT_SPREAD_PERCENT};
 use crate::error::{ApiError, ApiResult};
+use crate::income::IncomeService;
 use crate::projection::{projected_assets, reconcile, LevelBasis, Outlook};
 use crate::service;
+use crate::store::Store;
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -202,6 +204,22 @@ pub async fn income_projection(
     scope: Scope,
     ApiQuery(query): ApiQuery<ProjectionQuery>,
 ) -> ApiResult<Json<IncomeProjectionDto>> {
+    let today = today_in_brazil(OffsetDateTime::now_utc());
+    Ok(Json(
+        projection_dto(&state.store, &state.income, user.id, &scope, &query, today).await?,
+    ))
+}
+
+/// A projeção da renda (`GET /income/projection`); o assistente lê a mesma
+/// pelo MCP (`get_income_projection`). É estimativa, não promessa.
+pub(crate) async fn projection_dto(
+    store: &Store,
+    income_service: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+    query: &ProjectionQuery,
+    today: Date,
+) -> ApiResult<IncomeProjectionDto> {
     let horizon = query.months.unwrap_or(HORIZONS[0]);
     if !HORIZONS.contains(&horizon) {
         return Err(ApiError::validation("months precisa ser 12 ou 24."));
@@ -216,11 +234,9 @@ pub async fn income_projection(
         .map(|v| in_range("ipca", v, -10, 50))
         .transpose()?;
 
-    let now = OffsetDateTime::now_utc();
-    let today = today_in_brazil(now);
-    let view = service::portfolio(&state.store, user.id, &scope).await?;
-    let income = state.income.estimate(&view, today).await;
-    let outlook = Outlook::load(&state.store, today).await?;
+    let view = service::portfolio(store, user, scope).await?;
+    let income = income_service.estimate(&view, today).await;
+    let outlook = Outlook::load(store, today).await?;
     let path = outlook.path(today, horizon, cdi, ipca);
     let assets = projected_assets(&view, &income);
     let inputs: Vec<_> = assets.iter().map(|a| a.input.clone()).collect();
@@ -324,5 +340,5 @@ pub async fn income_projection(
         },
         missing: income.missing,
     };
-    Ok(Json(dto))
+    Ok(dto)
 }
