@@ -736,7 +736,14 @@ passos, cada um falhando sozinho:
    retorno total delas saía incerto); a `0086` as devolveu à fila. A mesma
    regra vale para a página do emissor no mercado (`market::b3`): o corpo
    vazio não troca mais o nome de pregão e o total de ações guardados por
-   nada, e a falha volta em 6 horas. O valor é bruto e por ação da
+   nada, e a falha volta em 6 horas. **O histórico de proventos sem linha
+   nenhuma também pode ser falha**: em 14 e 15/12/2026 a B3 o devolveu assim
+   para quem paga (a página do emissor da CEMIG listava 22 proventos
+   recentes; depois, corpo vazio até para a PETROBRAS). Ele vale só quando
+   nada o desmente: com proventos recentes na página do emissor
+   (`cashDividends`) ou com proventos já guardados, é falha, e o guardado
+   fica (`b3_history::empty_history`). A `0087` devolveu à fila os emissores
+   lidos sem proventos até ali. O valor é bruto e por ação da
    época (o publicado dividido pelo lote de cotação, `quotedPerShares`: 1000
    nos anos 90).
 4. **Desdobramentos do Yahoo** (`b3_history::splits`). A lista de

@@ -723,6 +723,7 @@ async fn the_issuer_events_are_read_whole_or_not_at_all() {
                 date!(2001 - 01 - 10),
                 dec!(100),
             )],
+            recent_cash: 0,
         },
     );
     s.events.cash.lock().unwrap().insert(
@@ -769,15 +770,83 @@ async fn the_issuer_events_are_read_whole_or_not_at_all() {
     assert_eq!(status.0, "read");
     assert!(status.1.is_some());
 
+    // A B3 devolve o histórico sem linha nenhuma: com proventos guardados,
+    // é falha, e os guardados ficam.
+    *s.events.fail_cash.lock().unwrap() = false;
+    let listed = s.events.cash.lock().unwrap().remove("FICTICIA").unwrap();
+    let empty = s.service().round(now + time::Duration::days(361)).await;
+    assert_eq!(empty.issuers_failed, 1);
+    assert_eq!(s.count("select count(*) from b3_history_cash").await, 4);
+    s.events
+        .cash
+        .lock()
+        .unwrap()
+        .insert("FICTICIA".into(), listed);
+
     // A B3 que não conhece o emissor.
     s.events.companies.lock().unwrap().clear();
-    s.service().round(now + time::Duration::days(400)).await;
+    s.service().round(now + time::Duration::days(545)).await;
     let absent: String =
         sqlx::query_scalar("select status from b3_history_issuers where issuer = 'FICT'")
             .fetch_one(&s.pool)
             .await
             .unwrap();
     assert_eq!(absent, "absent");
+}
+
+async fn fict_cash_rows(s: &Setup) -> i64 {
+    s.count("select count(*) from b3_history_cash where issuer = 'FICT'")
+        .await
+}
+
+#[tokio::test]
+async fn an_empty_dividend_history_stands_only_when_the_page_lists_none() {
+    let db = database().await;
+    let s = setup(&db).await;
+    company_history(&s).await;
+    let page = |recent_cash: usize| CompanyPage {
+        trading_name: Some("FICTICIA".into()),
+        stock: Vec::new(),
+        recent_cash,
+    };
+    // A companhia que não paga: a página não lista provento, o histórico
+    // vem vazio, e é isso mesmo.
+    s.events
+        .companies
+        .lock()
+        .unwrap()
+        .insert("FICT".into(), page(0));
+    let now = datetime!(2001-02-01 15:00 UTC);
+    let report = s.service().round(now).await;
+    assert_eq!((report.issuers_read, report.issuers_failed), (1, 0));
+    assert_eq!(fict_cash_rows(&s).await, 0);
+
+    // A página lista dois proventos e o histórico vem vazio: a B3 falhou.
+    s.events
+        .companies
+        .lock()
+        .unwrap()
+        .insert("FICT".into(), page(2));
+    let report = s.service().round(now + time::Duration::days(7)).await;
+    assert_eq!((report.issuers_read, report.issuers_failed), (0, 1));
+    let error: Option<String> =
+        sqlx::query_scalar("select error from b3_history_issuers where issuer = 'FICT'")
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+    assert!(
+        error.unwrap().contains("lista 2"),
+        "o motivo diz a contraprova"
+    );
+
+    // O histórico volta: lido.
+    s.events.cash.lock().unwrap().insert(
+        "FICTICIA".into(),
+        vec![cash_record("PN", date!(2001 - 01 - 17), dec!(0.5))],
+    );
+    let report = s.service().round(now + time::Duration::days(14)).await;
+    assert_eq!((report.issuers_read, report.issuers_failed), (1, 0));
+    assert_eq!(fict_cash_rows(&s).await, 1);
 }
 
 /// A falha do emissor: o estado gravado (status, falhas seguidas, motivo).
@@ -833,6 +902,7 @@ async fn the_issuer_the_b3_does_not_answer_is_tried_again_later_each_time() {
         CompanyPage {
             trading_name: None,
             stock: Vec::new(),
+            recent_cash: 0,
         },
     );
     let report = s.service().round(hours(18 + 30 * 24)).await;

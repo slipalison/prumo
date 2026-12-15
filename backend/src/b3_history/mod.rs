@@ -104,6 +104,25 @@ pub fn years_due(states: &[HistoryYear], now: OffsetDateTime) -> Vec<YearDue> {
         .collect()
 }
 
+/// O histórico de proventos que veio sem linha nenhuma. A B3 às vezes o
+/// devolve assim para quem paga (14 e 15/12/2026, até para a PETROBRAS):
+/// vale só quando nada o desmente, nem a página do emissor listando proventos
+/// recentes, nem o histórico guardado de antes (que a leitura trocaria por
+/// nada).
+pub fn empty_history(recent_cash: usize, stored_rows: i32) -> Result<(), String> {
+    if recent_cash > 0 {
+        return Err(format!(
+            "historico de proventos vazio, e a pagina do emissor lista {recent_cash}"
+        ));
+    }
+    if stored_rows > 0 {
+        return Err(format!(
+            "historico de proventos vazio, e havia {stored_rows} guardados"
+        ));
+    }
+    Ok(())
+}
+
 /// O que uma rodada fez.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoundReport {
@@ -376,6 +395,16 @@ impl HistoryService {
                 }
                 number += 1;
             }
+            if cash.is_empty() {
+                let stored = self
+                    .store
+                    .b3_history_issuer(issuer)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .and_then(|i| i.cash_rows)
+                    .unwrap_or(0);
+                empty_history(page.recent_cash, stored)?;
+            }
         }
         self.store
             .save_b3_history_issuer(
@@ -449,6 +478,13 @@ pub async fn save_session(
 mod tests {
     use super::*;
     use time::macros::datetime;
+
+    #[test]
+    fn an_empty_dividend_history_stands_only_when_nothing_contradicts_it() {
+        assert_eq!(empty_history(0, 0), Ok(()));
+        assert!(empty_history(22, 0).unwrap_err().contains("lista 22"));
+        assert!(empty_history(0, 343).unwrap_err().contains("343 guardados"));
+    }
 
     fn state(year: i32, status: &str, complete: bool, attempted_at: OffsetDateTime) -> HistoryYear {
         HistoryYear {
