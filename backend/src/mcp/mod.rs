@@ -4,7 +4,9 @@
 //! como o Aportar (sem gravar); e, com a confirmação dela, responde
 //! perguntas, segue e deixa de seguir, adiciona à carteira, escolhe teto e
 //! gere as carteiras e o livro — tudo com histórico e "Desfazer". Nenhum
-//! documento sai daqui (CPF, CNPJ, conta de corretora, e-mail).
+//! documento sai daqui (CPF, conta e CNPJ de corretora ou custodiante,
+//! e-mail); a exceção é o CNPJ público da empresa ou do fundo na declaração
+//! anual (`get_tax_return`), que a ficha do IR pede.
 //!
 //! O SDK oficial (`rmcp`) roda sem sessão: cada pedido HTTP se resolve
 //! sozinho, nas duas réplicas. Quem chama vem do token do Access (o

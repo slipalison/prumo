@@ -24,8 +24,8 @@ use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::error::ApiResult;
 use crate::history::IndexCode;
 use crate::performance::{local_date, price_symbol, series};
-use crate::service::{self, PriceSource};
-use crate::store::{Snapshot, Transaction, TransactionFilter};
+use crate::service::{self, PortfolioView, PriceSource};
+use crate::store::{Snapshot, Store, Transaction, TransactionFilter};
 
 /// Casas do percentual (0,0123%).
 const PERCENT_DP: u32 = 4;
@@ -116,7 +116,7 @@ pub struct MonthDto {
 }
 
 impl MonthDto {
-    fn build(summary: Option<MonthSummary>, today: Date) -> Self {
+    pub(crate) fn build(summary: Option<MonthSummary>, today: Date) -> Self {
         let month_starts_on = day(today.replace_day(1).unwrap_or(today));
         match summary {
             None => Self {
@@ -143,8 +143,20 @@ impl MonthDto {
 
 pub async fn month(State(state): State<AppState>, scope: Scope) -> ApiResult<Json<MonthDto>> {
     let now = OffsetDateTime::now_utc();
+    let summary = month_summary(&state.store, &scope, now).await?;
+    Ok(Json(MonthDto::build(summary, local_date(now))))
+}
+
+/// O resumo do mês do alcance (a faixa de indicadores): a conta de
+/// `GET /portfolio/month`, que o assistente também lê pelo MCP
+/// (`get_portfolio`). `None` sem série.
+pub(crate) async fn month_summary(
+    store: &Store,
+    scope: &Scope,
+    now: OffsetDateTime,
+) -> ApiResult<Option<MonthSummary>> {
     let today = local_date(now);
-    let points: Vec<DayPoint> = series(&state.store, &scope, now)
+    let points: Vec<DayPoint> = series(store, scope, now)
         .await?
         .into_iter()
         .map(|p| DayPoint {
@@ -156,18 +168,10 @@ pub async fn month(State(state): State<AppState>, scope: Scope) -> ApiResult<Jso
         })
         .collect();
     let cdi = match panel::cdi_from(&points, today) {
-        Some(from) => {
-            state
-                .store
-                .index_series(IndexCode::Cdi, from, today)
-                .await?
-        }
+        Some(from) => store.index_series(IndexCode::Cdi, from, today).await?,
         None => Vec::new(),
     };
-    Ok(Json(MonthDto::build(
-        panel::month_summary(&points, &cdi, today),
-        today,
-    )))
+    Ok(panel::month_summary(&points, &cdi, today))
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -219,86 +223,134 @@ pub async fn day_reference(
 ) -> ApiResult<Json<DayReferencesDto>> {
     let today = local_date(OffsetDateTime::now_utc());
     let view = service::portfolio(&state.store, user.id, &scope).await?;
-    // Cada ativo mede contra a foto anterior ao dia da cotação dele: no fim de
-    // semana a cotação de sexta mede contra quinta, não contra ela mesma. A
-    // foto é a da carteira de cada parte.
+    let assets = day_references(&state.store, &scope, &view, today)
+        .await?
+        .into_iter()
+        .map(|(asset_id, reference)| DayReferenceDto {
+            asset_id,
+            previous_close: reference.previous_close,
+            date: day(reference.date),
+            previous_quantity: reference.previous_quantity,
+            bought: reference.bought,
+            sold: reference.sold,
+        })
+        .collect();
+    Ok(Json(DayReferencesDto { assets }))
+}
+
+/// A referência do dia de cada linha cotada da carteira (`view`, do alcance
+/// `scope`), pelo id da linha: a conta de `GET /portfolio/day-reference`, que o
+/// assistente também lê pelo MCP (`get_portfolio`, o resumo do dia).
+pub(crate) async fn day_references(
+    store: &Store,
+    scope: &Scope,
+    view: &PortfolioView,
+    today: Date,
+) -> ApiResult<Vec<(Uuid, DayReference)>> {
+    let priced = priced_assets(view);
+    let snapshots = reference_snapshots(store, &priced).await?;
+    let entries = entries_after(store, scope, &snapshots).await?;
+    Ok(priced
+        .into_iter()
+        .filter_map(|(price_date, asset)| {
+            let references = asset
+                .parts
+                .iter()
+                .map(|part| part_reference(part, price_date, today, &snapshots, &entries))
+                .collect();
+            joined(references).map(|reference| (asset.asset.id, reference))
+        })
+        .collect())
+}
+
+/// As linhas com cotação e o dia dela. Cada ativo mede contra a foto anterior
+/// ao dia da cotação dele: no fim de semana a cotação de sexta mede contra
+/// quinta, não contra ela mesma.
+fn priced_assets(view: &PortfolioView) -> Vec<(Date, &service::AssetView)> {
+    view.assets
+        .iter()
+        .filter_map(|asset| {
+            match (
+                price_symbol(asset),
+                asset.quote_updated_at,
+                asset.price_source,
+            ) {
+                (Some(_), Some(at), PriceSource::Quote) => Some((local_date(at), asset)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// A foto de cada carteira de cada parte antes do dia da cotação.
+async fn reference_snapshots(
+    store: &Store,
+    priced: &[(Date, &service::AssetView)],
+) -> ApiResult<BTreeMap<(PortfolioId, Date), Snapshot>> {
     let mut wanted: Vec<(PortfolioId, Date)> = Vec::new();
-    let mut priced: Vec<(Date, &service::AssetView)> = Vec::new();
-    for asset in &view.assets {
-        let (Some(_), Some(at), PriceSource::Quote) = (
-            price_symbol(asset),
-            asset.quote_updated_at,
-            asset.price_source,
-        ) else {
-            continue;
-        };
-        let price_date = local_date(at);
-        priced.push((price_date, asset));
+    for (price_date, asset) in priced {
         for part in &asset.parts {
-            if !wanted.contains(&(part.portfolio_id, price_date)) {
-                wanted.push((part.portfolio_id, price_date));
+            if !wanted.contains(&(part.portfolio_id, *price_date)) {
+                wanted.push((part.portfolio_id, *price_date));
             }
         }
     }
-    let mut snapshots: BTreeMap<(PortfolioId, Date), Snapshot> = BTreeMap::new();
+    let mut snapshots = BTreeMap::new();
     for (portfolio, price_date) in wanted {
-        if let Some(snapshot) = state.store.snapshot_before(portfolio, price_date).await? {
+        if let Some(snapshot) = store.snapshot_before(portfolio, price_date).await? {
             snapshots.insert((portfolio, price_date), snapshot);
         }
     }
-    // Os lançamentos depois da foto mais antiga, de uma vez: a quantidade de
-    // agora já conta todos eles, então nenhum fica de fora (nem o de data
-    // futura).
-    let entries = match snapshots.values().map(|s| s.date).min() {
-        Some(oldest) => {
-            let filter = TransactionFilter {
-                asset_id: None,
-                from: Some(oldest + Duration::days(1)),
-                to: None,
-            };
-            state.store.transactions(&scope, filter).await?
-        }
-        None => Vec::new(),
+    Ok(snapshots)
+}
+
+/// Os lançamentos depois da foto mais antiga, de uma vez: a quantidade de
+/// agora já conta todos eles, então nenhum fica de fora (nem o de data
+/// futura).
+async fn entries_after(
+    store: &Store,
+    scope: &Scope,
+    snapshots: &BTreeMap<(PortfolioId, Date), Snapshot>,
+) -> ApiResult<Vec<Transaction>> {
+    let Some(oldest) = snapshots.values().map(|s| s.date).min() else {
+        return Ok(Vec::new());
     };
-    let mut assets = Vec::new();
-    for (price_date, asset) in priced {
-        let references = asset
-            .parts
-            .iter()
-            .map(|part| {
-                let snapshot = snapshots.get(&(part.portfolio_id, price_date))?;
-                let position = snapshot
-                    .positions
-                    .iter()
-                    .find(|p| p.asset_id == part.asset_id);
-                let own: Vec<_> = entries
-                    .iter()
-                    .filter(|t| t.asset_id == Some(part.asset_id))
-                    .map(Transaction::entry)
-                    .collect();
-                let trades = panel::day_trades(&own, snapshot.date);
-                panel::day_reference(
-                    position,
-                    snapshot.date,
-                    price_date,
-                    today,
-                    part.quantity,
-                    trades,
-                )
-            })
-            .collect();
-        if let Some(reference) = joined(references) {
-            assets.push(DayReferenceDto {
-                asset_id: asset.asset.id,
-                previous_close: reference.previous_close,
-                date: day(reference.date),
-                previous_quantity: reference.previous_quantity,
-                bought: reference.bought,
-                sold: reference.sold,
-            });
-        }
-    }
-    Ok(Json(DayReferencesDto { assets }))
+    let filter = TransactionFilter {
+        asset_id: None,
+        from: Some(oldest + Duration::days(1)),
+        to: None,
+    };
+    Ok(store.transactions(scope, filter).await?)
+}
+
+/// A referência de uma parte (o ativo numa carteira): a foto da carteira dela
+/// e os lançamentos dela depois da foto.
+fn part_reference(
+    part: &service::AssetPart,
+    price_date: Date,
+    today: Date,
+    snapshots: &BTreeMap<(PortfolioId, Date), Snapshot>,
+    entries: &[Transaction],
+) -> Option<DayReference> {
+    let snapshot = snapshots.get(&(part.portfolio_id, price_date))?;
+    let position = snapshot
+        .positions
+        .iter()
+        .find(|p| p.asset_id == part.asset_id);
+    let own: Vec<_> = entries
+        .iter()
+        .filter(|t| t.asset_id == Some(part.asset_id))
+        .map(Transaction::entry)
+        .collect();
+    let trades = panel::day_trades(&own, snapshot.date);
+    panel::day_reference(
+        position,
+        snapshot.date,
+        price_date,
+        today,
+        part.quantity,
+        trades,
+    )
 }
 
 #[cfg(test)]
