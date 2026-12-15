@@ -20,13 +20,13 @@ use super::super::{ApiPath, AppState, CurrentUser};
 use super::basket::{self, BasketEntryDto};
 use super::{
     bought, checked_shares, diverge, goal_effect, pair, pct, GoalEffectDto, IncomeCapacityDto,
-    ProjectionPairDto, ShareRequest, StrategyDto, HUNDRED, MAX_DIRECTED, PROBE_AMOUNT,
+    PlanSources, ProjectionPairDto, ShareRequest, StrategyDto, HUNDRED, MAX_DIRECTED, PROBE_AMOUNT,
 };
 use crate::domain::allocation::{class_index, Desired};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{ObjectiveKind, YearMonth};
 use crate::domain::objectives::{month_label, Eta, MAX_MONTHS};
-use crate::domain::portfolio::Scope;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::{
     ceiling, chart_horizon, chart_step, measure_series, months_to, simulate, IncomeMode, Measure,
     Premises, Start, TargetBasis,
@@ -53,13 +53,14 @@ use crate::strategy::Loaded;
 /// sem ele, um por classe com meta ou valor), `mix=br_reits:60,br_stocks:40`
 /// e `basket=` (as classes e partes da cesta, no mesmo formato).
 #[derive(Debug, Default)]
-pub(super) struct StrategiesQuery {
-    /// Validado no handler, contra o mês de hoje (o mesmo do `/need`).
-    pub(super) deadline: Option<String>,
-    pub(super) amount: Option<Decimal>,
-    pub(super) directed: Vec<AssetClass>,
-    pub(super) mix: Option<Vec<ClassShare>>,
-    pub(super) basket: Option<Vec<ClassShare>>,
+pub struct StrategiesQuery {
+    /// `AAAA-MM`, validado em [`board`] contra o mês de hoje (o mesmo do
+    /// `/need`).
+    pub deadline: Option<String>,
+    pub amount: Option<Decimal>,
+    pub directed: Vec<AssetClass>,
+    pub mix: Option<Vec<ClassShare>>,
+    pub basket: Option<Vec<ClassShare>>,
 }
 
 /// `classe:parte,classe:parte`, somando 100.
@@ -737,6 +738,15 @@ impl<'a> Context<'a> {
     }
 }
 
+/// A cesta de um objetivo como Estratégias e a página Cesta abrem: a da
+/// estratégia escolhida (cesta com classes), senão a padrão ([`default_basket`]).
+pub fn basket_shares(book: &Book, chosen: Option<&StoredStrategy>) -> Option<Vec<ClassShare>> {
+    chosen
+        .filter(|c| c.kind == StrategyKind::Basket && !c.classes.is_empty())
+        .map(|c| c.classes.clone())
+        .or_else(|| default_basket(book))
+}
+
 /// A cesta padrão de um objetivo: as classes com régua que têm meta ou valor
 /// na carteira, com as partes pela meta; `None` sem nenhuma.
 pub(super) fn default_basket(book: &Book) -> Option<Vec<ClassShare>> {
@@ -1272,19 +1282,33 @@ pub async fn strategies(
     RawQuery(raw): RawQuery,
 ) -> ApiResult<Json<StrategiesDto>> {
     let query = parse_query(raw.as_deref())?;
+    let sources = PlanSources::of(&state);
+    Ok(Json(board(sources, user.id, portfolio, id, query).await?))
+}
+
+/// A conta de `GET /objectives/{id}/strategies` (o objetivo da carteira): a
+/// rota e o assistente (`get_objective_strategies`, sem o `AppState`) chamam
+/// esta mesma função, com o mesmo número.
+pub async fn board(
+    sources: PlanSources<'_>,
+    user: Uuid,
+    portfolio: PortfolioId,
+    id: Uuid,
+    query: StrategiesQuery,
+) -> ApiResult<StrategiesDto> {
+    let store = sources.store;
     let scope = Scope::One(portfolio);
-    let objective = state
-        .store
+    let objective = store
         .objectives(&scope)
         .await?
         .into_iter()
         .find(|o| o.id == id)
         .ok_or_else(ApiError::not_found)?;
-    let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
+    let mut evaluator = Evaluator::over(store, sources.income, user, &scope).await?;
     let today = evaluator.today;
     let deadline = choose_deadline(query.deadline.as_deref(), objective.target_date, today)?;
     let assumptions = evaluator.assumptions(&objective).await?;
-    let chosen = state.store.objective_strategies(&[id]).await?.remove(&id);
+    let chosen = store.objective_strategies(&[id]).await?.remove(&id);
     let income = objective.kind == ObjectiveKind::MonthlyIncome;
     let (received, received_eta, closed) = if income {
         (
@@ -1328,19 +1352,14 @@ pub async fn strategies(
         .collect();
     // A cesta: as classes da consulta, senão as da escolhida, senão as que
     // servem ao objetivo e têm meta ou valor (partes pela meta).
-    let chosen_basket = chosen
-        .as_ref()
-        .filter(|c| c.kind == StrategyKind::Basket && !c.classes.is_empty())
-        .map(|c| c.classes.clone());
     let custom_basket = query.basket.is_some();
     if let Some(shares) = query
         .basket
-        .or(chosen_basket)
-        .or_else(|| default_basket(book))
+        .or_else(|| basket_shares(book, chosen.as_ref()))
     {
         let resolved = basket::resolve(
-            &state.store,
-            user.id,
+            store,
+            user,
             loaded,
             basket::unresolved(shares.clone()),
             income,
@@ -1370,7 +1389,7 @@ pub async fn strategies(
     let values = book.class_values();
     let back = distance::back_to_target(&values, book.targets);
     let mode = objective.income_mode.unwrap_or_default();
-    Ok(Json(StrategiesDto {
+    Ok(StrategiesDto {
         objective: ObjectiveRefDto {
             id: objective.id,
             kind: objective.kind,
@@ -1405,7 +1424,7 @@ pub async fn strategies(
             tax_rule_year: today.year(),
         },
         sensitivity,
-    }))
+    })
 }
 
 fn assumptions_amount(assumptions: &AssumptionsDto) -> Decimal {

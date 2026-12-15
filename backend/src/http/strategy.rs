@@ -11,7 +11,7 @@ mod basket;
 mod board;
 mod paths;
 
-pub use board::strategies;
+pub use board::{basket_shares, board, strategies, StrategiesQuery};
 pub(crate) use board::{percent_decode, MarkDto};
 pub use paths::{paths, same_amount, PathsRequest};
 
