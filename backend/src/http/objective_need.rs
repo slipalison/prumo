@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::dto::decimal_out;
 use super::objectives::{
-    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ProjectionDto,
+    choose_deadline, deadline_label, AssumptionsDto, Evaluator, ObjectivesReading, ProjectionDto,
 };
 use super::{ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::income::YearMonth;
@@ -30,9 +30,8 @@ use crate::domain::projection::need::{
     Lever, NoContribution, Required,
 };
 use crate::domain::projection::{percent, to_decimal, to_f64, Scenario};
-use crate::error::{ApiError, ApiResult};
-use crate::income::IncomeService;
-use crate::store::{Objective, Store};
+use crate::error::ApiResult;
+use crate::store::Objective;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -216,43 +215,16 @@ pub async fn need(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<NeedQuery>,
 ) -> ApiResult<Json<NeedDto>> {
-    let mut found = needs(
-        &state.store,
-        &state.income,
-        user.id,
-        &scope,
-        &[(id, query.deadline.as_deref())],
-    )
-    .await?;
-    found.pop().map(Json).ok_or_else(ApiError::internal)
+    ObjectivesReading::open(&state.store, &state.income, user.id, &scope)
+        .await?
+        .need(id, query.deadline.as_deref())
+        .await
+        .map(Json)
 }
 
-/// A conta de `GET /objectives/{id}/need` de cada objetivo pedido (com o
-/// prazo "só para ver", ou o guardado), com a carteira lida uma vez: a rota
-/// pede um; o assistente (`get_objectives`), os em andamento da página. Um id
-/// fora do alcance é 404.
-pub async fn needs(
-    store: &Store,
-    income: &IncomeService,
-    user: Uuid,
-    scope: &Scope,
-    asked: &[(Uuid, Option<&str>)],
-) -> ApiResult<Vec<NeedDto>> {
-    let stored = store.objectives(scope).await?;
-    let mut evaluator = Evaluator::over(store, income, user, scope).await?;
-    let mut out = Vec::with_capacity(asked.len());
-    for (id, deadline) in asked {
-        let objective = stored
-            .iter()
-            .find(|o| o.id == *id)
-            .ok_or_else(ApiError::not_found)?;
-        out.push(need_of(&mut evaluator, objective, *deadline).await?);
-    }
-    Ok(out)
-}
-
-/// Quanto falta e o aporte para o prazo de um objetivo.
-async fn need_of(
+/// Quanto falta e o aporte para o prazo de um objetivo (a conta de
+/// [`super::objectives::ObjectivesReading::need`]).
+pub(super) async fn need_of(
     evaluator: &mut Evaluator<'_>,
     objective: &Objective,
     deadline: Option<&str>,

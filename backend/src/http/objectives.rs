@@ -18,6 +18,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::{decimal, decimal_out, optional_decimal, patch_decimal, patch_value};
+use super::objective_need::{need_of, NeedDto};
 use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::{today_in_brazil, ObjectiveKind, ProgressBasis, YearMonth};
@@ -1234,17 +1235,80 @@ pub async fn listing(
     user: Uuid,
     scope: &Scope,
 ) -> ApiResult<ObjectivesDto> {
-    let stored = store.objectives(scope).await?;
-    let mut evaluator = Evaluator::over(store, income, user, scope).await?;
-    let defaults = evaluator.defaults_dto().await?;
-    let mut objectives = Vec::with_capacity(stored.len());
-    for objective in stored {
-        objectives.push(evaluator.evaluate(objective).await?);
+    ObjectivesReading::open(store, income, user, scope)
+        .await?
+        .listing()
+        .await
+}
+
+/// A página Objetivos de um alcance, lida uma vez: os objetivos guardados e o
+/// avaliador (a carteira, a renda estimada, o Focus), para a lista e o
+/// "quanto aportar" saírem da mesma leitura. As rotas `GET /objectives` e
+/// `GET /objectives/{id}/need` e o assistente (`get_objectives`) usam esta.
+pub struct ObjectivesReading<'a> {
+    evaluator: Evaluator<'a>,
+    stored: Vec<Objective>,
+}
+
+impl<'a> ObjectivesReading<'a> {
+    /// Lê os objetivos do alcance e monta o avaliador.
+    pub async fn open(
+        store: &'a Store,
+        income: &IncomeService,
+        user: Uuid,
+        scope: &Scope,
+    ) -> ApiResult<Self> {
+        let stored = store.objectives(scope).await?;
+        Self::with(store, income, user, scope, stored).await
     }
-    Ok(ObjectivesDto {
-        defaults,
-        objectives,
-    })
+
+    /// O mesmo, com os objetivos do alcance já lidos (o assistente procura o
+    /// pedido entre os alcances antes de avaliar).
+    pub async fn with(
+        store: &'a Store,
+        income: &IncomeService,
+        user: Uuid,
+        scope: &Scope,
+        stored: Vec<Objective>,
+    ) -> ApiResult<Self> {
+        Ok(Self {
+            evaluator: Evaluator::over(store, income, user, scope).await?,
+            stored,
+        })
+    }
+
+    /// Os objetivos guardados do alcance, com a conquista gravada pela
+    /// [`ObjectivesReading::listing`] já dentro.
+    pub fn stored(&self) -> &[Objective] {
+        &self.stored
+    }
+
+    /// A conta de `GET /objectives`. Como a rota (e a tarefa diária), grava a
+    /// data de conquista do objetivo que chegou à meta pela primeira vez.
+    pub async fn listing(&mut self) -> ApiResult<ObjectivesDto> {
+        let defaults = self.evaluator.defaults_dto().await?;
+        let mut objectives = Vec::with_capacity(self.stored.len());
+        for objective in &mut self.stored {
+            let dto = self.evaluator.evaluate(objective.clone()).await?;
+            objective.achieved_at = dto.achieved_at;
+            objectives.push(dto);
+        }
+        Ok(ObjectivesDto {
+            defaults,
+            objectives,
+        })
+    }
+
+    /// A conta de `GET /objectives/{id}/need`, com o prazo "só para ver" ou o
+    /// guardado. Um id fora do alcance é 404.
+    pub async fn need(&mut self, id: Uuid, deadline: Option<&str>) -> ApiResult<NeedDto> {
+        let objective = self
+            .stored
+            .iter()
+            .find(|o| o.id == id)
+            .ok_or_else(ApiError::not_found)?;
+        need_of(&mut self.evaluator, objective, deadline).await
+    }
 }
 
 /// O que as calculadoras de Planejar vêm preenchidas (`CalculatorScreen.tsx`

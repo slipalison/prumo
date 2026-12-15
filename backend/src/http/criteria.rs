@@ -901,9 +901,17 @@ pub async fn candidates(
         RulerClasses::One(class),
     )
     .await?
+    .pages
     .pop()
     .map(Json)
     .ok_or_else(ApiError::internal)
+}
+
+/// As réguas pedidas, com a regra da cesta que valeu (a guardada, ou a "só
+/// para ver" da consulta), mesmo quando nenhuma classe entrou.
+pub struct Rulers {
+    pub settings: StrategySettingsDto,
+    pub pages: Vec<CandidatesDto>,
 }
 
 /// As classes da régua: uma (a rota), ou as da cesta de um objetivo como a
@@ -923,7 +931,7 @@ pub async fn rulers(
     scope: &Scope,
     query: &CandidatesQuery,
     classes: RulerClasses<'_>,
-) -> ApiResult<Vec<CandidatesDto>> {
+) -> ApiResult<Rulers> {
     let preview = query.preview()?;
     let income = income_objective(store, user, scope, query.objective_id).await?;
     let now = OffsetDateTime::now_utc();
@@ -956,12 +964,15 @@ pub async fn rulers(
         income_objective: income,
         today: loaded.today,
     };
-    let mut out = Vec::with_capacity(classes.len());
+    let mut pages = Vec::with_capacity(classes.len());
     for class in classes {
         let basket = crate::basket::class_basket(store, &inputs, class).await?;
-        out.push(ruler_page(&basket, query, &inputs, preview.is_some()));
+        pages.push(ruler_page(&basket, query, &inputs, preview.is_some()));
     }
-    Ok(out)
+    Ok(Rulers {
+        settings: settings.into(),
+        pages,
+    })
 }
 
 /// A régua de uma classe montada, filtrada, ordenada e na página pedida.

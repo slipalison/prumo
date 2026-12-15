@@ -3,23 +3,25 @@
 //! `GET /strategies/candidates`), com a regra guardada em
 //! `GET /settings/strategy`; o filtro com que a página abre é o de
 //! `rulerStory.ts` (`defaultFilter`): sem nenhum "Não" e, no objetivo de
-//! renda, só quem paga proventos.
+//! renda, só quem paga proventos. Sem `portfolio`, o alcance é o do app
+//! (`reach`); com um objetivo, a régua é a do alcance dele.
 
 use rmcp::model::JsonObject;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::contribute::{pick_objective_in, reached, Reached};
-use super::super::inputs::{self, optional_number, PortfolioRef};
+use super::super::inputs::{self, dto_json, optional_number, scope_json, PortfolioRef};
 use super::super::tools::{args, Ctx, Outcome, Refusal};
-use super::{as_json, limit_of, NAME_MAX};
+use super::reach::{self, objective_arg, Found, Reach};
+use super::NAME_MAX;
 use crate::domain::answers::short_text;
 use crate::domain::asset_class::AssetClass;
-use crate::domain::portfolio::Scope;
+use crate::domain::income::ObjectiveKind;
 use crate::http::criteria::{rulers, CandidateDto, CandidatesDto, CandidatesQuery, RulerClasses};
 
 pub(super) const LIMIT_MAX: usize = 50;
 const LIMIT_DEFAULT: usize = 10;
+const PAGE_MAX: usize = 1000;
 /// As classes que têm régua (`BASKET_CLASSES` da interface).
 const BASKET_CLASSES: [AssetClass; 4] = [
     AssetClass::BrStocks,
@@ -59,31 +61,41 @@ fn class_of(raw: Option<&str>) -> Result<Option<AssetClass>, Refusal> {
         })
 }
 
-fn page_of(raw: Option<usize>) -> Result<usize, Refusal> {
-    match raw {
-        None => Ok(1),
-        Some(n) if (1..=1000).contains(&n) => Ok(n),
-        Some(_) => Err(Refusal::invalid("page vai de 1 a 1000.")),
-    }
+/// O objetivo pedido, procurado nos alcances, e a carteira da régua: a
+/// pedida (ou a única) ou, com várias, a do objetivo; sem objetivo, "Todas".
+async fn objective_in(
+    ctx: &Ctx<'_>,
+    reach: &Reach,
+    raw: Option<&str>,
+) -> Result<(Option<Found>, Option<PortfolioRef>), Refusal> {
+    let Some(raw) = raw else {
+        return Ok((None, reach.single().cloned()));
+    };
+    let mut places = reach::places(ctx, reach.searched()).await?;
+    let found = reach::find(&places, raw, reach.place_text())?;
+    let portfolio = match reach {
+        Reach::One(p) => Some(p.clone()),
+        _ => places.swap_remove(found.at).portfolio,
+    };
+    Ok((Some(found), portfolio))
 }
 
-/// Os objetivos que a cesta alcança: os do alcance pedido e, numa carteira,
-/// também os de "Todas" (como a rota procura).
-async fn objectives_in(
-    ctx: &Ctx<'_>,
-    scope: &Scope,
-    portfolio: Option<&PortfolioRef>,
-) -> Result<Vec<Reached>, Refusal> {
-    match portfolio {
-        Some(p) => reached(ctx, p).await,
-        None => Ok(ctx
-            .store
-            .objectives(scope)
-            .await?
-            .into_iter()
-            .map(|o| Reached::new(o, "all"))
-            .collect()),
-    }
+/// Por que a régua não tem classe nenhuma.
+fn empty_reason(portfolio: Option<&PortfolioRef>, income: bool) -> String {
+    let place = portfolio.map_or_else(
+        || "em \"Todas\"".to_owned(),
+        |p| format!("na carteira {}", p.name),
+    );
+    let payers = if income {
+        ", contando só quem paga proventos (o objetivo é de renda)"
+    } else {
+        ""
+    };
+    format!(
+        "Nenhuma classe com régua (Ações Nacionais, FIIs, Ações Internacionais, REITs) tem meta \
+         ou valor {place}{payers}, e a estratégia escolhida não é uma cesta: a cesta fica vazia, \
+         como no app. Mande asset_class para ver a régua de uma classe."
+    )
 }
 
 pub(in super::super) async fn get(
@@ -91,27 +103,18 @@ pub(in super::super) async fn get(
     ctx: &Ctx<'_>,
 ) -> Result<Outcome, Refusal> {
     let a: Args = args(arguments)?;
-    let limit = limit_of(a.limit, LIMIT_DEFAULT, LIMIT_MAX)?;
-    let page = page_of(a.page)?;
+    let limit = inputs::bounded("limit", a.limit, LIMIT_DEFAULT, LIMIT_MAX)?;
+    let page = inputs::bounded("page", a.page, 1, PAGE_MAX)?;
     let class = class_of(a.asset_class.as_deref())?;
     let active = inputs::active_portfolios(ctx).await?;
-    let (scope, portfolio) = inputs::scope_of(ctx, &active, a.portfolio.as_deref()).await?;
-    let (objective, income) = match a.objective.as_deref() {
-        Some(raw) => {
-            let reached = objectives_in(ctx, &scope, portfolio.as_ref()).await?;
-            let place = if portfolio.is_some() {
-                "nesta carteira nem em \"Todas\""
-            } else {
-                "em \"Todas\""
-            };
-            let found = pick_objective_in(&reached, raw, place)?;
-            let income =
-                found.objective.kind == crate::domain::income::ObjectiveKind::MonthlyIncome;
-            (Some((found.objective.id, found.json())), income)
-        }
-        None => (None, false),
-    };
-    let id = objective.as_ref().map(|(id, _)| *id);
+    let reach = Reach::of(&active, a.portfolio.as_deref())?;
+    let (found, portfolio) =
+        objective_in(ctx, &reach, objective_arg(a.objective.as_deref())).await?;
+    let scope = reach::scope_of(ctx, portfolio.as_ref()).await?;
+    let income = found
+        .as_ref()
+        .is_some_and(|f| f.kind == ObjectiveKind::MonthlyIncome);
+    let id = found.as_ref().map(|f| f.id);
     let chosen = match id {
         Some(id) => ctx.store.objective_strategies(&[id]).await?.remove(&id),
         None => None,
@@ -121,19 +124,24 @@ pub(in super::super) async fn get(
         None => RulerClasses::Basket(chosen.as_ref()),
     };
     let query = CandidatesQuery::screen(id, !a.show_all, income, page, limit);
-    let pages = rulers(ctx.store, ctx.user, &scope, &query, classes).await?;
-    let shown: usize = pages.iter().map(|p| p.rows.len()).sum();
-    let settings = pages.first().map(|p| as_json(&p.settings));
-    let value = json!({
-        "scope": if portfolio.is_some() { "portfolio" } else { "all" },
-        "portfolio": portfolio.as_ref().map(|p| p.json()),
-        "objective": objective.map(|(_, json)| json),
+    let rulers = rulers(ctx.store, ctx.user, &scope, &query, classes).await?;
+    let shown: usize = rulers.pages.iter().map(|p| p.rows.len()).sum();
+    let mut value = json!({
+        "scope": scope_json(portfolio.as_ref()),
+        "objective": found.map(|f| f.json),
         "income_objective": income,
         "filter": filter_name(a.show_all, income),
-        "settings": settings,
-        "classes": pages.iter().map(|p| class_json(p, !a.show_all, income)).collect::<Vec<_>>(),
+        "settings": dto_json(&rulers.settings)?,
+        "classes": rulers
+            .pages
+            .iter()
+            .map(|p| class_json(p, !a.show_all, income))
+            .collect::<Result<Vec<_>, _>>()?,
         "note": NOTE,
     });
+    if rulers.pages.is_empty() {
+        value["empty_reason"] = json!(empty_reason(portfolio.as_ref(), income));
+    }
     let mut outcome = Outcome::ok(value);
     outcome.count = u32::try_from(shown).ok();
     Ok(outcome)
@@ -168,10 +176,15 @@ fn hidden(page: &CandidatesDto, paying: bool) -> Value {
     })
 }
 
-fn class_json(page: &CandidatesDto, narrowed: bool, income: bool) -> Value {
+fn class_json(page: &CandidatesDto, narrowed: bool, income: bool) -> Result<Value, Refusal> {
     let class = page.asset_class;
     let seen = (page.page.saturating_sub(1)).saturating_mul(page.page_size) + page.rows.len();
-    json!({
+    let rows = page
+        .rows
+        .iter()
+        .map(row_json)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(json!({
         "asset_class": class.as_str(),
         "class_name": class.screen_name(),
         "criteria_count": page.criteria_count,
@@ -184,9 +197,9 @@ fn class_json(page: &CandidatesDto, narrowed: bool, income: bool) -> Value {
         "in_portfolio": page.facets.in_portfolio,
         "hidden": narrowed.then(|| hidden(page, income)),
         "page": page.page,
-        "rows": page.rows.iter().map(row_json).collect::<Vec<_>>(),
+        "rows": rows,
         "more": seen < page.matched,
-    })
+    }))
 }
 
 /// O texto de fora, curto e numa linha.
@@ -195,8 +208,8 @@ fn outside(text: &str) -> Value {
 }
 
 /// Uma linha da régua, sem o que é só da tela.
-fn row_json(r: &CandidateDto) -> Value {
-    let mut skipped = as_json(&r.skipped_reason);
+fn row_json(r: &CandidateDto) -> Result<Value, Refusal> {
+    let mut skipped = dto_json(&r.skipped_reason)?;
     if let Some(segment) = skipped
         .get("segment")
         .and_then(Value::as_str)
@@ -204,7 +217,7 @@ fn row_json(r: &CandidateDto) -> Value {
     {
         skipped["segment"] = outside(&segment);
     }
-    json!({
+    Ok(json!({
         "symbol": r.symbol,
         "market": r.market,
         "name": outside(&r.name),
@@ -227,7 +240,7 @@ fn row_json(r: &CandidateDto) -> Value {
         "yield_12m_percent": optional_number(r.income.yield_12m_percent),
         "liquidity": optional_number(r.liquidity),
         "price": optional_number(r.price),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -247,11 +260,18 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_checked() {
-        assert_eq!(page_of(None).unwrap(), 1);
-        assert_eq!(page_of(Some(3)).unwrap(), 3);
-        assert!(page_of(Some(0)).is_err());
-        assert!(page_of(Some(1001)).is_err());
+    fn an_empty_basket_says_why() {
+        let portfolio = PortfolioRef {
+            id: crate::domain::portfolio::PortfolioId(uuid::Uuid::nil()),
+            name: "Minha carteira".to_owned(),
+        };
+        let mine = empty_reason(Some(&portfolio), true);
+        assert!(mine.contains("na carteira Minha carteira"));
+        assert!(mine.contains("só quem paga proventos"));
+        assert!(mine.contains("asset_class"));
+        let all = empty_reason(None, false);
+        assert!(all.contains("em \"Todas\""));
+        assert!(!all.contains("proventos"));
     }
 
     #[test]
