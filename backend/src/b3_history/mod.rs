@@ -68,6 +68,7 @@ pub const ISSUER_WINDOWS: IssuerWindows = IssuerWindows {
     active_every_days: 7,
     inactive_every_days: 180,
     retry_hours: 6,
+    retry_max_hours: 30 * 24,
 };
 
 /// O que fazer com um ano.

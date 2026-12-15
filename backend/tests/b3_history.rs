@@ -26,6 +26,7 @@ use prumo::dividends::{DividendEvent, DividendHistory};
 use prumo::domain::b3_history::{Adjust, AppliedEvent, HistoryKind, IssueKind, StockSource};
 use prumo::domain::income_auto::StockAnnouncement;
 use prumo::history::yahoo::YahooHistory;
+use prumo::income_auto::EMPTY_ANSWER;
 use prumo::market::b3::{IssuerSource, SessionSource};
 use prumo::market::MarketService;
 use prumo::store::market::IssuerFacts;
@@ -135,12 +136,14 @@ fn annual_path(year: i32) -> String {
 }
 
 /// Os eventos dos emissores em memória; emissor sem página é a B3 que não o
-/// conhece; `fail_cash` faz a página de proventos falhar.
+/// conhece; `fail_cash` faz a página de proventos falhar; `silent_company`, a
+/// página do emissor voltar sem corpo (a B3 sem responder).
 #[derive(Default)]
 struct FakeEvents {
     companies: Mutex<HashMap<String, CompanyPage>>,
     cash: Mutex<HashMap<String, Vec<CashRecord>>>,
     fail_cash: Mutex<bool>,
+    silent_company: Mutex<bool>,
     calls: AtomicUsize,
 }
 
@@ -148,6 +151,9 @@ struct FakeEvents {
 impl EventSource for FakeEvents {
     async fn company(&self, issuer: &str) -> Result<Option<CompanyPage>, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if *self.silent_company.lock().unwrap() {
+            return Err(EMPTY_ANSWER.to_owned());
+        }
         Ok(self.companies.lock().unwrap().get(issuer).cloned())
     }
 
@@ -774,6 +780,66 @@ async fn the_issuer_events_are_read_whole_or_not_at_all() {
     assert_eq!(absent, "absent");
 }
 
+/// A falha do emissor: o estado gravado (status, falhas seguidas, motivo).
+async fn issuer_state(s: &Setup) -> (String, i32, Option<String>) {
+    sqlx::query_as("select status, failures, error from b3_history_issuers where issuer = 'FICT'")
+        .fetch_one(&s.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_issuer_the_b3_does_not_answer_is_tried_again_later_each_time() {
+    let db = database().await;
+    let s = setup(&db).await;
+    company_history(&s).await;
+    // A página do emissor volta sem corpo: falha, nunca "a B3 não conhece".
+    *s.events.silent_company.lock().unwrap() = true;
+    let now = datetime!(2001-02-01 15:00 UTC);
+    let report = s.service().round(now).await;
+    assert_eq!((report.issuers_read, report.issuers_failed), (0, 1));
+    assert_eq!(
+        issuer_state(&s).await,
+        ("failed".to_owned(), 1, Some(EMPTY_ANSWER.to_owned()))
+    );
+
+    // 6 horas depois da primeira falha; 12 depois da segunda.
+    let hours = |h: i64| now + time::Duration::hours(h);
+    let calls = |s: &Setup| s.events.calls.swap(0, Ordering::SeqCst);
+    s.events.calls.store(0, Ordering::SeqCst);
+    s.service().round(hours(5)).await;
+    assert_eq!(calls(&s), 0);
+    s.service().round(hours(6)).await;
+    assert_eq!(calls(&s), 1);
+    assert_eq!(issuer_state(&s).await.1, 2);
+    s.service().round(hours(6 + 11)).await;
+    assert_eq!(calls(&s), 0);
+    s.service().round(hours(6 + 12)).await;
+    assert_eq!(calls(&s), 1);
+    assert_eq!(issuer_state(&s).await.1, 3);
+
+    // A espera para em 30 dias.
+    sqlx::query("update b3_history_issuers set failures = 40 where issuer = 'FICT'")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    s.service().round(hours(18 + 30 * 24 - 1)).await;
+    assert_eq!(calls(&s), 0);
+
+    // A B3 volta: lido, e a contagem recomeça.
+    *s.events.silent_company.lock().unwrap() = false;
+    s.events.companies.lock().unwrap().insert(
+        "FICT".into(),
+        CompanyPage {
+            trading_name: None,
+            stock: Vec::new(),
+        },
+    );
+    let report = s.service().round(hours(18 + 30 * 24)).await;
+    assert_eq!((report.issuers_read, report.issuers_failed), (1, 0));
+    assert_eq!(issuer_state(&s).await, ("read".to_owned(), 0, None));
+}
+
 #[tokio::test]
 async fn the_series_comes_raw_split_adjusted_or_as_total_return() {
     let db = database().await;
@@ -1291,6 +1357,8 @@ async fn the_b3_pages_are_asked_with_the_query_in_the_path() {
                     "stockDividends": [{"isinCode": "BRFICTACNPR1", "label": "DESDOBRAMENTO",
                         "factor": "100,00000000000", "lastDatePrior": "10/01/2001"}]
                 }]))
+            } else if query["issuingCompany"] == "NADA" {
+                ResponseTemplate::new(200).set_body_json(json!([]))
             } else {
                 ResponseTemplate::new(200).set_body_string("")
             }
@@ -1316,6 +1384,8 @@ async fn the_b3_pages_are_asked_with_the_query_in_the_path() {
     assert_eq!(page.trading_name.as_deref(), Some("FICTICIA S/A"));
     assert_eq!(page.stock.len(), 1);
     assert!(events.company("NADA").await.unwrap().is_none());
+    // Sem corpo: a B3 não respondeu (não quer dizer que não conhece).
+    assert_eq!(events.company("VAZI").await, Err(EMPTY_ANSWER.to_owned()));
     let second = events.cash_page("FICTICIA S/A", 2).await.unwrap();
     assert_eq!(second.total_pages, 2);
     assert_eq!(second.rows[0].rate, dec!(0.002));

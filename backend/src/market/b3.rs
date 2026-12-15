@@ -19,7 +19,7 @@ use time::Date;
 use crate::domain::income_auto::{parse_br_decimal, Venue};
 use crate::domain::market::session_file;
 use crate::fundamentals::b3::parse_issuer;
-use crate::income_auto::{encoded, parse_supplement, supplement_query};
+use crate::income_auto::{encoded, listed_json, parse_supplement, supplement_query};
 use crate::store::market::IssuerFacts;
 
 const SERIES_BASE: &str = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist";
@@ -202,12 +202,7 @@ impl IssuerSource for B3Supplements {
             .text()
             .await
             .map_err(|e| e.without_url().to_string())?;
-        let value: serde_json::Value = if body.trim().is_empty() {
-            serde_json::Value::Null
-        } else {
-            serde_json::from_str(&body).map_err(|e| e.to_string())?
-        };
-        Ok(parse_facts(issuer, venue, &value))
+        Ok(parse_facts(issuer, venue, &listed_json(&body)?))
     }
 }
 
@@ -274,8 +269,9 @@ mod tests {
         assert_eq!(facts.total_shares, Some(dec!(2000)));
         assert_eq!(facts.cvm_code, None);
         assert_eq!(facts.cash.len(), 1);
-        // Página vazia: nada, sem erro.
-        let empty = parse_facts("NADA", "company", &serde_json::Value::Null);
+        // A B3 respondeu sem o emissor: nada, sem erro (o corpo vazio é
+        // erro antes daqui, em `listed_json`).
+        let empty = parse_facts("NADA", "company", &json!([]));
         assert_eq!(empty.cvm_code, None);
         assert!(empty.cash.is_empty());
     }

@@ -26,7 +26,7 @@ use serde::Deserialize;
 use time::Date;
 
 use crate::domain::income_auto::{parse_br_date, parse_br_decimal, StockAnnouncement};
-use crate::income_auto::encoded;
+use crate::income_auto::{encoded, listed_json};
 
 const LISTED_BASE: &str = "https://sistemaswebb3-listados.b3.com.br";
 /// Linhas por página do histórico de proventos.
@@ -67,7 +67,8 @@ pub struct CashPage {
 
 #[async_trait]
 pub trait EventSource: Send + Sync {
-    /// A página do emissor; `Ok(None)`: a B3 não conhece o emissor.
+    /// A página do emissor; `Ok(None)`: a B3 respondeu e não conhece o
+    /// emissor. A página que volta sem corpo é erro (a B3 sem responder).
     async fn company(&self, issuer: &str) -> Result<Option<CompanyPage>, String>;
     /// Uma página (a partir de 1) do histórico de proventos pelo nome de
     /// pregão.
@@ -104,10 +105,7 @@ impl B3Events {
             .text()
             .await
             .map_err(|e| e.without_url().to_string())?;
-        if body.trim().is_empty() {
-            return Ok(serde_json::Value::Null);
-        }
-        serde_json::from_str(&body).map_err(|e| e.to_string())
+        listed_json(&body)
     }
 }
 
@@ -175,8 +173,8 @@ fn isin_of(stock: &RawStock) -> Option<String> {
         .find(|s| crate::domain::b3_history::is_isin(s))
 }
 
-/// Lê a página do emissor. Página vazia (a B3 não conhece o emissor) é
-/// `None`. Todo evento em ações entra, com qualquer rótulo e fator (o de
+/// Lê a página do emissor. A resposta sem o código (a B3 não conhece o
+/// emissor) é `None`. Todo evento em ações entra, com qualquer rótulo e fator (o de
 /// fator zero também: a cisão às vezes vem assim, e ela tem de aparecer na
 /// cobertura); a linha idêntica, uma vez.
 pub fn parse_company(issuer: &str, value: &serde_json::Value) -> Option<CompanyPage> {
