@@ -175,6 +175,17 @@ async fn performance_matches_the_pages_and_is_sampled() {
                 "sections": ["curve", "net_worth"], "benchmarks": ["ibov"] }),
     )
     .await;
+    // Um ponto só não desenha curva: vale 2, com as duas pontas.
+    let one = ok(
+        &f,
+        "get_performance",
+        json!({ "period": "all", "curve_points": 1, "net_worth_points": 1,
+                "sections": ["curve", "net_worth"] }),
+    )
+    .await;
+    assert_eq!(len(&one["curve"]), 2);
+    assert_eq!(one["curve_sampled"], true);
+    assert_eq!(len(&one["net_worth"]["points"]), 2);
     assert_eq!(len(&small["net_worth"]["points"]), 4);
     assert_eq!(small["net_worth"]["points_sampled"], true);
     assert_eq!(len(&small["curve"]), 3);
@@ -272,7 +283,7 @@ async fn risk_matches_the_page_with_limits_and_an_optional_matrix() {
     )
     .await
     .contains("matrix_assets"));
-    assert!(refused(&f, "get_risk", json!({ "pairs_limit": 21 }))
+    assert!(refused(&f, "get_risk", json!({ "pairs_limit": 6 }))
         .await
         .contains("pairs_limit"));
     refused(&f, "get_risk", json!({ "portfolio": "Nenhuma" })).await;
@@ -287,7 +298,22 @@ async fn analysis_matches_the_page_without_the_reference_tables() {
     assert_eq!(read["scope"], "all");
     assert_eq!(read["attention_count"], app["attention_count"]);
     assert_eq!(read["total_value"], app["total_value"]);
-    assert_eq!(read["dimensions"], app["dimensions"]);
+    // O mesmo da tela, com o total e a marca de corte que a tool acrescenta.
+    let mut dimensions = read["dimensions"].clone();
+    for rule in dimensions
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .flat_map(|d| d["rules"].as_array_mut().unwrap().iter_mut())
+    {
+        if let Some(detail) = rule["detail"].as_object_mut() {
+            detail.retain(|k, _| !k.ends_with("_total") && !k.ends_with("_truncated"));
+        }
+    }
+    assert_eq!(dimensions, app["dimensions"]);
+    let warnings = &read["dimensions"][0]["rules"][0]["detail"];
+    assert_eq!(warnings["warnings_total"], len(&warnings["warnings"]));
+    assert_eq!(warnings["warnings_truncated"], false);
     assert_eq!(read["profile"], app["profile"]);
     assert!(read.get("references").is_none() && read.get("sources").is_none());
     assert_eq!(
@@ -312,7 +338,7 @@ async fn analysis_matches_the_page_without_the_reference_tables() {
             .contains("attention_limit")
     );
     assert!(
-        refused(&f, "get_analysis", json!({ "highlights_limit": 0 }))
+        refused(&f, "get_analysis", json!({ "highlights_limit": 4 }))
             .await
             .contains("highlights_limit")
     );

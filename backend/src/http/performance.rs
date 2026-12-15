@@ -18,7 +18,9 @@ use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
 use crate::performance::attribution as attribution_service;
 use crate::performance::classes::{self as class_service, ClassRow};
-use crate::performance::{self as service, Card, MonthIndex, NetWorthPoint, YearReport};
+use crate::performance::{
+    self as service, Card, MonthIndex, NetWorthPoint, SeriesPoint, YearReport,
+};
 use crate::store::Store;
 
 /// Os índices quando a tela não diz quais.
@@ -165,8 +167,10 @@ pub async fn net_worth(
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<NetWorthResponse>> {
     let period = period(&query)?;
+    let now = OffsetDateTime::now_utc();
+    let points = service::series(&state.store, &scope, now).await?;
     Ok(Json(
-        net_worth_response(&state.store, &scope, period, OffsetDateTime::now_utc()).await?,
+        net_worth_response(&state.store, &scope, &points, period, now).await?,
     ))
 }
 
@@ -174,18 +178,18 @@ pub async fn net_worth(
 pub(crate) async fn net_worth_response(
     store: &Store,
     scope: &Scope,
+    points: &[SeriesPoint],
     period: Period,
     now: OffsetDateTime,
 ) -> ApiResult<NetWorthResponse> {
-    let points = service::series(store, scope, now).await?;
     let today = service::local_date(now);
-    let worth = service::net_worth(&points, period, today);
+    let worth = service::net_worth(points, period, today);
     Ok(NetWorthResponse {
         period: period.as_str(),
         starts_on: points.first().map(|p| day(p.date)),
         rebuilding_since: rebuilding_since(store, scope).await?,
         points: worth.iter().map(NetWorthPointDto::from).collect(),
-        summary: service::net_worth_bridge(&points, period, today).map(BridgeDto::from),
+        summary: service::net_worth_bridge(points, period, today).map(BridgeDto::from),
     })
 }
 
@@ -407,15 +411,10 @@ pub async fn performance(
 ) -> ApiResult<Json<PerformanceResponse>> {
     let period = period(&query)?;
     let codes = benchmarks(&query)?;
+    let now = OffsetDateTime::now_utc();
+    let points = service::series(&state.store, &scope, now).await?;
     Ok(Json(
-        performance_response(
-            &state.store,
-            &scope,
-            period,
-            &codes,
-            OffsetDateTime::now_utc(),
-        )
-        .await?,
+        performance_response(&state.store, &scope, &points, period, &codes, now).await?,
     ))
 }
 
@@ -424,14 +423,14 @@ pub async fn performance(
 pub(crate) async fn performance_response(
     store: &Store,
     scope: &Scope,
+    points: &[SeriesPoint],
     period: Period,
     codes: &[IndexCode],
     now: OffsetDateTime,
 ) -> ApiResult<PerformanceResponse> {
     let today = service::local_date(now);
-    let points = service::series(store, scope, now).await?;
-    let indexes = service::load_indexes(store, codes, &points, today).await?;
-    let report = service::performance(&points, period, codes, &indexes, today);
+    let indexes = service::load_indexes(store, codes, points, today).await?;
+    let report = service::performance(points, period, codes, &indexes, today);
     Ok(PerformanceResponse {
         period: period.as_str(),
         starts_on: report.starts_on.map(day),
@@ -533,8 +532,10 @@ pub async fn classes(
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<ClassesResponse>> {
     let period = period(&query)?;
+    let now = OffsetDateTime::now_utc();
+    let points = service::series(&state.store, &scope, now).await?;
     Ok(Json(
-        classes_response(&state.store, &scope, period, OffsetDateTime::now_utc()).await?,
+        classes_response(&state.store, &scope, &points, period, now).await?,
     ))
 }
 
@@ -543,10 +544,11 @@ pub async fn classes(
 pub(crate) async fn classes_response(
     store: &Store,
     scope: &Scope,
+    points: &[SeriesPoint],
     period: Period,
     now: OffsetDateTime,
 ) -> ApiResult<ClassesResponse> {
-    let report = class_service::class_report(store, scope, period, now).await?;
+    let report = class_service::class_report_from(store, scope, points, period, now).await?;
     Ok(ClassesResponse {
         period: period.as_str(),
         rebuilding_since: rebuilding_since(store, scope).await?,
@@ -644,8 +646,10 @@ pub async fn attribution(
     ApiQuery(query): ApiQuery<PeriodQuery>,
 ) -> ApiResult<Json<AttributionResponse>> {
     let period = period(&query)?;
+    let now = OffsetDateTime::now_utc();
+    let points = service::series(&state.store, &scope, now).await?;
     Ok(Json(
-        attribution_response(&state.store, &scope, period, OffsetDateTime::now_utc()).await?,
+        attribution_response(&state.store, &scope, &points, period, now).await?,
     ))
 }
 
@@ -654,10 +658,12 @@ pub async fn attribution(
 pub(crate) async fn attribution_response(
     store: &Store,
     scope: &Scope,
+    points: &[SeriesPoint],
     period: Period,
     now: OffsetDateTime,
 ) -> ApiResult<AttributionResponse> {
-    let report = attribution_service::attribution_report(store, scope, period, now).await?;
+    let report =
+        attribution_service::attribution_report_from(store, scope, points, period, now).await?;
     let rebuilding_since = rebuilding_since(store, scope).await?;
     let Some(result) = report.attribution else {
         return Ok(AttributionResponse {

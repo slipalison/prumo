@@ -13,7 +13,7 @@
 use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
 
-use super::{accrue, load_indexes, local_date, series, window};
+use super::{accrue, load_indexes, local_date, series, window, SeriesPoint};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::class_returns::{self, ClassReturn};
 use crate::domain::performance::{Accrued, Period, Window};
@@ -61,9 +61,20 @@ pub async fn class_report(
     period: Period,
     now: OffsetDateTime,
 ) -> Result<ClassesReport, StoreError> {
-    let today = local_date(now);
     let points = series(store, scope, now).await?;
-    let Some(window) = window(&points, period, today) else {
+    class_report_from(store, scope, &points, period, now).await
+}
+
+/// Como [`class_report`], com a série do alcance já carregada.
+pub async fn class_report_from(
+    store: &Store,
+    scope: &Scope,
+    points: &[SeriesPoint],
+    period: Period,
+    now: OffsetDateTime,
+) -> Result<ClassesReport, StoreError> {
+    let today = local_date(now);
+    let Some(window) = window(points, period, today) else {
         return Ok(ClassesReport {
             period,
             window: None,
@@ -79,7 +90,7 @@ pub async fn class_report(
         .iter()
         .filter_map(|r| reference_index(r.class))
         .collect();
-    let indexes = load_indexes(store, &codes, &points, today).await?;
+    let indexes = load_indexes(store, &codes, points, today).await?;
     let weights = class_returns::weights(&returns);
     let classes = returns
         .iter()
