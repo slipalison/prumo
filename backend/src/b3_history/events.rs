@@ -113,6 +113,24 @@ impl B3Events {
     }
 }
 
+/// As grafias do nome de pregão com que o histórico de proventos é pedido,
+/// na ordem: como a página do emissor escreve e, se for diferente, só com
+/// letras e dígitos, a forma que o site da B3 pede. A B3 guarda cada
+/// companhia numa delas (conferido em 15/12/2026): `KLABIN S/A` só acha os
+/// 219 proventos como `KLABINSA`, `SADIA S/A` os 50 como `SADIASA`, e
+/// `WEG (ANTIGA)` os 52 só como está.
+pub fn history_names(trading_name: &str) -> Vec<String> {
+    let compact: String = trading_name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let mut names = vec![trading_name.to_owned()];
+    if !compact.is_empty() && compact != trading_name {
+        names.push(compact);
+    }
+    names
+}
+
 /// A consulta do histórico de proventos, na ordem de campos da B3 (o nome
 /// vai escapado como texto JSON).
 pub fn cash_query(trading_name: &str, page: u32) -> String {
@@ -306,6 +324,14 @@ mod tests {
     use rust_decimal_macros::dec;
     use serde_json::json;
     use time::macros::date;
+
+    #[test]
+    fn the_history_is_asked_by_the_name_as_written_then_compacted() {
+        assert_eq!(history_names("KLABIN S/A"), ["KLABIN S/A", "KLABINSA"]);
+        assert_eq!(history_names("WEG (ANTIGA)"), ["WEG (ANTIGA)", "WEGANTIGA"]);
+        assert_eq!(history_names("PETROBRAS"), ["PETROBRAS"]);
+        assert_eq!(history_names("--"), ["--"]);
+    }
 
     #[test]
     fn the_company_page_gives_the_name_and_every_stock_event() {

@@ -743,7 +743,13 @@ passos, cada um falhando sozinho:
    nada o desmente: com proventos recentes na página do emissor
    (`cashDividends`) ou com proventos já guardados, é falha, e o guardado
    fica (`b3_history::empty_history`). A `0087` devolveu à fila os emissores
-   lidos sem proventos até ali. O valor é bruto e por ação da
+   lidos sem proventos até ali. **O nome de pregão tem duas grafias**: o
+   histórico é pedido como a página do emissor escreve e, se vier vazio, só
+   com letras e dígitos, a forma que o site da B3 pede (`history_names`).
+   A B3 guarda cada companhia numa delas: `KLABIN S/A` só acha os 219
+   proventos como `KLABINSA`, e `WEG (ANTIGA)` os 52 só como está. Antes, os
+   45 emissores com sinal no nome (`()-./`) dependiam da sorte: 25 saíam sem
+   proventos. A `0088` os devolveu à fila. O valor é bruto e por ação da
    época (o publicado dividido pelo lote de cotação, `quotedPerShares`: 1000
    nos anos 90).
 4. **Desdobramentos do Yahoo** (`b3_history::splits`). A lista de

@@ -794,6 +794,31 @@ async fn the_issuer_events_are_read_whole_or_not_at_all() {
     assert_eq!(absent, "absent");
 }
 
+#[tokio::test]
+async fn the_history_is_found_by_the_compact_name_when_the_written_one_finds_none() {
+    let db = database().await;
+    let s = setup(&db).await;
+    company_history(&s).await;
+    s.events.companies.lock().unwrap().insert(
+        "FICT".into(),
+        CompanyPage {
+            trading_name: Some("FICTICIA S/A".into()),
+            stock: Vec::new(),
+            recent_cash: 1,
+        },
+    );
+    // A B3 guarda os proventos da FICTICIA S/A como FICTICIASA.
+    s.events.cash.lock().unwrap().insert(
+        "FICTICIASA".into(),
+        vec![cash_record("PN", date!(2001 - 01 - 17), dec!(0.5))],
+    );
+    let report = s.service().round(datetime!(2001-02-01 15:00 UTC)).await;
+    assert_eq!((report.issuers_read, report.issuers_failed), (1, 0));
+    assert_eq!(fict_cash_rows(&s).await, 1);
+    // A página do emissor e o histórico pelas duas grafias.
+    assert_eq!(s.events.calls.load(Ordering::SeqCst), 3);
+}
+
 async fn fict_cash_rows(s: &Setup) -> i64 {
     s.count("select count(*) from b3_history_cash where issuer = 'FICT'")
         .await
