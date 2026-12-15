@@ -31,6 +31,8 @@ use crate::domain::projection::need::{
 };
 use crate::domain::projection::{percent, to_decimal, to_f64, Scenario};
 use crate::error::{ApiError, ApiResult};
+use crate::income::IncomeService;
+use crate::store::{Objective, Store};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -214,27 +216,60 @@ pub async fn need(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<NeedQuery>,
 ) -> ApiResult<Json<NeedDto>> {
-    let objective = state
-        .store
-        .objectives(&scope)
-        .await?
-        .into_iter()
-        .find(|o| o.id == id)
-        .ok_or_else(ApiError::not_found)?;
-    let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
+    let mut found = needs(
+        &state.store,
+        &state.income,
+        user.id,
+        &scope,
+        &[(id, query.deadline.as_deref())],
+    )
+    .await?;
+    found.pop().map(Json).ok_or_else(ApiError::internal)
+}
+
+/// A conta de `GET /objectives/{id}/need` de cada objetivo pedido (com o
+/// prazo "só para ver", ou o guardado), com a carteira lida uma vez: a rota
+/// pede um; o assistente (`get_objectives`), os em andamento da página. Um id
+/// fora do alcance é 404.
+pub async fn needs(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+    asked: &[(Uuid, Option<&str>)],
+) -> ApiResult<Vec<NeedDto>> {
+    let stored = store.objectives(scope).await?;
+    let mut evaluator = Evaluator::over(store, income, user, scope).await?;
+    let mut out = Vec::with_capacity(asked.len());
+    for (id, deadline) in asked {
+        let objective = stored
+            .iter()
+            .find(|o| o.id == *id)
+            .ok_or_else(ApiError::not_found)?;
+        out.push(need_of(&mut evaluator, objective, *deadline).await?);
+    }
+    Ok(out)
+}
+
+/// Quanto falta e o aporte para o prazo de um objetivo.
+async fn need_of(
+    evaluator: &mut Evaluator<'_>,
+    objective: &Objective,
+    deadline: Option<&str>,
+) -> ApiResult<NeedDto> {
     let today = evaluator.today;
-    let choice = choose_deadline(query.deadline.as_deref(), objective.target_date, today)?;
+    let choice = choose_deadline(deadline, objective.target_date, today)?;
     let (deadline, source, months) = (choice.month, choice.source, choice.months);
-    let assumptions = evaluator.assumptions(&objective).await?;
+    let assumptions = evaluator.assumptions(objective).await?;
     let inputs = Inputs {
         start: assumptions.start(),
         target: to_f64(objective.target),
-        measure: evaluator.measure(&objective),
+        measure: evaluator.measure(objective),
         premises: assumptions.premises(),
         today,
     };
     let current = evaluator
-        .current_measure(&objective, inputs.start, inputs.measure)
+        .current_measure(objective, inputs.start, inputs.measure)
         .await?;
 
     let target_nominal_today = months.map(|n| {
@@ -285,7 +320,7 @@ pub async fn need(
     })
     .collect();
 
-    Ok(Json(NeedDto {
+    Ok(NeedDto {
         objective_id: objective.id,
         measure: measure_name(inputs.measure),
         deadline: deadline.map(YearMonth::label),
@@ -304,5 +339,5 @@ pub async fn need(
         },
         months_by_contribution,
         assumptions,
-    }))
+    })
 }

@@ -1221,17 +1221,58 @@ pub async fn list(
     user: CurrentUser,
     scope: Scope,
 ) -> ApiResult<Json<ObjectivesDto>> {
-    let stored = state.store.objectives(&scope).await?;
-    let mut evaluator = Evaluator::new(&state, user.id, &scope).await?;
+    Ok(Json(
+        listing(&state.store, &state.income, user.id, &scope).await?,
+    ))
+}
+
+/// A conta de `GET /objectives`: a rota e o assistente (`get_objectives`, que
+/// não tem o `AppState`) chamam esta mesma função, com o mesmo número.
+pub async fn listing(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+) -> ApiResult<ObjectivesDto> {
+    let stored = store.objectives(scope).await?;
+    let mut evaluator = Evaluator::over(store, income, user, scope).await?;
     let defaults = evaluator.defaults_dto().await?;
     let mut objectives = Vec::with_capacity(stored.len());
     for objective in stored {
         objectives.push(evaluator.evaluate(objective).await?);
     }
-    Ok(Json(ObjectivesDto {
+    Ok(ObjectivesDto {
         defaults,
         objectives,
-    }))
+    })
+}
+
+/// O que as calculadoras de Planejar vêm preenchidas (`CalculatorScreen.tsx`
+/// › `usePrefill`): o patrimônio de hoje (o `total_value` de `GET
+/// /portfolio`), o aporte médio e o rendimento líquido da carteira (os
+/// `defaults` de `GET /objectives`), em reais e em % ao ano.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CalculatorPrefill {
+    pub total_value: Decimal,
+    pub monthly_contribution: Decimal,
+    pub income_yield_percent: Decimal,
+}
+
+/// O preenchimento das calculadoras, pelas mesmas contas da carteira e dos
+/// `defaults` dos objetivos.
+pub async fn calculator_prefill(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+) -> ApiResult<CalculatorPrefill> {
+    let mut evaluator = Evaluator::over(store, income, user, scope).await?;
+    let defaults = evaluator.defaults_dto().await?;
+    Ok(CalculatorPrefill {
+        total_value: evaluator.view.total_value,
+        monthly_contribution: defaults.monthly_contribution,
+        income_yield_percent: defaults.income_yield_percent,
+    })
 }
 
 fn premises_of(body: &CreateObjectiveRequest) -> ApiResult<ObjectivePremises> {
