@@ -775,25 +775,41 @@ async fn unpaid_darfs(ctx: &Ctx<'_>, months: &MonthsDto) -> Result<Vec<Value>, R
     };
     open.into_iter()
         .map(|(m, d)| {
-            let overdue = d.due_date < today;
-            let late = if overdue {
-                let period = TaxMonth {
-                    year: m.year,
-                    month: m.month,
-                };
-                late_json(&tax::late_dto(
-                    d.code, period, d.amount, d.due_date, today, &selic,
-                )?)
-            } else {
-                Value::Null
+            let period = TaxMonth {
+                year: m.year,
+                month: m.month,
             };
-            Ok(json!({
-                "year": m.year, "month": m.month, "code": d.code,
-                "amount": number(d.amount), "due_date": d.due_date.to_string(),
-                "overdue": overdue, "late": late,
-            }))
+            unpaid_json(period, d, today, &selic)
         })
         .collect()
+}
+
+/// Um DARF em aberto em `today`: vencido, com a multa e os juros de quem
+/// paga hoje (a calculadora da página); ainda no prazo, `late: null`.
+fn unpaid_json(
+    period: TaxMonth,
+    darf: &DarfDto,
+    today: Date,
+    selic: &BTreeMap<TaxMonth, Decimal>,
+) -> Result<Value, Refusal> {
+    let overdue = darf.due_date < today;
+    let late = if overdue {
+        late_json(&tax::late_dto(
+            darf.code,
+            period,
+            darf.amount,
+            darf.due_date,
+            today,
+            selic,
+        )?)
+    } else {
+        Value::Null
+    };
+    Ok(json!({
+        "year": period.year, "month": period.month, "code": darf.code,
+        "amount": number(darf.amount), "due_date": darf.due_date.to_string(),
+        "overdue": overdue, "late": late,
+    }))
 }
 
 /// A multa e os juros, como a calculadora da página mostra.
@@ -839,6 +855,45 @@ mod tests {
         assert!(date_arg("from", Some("15/06/2026")).is_err());
         assert_eq!(date_arg("from", Some(" 2026-06-15 ")).unwrap(), Some(today));
         assert_eq!(date_arg("from", None).unwrap(), None);
+    }
+
+    /// O DARF de maio de 2025 (R$ 448,50, vence em 30/06/2025) visto em três
+    /// dias: antes do vencimento, no dia e depois. Só o vencido leva a conta.
+    #[test]
+    fn an_open_darf_is_late_only_after_its_due_date() {
+        let period = TaxMonth {
+            year: 2025,
+            month: 5,
+        };
+        let darf = DarfDto {
+            code: "6015",
+            regime: crate::domain::tax::rules::Regime::ExchangeNetGain,
+            tax: Decimal::new(4485, 1),
+            pending_before: Decimal::ZERO,
+            total: Decimal::new(4485, 1),
+            payable: true,
+            amount: Decimal::new(4485, 1),
+            due_date: date!(2025 - 06 - 30),
+            pending_after: Decimal::ZERO,
+            paid: None,
+        };
+        let selic = BTreeMap::new();
+        for today in [date!(2025 - 06 - 15), date!(2025 - 06 - 30)] {
+            let open = unpaid_json(period, &darf, today, &selic).unwrap();
+            assert_eq!(open["overdue"], false, "{today}");
+            assert_eq!(open["late"], Value::Null, "{today}");
+            assert_eq!(open["due_date"], "2025-06-30");
+            assert_eq!(open["amount"], 448.5);
+        }
+        let late = unpaid_json(period, &darf, date!(2025 - 07 - 10), &selic).unwrap();
+        assert_eq!(late["overdue"], true);
+        assert_eq!(late["month"], 5);
+        assert_eq!(late["late"]["pay_on"], "2025-07-10");
+        assert_eq!(late["late"]["days_late"], 10);
+        assert_eq!(late["late"]["principal"], 448.5);
+        // 0,33% ao dia por 10 dias.
+        assert_eq!(late["late"]["penalty_rate"], 0.033);
+        assert_eq!(late["late"]["penalty"], 14.8);
     }
 
     #[test]
