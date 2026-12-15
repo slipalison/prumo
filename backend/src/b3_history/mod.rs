@@ -33,7 +33,7 @@ use std::time::Duration;
 use time::{Date, OffsetDateTime};
 
 use self::annual::{stage_annual, AnnualSource, BATCH_ROWS};
-use self::events::{EventSource, MAX_CASH_PAGES};
+use self::events::{history_names, CashRecord, EventSource, MAX_CASH_PAGES};
 use self::splits::SplitSource;
 use crate::domain::b3_history::{parse_history_text, year_complete, FIRST_YEAR};
 use crate::domain::income::today_in_brazil;
@@ -382,18 +382,11 @@ impl HistoryService {
         };
         let mut cash = Vec::new();
         if let Some(name) = &page.trading_name {
-            let mut number = 1;
-            loop {
-                tokio::time::sleep(self.request_pause).await;
-                let listed = self.events.cash_page(name, number).await?;
-                cash.extend(listed.rows);
-                if number >= listed.total_pages {
+            for spelling in history_names(name) {
+                cash = self.read_cash(&spelling).await?;
+                if !cash.is_empty() {
                     break;
                 }
-                if number >= MAX_CASH_PAGES {
-                    return Err(format!("{} paginas de proventos", listed.total_pages));
-                }
-                number += 1;
             }
             if cash.is_empty() {
                 let stored = self
@@ -417,6 +410,24 @@ impl HistoryService {
             .await
             .map_err(|e| e.to_string())?;
         Ok(true)
+    }
+
+    /// Todas as páginas do histórico de proventos de uma grafia do nome.
+    async fn read_cash(&self, name: &str) -> Result<Vec<CashRecord>, String> {
+        let mut cash = Vec::new();
+        let mut number = 1;
+        loop {
+            tokio::time::sleep(self.request_pause).await;
+            let listed = self.events.cash_page(name, number).await?;
+            cash.extend(listed.rows);
+            if number >= listed.total_pages {
+                return Ok(cash);
+            }
+            if number >= MAX_CASH_PAGES {
+                return Err(format!("{} paginas de proventos", listed.total_pages));
+            }
+            number += 1;
+        }
     }
 
     pub fn spawn(self: Arc<Self>, every: Duration) -> tokio::task::JoinHandle<()> {
