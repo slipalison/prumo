@@ -110,7 +110,31 @@ async fn objectives_contract() {
     background_job_records_every_kind(&db, &dir).await;
     deadline_and_the_contribution_it_asks(&db, &dir).await;
     income_need_and_missing(&db, &dir).await;
+    the_need_of_an_objective_of_all_opens_in_all(&db, &dir).await;
     an_older_version_works_on_the_new_column(&db).await;
+}
+
+/// O objetivo de "Todas" (sem carteira) mostra o "quanto aportar" em "Todas":
+/// a faixa do objetivo pede a necessidade com o mesmo prefixo da lista.
+async fn the_need_of_an_objective_of_all_opens_in_all(db: &Database, dir: &tempfile_dir::Dir) {
+    let me = person(db, "obj-todas@prumo.test", dir);
+    let created = post(
+        &me.router,
+        "/api/v1/portfolios/all/objectives",
+        json!({ "kind": "net_worth", "target": 1000000, "monthly_contribution": 2500,
+                "target_date": month_ahead(120) }),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let id = created.body["id"].as_str().unwrap();
+    let need = get(
+        &me.router,
+        &format!("/api/v1/portfolios/all/objectives/{id}/need"),
+    )
+    .await;
+    assert_eq!(need.status, StatusCode::OK, "{}", need.text);
+    assert_eq!(need.body["measure"], "value");
+    assert_eq!(need.body["deadline_source"], "saved");
 }
 
 async fn crud_validation_and_owner(db: &Database, dir: &tempfile_dir::Dir) {
