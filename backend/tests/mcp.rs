@@ -657,6 +657,10 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     assert_eq!(profile["followed"], false);
     assert_eq!(profile["in_portfolio"], false);
     assert_eq!(profile["kind"], "stock");
+    // As referências de preço e o cadastro da Página do ativo, sem a carteira.
+    assert_eq!(profile["price_references"]["kind"], "stock");
+    assert!(profile["price_references"].get("ceiling").is_none());
+    assert!(profile.get("company_profile").is_some());
     assert!(
         refused(&f, "get_asset_profile", json!({ "symbol": "ZZZZ3" }))
             .await

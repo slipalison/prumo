@@ -174,12 +174,11 @@ async fn sources_state(
 
 /// A companhia: a B3 (`GetDetail`) por cima do cadastro da CVM.
 async fn company_profile(
-    state: &AppState,
+    store: &Store,
     symbol: &str,
     issuer: &str,
     now: OffsetDateTime,
 ) -> ApiResult<(Option<CompanyDto>, Vec<SourceDto>, bool)> {
-    let store = &state.store;
     let sources = sources_state(store).await?;
     let b3_disabled = sources.get("b3").is_some_and(|s| s.disabled);
     let fetch = store
@@ -278,11 +277,10 @@ async fn company_profile(
 
 /// O FII: o que a CVM (informe) e a B3 (lista de fundos) já guardaram.
 async fn fund_profile(
-    state: &AppState,
+    store: &Store,
     symbol: &str,
     issuer: &str,
 ) -> ApiResult<(Option<FundDto>, Vec<SourceDto>)> {
-    let store = &state.store;
     let sources = sources_state(store).await?;
     let issuers = [issuer.to_owned()];
     let trading_name = store
@@ -389,28 +387,38 @@ pub async fn b3_profile(
     _user: CurrentUser,
     ApiPath(raw): ApiPath<String>,
 ) -> ApiResult<Json<B3ProfileDto>> {
-    let symbol = valid_symbol(&raw)?;
-    let row = state
-        .store
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(b3_profile_of(&state.store, &raw, now).await?))
+}
+
+/// O cadastro de um papel do universo da B3, como a rota o monta (a página do
+/// ativo e o MCP, `get_asset_profile`, leem o mesmo). Pede a leitura que
+/// falta.
+pub async fn b3_profile_of(
+    store: &Store,
+    raw: &str,
+    now: OffsetDateTime,
+) -> ApiResult<B3ProfileDto> {
+    let symbol = valid_symbol(raw)?;
+    let row = store
         .market_screen_rows(std::slice::from_ref(&symbol))
         .await?
         .remove(&symbol)
         .ok_or_else(ApiError::not_found)?;
     let issuer = row.issuer.clone();
-    let now = OffsetDateTime::now_utc();
     if row.kind == Kind::Fund {
-        let (fund, sources) = fund_profile(&state, &symbol, &issuer).await?;
-        return Ok(Json(B3ProfileDto {
+        let (fund, sources) = fund_profile(store, &symbol, &issuer).await?;
+        return Ok(B3ProfileDto {
             status: page_status(&sources, false),
             symbol,
             kind: "fund",
             company: None,
             fund,
             sources,
-        }));
+        });
     }
-    let (company, sources, pending) = company_profile(&state, &symbol, &issuer, now).await?;
-    Ok(Json(B3ProfileDto {
+    let (company, sources, pending) = company_profile(store, &symbol, &issuer, now).await?;
+    Ok(B3ProfileDto {
         status: if pending {
             "pending"
         } else {
@@ -421,7 +429,7 @@ pub async fn b3_profile(
         company,
         fund: None,
         sources,
-    }))
+    })
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -578,9 +586,19 @@ pub async fn us_profile(
     _user: CurrentUser,
     ApiPath(raw): ApiPath<String>,
 ) -> ApiResult<Json<UsProfileDto>> {
-    let symbol = valid_us_symbol(&raw).ok_or_else(ApiError::not_found)?;
-    let store = &state.store;
     let now = OffsetDateTime::now_utc();
+    Ok(Json(us_profile_of(&state.store, &raw, now).await?))
+}
+
+/// O cadastro de um papel dos EUA, como a rota o monta (a página do ativo e o
+/// MCP, `get_asset_profile`, leem o mesmo). Pede a leitura da SEC e a do
+/// Yahoo.
+pub async fn us_profile_of(
+    store: &Store,
+    raw: &str,
+    now: OffsetDateTime,
+) -> ApiResult<UsProfileDto> {
+    let symbol = valid_us_symbol(raw).ok_or_else(ApiError::not_found)?;
     store.request_sec_symbol(&symbol, now).await?;
     let stored = store
         .us_stored(std::slice::from_ref(&symbol))
@@ -634,13 +652,13 @@ pub async fn us_profile(
     );
     let sources = vec![sec_source, yahoo_source];
     let pending = sources.iter().any(|s| s.status == "pending");
-    Ok(Json(UsProfileDto {
+    Ok(UsProfileDto {
         status: page_status(&sources, pending),
         symbol,
         sec_disabled,
         company,
         sources,
-    }))
+    })
 }
 
 #[cfg(test)]

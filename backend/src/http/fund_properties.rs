@@ -28,6 +28,7 @@ use crate::domain::fundamentals::{coverage, Coverage};
 use crate::domain::sector::{FundType, SectorSource};
 use crate::error::{ApiError, ApiResult};
 use crate::store::fund_properties::FundProperties;
+use crate::store::Store;
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -194,30 +195,32 @@ pub async fn show(
     _user: CurrentUser,
     ApiPath(symbol): ApiPath<String>,
 ) -> ApiResult<Json<FundPropertiesDto>> {
-    let symbol = symbol.trim().to_uppercase();
+    Ok(Json(properties_of(&state.store, &symbol).await?))
+}
+
+/// Os imóveis de um FII pelo símbolo, como a rota os monta (a página do ativo
+/// e o MCP, `get_results` com `symbol`, leem o mesmo). Fora dos FIIs: `404`.
+pub async fn properties_of(store: &Store, raw: &str) -> ApiResult<FundPropertiesDto> {
+    let symbol = raw.trim().to_uppercase();
     let Coverage::Fund { issuer } = coverage(AssetClass::BrReits, Market::B3, Some(&symbol)) else {
         return Err(ApiError::not_found());
     };
-    let reference = state
-        .store
+    let reference = store
         .sector_reference(&[(SectorSource::CvmReits, issuer.clone())])
         .await?;
     let fund_type = reference
         .get(&(SectorSource::CvmReits, issuer.clone()))
         .and_then(|info| FundType::from_label(&info.sector));
-    let chosen = state
-        .store
-        .fund_cnpjs(std::slice::from_ref(&issuer))
-        .await?;
+    let chosen = store.fund_cnpjs(std::slice::from_ref(&issuer)).await?;
     let Some(choice) = chosen.get(&issuer) else {
-        return Ok(Json(FundPropertiesDto::without_data(
+        return Ok(FundPropertiesDto::without_data(
             &symbol,
             Status::UnknownFund,
             fund_type,
-        )));
+        ));
     };
-    let stored = state.store.fund_properties(&choice.cnpj).await?;
-    Ok(Json(FundPropertiesDto::of(&symbol, fund_type, &stored)))
+    let stored = store.fund_properties(&choice.cnpj).await?;
+    Ok(FundPropertiesDto::of(&symbol, fund_type, &stored))
 }
 
 #[cfg(test)]

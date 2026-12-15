@@ -415,7 +415,7 @@ pub async fn list(
         })
         .collect();
     let market = fund_indicators::market_of(&state.store, &funds, today).await?;
-    let us = super::us_fundamentals::for_assets(&state, &view, today).await?;
+    let us = super::us_fundamentals::for_assets(&state.store, &view, today).await?;
     let rates = RatesDto {
         cdi_12m: state.store.cdi_12m(today).await?.map(CdiDto::from),
         real_rate: state.store.real_rate().await?.map(RealRateDto::from),

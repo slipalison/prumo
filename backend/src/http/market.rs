@@ -546,14 +546,14 @@ fn close_time(date: Date) -> OffsetDateTime {
 
 /// Põe o preço de agora nas linhas (o ao vivo, quando mais novo).
 pub(super) async fn priced(
-    state: &AppState,
+    store: &Store,
     rows: Vec<ScreenRow>,
 ) -> ApiResult<Vec<(ScreenRow, PriceNowDto)>> {
     let symbols: Vec<String> = rows
         .iter()
         .filter_map(|r| Market::B3.quote_symbol(&r.symbol))
         .collect();
-    let live = state.store.quotes(&symbols).await?;
+    let live = store.quotes(&symbols).await?;
     let mut out = Vec::with_capacity(rows.len());
     let mut wanted_before: Vec<(usize, Date)> = Vec::new();
     for mut row in rows {
@@ -590,8 +590,7 @@ pub(super) async fn priced(
     // A base do ao vivo: o último fechamento da série antes do dia da cotação.
     for (index, date) in wanted_before {
         let symbol = out[index].0.symbol.clone();
-        let before = state
-            .store
+        let before = store
             .market_close_before(std::slice::from_ref(&symbol), date)
             .await?;
         if let Some((previous_date, previous)) = before.get(&symbol) {
@@ -626,7 +625,7 @@ pub async fn asset(
     let row = found.remove(&symbol).ok_or_else(ApiError::not_found)?;
     let run = state.store.market_screen_run().await?;
     let (followed, held) = marks(&state.store, user.id).await?;
-    let (row, now) = priced(&state, vec![row])
+    let (row, now) = priced(&state.store, vec![row])
         .await?
         .pop()
         .ok_or_else(ApiError::internal)?;
@@ -678,7 +677,7 @@ pub async fn follows(
         .collect();
     let progress = crate::answers::b3_progress(&state.store, user.id, &outside).await?;
     let mut priced_rows: HashMap<String, (ScreenRow, PriceNowDto)> =
-        priced(&state, rows.into_values().collect())
+        priced(&state.store, rows.into_values().collect())
             .await?
             .into_iter()
             .map(|(row, now)| (row.symbol.clone(), (row, now)))

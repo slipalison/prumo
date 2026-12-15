@@ -8,6 +8,8 @@
 //! Contrato em `docs/api.md` ("Página do ativo: cadastro e referências de
 //! preço").
 
+use std::sync::Arc;
+
 use axum::extract::State;
 use axum::Json;
 use rust_decimal::Decimal;
@@ -34,9 +36,10 @@ use crate::domain::market::Kind;
 use crate::domain::portfolio::Scope;
 use crate::domain::sector::reference_key;
 use crate::error::{ApiError, ApiResult};
-use crate::income::payer_symbol;
+use crate::income::{payer_symbol, IncomeService};
 use crate::market::probe_asset;
 use crate::sec::views::{snapshots, UsEntry, USD_BRL};
+use crate::service::QuoteService;
 use crate::store::{Asset, Store, StoreError};
 
 /// O fator do Graham (√(22,5 × LPA × VPA)).
@@ -396,24 +399,57 @@ pub async fn b3_references(
     scope: Scope,
     ApiPath(raw): ApiPath<String>,
 ) -> ApiResult<Json<B3ReferencesDto>> {
-    let symbol = valid_symbol(&raw)?;
-    let row = state
-        .store
+    let sources = ReferenceSources::of(&state);
+    Ok(Json(
+        b3_references_of(&sources, user.id, &scope, &raw).await?,
+    ))
+}
+
+/// O que as referências de preço leem: o banco, as cotações (a do papel dos
+/// EUA fora da carteira vem do provedor na hora) e os proventos (o histórico
+/// que falta é pedido).
+pub struct ReferenceSources<'a> {
+    pub store: &'a Store,
+    pub quotes: &'a QuoteService,
+    pub income: &'a Arc<IncomeService>,
+}
+
+impl<'a> ReferenceSources<'a> {
+    fn of(state: &'a AppState) -> Self {
+        Self {
+            store: &state.store,
+            quotes: state.quotes.as_ref(),
+            income: &state.income,
+        }
+    }
+}
+
+/// As referências de um papel do universo da B3, como a rota as monta (a
+/// página do ativo e o MCP, `get_asset_profile`, leem o mesmo).
+pub async fn b3_references_of(
+    sources: &ReferenceSources<'_>,
+    user: Uuid,
+    scope: &Scope,
+    raw: &str,
+) -> ApiResult<B3ReferencesDto> {
+    let store = sources.store;
+    let symbol = valid_symbol(raw)?;
+    let row = store
         .market_screen_rows(std::slice::from_ref(&symbol))
         .await?
         .remove(&symbol)
         .ok_or_else(ApiError::not_found)?;
     let kind = row.kind;
-    let (row, now) = priced(&state, vec![row])
+    let (row, now) = priced(store, vec![row])
         .await?
         .pop()
         .ok_or_else(ApiError::internal)?;
     let price = (row.price > Decimal::ZERO).then_some(row.price);
     let today = today_in_brazil(OffsetDateTime::now_utc());
-    let ctx = ceiling::context(&state.store, user.id, today).await?;
+    let ctx = ceiling::context(store, user, today).await?;
 
     let probe = probe_asset(&symbol, kind);
-    let held = in_scope(&state.store, &scope, |a| {
+    let held = in_scope(store, scope, |a| {
         a.listed_on_b3
             && a.symbol
                 .as_deref()
@@ -423,8 +459,7 @@ pub async fn b3_references(
     .await?;
     let subject_asset = held.as_ref().unwrap_or(&probe);
     let sector = match reference_key(subject_asset.asset_class, &symbol) {
-        Some(key) => state
-            .store
+        Some(key) => store
             .sector_reference(std::slice::from_ref(&key))
             .await?
             .remove(&key),
@@ -434,21 +469,18 @@ pub async fn b3_references(
         asset: subject_asset,
         sector: sector.as_ref(),
     };
-    let fundamentals = state
-        .store
-        .fundamentals_for_assets(&[subject_asset])
-        .await?;
-    let found = references_of(&state.store, &ctx, &[subject], today, &fundamentals)
+    let fundamentals = store.fundamentals_for_assets(&[subject_asset]).await?;
+    let found = references_of(store, &ctx, &[subject], today, &fundamentals)
         .await?
         .remove(&subject_asset.id)
         .ok_or_else(ApiError::not_found)?;
     let provider = Market::B3.quote_symbol(&symbol);
-    let dividends = dividends(&state.store, provider.as_deref(), "BRL").await?;
+    let dividends = dividends(store, provider.as_deref(), "BRL").await?;
     if dividends.pending {
-        state.income.prefetch(Market::B3, Some(&symbol));
+        sources.income.prefetch(Market::B3, Some(&symbol));
     }
     let facts = fundamentals.get(&symbol);
-    let (_, in_portfolio) = marks(&state.store, user.id).await?;
+    let (_, in_portfolio) = marks(store, user).await?;
     let (stock, fund, family_name) = match &found {
         AssetReferences::Stock(refs) => (
             Some(stock_block(refs, facts, &dividends, &ctx, today)),
@@ -461,7 +493,7 @@ pub async fn b3_references(
             "fund",
         ),
     };
-    Ok(Json(B3ReferencesDto {
+    Ok(B3ReferencesDto {
         asset_id: in_portfolio.get(&symbol).copied(),
         in_portfolio: in_portfolio.contains_key(&symbol),
         // O teto com os números da Análise (sem os motivos refinados acima).
@@ -478,16 +510,16 @@ pub async fn b3_references(
         stock,
         fund,
         market: MarketDto::from(&ctx),
-    }))
+    })
 }
 
 /// A cotação de agora de um símbolo do provedor (o papel dos EUA, o câmbio): a
 /// guardada; sem ela (papel fora da carteira), a do provedor agora, sem gravar.
 async fn us_price(
-    state: &AppState,
+    sources: &ReferenceSources<'_>,
     quote_symbol: &str,
 ) -> Result<Option<(Decimal, String, OffsetDateTime)>, StoreError> {
-    let stored = state
+    let stored = sources
         .store
         .quotes(std::slice::from_ref(&quote_symbol.to_owned()))
         .await?
@@ -497,7 +529,7 @@ async fn us_price(
     if stored.is_some() {
         return Ok(stored);
     }
-    Ok(match state.quotes.provider().quote(quote_symbol).await {
+    Ok(match sources.quotes.provider().quote(quote_symbol).await {
         Ok(q) if q.price > Decimal::ZERO => Some((q.price, q.currency, OffsetDateTime::now_utc())),
         _ => None,
     })
@@ -574,20 +606,35 @@ pub async fn us_references(
     scope: Scope,
     ApiPath(raw): ApiPath<String>,
 ) -> ApiResult<Json<UsReferencesDto>> {
-    let symbol = valid_us_symbol(&raw).ok_or_else(ApiError::not_found)?;
+    let sources = ReferenceSources::of(&state);
+    Ok(Json(
+        us_references_of(&sources, user.id, &scope, &raw).await?,
+    ))
+}
+
+/// As referências de uma ação ou REIT dos EUA, como a rota as monta (a página
+/// do ativo e o MCP, `get_asset_profile`, leem o mesmo).
+pub async fn us_references_of(
+    sources: &ReferenceSources<'_>,
+    user: Uuid,
+    scope: &Scope,
+    raw: &str,
+) -> ApiResult<UsReferencesDto> {
+    let store = sources.store;
+    let symbol = valid_us_symbol(raw).ok_or_else(ApiError::not_found)?;
     let now = OffsetDateTime::now_utc();
     let today = today_in_brazil(now);
-    state.store.request_sec_symbol(&symbol, now).await?;
+    store.request_sec_symbol(&symbol, now).await?;
     let entry = snapshots(
-        &state.store,
-        Some(state.quotes.as_ref()),
+        store,
+        Some(sources.quotes),
         std::slice::from_ref(&symbol),
         today,
     )
     .await?
     .remove(&symbol);
     let quote_symbol = Market::Us.quote_symbol(&symbol).unwrap_or_default();
-    let quote = us_price(&state, &quote_symbol).await?;
+    let quote = us_price(sources, &quote_symbol).await?;
     if quote.is_none() && !matches!(entry, Some(UsEntry::Ready(_))) {
         return Err(ApiError::not_found());
     }
@@ -596,10 +643,10 @@ pub async fn us_references(
         _ => (None, None),
     };
     // O câmbio guardado; sem ele, o do provedor agora (como o preço).
-    let usd_brl = us_price(&state, USD_BRL)
+    let usd_brl = us_price(sources, USD_BRL)
         .await?
         .map(|(rate, _, as_of)| FxDto { rate, as_of });
-    let held = held_us(&state, user.id, &symbol).await?;
+    let held = held_us(store, user, &symbol).await?;
     let sic = match &entry {
         Some(UsEntry::Ready(s)) => s.company.filer.sic.clone(),
         _ => None,
@@ -612,12 +659,12 @@ pub async fn us_references(
             AssetClass::IntlStocks
         });
     let reit = class == AssetClass::UsReits;
-    let ctx = ceiling::context(&state.store, user.id, today).await?;
+    let ctx = ceiling::context(store, user, today).await?;
 
     let provider = payer_symbol(Market::Us, Some(&symbol));
-    let dividends = dividends(&state.store, provider.as_deref(), "USD").await?;
+    let dividends = dividends(store, provider.as_deref(), "USD").await?;
     if dividends.pending {
-        state.income.prefetch(Market::Us, Some(&symbol));
+        sources.income.prefetch(Market::Us, Some(&symbol));
     }
     let points = dividends.points.as_deref().unwrap_or_default();
     let bazin_result = pending_dividends(
@@ -635,7 +682,7 @@ pub async fn us_references(
     .combined();
 
     let wanted = sec_ticker(&symbol);
-    let in_scope_asset = in_scope(&state.store, &scope, |a| {
+    let in_scope_asset = in_scope(store, scope, |a| {
         !a.listed_on_b3
             && matches!(a.asset_class, AssetClass::IntlStocks | AssetClass::UsReits)
             && a.symbol.as_deref().is_some_and(|s| sec_ticker(s) == wanted)
@@ -652,7 +699,7 @@ pub async fn us_references(
         Some(UsEntry::Unsupported(reason)) => Some(*reason),
         None => Some(Unsupported::Pending),
     };
-    Ok(Json(UsReferencesDto {
+    Ok(UsReferencesDto {
         symbol,
         class,
         currency: "USD",
@@ -675,7 +722,7 @@ pub async fn us_references(
             ("bazin", bazin_result.ok().map(|b| b.price)),
             ("graham", graham_result.ok()),
         ),
-    }))
+    })
 }
 
 #[cfg(test)]

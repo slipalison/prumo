@@ -256,11 +256,25 @@ pub async fn history(
             ApiError::validation("Classe desconhecida (use br_stocks ou br_reits).")
         })?,
     };
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(
+        history_of(&sources(&state), &query.symbol, class, now).await?,
+    ))
+}
+
+/// O histórico ano a ano de um símbolo da classe dada, como a rota o monta: a
+/// conta que a página do ativo e o MCP (`get_results` com `symbol`) leem.
+pub async fn history_of(
+    sources: &Sources<'_>,
+    raw: &str,
+    class: AssetClass,
+    now: OffsetDateTime,
+) -> ApiResult<HistoryDto> {
     if super::us_fundamentals::us_class(class) {
-        return us_history(&state, &query.symbol).await;
+        return us_history(sources, raw, now).await;
     }
-    let symbol = symbol_of(&query.symbol)?;
-    let view = views::history(&sources(&state), &symbol, class, OffsetDateTime::now_utc()).await?;
+    let symbol = symbol_of(raw)?;
+    let view = views::history(sources, &symbol, class, now).await?;
     let mut dto = HistoryDto {
         symbol,
         kind: HistoryKind::Unsupported,
@@ -297,7 +311,7 @@ pub async fn history(
         }
         HistoryView::Unsupported(reason) => dto.reason = Some(reason),
     }
-    Ok(Json(dto))
+    Ok(dto)
 }
 
 #[derive(Debug, Serialize)]
@@ -407,8 +421,14 @@ pub async fn holding(
     _user: CurrentUser,
     ApiQuery(query): ApiQuery<HoldingQuery>,
 ) -> ApiResult<Json<HoldingDto>> {
-    let symbol = symbol_of(&query.symbol)?;
-    let view = views::holding(&sources(&state), &symbol).await?;
+    Ok(Json(holding_of(&sources(&state), &query.symbol).await?))
+}
+
+/// O desconto de holding de um símbolo, como a rota o monta (a página do ativo
+/// e o MCP leem o mesmo).
+pub async fn holding_of(sources: &Sources<'_>, raw: &str) -> ApiResult<HoldingDto> {
+    let symbol = symbol_of(raw)?;
+    let view = views::holding(sources, &symbol).await?;
     let (kind, holding, reason) = match view {
         HoldingView::Holding {
             name,
@@ -431,26 +451,29 @@ pub async fn holding(
         HoldingView::NotHolding => (HoldingKind::NotHolding, None, None),
         HoldingView::Unsupported(reason) => (HoldingKind::Unsupported, None, Some(reason)),
     };
-    Ok(Json(HoldingDto {
+    Ok(HoldingDto {
         symbol,
         kind,
         holding,
         reason,
-    }))
+    })
 }
 
 /// O histórico ano a ano de um papel dos EUA (a SEC), no mesmo formato.
-async fn us_history(state: &AppState, raw: &str) -> ApiResult<Json<HistoryDto>> {
+async fn us_history(
+    sources: &Sources<'_>,
+    raw: &str,
+    now: OffsetDateTime,
+) -> ApiResult<HistoryDto> {
     use crate::sec::views::{self as us_views, UsEntry};
     let symbol = super::us_fundamentals::valid_us_symbol(raw).ok_or_else(|| {
         ApiError::validation("O simbolo precisa ter de 1 a 12 letras, digitos, ponto ou hifen.")
     })?;
-    let now = OffsetDateTime::now_utc();
-    state.store.request_sec_symbol(&symbol, now).await?;
+    sources.store.request_sec_symbol(&symbol, now).await?;
     let today = crate::domain::income::today_in_brazil(now);
     let entry = us_views::snapshots(
-        &state.store,
-        Some(state.quotes.as_ref()),
+        sources.store,
+        Some(sources.quotes),
         std::slice::from_ref(&symbol),
         today,
     )
@@ -467,7 +490,7 @@ async fn us_history(state: &AppState, raw: &str) -> ApiResult<Json<HistoryDto>> 
     match entry {
         UsEntry::Unsupported(reason) => dto.reason = Some(reason),
         UsEntry::Ready(snapshot) => {
-            let years = us_views::history(&sources(state), &snapshot, &symbol, now).await?;
+            let years = us_views::history(sources, &snapshot, &symbol, now).await?;
             let c = &snapshot.company;
             dto.kind = HistoryKind::Company;
             dto.company = Some(CompanyHistoryDto {
@@ -509,5 +532,5 @@ async fn us_history(state: &AppState, raw: &str) -> ApiResult<Json<HistoryDto>> 
             });
         }
     }
-    Ok(Json(dto))
+    Ok(dto)
 }
