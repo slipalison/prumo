@@ -148,6 +148,21 @@ async fn one_token_does_not_open_the_other_door() {
             "compare_paths",
             "get_price_history",
             "simulate",
+            "get_performance",
+            "get_risk",
+            "get_analysis",
+            "get_income_history",
+            "get_income_projection",
+            "get_agenda",
+            "get_news",
+            "get_objectives",
+            "get_objective_strategies",
+            "get_basket_candidates",
+            "calculate",
+            "get_composition",
+            "get_results",
+            "compare_assets",
+            "get_tax_return",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -197,6 +212,21 @@ const READS: &[&str] = &[
     "compare_paths",
     "get_price_history",
     "simulate",
+    "get_performance",
+    "get_risk",
+    "get_analysis",
+    "get_income_history",
+    "get_income_projection",
+    "get_agenda",
+    "get_news",
+    "get_objectives",
+    "get_objective_strategies",
+    "get_basket_candidates",
+    "calculate",
+    "get_composition",
+    "get_results",
+    "compare_assets",
+    "get_tax_return",
 ];
 
 /// As escritas do catálogo.
