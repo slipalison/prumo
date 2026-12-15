@@ -427,7 +427,7 @@ impl Refusal {
         Self::new("refused_invalid", message)
     }
 
-    fn failed() -> Self {
+    pub(super) fn failed() -> Self {
         Refusal::new(
             "failed",
             "Não deu para falar com o Prumo agora. Tente de novo em instantes.",

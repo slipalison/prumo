@@ -4,7 +4,7 @@
 
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
-use serde::Deserializer;
+use serde::{Deserializer, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -182,6 +182,80 @@ pub(super) fn ambiguous(portfolios: &[PortfolioRef]) -> Refusal {
     )
 }
 
+/// O argumento `portfolio` das leituras: opcional, e sem ele "Todas".
+pub(super) fn reading_portfolio_property() -> Value {
+    json!({
+        "type": "string",
+        "description": "Opcional: o nome (ou o id) de uma carteira. Sem ele, todas as carteiras ativas juntas, como \"Todas\" no app."
+    })
+}
+
+/// O alcance que a resposta de uma leitura diz: `"all"` ou a carteira pedida.
+pub(super) fn scope_json(chosen: Option<&PortfolioRef>) -> Value {
+    chosen.map_or_else(|| json!("all"), PortfolioRef::json)
+}
+
+/// Um DTO da rota como JSON. Se não serializar, a falha é do servidor (vai
+/// para o log), nunca do pedido do assistente.
+pub(super) fn dto_json<T: Serialize>(dto: &T) -> Result<Value, Refusal> {
+    serde_json::to_value(dto).map_err(|error| {
+        tracing::error!(%error, "resposta do MCP nao serializou");
+        Refusal::failed()
+    })
+}
+
+/// Um teto pedido pelo assistente (`limit`, `periods`…): de 1 a `max`; sem
+/// pedido, `default`.
+pub(super) fn bounded(
+    name: &str,
+    asked: Option<usize>,
+    default: usize,
+    max: usize,
+) -> Result<usize, Refusal> {
+    match asked {
+        None => Ok(default),
+        Some(n) if (1..=max).contains(&n) => Ok(n),
+        Some(n) => Err(Refusal::invalid(format!(
+            "{name} vai de 1 a {max} (recebi {n})."
+        ))),
+    }
+}
+
+/// As posições de `len` itens que cabem em `max`: todas, ou `max` espaçadas
+/// por igual com as duas pontas. Menos de dois pontos não desenha a curva:
+/// `max` abaixo de 2 vale como 2.
+pub(super) fn spaced(len: usize, max: usize) -> Vec<usize> {
+    let max = max.max(2);
+    if len <= max {
+        return (0..len).collect();
+    }
+    let last = len - 1;
+    let steps = max - 1;
+    let mut out: Vec<usize> = (0..max).map(|i| i * last / steps).collect();
+    out.dedup();
+    out
+}
+
+/// Os itens nas posições de [`spaced`] e se cortou.
+pub(super) fn sample<T>(items: Vec<T>, max: usize) -> (Vec<T>, bool) {
+    let keep = spaced(items.len(), max);
+    if keep.len() == items.len() {
+        return (items, false);
+    }
+    let mut wanted = keep.into_iter().peekable();
+    let picked = items
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, item)| {
+            (wanted.peek() == Some(&i)).then(|| {
+                wanted.next();
+                item
+            })
+        })
+        .collect();
+    (picked, true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +345,39 @@ mod tests {
             "refused_ambiguous"
         );
         assert_eq!(writable(&two, Some("b")).unwrap(), two[1].clone());
+    }
+
+    #[test]
+    fn a_cap_goes_from_one_to_the_max_and_says_what_it_got() {
+        assert_eq!(bounded("limit", None, 20, 50).unwrap(), 20);
+        assert_eq!(bounded("limit", Some(1), 20, 50).unwrap(), 1);
+        assert_eq!(bounded("limit", Some(50), 20, 50).unwrap(), 50);
+        let over = bounded("limit", Some(51), 20, 50).unwrap_err();
+        assert_eq!(over.outcome, "refused_invalid");
+        assert_eq!(over.message, "limit vai de 1 a 50 (recebi 51).");
+        assert!(bounded("periods", Some(0), 20, 50).is_err());
+    }
+
+    #[test]
+    fn a_sample_keeps_both_ends_and_never_falls_back_to_everything() {
+        assert_eq!(spaced(3, 5), vec![0, 1, 2]);
+        assert_eq!(spaced(11, 3), vec![0, 5, 10]);
+        assert_eq!(spaced(1000, 1), vec![0, 999]);
+        assert_eq!(spaced(0, 4), Vec::<usize>::new());
+        let (few, cut) = sample(vec!['a', 'b'], 5);
+        assert_eq!((few, cut), (vec!['a', 'b'], false));
+        let (picked, cut) = sample((0..10).collect::<Vec<_>>(), 4);
+        assert_eq!((picked, cut), (vec![0, 3, 6, 9], true));
+        let (two, cut) = sample((0..500).collect::<Vec<_>>(), 1);
+        assert_eq!((two, cut), (vec![0, 499], true));
+    }
+
+    #[test]
+    fn the_reading_scope_is_all_or_the_chosen_portfolio() {
+        assert_eq!(scope_json(None), json!("all"));
+        let chosen = portfolio(7, "Renda");
+        assert_eq!(scope_json(Some(&chosen)), chosen.json());
+        assert_eq!(reading_portfolio_property()["type"], json!("string"));
+        assert_eq!(dto_json(&vec![1, 2]).unwrap(), json!([1, 2]));
     }
 }
