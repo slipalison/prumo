@@ -22,7 +22,7 @@ use crate::domain::income_history::{
 };
 use crate::domain::portfolio::Scope;
 use crate::error::ApiResult;
-use crate::service;
+use crate::service::{self, PortfolioView};
 use crate::store::{IncomeEvent, Store};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
@@ -289,6 +289,17 @@ pub(crate) async fn history_dto(
 ) -> ApiResult<HistoryDto> {
     let ledger = store.income_ledger(scope).await?;
     let view = service::portfolio(store, user, scope).await?;
+    Ok(history_of(&ledger, &view, query, today))
+}
+
+/// O histórico sobre o livro e a carteira já lidos: quem precisa de mais de
+/// uma visão (o MCP) lê uma vez só.
+pub(crate) fn history_of(
+    ledger: &[IncomeEvent],
+    view: &PortfolioView,
+    query: &HistoryQuery,
+    today: Date,
+) -> HistoryDto {
     let classes: Classification = view
         .assets
         .iter()
@@ -303,8 +314,8 @@ pub(crate) async fn history_dto(
         grouping: query.group,
         amount: query.value,
     };
-    let result = history(&history_events(&ledger, &classes), options, today);
-    Ok(HistoryDto::new(today, options, &result))
+    let result = history(&history_events(ledger, &classes), options, today);
+    HistoryDto::new(today, options, &result)
 }
 
 pub async fn show_heatmap(
