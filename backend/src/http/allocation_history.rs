@@ -21,6 +21,7 @@ use crate::domain::performance::Period;
 use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
 use crate::performance::local_date;
+use crate::store::{Asset, Store, StoreError};
 
 #[derive(Debug, Deserialize)]
 pub struct AllocationQuery {
@@ -28,13 +29,19 @@ pub struct AllocationQuery {
     step: Option<String>,
 }
 
-fn period(query: &AllocationQuery) -> ApiResult<Period> {
-    match query.period.as_deref().map(str::trim) {
+/// O período pedido (`month`, `ytd`, `12m`, `2y`, `5y` ou `all`); sem ele, 12
+/// meses. A mesma regra na rota e no MCP (`get_composition`).
+pub fn parse_period(raw: Option<&str>) -> ApiResult<Period> {
+    match raw.map(str::trim) {
         None | Some("") => Ok(Period::TwelveMonths),
         Some(value) => Period::parse(value).ok_or_else(|| {
             ApiError::validation("O periodo precisa ser month, ytd, 12m, 2y, 5y ou all.")
         }),
     }
+}
+
+fn period(query: &AllocationQuery) -> ApiResult<Period> {
+    parse_period(query.period.as_deref())
 }
 
 /// Só há um passo: o fim de cada mês. O parâmetro existe para o contrato poder
@@ -128,24 +135,38 @@ pub struct AllocationHistoryResponse {
     points: Vec<PointDto>,
 }
 
-/// A distribuição de cada fim de mês do alcance. Em "Todas" com mais de uma
-/// carteira não há meta: só a distribuição real.
-pub async fn show(
-    State(state): State<AppState>,
-    scope: Scope,
-    ApiQuery(query): ApiQuery<AllocationQuery>,
-) -> ApiResult<Json<AllocationHistoryResponse>> {
-    let period = period(&query)?;
-    check_step(&query)?;
-    let today = local_date(OffsetDateTime::now_utc());
+/// A distribuição de cada fim de mês do alcance, como a rota a monta: os
+/// pontos, os ativos que aparecem neles (pelo cadastro de hoje), desde quando
+/// as metas estão registradas e se o alcance tem meta. O MCP
+/// (`get_composition`) lê a mesma conta.
+pub struct AllocationHistory {
+    /// O primeiro dia em que as metas estão registradas; antes dele, cada mês
+    /// compara com a meta de hoje. `None` sem nenhuma meta gravada.
+    pub targets_recorded_from: Option<Date>,
+    /// `false` em "Todas" com mais de uma carteira: lá não há meta.
+    pub has_targets: bool,
+    /// Os ativos que aparecem nos pontos, pelo cadastro de hoje.
+    pub assets: Vec<Asset>,
+    pub points: Vec<AllocationPoint>,
+}
+
+/// A distribuição de cada fim de mês do alcance no período que termina em
+/// `today`. Em "Todas" com mais de uma carteira não há meta: só a distribuição
+/// real.
+pub async fn load(
+    store: &Store,
+    scope: &Scope,
+    period: Period,
+    today: Date,
+) -> Result<AllocationHistory, StoreError> {
     // "Tudo" não tem base; os outros períodos medem do fim do mês da base em diante.
     let from = (period != Period::All).then(|| period.start(today, today));
-    let months = state.store.month_end_positions(&scope, from).await?;
-    let assets = state.store.assets(&scope).await?;
+    let months = store.month_end_positions(scope, from).await?;
+    let assets = store.assets(scope).await?;
     let (versions, current) = match scope.single() {
         Some(portfolio) => (
-            state.store.goal_versions(portfolio).await?,
-            state.store.goals(portfolio).await?,
+            store.goal_versions(portfolio).await?,
+            store.goals(portfolio).await?,
         ),
         None => (Vec::new(), Targets::default()),
     };
@@ -156,9 +177,30 @@ pub async fn show(
         .iter()
         .flat_map(|p| p.assets.iter().map(|a| a.asset_id))
         .collect();
-    let catalog = assets
+    Ok(AllocationHistory {
+        targets_recorded_from: versions.first().map(|v| v.from),
+        has_targets: scope.single().is_some(),
+        assets: assets
+            .into_iter()
+            .filter(|a| shown.contains(&a.id))
+            .collect(),
+        points,
+    })
+}
+
+/// A distribuição de cada fim de mês do alcance (`load`).
+pub async fn show(
+    State(state): State<AppState>,
+    scope: Scope,
+    ApiQuery(query): ApiQuery<AllocationQuery>,
+) -> ApiResult<Json<AllocationHistoryResponse>> {
+    let period = period(&query)?;
+    check_step(&query)?;
+    let today = local_date(OffsetDateTime::now_utc());
+    let history = load(&state.store, &scope, period, today).await?;
+    let catalog = history
+        .assets
         .into_iter()
-        .filter(|a| shown.contains(&a.id))
         .map(|a| HistoryAssetDto {
             asset_id: a.id,
             symbol: a.symbol,
@@ -169,10 +211,10 @@ pub async fn show(
     Ok(Json(AllocationHistoryResponse {
         period: period.as_str(),
         step: "month",
-        targets_recorded_from: versions.first().map(|v| day(v.from)),
-        has_targets: scope.single().is_some(),
+        targets_recorded_from: history.targets_recorded_from.map(day),
+        has_targets: history.has_targets,
         assets: catalog,
-        points: points.iter().map(PointDto::from).collect(),
+        points: history.points.iter().map(PointDto::from).collect(),
     }))
 }
 

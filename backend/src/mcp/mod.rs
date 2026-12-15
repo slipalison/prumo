@@ -48,6 +48,7 @@ use uuid::Uuid;
 use crate::auth::Authenticator;
 use crate::domain::answers::{clean_client_name, Client, UNKNOWN_CLIENT};
 use crate::history::on_demand::OnDemandHistory;
+use crate::history::HistoryProvider;
 use crate::income::IncomeService;
 use crate::service::QuoteService;
 use crate::store::assistants::{CallKind, NewAccess};
@@ -110,6 +111,9 @@ pub struct McpServices {
     /// O histórico dos EUA e da cripto buscado na hora (`get_price_history`,
     /// `simulate`).
     pub on_demand: Arc<OnDemandHistory>,
+    /// As séries públicas que o comparador e o histórico dos fundamentos
+    /// buscam sob demanda (`compare_assets`, `get_results`), as mesmas da tela.
+    pub history: Arc<dyn HistoryProvider>,
 }
 
 /// As instruções que o assistente lê ao conectar.

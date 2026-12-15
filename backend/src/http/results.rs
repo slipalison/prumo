@@ -26,6 +26,7 @@ use crate::domain::portfolio::Scope;
 use crate::error::ApiResult;
 use crate::service;
 use crate::store::results::{AssetResults, CompanyResults, FundResults};
+use crate::store::Store;
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -281,11 +282,24 @@ pub async fn list(
     user: CurrentUser,
     scope: Scope,
 ) -> ApiResult<Json<ResultsDto>> {
-    let mut by_symbol = state.store.results_for_scope(&scope).await?;
-    let portfolio = service::portfolio(&state.store, user.id, &scope).await?;
-    // Os papéis dos EUA: os trimestres da SEC (10-Q e o 4º pelo 10-K).
     let today = crate::domain::income::today_in_brazil(OffsetDateTime::now_utc());
-    let us = super::us_fundamentals::for_assets(&state, &portfolio, today).await?;
+    Ok(Json(
+        results_of(&state.store, user.id, &scope, today).await?,
+    ))
+}
+
+/// Os resultados de cada papel do alcance, como a rota os monta: a conta que a
+/// página e o MCP (`get_results`) leem.
+pub async fn results_of(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    today: Date,
+) -> ApiResult<ResultsDto> {
+    let mut by_symbol = store.results_for_scope(scope).await?;
+    let portfolio = service::portfolio(store, user, scope).await?;
+    // Os papéis dos EUA: os trimestres da SEC (10-Q e o 4º pelo 10-K).
+    let us = super::us_fundamentals::for_assets(store, &portfolio, today).await?;
     for view in &portfolio.assets {
         let (Some(symbol), Some(entry)) = (view.asset.symbol.as_ref(), us.get(&view.asset.id))
         else {
@@ -317,7 +331,7 @@ pub async fn list(
             None => held.push((view.asset.id, symbol, view.current_value)),
         }
     }
-    Ok(Json(ResultsDto {
+    Ok(ResultsDto {
         assets: held
             .into_iter()
             .filter_map(|(id, symbol, value)| {
@@ -330,7 +344,7 @@ pub async fn list(
                 ))
             })
             .collect(),
-    }))
+    })
 }
 
 #[cfg(test)]
