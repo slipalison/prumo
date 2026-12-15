@@ -14,7 +14,7 @@
 
 use rmcp::model::{JsonObject, Tool};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::Date;
 
@@ -24,7 +24,7 @@ use crate::domain::answers::short_text;
 use crate::domain::income::today_in_brazil;
 use crate::domain::tax::rules::covered_years;
 use crate::error::ApiResult;
-use crate::http::tax::{self, IncomeLineDto, IrpfDto, PendingTransferDto, SkippedDto};
+use crate::http::tax::{self, IncomeLineDto, IrpfDto, PendingTransferDto};
 use crate::http::tax_abroad::{self, AbroadAssetDto, AbroadDto, IncomeLineDto as AbroadIncomeDto};
 use crate::http::tax_program::{self, PositionDto, ProgramAssetDto, ProgramDto, ProgramMonthDto};
 use crate::http::taxpayers::TaxScope;
@@ -113,16 +113,11 @@ struct Cut {
 }
 
 impl Cut {
-    fn new(limit: usize) -> Result<Self, Refusal> {
-        if !(1..=LIMIT_MAX).contains(&limit) {
-            return Err(Refusal::invalid(format!(
-                "O limite vai de 1 a {LIMIT_MAX}."
-            )));
-        }
-        Ok(Self {
+    fn new(limit: usize) -> Self {
+        Self {
             limit,
             truncated: Vec::new(),
-        })
+        }
     }
 
     fn list<T>(&mut self, name: &'static str, items: &[T], each: impl Fn(&T) -> Value) -> Value {
@@ -138,7 +133,7 @@ pub(super) async fn get_tax_return(
     ctx: &Ctx<'_>,
 ) -> Result<Outcome, Refusal> {
     let a: TaxReturnArgs = args(arguments)?;
-    let mut cut = Cut::new(a.limit.unwrap_or(LIMIT_DEFAULT))?;
+    let mut cut = Cut::new(inputs::bounded("limit", a.limit, LIMIT_DEFAULT, LIMIT_MAX)?);
     let today = today_in_brazil(ctx.now);
     let year = tax::check_year(
         a.year
@@ -186,7 +181,9 @@ fn b3_sheets(irpf: &IrpfDto, program: &ProgramDto, cut: &mut Cut) -> Value {
         "withholding_left": number(irpf.withholding_left),
         "year_end": irpf.year_end,
         "doubts": doubts(irpf, program),
-        "skipped": cut.list("skipped", &irpf.skipped, skipped_json),
+        "skipped": cut.list("skipped", &irpf.skipped, |s| {
+            skipped_json(&s.subject, s.date, &s.reason, s.amount)
+        }),
         "pending_transfers": cut.list("pending_transfers", &program.pending_transfers, transfer_json),
         "counts": {
             "assets": program.assets.len(),
@@ -288,12 +285,20 @@ fn doubts(irpf: &IrpfDto, program: &ProgramDto) -> Vec<Value> {
     out
 }
 
-fn skipped_json(s: &SkippedDto) -> Value {
+/// O que ficou fora da conta (da B3 ou do exterior): o assunto, a data, o
+/// motivo e o valor. Os dois DTOs têm os mesmos campos, com motivos de tipos
+/// diferentes.
+fn skipped_json(
+    subject: &str,
+    date: Option<Date>,
+    reason: &impl Serialize,
+    amount: Option<Decimal>,
+) -> Value {
     json!({
-        "subject": short_text(&s.subject, NAME_MAX),
-        "date": s.date.map(|d| d.to_string()),
-        "reason": s.reason,
-        "amount": s.amount.map(number),
+        "subject": short_text(subject, NAME_MAX),
+        "date": date.map(|d| d.to_string()),
+        "reason": reason,
+        "amount": amount.map(number),
     })
 }
 
@@ -325,12 +330,9 @@ fn abroad_json(dto: &AbroadDto, cut: &mut Cut) -> Value {
         "assets": cut.list("abroad_assets", &dto.assets, abroad_asset_json),
         "realizations": cut.list("abroad_realizations", &dto.realizations, |r| json!(r)),
         "incomes": cut.list("abroad_incomes", &dto.incomes, abroad_income_json),
-        "skipped": cut.list("abroad_skipped", &dto.skipped, |s| json!({
-            "subject": short_text(&s.subject, NAME_MAX),
-            "date": s.date.map(|d| d.to_string()),
-            "reason": s.reason,
-            "amount": s.amount.map(number),
-        })),
+        "skipped": cut.list("abroad_skipped", &dto.skipped, |s| {
+            skipped_json(&s.subject, s.date, &s.reason, s.amount)
+        }),
         "notices": dto.notices,
         "doubts": dto.doubts,
         "ptax_through": dto.ptax_through.map(|d| d.to_string()),
@@ -395,9 +397,7 @@ mod tests {
 
     #[test]
     fn lists_are_cut_and_named_once() {
-        assert!(Cut::new(0).is_err());
-        assert!(Cut::new(LIMIT_MAX + 1).is_err());
-        let mut cut = Cut::new(2).unwrap();
+        let mut cut = Cut::new(2);
         let three = [1, 2, 3];
         assert_eq!(cut.list("a", &three, |n| json!(n)), json!([1, 2]));
         assert_eq!(cut.list("a", &three, |n| json!(n)), json!([1, 2]));
@@ -406,8 +406,27 @@ mod tests {
     }
 
     #[test]
+    fn what_was_left_out_keeps_its_fields_and_a_short_subject() {
+        let long = "X".repeat(NAME_MAX + 50);
+        let out = skipped_json(
+            &long,
+            Some(date!(2025 - 05 - 20)),
+            &"missing_price",
+            Some(Decimal::new(1050, 2)),
+        );
+        assert_eq!(out["subject"].as_str().map(str::len), Some(NAME_MAX));
+        assert_eq!(out["date"], "2025-05-20");
+        assert_eq!(out["reason"], "missing_price");
+        assert_eq!(out["amount"], 10.5);
+        let bare = skipped_json("FORT3", None, &"missing_price", None);
+        assert_eq!(bare["subject"], "FORT3");
+        assert_eq!(bare["date"], Value::Null);
+        assert_eq!(bare["amount"], Value::Null);
+    }
+
+    #[test]
     fn the_abroad_block_says_why_it_is_missing() {
-        let mut cut = Cut::new(10).unwrap();
+        let mut cut = Cut::new(10);
         let outside = crate::error::ApiError {
             status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
             code: "tax_year_not_covered",

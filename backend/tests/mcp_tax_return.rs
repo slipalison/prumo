@@ -340,7 +340,7 @@ async fn the_tax_return_refuses_what_it_cannot_answer() {
     for limit in [0, 501] {
         assert!(refused(&f, "get_tax_return", json!({ "limit": limit }))
             .await
-            .contains("limite"));
+            .contains("limit vai de 1 a 500"));
     }
     assert!(refused(&f, "get_tax_return", json!({ "cpf": "x" }))
         .await
@@ -418,4 +418,35 @@ async fn get_taxes_brings_the_late_charge_of_the_page() {
     assert_eq!(paid.status, StatusCode::OK, "{}", paid.text);
     let after = ok(&f, "get_taxes", json!({ "year": 2025 })).await;
     assert_eq!(after["unpaid_darfs"], json!([]));
+}
+
+/// O DARF do mês corrente ainda não venceu (vence no fim do mês seguinte):
+/// entra na lista sem atraso, e a Selic nem é lida. As datas saem de hoje.
+#[tokio::test]
+async fn get_taxes_lists_the_darf_not_due_yet_without_a_late_charge() {
+    let db = database().await;
+    let f = fixture(&db, 60).await;
+    switch_on(&f).await;
+    let fort = add_by_app(
+        &f,
+        json!({ "asset_class": "br_stocks", "symbol": "FORT3", "quantity": 0 }),
+    )
+    .await;
+    let today = day(0);
+    launch(&f, json!({ "asset_id": fort, "kind": "buy", "trade_date": day(-40), "quantity": 1000, "unit_price": 27 })).await;
+    launch(&f, json!({ "asset_id": fort, "kind": "sell", "trade_date": today, "quantity": 1000, "unit_price": 30 })).await;
+    let (year, month) = (&today[..4], &today[5..7]);
+
+    let taxes = ok(
+        &f,
+        "get_taxes",
+        json!({ "year": year.parse::<i32>().unwrap() }),
+    )
+    .await;
+    let darf = &taxes["unpaid_darfs"][0];
+    assert_eq!(darf["month"], month.parse::<u8>().unwrap(), "{taxes}");
+    assert_eq!(darf["amount"], 448.5);
+    assert_eq!(darf["overdue"], false);
+    assert_eq!(darf["late"], Value::Null);
+    assert!(darf["due_date"].as_str().unwrap() > today.as_str());
 }

@@ -51,17 +51,9 @@ const NAME_MAX: usize = 120;
 /// mostra (as mesmas cinco do painel "Altas e baixas de hoje").
 const DAY_MOVERS: usize = 5;
 
-fn portfolio_property() -> Value {
-    json!({
-        "type": "string",
-        "description": "Opcional: o nome (ou o id) de uma carteira. Sem ele, todas as carteiras ativas juntas, como \"Todas\" no app."
-    })
-}
-
 /// As ferramentas daqui, na ordem do catálogo.
 pub(super) fn tools() -> Vec<Tool> {
-    let scope_only =
-        json!({ "type": "object", "properties": { "portfolio": portfolio_property() } });
+    let scope_only = json!({ "type": "object", "properties": { "portfolio": inputs::reading_portfolio_property() } });
     vec![
         Tool::new(
             ToolName::GetPortfolio.as_str(),
@@ -89,7 +81,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema(json!({
                 "type": "object",
                 "properties": {
-                    "portfolio": portfolio_property(),
+                    "portfolio": inputs::reading_portfolio_property(),
                     "from": { "type": "string", "format": "date",
                               "description": "Opcional: o primeiro dia (AAAA-MM-DD). Padrão: 12 meses até o mês de to." },
                     "to": { "type": "string", "format": "date",
@@ -109,7 +101,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema(json!({
                 "type": "object",
                 "properties": {
-                    "portfolio": portfolio_property(),
+                    "portfolio": inputs::reading_portfolio_property(),
                     "from": { "type": "string", "format": "date",
                               "description": "Opcional: o primeiro dia de pagamento (AAAA-MM-DD)." },
                     "to": { "type": "string", "format": "date",
@@ -255,7 +247,7 @@ pub(super) async fn get_portfolio(
         .collect();
     let profit = &view.profit;
     let out = json!({
-        "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "scope": inputs::scope_json(chosen.as_ref()),
         "portfolios": active.iter().map(PortfolioRef::json).collect::<Vec<_>>(),
         "currency": "BRL",
         "quotes_updated_at": view.quotes_updated_at.map_or(Value::Null, rfc3339),
@@ -368,7 +360,7 @@ async fn month_summary(ctx: &Ctx<'_>, scope: &Scope, total: Decimal) -> Result<V
     let base = summary
         .and_then(|s| s.previous_month_end)
         .map(|end| end.value);
-    let mut out = json!(MonthDto::build(summary, local_date(ctx.now)));
+    let mut out = inputs::dto_json(&MonthDto::build(summary, local_date(ctx.now)))?;
     out["patrimony_change"] = patrimony_change(total, base);
     Ok(out)
 }
@@ -531,12 +523,7 @@ pub(super) async fn list_contributions(
     ctx: &Ctx<'_>,
 ) -> Result<Outcome, Refusal> {
     let a: ContributionArgs = args(arguments)?;
-    let limit = a.limit.unwrap_or(CONTRIBUTIONS_DEFAULT);
-    if !(1..=CONTRIBUTIONS_MAX).contains(&limit) {
-        return Err(Refusal::invalid(format!(
-            "O limite vai de 1 a {CONTRIBUTIONS_MAX}."
-        )));
-    }
+    let limit = inputs::bounded("limit", a.limit, CONTRIBUTIONS_DEFAULT, CONTRIBUTIONS_MAX)?;
     let today = today(ctx);
     let recorte = contribution_recorte(&a, today)?;
     let active = inputs::active_portfolios(ctx).await?;
@@ -573,7 +560,7 @@ pub(super) async fn list_contributions(
             })
         });
     Ok(Outcome::ok(json!({
-        "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "scope": inputs::scope_json(chosen.as_ref()),
         "period": {
             "from": day_text(summary.window.from),
             "to": day_text(summary.window.to),
@@ -687,7 +674,7 @@ pub(super) async fn get_income(
         income_http::summary_dto(ctx.store, &ctx.services.income, ctx.user, &scope).await?;
     let split = chosen.is_none().then_some(&names);
     let out = json!({
-        "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "scope": inputs::scope_json(chosen.as_ref()),
         "window": { "from": from.to_string(), "to": to.to_string(), "symbol": symbol },
         "events": events.iter().map(|e| event_json(e, today, split)).collect::<Vec<_>>(),
         "count": events.len(),
