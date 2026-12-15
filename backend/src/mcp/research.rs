@@ -1313,7 +1313,7 @@ fn block(name: &str, result: Result<Option<Value>, Refusal>) -> (Value, Value) {
             tracing::warn!(
                 block = name,
                 outcome = refusal.outcome,
-                message = %refusal.message,
+                detail = %refusal.message,
                 "bloco do perfil do ativo indisponivel"
             );
             (Value::Null, json!("unavailable"))
