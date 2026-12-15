@@ -602,7 +602,7 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     assert_eq!(before["summary"]["contributions"], 0, "{before}");
     assert!(refused(&f, "list_contributions", json!({ "limit": 500 }))
         .await
-        .contains("limite"));
+        .contains("limit vai de 1 a 100"));
     assert!(refused(&f, "list_contributions", json!({ "to": day(1) }))
         .await
         .contains("depois de hoje"));

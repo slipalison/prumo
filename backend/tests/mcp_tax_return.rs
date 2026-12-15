@@ -340,7 +340,7 @@ async fn the_tax_return_refuses_what_it_cannot_answer() {
     for limit in [0, 501] {
         assert!(refused(&f, "get_tax_return", json!({ "limit": limit }))
             .await
-            .contains("limite"));
+            .contains("limit vai de 1 a 500"));
     }
     assert!(refused(&f, "get_tax_return", json!({ "cpf": "x" }))
         .await

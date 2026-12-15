@@ -51,17 +51,9 @@ const NAME_MAX: usize = 120;
 /// mostra (as mesmas cinco do painel "Altas e baixas de hoje").
 const DAY_MOVERS: usize = 5;
 
-fn portfolio_property() -> Value {
-    json!({
-        "type": "string",
-        "description": "Opcional: o nome (ou o id) de uma carteira. Sem ele, todas as carteiras ativas juntas, como \"Todas\" no app."
-    })
-}
-
 /// As ferramentas daqui, na ordem do catálogo.
 pub(super) fn tools() -> Vec<Tool> {
-    let scope_only =
-        json!({ "type": "object", "properties": { "portfolio": portfolio_property() } });
+    let scope_only = json!({ "type": "object", "properties": { "portfolio": inputs::reading_portfolio_property() } });
     vec![
         Tool::new(
             ToolName::GetPortfolio.as_str(),
@@ -89,7 +81,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema(json!({
                 "type": "object",
                 "properties": {
-                    "portfolio": portfolio_property(),
+                    "portfolio": inputs::reading_portfolio_property(),
                     "from": { "type": "string", "format": "date",
                               "description": "Opcional: o primeiro dia (AAAA-MM-DD). Padrão: 12 meses até o mês de to." },
                     "to": { "type": "string", "format": "date",
@@ -109,7 +101,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema(json!({
                 "type": "object",
                 "properties": {
-                    "portfolio": portfolio_property(),
+                    "portfolio": inputs::reading_portfolio_property(),
                     "from": { "type": "string", "format": "date",
                               "description": "Opcional: o primeiro dia de pagamento (AAAA-MM-DD)." },
                     "to": { "type": "string", "format": "date",
@@ -255,7 +247,7 @@ pub(super) async fn get_portfolio(
         .collect();
     let profit = &view.profit;
     let out = json!({
-        "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "scope": inputs::scope_json(chosen.as_ref()),
         "portfolios": active.iter().map(PortfolioRef::json).collect::<Vec<_>>(),
         "currency": "BRL",
         "quotes_updated_at": view.quotes_updated_at.map_or(Value::Null, rfc3339),
@@ -368,7 +360,7 @@ async fn month_summary(ctx: &Ctx<'_>, scope: &Scope, total: Decimal) -> Result<V
     let base = summary
         .and_then(|s| s.previous_month_end)
         .map(|end| end.value);
-    let mut out = json!(MonthDto::build(summary, local_date(ctx.now)));
+    let mut out = inputs::dto_json(&MonthDto::build(summary, local_date(ctx.now)))?;
     out["patrimony_change"] = patrimony_change(total, base);
     Ok(out)
 }
@@ -531,12 +523,7 @@ pub(super) async fn list_contributions(
     ctx: &Ctx<'_>,
 ) -> Result<Outcome, Refusal> {
     let a: ContributionArgs = args(arguments)?;
-    let limit = a.limit.unwrap_or(CONTRIBUTIONS_DEFAULT);
-    if !(1..=CONTRIBUTIONS_MAX).contains(&limit) {
-        return Err(Refusal::invalid(format!(
-            "O limite vai de 1 a {CONTRIBUTIONS_MAX}."
-        )));
-    }
+    let limit = inputs::bounded("limit", a.limit, CONTRIBUTIONS_DEFAULT, CONTRIBUTIONS_MAX)?;
     let today = today(ctx);
     let recorte = contribution_recorte(&a, today)?;
     let active = inputs::active_portfolios(ctx).await?;
@@ -573,7 +560,7 @@ pub(super) async fn list_contributions(
             })
         });
     Ok(Outcome::ok(json!({
-        "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "scope": inputs::scope_json(chosen.as_ref()),
         "period": {
             "from": day_text(summary.window.from),
             "to": day_text(summary.window.to),
@@ -687,7 +674,7 @@ pub(super) async fn get_income(
         income_http::summary_dto(ctx.store, &ctx.services.income, ctx.user, &scope).await?;
     let split = chosen.is_none().then_some(&names);
     let out = json!({
-        "scope": chosen.as_ref().map_or_else(|| json!("all"), PortfolioRef::json),
+        "scope": inputs::scope_json(chosen.as_ref()),
         "window": { "from": from.to_string(), "to": to.to_string(), "symbol": symbol },
         "events": events.iter().map(|e| event_json(e, today, split)).collect::<Vec<_>>(),
         "count": events.len(),
@@ -788,25 +775,41 @@ async fn unpaid_darfs(ctx: &Ctx<'_>, months: &MonthsDto) -> Result<Vec<Value>, R
     };
     open.into_iter()
         .map(|(m, d)| {
-            let overdue = d.due_date < today;
-            let late = if overdue {
-                let period = TaxMonth {
-                    year: m.year,
-                    month: m.month,
-                };
-                late_json(&tax::late_dto(
-                    d.code, period, d.amount, d.due_date, today, &selic,
-                )?)
-            } else {
-                Value::Null
+            let period = TaxMonth {
+                year: m.year,
+                month: m.month,
             };
-            Ok(json!({
-                "year": m.year, "month": m.month, "code": d.code,
-                "amount": number(d.amount), "due_date": d.due_date.to_string(),
-                "overdue": overdue, "late": late,
-            }))
+            unpaid_json(period, d, today, &selic)
         })
         .collect()
+}
+
+/// Um DARF em aberto em `today`: vencido, com a multa e os juros de quem
+/// paga hoje (a calculadora da página); ainda no prazo, `late: null`.
+fn unpaid_json(
+    period: TaxMonth,
+    darf: &DarfDto,
+    today: Date,
+    selic: &BTreeMap<TaxMonth, Decimal>,
+) -> Result<Value, Refusal> {
+    let overdue = darf.due_date < today;
+    let late = if overdue {
+        late_json(&tax::late_dto(
+            darf.code,
+            period,
+            darf.amount,
+            darf.due_date,
+            today,
+            selic,
+        )?)
+    } else {
+        Value::Null
+    };
+    Ok(json!({
+        "year": period.year, "month": period.month, "code": darf.code,
+        "amount": number(darf.amount), "due_date": darf.due_date.to_string(),
+        "overdue": overdue, "late": late,
+    }))
 }
 
 /// A multa e os juros, como a calculadora da página mostra.
@@ -852,6 +855,45 @@ mod tests {
         assert!(date_arg("from", Some("15/06/2026")).is_err());
         assert_eq!(date_arg("from", Some(" 2026-06-15 ")).unwrap(), Some(today));
         assert_eq!(date_arg("from", None).unwrap(), None);
+    }
+
+    /// O DARF de maio de 2025 (R$ 448,50, vence em 30/06/2025) visto em três
+    /// dias: antes do vencimento, no dia e depois. Só o vencido leva a conta.
+    #[test]
+    fn an_open_darf_is_late_only_after_its_due_date() {
+        let period = TaxMonth {
+            year: 2025,
+            month: 5,
+        };
+        let darf = DarfDto {
+            code: "6015",
+            regime: crate::domain::tax::rules::Regime::ExchangeNetGain,
+            tax: Decimal::new(4485, 1),
+            pending_before: Decimal::ZERO,
+            total: Decimal::new(4485, 1),
+            payable: true,
+            amount: Decimal::new(4485, 1),
+            due_date: date!(2025 - 06 - 30),
+            pending_after: Decimal::ZERO,
+            paid: None,
+        };
+        let selic = BTreeMap::new();
+        for today in [date!(2025 - 06 - 15), date!(2025 - 06 - 30)] {
+            let open = unpaid_json(period, &darf, today, &selic).unwrap();
+            assert_eq!(open["overdue"], false, "{today}");
+            assert_eq!(open["late"], Value::Null, "{today}");
+            assert_eq!(open["due_date"], "2025-06-30");
+            assert_eq!(open["amount"], 448.5);
+        }
+        let late = unpaid_json(period, &darf, date!(2025 - 07 - 10), &selic).unwrap();
+        assert_eq!(late["overdue"], true);
+        assert_eq!(late["month"], 5);
+        assert_eq!(late["late"]["pay_on"], "2025-07-10");
+        assert_eq!(late["late"]["days_late"], 10);
+        assert_eq!(late["late"]["principal"], 448.5);
+        // 0,33% ao dia por 10 dias.
+        assert_eq!(late["late"]["penalty_rate"], 0.033);
+        assert_eq!(late["late"]["penalty"], 14.8);
     }
 
     #[test]
