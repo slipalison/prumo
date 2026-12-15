@@ -13,10 +13,12 @@ use rmcp::model::{JsonObject, Tool};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use super::inputs::{self, PortfolioRef};
+use super::inputs::{self, bounded, dto_json, reading_portfolio_property, scope_json};
 use super::tools::{args, read_only, schema, Ctx, Outcome, Refusal, ToolName};
+use crate::domain::analysis::highlights::TOP as HIGHLIGHTS_SOURCE;
 use crate::domain::answers::short_text;
 use crate::domain::portfolio::Scope;
+use crate::domain::risk::{LOWEST_PAIRS, TOP_PAIRS};
 use crate::http::analysis as analysis_http;
 use crate::http::performance::{self as performance_http, PeriodQuery};
 use crate::http::risk::{self as risk_http, RiskQuery};
@@ -35,17 +37,31 @@ const YEARS_DEFAULT: usize = 10;
 const YEARS_MAX: usize = 40;
 const ASSETS_DEFAULT: usize = 15;
 const ASSETS_MAX: usize = 50;
-const PAIRS_DEFAULT: usize = 5;
-const PAIRS_MAX: usize = 20;
+const PAIRS_DEFAULT: usize = TOP_PAIRS;
+/// A fonte só tem estes pares por lado (`domain::risk`): o teto não passa deles.
+const PAIRS_MAX: usize = if TOP_PAIRS < LOWEST_PAIRS {
+    TOP_PAIRS
+} else {
+    LOWEST_PAIRS
+};
 const MATRIX_DEFAULT: usize = 10;
 const MATRIX_MAX: usize = 25;
 const ATTENTION_DEFAULT: usize = 20;
 const ATTENTION_MAX: usize = 100;
-const HIGHLIGHTS_DEFAULT: usize = 5;
-const HIGHLIGHTS_MAX: usize = 10;
-const WARNINGS_PER_RULE: usize = 10;
-
-const PORTFOLIO_HELP: &str = "Opcional: o nome (ou o id) de uma carteira. Sem ele, todas as carteiras ativas juntas, como \"Todas\" no app.";
+const HIGHLIGHTS_DEFAULT: usize = HIGHLIGHTS_SOURCE;
+/// A fonte só tem estes destaques por lista (`domain::analysis::highlights`).
+const HIGHLIGHTS_MAX: usize = HIGHLIGHTS_SOURCE;
+/// Quantos itens de cada lista do detalhe de uma regra.
+const DETAIL_LIST_MAX: usize = 10;
+/// As listas do detalhe de uma regra que vêm cortadas, com o total.
+const DETAIL_LISTS: [&str; 6] = [
+    "warnings",
+    "assets",
+    "failing",
+    "not_applicable",
+    "silent",
+    "sectors",
+];
 
 /// As ferramentas daqui, na ordem do catálogo.
 pub(super) fn tools() -> Vec<Tool> {
@@ -66,7 +82,7 @@ fn performance_tool() -> Tool {
         schema(json!({
             "type": "object",
             "properties": {
-                "portfolio": { "type": "string", "description": PORTFOLIO_HELP },
+                "portfolio": reading_portfolio_property(),
                 "period": { "type": "string", "enum": ["month", "ytd", "12m", "2y", "5y", "all"],
                             "description": "O período (padrão 12m)." },
                 "benchmarks": { "type": "array", "items": { "type": "string" },
@@ -104,13 +120,13 @@ fn risk_tool() -> Tool {
         schema(json!({
             "type": "object",
             "properties": {
-                "portfolio": { "type": "string", "description": PORTFOLIO_HELP },
+                "portfolio": reading_portfolio_property(),
                 "window": { "type": "string", "enum": ["6m", "12m", "24m", "36m", "60m"],
                             "description": "A janela de pregões (padrão 12m)." },
                 "assets_limit": { "type": "integer", "minimum": 1, "maximum": ASSETS_MAX,
                                   "description": "Quantos ativos em \"de onde vem\", do que mais pesa no risco (padrão 15, até 50)." },
                 "pairs_limit": { "type": "integer", "minimum": 1, "maximum": PAIRS_MAX,
-                                 "description": "Quantos pares juntos e quantos opostos (padrão 5, até 20)." },
+                                 "description": "Quantos pares juntos e quantos opostos (padrão 5, até 5, o que a fonte guarda)." },
                 "curve_points": { "type": "integer", "minimum": 2, "maximum": POINTS_MAX,
                                   "description": "Pontos de cada curva (queda e volatilidade móvel; padrão 24, até 120)." },
                 "include_matrix": { "type": "boolean",
@@ -137,11 +153,11 @@ fn analysis_tool() -> Tool {
         schema(json!({
             "type": "object",
             "properties": {
-                "portfolio": { "type": "string", "description": PORTFOLIO_HELP },
+                "portfolio": reading_portfolio_property(),
                 "attention_limit": { "type": "integer", "minimum": 1, "maximum": ATTENTION_MAX,
                                      "description": "Quantos ativos com pontos de atenção (padrão 20, até 100)." },
                 "highlights_limit": { "type": "integer", "minimum": 1, "maximum": HIGHLIGHTS_MAX,
-                                      "description": "Quantos ativos em cada destaque (padrão 5, até 10)." }
+                                      "description": "Quantos ativos em cada destaque (padrão 3, até 3, o que a fonte guarda)." }
             }
         })),
     )
@@ -151,51 +167,10 @@ fn analysis_tool() -> Tool {
 
 // ------------------------------------------------------------- auxiliares --
 
-fn limit(value: Option<usize>, default: usize, max: usize, name: &str) -> Result<usize, Refusal> {
-    match value {
-        None => Ok(default),
-        Some(n) if (1..=max).contains(&n) => Ok(n),
-        Some(_) => Err(Refusal::invalid(format!(
-            "{name} precisa estar entre 1 e {max}."
-        ))),
-    }
-}
-
-fn to_value<T: serde::Serialize>(dto: &T) -> Result<Value, Refusal> {
-    serde_json::to_value(dto).map_err(|error| {
-        tracing::error!(%error, "resposta do MCP não serializou");
-        Refusal::new(
-            "failed",
-            "Não deu para falar com o Prumo agora. Tente de novo em instantes.",
-        )
-    })
-}
-
 async fn scope_for(ctx: &Ctx<'_>, portfolio: Option<&str>) -> Result<(Scope, Value), Refusal> {
     let active = inputs::active_portfolios(ctx).await?;
     let (scope, chosen) = inputs::scope_of(ctx, &active, portfolio).await?;
-    let label = chosen
-        .as_ref()
-        .map_or_else(|| json!("all"), PortfolioRef::json);
-    Ok((scope, label))
-}
-
-/// Tira `count` itens de `items`, espaçados por igual, mantendo o primeiro e o
-/// último; devolve se cortou.
-fn sample(items: Vec<Value>, count: usize) -> (Vec<Value>, bool) {
-    let len = items.len();
-    if len <= count || count < 2 {
-        return (items, false);
-    }
-    let last = len - 1;
-    let keep: Vec<usize> = (0..count).map(|i| i * last / (count - 1)).collect();
-    let picked = items
-        .into_iter()
-        .enumerate()
-        .filter(|(i, _)| keep.contains(i))
-        .map(|(_, item)| item)
-        .collect();
-    (picked, true)
+    Ok((scope, scope_json(chosen.as_ref())))
 }
 
 fn month_of(point: &Value) -> Option<String> {
@@ -368,7 +343,7 @@ fn performance_part(
         move_keys(&mut report, &mut out, &["summary", "months_summary"]);
     }
     if sections.contains(&"curve") {
-        let (points, sampled) = sample(take_array(&mut report, "points"), cut.curve);
+        let (points, sampled) = inputs::sample(take_array(&mut report, "points"), cut.curve);
         out.insert("curve".to_owned(), Value::Array(points));
         out.insert("curve_sampled".to_owned(), json!(sampled));
     }
@@ -399,7 +374,7 @@ fn recent_years(mut years: Vec<Value>, count: usize) -> (Vec<Value>, usize) {
 
 fn net_worth_part(mut worth: Value, count: usize) -> Value {
     let monthly = last_of_each_month(take_array(&mut worth, "points"));
-    let (points, sampled) = sample(monthly, count);
+    let (points, sampled) = inputs::sample(monthly, count);
     json!({
         "starts_on": worth["starts_on"],
         "points": points,
@@ -423,16 +398,16 @@ pub(super) async fn get_performance(
     let a: PerformanceArgs = args(arguments)?;
     let sections = wanted_sections(a.sections.as_deref())?;
     let cut = PerformanceCut {
-        curve: limit(a.curve_points, CURVE_DEFAULT, POINTS_MAX, "curve_points")?,
-        years: limit(a.years_limit, YEARS_DEFAULT, YEARS_MAX, "years_limit")?,
+        curve: bounded("curve_points", a.curve_points, CURVE_DEFAULT, POINTS_MAX)?,
+        years: bounded("years_limit", a.years_limit, YEARS_DEFAULT, YEARS_MAX)?,
     };
-    let worth_points = limit(
+    let worth_points = bounded(
+        "net_worth_points",
         a.net_worth_points,
         NET_WORTH_DEFAULT,
         POINTS_MAX,
-        "net_worth_points",
     )?;
-    let assets = limit(a.assets_limit, ASSETS_DEFAULT, ASSETS_MAX, "assets_limit")?;
+    let assets = bounded("assets_limit", a.assets_limit, ASSETS_DEFAULT, ASSETS_MAX)?;
     let query = PeriodQuery {
         period: a.period.clone(),
         benchmarks: a.benchmarks.as_ref().map(|list| list.join(",")),
@@ -442,22 +417,29 @@ pub(super) async fn get_performance(
     let (scope, scope_label) = scope_for(ctx, a.portfolio.as_deref()).await?;
     let (store, now) = (ctx.store, ctx.now);
 
-    let report = performance_http::performance_response(store, &scope, period, &codes, now).await?;
-    let mut out = performance_part(to_value(&report)?, &sections, &cut);
+    let points = crate::performance::series(store, &scope, now)
+        .await
+        .map_err(Refusal::from)?;
+    let report =
+        performance_http::performance_response(store, &scope, &points, period, &codes, now).await?;
+    let mut out = performance_part(dto_json(&report)?, &sections, &cut);
     out.insert("scope".to_owned(), scope_label);
     if sections.contains(&"net_worth") {
-        let worth = performance_http::net_worth_response(store, &scope, period, now).await?;
-        let part = net_worth_part(to_value(&worth)?, worth_points);
+        let worth =
+            performance_http::net_worth_response(store, &scope, &points, period, now).await?;
+        let part = net_worth_part(dto_json(&worth)?, worth_points);
         out.insert("net_worth".to_owned(), part);
     }
     if sections.contains(&"classes") {
-        let classes = performance_http::classes_response(store, &scope, period, now).await?;
-        let list = take_array(&mut to_value(&classes)?, "classes");
+        let classes =
+            performance_http::classes_response(store, &scope, &points, period, now).await?;
+        let list = take_array(&mut dto_json(&classes)?, "classes");
         out.insert("classes".to_owned(), Value::Array(list));
     }
     if sections.contains(&"attribution") {
-        let share = performance_http::attribution_response(store, &scope, period, now).await?;
-        let part = attribution_part(to_value(&share)?, assets);
+        let share =
+            performance_http::attribution_response(store, &scope, &points, period, now).await?;
+        let part = attribution_part(dto_json(&share)?, assets);
         out.insert("attribution".to_owned(), part);
     }
     out.insert("note".to_owned(), json!(PERFORMANCE_NOTE));
@@ -578,7 +560,7 @@ fn matrix_part(correlation: &mut Value, assets: &[Value], count: usize) -> Value
 }
 
 fn curve_part(report: &mut Value, key: &str, count: usize) -> Value {
-    let (points, sampled) = sample(take_array(report, key), count);
+    let (points, sampled) = inputs::sample(take_array(report, key), count);
     json!({ "points": points, "sampled": sampled })
 }
 
@@ -640,18 +622,18 @@ fn risk_part(mut report: Value, cut: &RiskCut) -> Map<String, Value> {
 
 fn risk_cut(a: &RiskArgs) -> Result<RiskCut, Refusal> {
     let matrix = match a.include_matrix {
-        Some(true) => Some(limit(
+        Some(true) => Some(bounded(
+            "matrix_assets",
             a.matrix_assets,
             MATRIX_DEFAULT,
             MATRIX_MAX,
-            "matrix_assets",
         )?),
         _ => None,
     };
     Ok(RiskCut {
-        assets: limit(a.assets_limit, ASSETS_DEFAULT, ASSETS_MAX, "assets_limit")?,
-        pairs: limit(a.pairs_limit, PAIRS_DEFAULT, PAIRS_MAX, "pairs_limit")?,
-        curve: limit(a.curve_points, CURVE_DEFAULT, POINTS_MAX, "curve_points")?,
+        assets: bounded("assets_limit", a.assets_limit, ASSETS_DEFAULT, ASSETS_MAX)?,
+        pairs: bounded("pairs_limit", a.pairs_limit, PAIRS_DEFAULT, PAIRS_MAX)?,
+        curve: bounded("curve_points", a.curve_points, CURVE_DEFAULT, POINTS_MAX)?,
         matrix,
     })
 }
@@ -667,9 +649,9 @@ pub(super) async fn get_risk(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Ou
     let report = risk_http::risk_response(ctx.store, ctx.user, &scope, window, ctx.now).await?;
     let diversification =
         risk_http::diversification_response(ctx.store, ctx.user, &scope, ctx.now).await?;
-    let mut out = risk_part(to_value(&report)?, &cut);
+    let mut out = risk_part(dto_json(&report)?, &cut);
     out.insert("scope".to_owned(), scope_label);
-    let by_window = windows_part(to_value(&diversification)?, cut.pairs);
+    let by_window = windows_part(dto_json(&diversification)?, cut.pairs);
     out.insert("correlation_by_window".to_owned(), by_window);
     out.insert("note".to_owned(), json!(RISK_NOTE));
     let count = out["assets"].as_array().map_or(0, Vec::len);
@@ -698,7 +680,20 @@ fn truncate_array(value: &mut Value, key: &str, count: usize) {
     }
 }
 
-/// As regras com os avisos em número controlado.
+/// Cada lista do detalhe vai até `DETAIL_LIST_MAX`, com `<lista>_total` e
+/// `<lista>_truncated` quando existe.
+fn cap_detail_lists(detail: &mut Value) {
+    for key in DETAIL_LISTS {
+        let Some(total) = detail.get(key).and_then(Value::as_array).map(Vec::len) else {
+            continue;
+        };
+        truncate_array(detail, key, DETAIL_LIST_MAX);
+        detail[format!("{key}_total")] = json!(total);
+        detail[format!("{key}_truncated")] = json!(total > DETAIL_LIST_MAX);
+    }
+}
+
+/// As regras com as listas do detalhe em número controlado.
 fn trim_rule_details(dimensions: &mut Value) {
     let Some(list) = dimensions.as_array_mut() else {
         return;
@@ -709,7 +704,7 @@ fn trim_rule_details(dimensions: &mut Value) {
         .flatten()
     {
         if let Some(detail) = rule.get_mut("detail").filter(|d| d.is_object()) {
-            truncate_array(detail, "warnings", WARNINGS_PER_RULE);
+            cap_detail_lists(detail);
         }
     }
 }
@@ -739,21 +734,21 @@ pub(super) async fn get_analysis(
     ctx: &Ctx<'_>,
 ) -> Result<Outcome, Refusal> {
     let a: AnalysisArgs = args(arguments)?;
-    let attention = limit(
+    let attention = bounded(
+        "attention_limit",
         a.attention_limit,
         ATTENTION_DEFAULT,
         ATTENTION_MAX,
-        "attention_limit",
     )?;
-    let highlights = limit(
+    let highlights = bounded(
+        "highlights_limit",
         a.highlights_limit,
         HIGHLIGHTS_DEFAULT,
         HIGHLIGHTS_MAX,
-        "highlights_limit",
     )?;
     let (scope, scope_label) = scope_for(ctx, a.portfolio.as_deref()).await?;
     let dto = analysis_http::analysis_dto(ctx.store, ctx.user, &scope, ctx.now).await?;
-    let mut out = analysis_part(to_value(&dto)?, attention, highlights);
+    let mut out = analysis_part(dto_json(&dto)?, attention, highlights);
     out.insert("scope".to_owned(), scope_label);
     out.insert("note".to_owned(), json!(ANALYSIS_NOTE));
     let count = out["attention_count"].as_u64().unwrap_or(0);
@@ -774,17 +769,6 @@ mod tests {
 
     fn dated(dates: &[&str]) -> Vec<Value> {
         dates.iter().map(|d| json!({ "date": d })).collect()
-    }
-
-    #[test]
-    fn samples_keep_the_ends() {
-        let items: Vec<Value> = (0..10).map(|i| json!(i)).collect();
-        let (kept, cut) = sample(items.clone(), 4);
-        assert!(cut);
-        assert_eq!(kept, vec![json!(0), json!(3), json!(6), json!(9)]);
-        let (all, cut) = sample(items, 10);
-        assert!(!cut);
-        assert_eq!(all.len(), 10);
     }
 
     #[test]
@@ -809,10 +793,10 @@ mod tests {
 
     #[test]
     fn limits_and_sections_are_checked() {
-        assert_eq!(limit(None, 5, 10, "x").unwrap(), 5);
-        assert_eq!(limit(Some(10), 5, 10, "x").unwrap(), 10);
-        assert!(limit(Some(0), 5, 10, "x").is_err());
-        assert!(limit(Some(11), 5, 10, "x").is_err());
+        assert_eq!(bounded("x", None, 5, 10).unwrap(), 5);
+        assert_eq!(bounded("x", Some(10), 5, 10).unwrap(), 10);
+        assert!(bounded("x", Some(0), 5, 10).is_err());
+        assert!(bounded("x", Some(11), 5, 10).is_err());
         assert_eq!(wanted_sections(None).unwrap().len(), 6);
         let years = vec!["Years".to_owned(), "years".to_owned()];
         assert_eq!(wanted_sections(Some(&years)).unwrap(), ["years"]);
@@ -892,5 +876,26 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[test]
+    fn detail_lists_are_capped_with_total_and_flag() {
+        let many: Vec<Value> = (0..25).map(|i| json!(format!("A{i}"))).collect();
+        let mut detail = json!({ "kind": "paying", "silent": many, "paying": 3 });
+        cap_detail_lists(&mut detail);
+        assert_eq!(detail["silent"].as_array().unwrap().len(), DETAIL_LIST_MAX);
+        assert_eq!(detail["silent_total"], 25);
+        assert_eq!(detail["silent_truncated"], true);
+        let mut short = json!({ "failing": ["A"], "not_applicable": [] });
+        cap_detail_lists(&mut short);
+        assert_eq!(short["failing_truncated"], false);
+        assert_eq!(short["not_applicable_total"], 0);
+        assert!(short.get("silent_total").is_none());
+    }
+
+    #[test]
+    fn source_sized_caps_match_the_domain() {
+        assert_eq!(PAIRS_MAX, 5);
+        assert_eq!(HIGHLIGHTS_MAX, 3);
     }
 }
