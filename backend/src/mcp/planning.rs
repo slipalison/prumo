@@ -2,10 +2,11 @@
 //!
 //! As páginas de Planejar por outra porta, com o mesmo número da tela: cada
 //! ferramenta chama a mesma função que a rota da página chama —
-//! `http::objectives::listing`, `http::objective_need::needs` e
+//! `http::objectives::ObjectivesReading` (a lista e o "quanto aportar") e
 //! `http::benchmark_objectives::listing` (Objetivos), `http::strategy::board`
 //! (Estratégias), `http::criteria::rulers` (Cesta), `http::news::magic_inputs`
-//! (o número mágico) — e devolve um resumo compacto. As três calculadoras que
+//! (o número mágico) — e devolve um resumo compacto. Sem `portfolio`, o
+//! alcance é o do app (`reach`). As três calculadoras que
 //! a tela faz no navegador estão em `domain::calculators`, com as fórmulas de
 //! `frontend/src/lib/calculators.ts`. Tudo é leitura: projeção e cenário são
 //! estimativa, a calculadora é conta, e o Prumo informa, não recomenda.
@@ -13,38 +14,47 @@
 mod basket;
 mod calculate;
 mod objectives;
+mod reach;
 mod strategies;
 
 use rmcp::model::{JsonObject, Tool};
 use serde_json::{json, Map, Value};
 
+use super::inputs::reading_portfolio_property;
 use super::tools::{read_only, schema, Ctx, Outcome, Refusal, ToolName};
 use crate::domain::answers::short_text;
 
 /// O tamanho do texto de fora (nome de ativo, segmento) numa resposta.
 const NAME_MAX: usize = 120;
-/// Quantos ativos de cada aviso da capacidade de renda (os que contam zero).
+/// Quantos ativos de cada aviso (os que contam zero na renda, os sem preço
+/// de um caminho…).
 const LABELS_MAX: usize = 10;
 
-fn portfolio_property() -> Value {
-    json!({
-        "type": "string",
-        "description": "Opcional: o nome (ou o id) de uma carteira ativa. Sem ele, \"Todas\" (a soma das carteiras ativas), como no app."
-    })
+/// O `portfolio` das leituras, com o que esta diz a mais.
+fn portfolio_property(extra: &str) -> Value {
+    let mut property = reading_portfolio_property();
+    let base = property["description"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    property["description"] = json!(format!("{base} {extra}"));
+    property
 }
+
+const ONE_OR_ALL: &str = "Com uma carteira ativa só, ela (como o app, que nem abre \"Todas\"); \
+    \"Todas\" pelo nome vale.";
 
 fn objectives_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "portfolio": { "type": "string",
-                           "description": "Opcional: o nome (ou o id) de uma carteira ativa, para os objetivos dela. Sem ele, os objetivos de \"Todas\" (medidos na soma das carteiras), como no app." },
+            "portfolio": portfolio_property("Aqui, sem ele: com uma carteira ativa só, os objetivos dela; com várias, os de \"Todas\" e os de cada carteira, agrupados por alcance (groups), cada grupo medido no seu alcance. \"Todas\" pelo nome: só os de \"Todas\"."),
             "objective": { "type": "string",
                            "description": "Opcional: um objetivo só, pelo id ou pelo nome como o app mostra (\"Renda mensal (média)\", \"Patrimônio total\", \"Valor em Ações Nacionais\"…) ou o tipo (monthly_income, net_worth, class_value). Traz também o \"e se\" e o prazo com outros aportes." },
             "deadline": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$",
-                          "description": "Opcional, só com objective: um prazo AAAA-MM \"só para ver\", depois do mês de hoje (nada é gravado). Sem ele, o prazo guardado." },
+                          "description": "Opcional, só com objective: um prazo AAAA-MM \"só para ver\", depois do mês de hoje e até 100 anos dele (nada é gravado). Sem ele, o prazo guardado." },
             "limit": { "type": "integer", "minimum": 1, "maximum": objectives::LIMIT_MAX,
-                       "description": "Quantos objetivos em cada lista (em andamento, conquistas, de índice): padrão 20, até 50." }
+                       "description": "Quantos objetivos em cada lista (em andamento, conquistas, de índice), somando os grupos: padrão 20, até 50." }
         }
     })
 }
@@ -56,9 +66,9 @@ fn strategies_schema() -> Value {
             "objective": { "type": "string",
                            "description": "O objetivo, pelo id ou pelo nome como o app mostra (\"Renda mensal (média)\", \"Patrimônio total\", \"Valor em Ações Nacionais\"…) ou o tipo (monthly_income, net_worth, class_value), como o objective de plan_contribution." },
             "portfolio": { "type": "string",
-                           "description": "O nome (ou o id) de uma carteira ativa. Obrigatório quando a pessoa tem mais de uma. \"Todas\" não vale: os caminhos seguem a meta por classe de uma carteira." },
+                           "description": "Opcional: o nome (ou o id) de uma carteira ativa. Sem ele, o objetivo é procurado na única carteira ativa ou, com várias, em todas (achou em uma, usa; o mesmo nome em mais de uma recusa com onde está). \"Todas\" não vale: os caminhos seguem a meta por classe de uma carteira." },
             "deadline": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$",
-                          "description": "Opcional: um prazo AAAA-MM \"só para ver\", depois do mês de hoje (nada é gravado). Sem ele, o prazo guardado no objetivo." },
+                          "description": "Opcional: um prazo AAAA-MM \"só para ver\", depois do mês de hoje e até 100 anos dele (nada é gravado). Sem ele, o prazo guardado no objetivo." },
             "amount": { "type": "number", "minimum": 0,
                         "description": "Opcional: o aporte de hoje do efeito na meta da carteira (goal_effect_once), em reais. Sem ele, o aporte por mês das premissas." }
         },
@@ -70,9 +80,9 @@ fn basket_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "portfolio": portfolio_property(),
+            "portfolio": portfolio_property(ONE_OR_ALL),
             "objective": { "type": "string",
-                           "description": "Opcional: o objetivo da cesta, pelo id ou pelo nome como o app mostra, ou o tipo. Num objetivo de renda, a cesta e a lista ficam só com quem paga proventos; as classes são as da cesta dele (a escolhida em Estratégias, senão as que têm régua e meta ou valor)." },
+                           "description": "Opcional: o objetivo da cesta, pelo id ou pelo nome como o app mostra, ou o tipo. Sem portfolio e com várias carteiras, é procurado em todas, e a régua é a da carteira dele. Num objetivo de renda, a cesta e a lista ficam só com quem paga proventos; as classes são as da cesta dele (a escolhida em Estratégias, senão as que têm régua e meta ou valor)." },
             "asset_class": { "type": "string", "enum": ["br_stocks", "br_reits", "intl_stocks", "us_reits"],
                              "description": "Opcional: uma classe da régua. Sem ela, as classes da cesta." },
             "show_all": { "type": "boolean",
@@ -91,8 +101,7 @@ fn calculate_schema() -> Value {
         "properties": {
             "kind": { "type": "string", "enum": ["compound", "emergency_reserve", "income", "fii_magic_number"],
                       "description": "A calculadora: compound (juros compostos), emergency_reserve (reserva de emergência), income (renda com proventos) ou fii_magic_number (número mágico do FII)." },
-            "portfolio": { "type": "string",
-                           "description": "Opcional: a carteira de onde vem o que não for informado (o patrimônio de hoje, o aporte médio, o rendimento, as cotas). Sem ela, \"Todas\"." },
+            "portfolio": portfolio_property("Daqui vem o que não for informado (o patrimônio de hoje, o aporte médio, o rendimento, as cotas). Com uma carteira ativa só, ela."),
             "initial": { "type": "number", "minimum": 0,
                          "description": "compound: o que a pessoa já tem, em reais. Padrão: o patrimônio de hoje." },
             "monthly": { "type": "number", "minimum": 0,
@@ -141,9 +150,11 @@ pub(super) fn tools() -> Vec<Tool> {
              chegar no prazo e as premissas da conta; os degraus (vários do mesmo tipo, do menor \
              para o maior), as conquistas e os objetivos de ganhar de um índice (o placar por \
              janela e a conta de empate). Na renda mensal, o atingido e quanto falta contam só o \
-             recebido; a capacidade da carteira é previsão (forecast). Sem portfolio, os \
-             objetivos de \"Todas\", como no app. Valores em reais; taxas em % ao ano. Cenário é \
-             estimativa, não promessa; o Prumo informa, não recomenda.",
+             recebido; a capacidade da carteira é previsão (forecast). Sem portfolio, como o \
+             app: a única carteira ativa ou, com várias, \"Todas\" e cada carteira, em groups. \
+             Valores em reais; taxas em % ao ano. Cenário é estimativa, não promessa; o Prumo \
+             informa, não recomenda. Como abrir a página Objetivos (e como a tarefa diária), a \
+             leitura grava a data de conquista do objetivo que chegou à meta pela primeira vez.",
             schema(objectives_schema()),
         )
         .with_title("Objetivos")
@@ -245,21 +256,31 @@ fn items(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-/// O `limit` pedido entre 1 e `max`; sem ele, `default`.
-fn limit_of(asked: Option<usize>, default: usize, max: usize) -> Result<usize, Refusal> {
-    match asked {
-        None => Ok(default),
-        Some(n) if (1..=max).contains(&n) => Ok(n),
-        Some(_) => Err(Refusal::invalid(format!("limit vai de 1 a {max}."))),
-    }
+/// Os ativos de cada aviso da capacidade de renda: os que contam zero, os sem
+/// histórico longo, os que pagam há menos de um ano e os sem fonte.
+const CAPACITY_LISTS: [&str; 5] = [
+    "stopped",
+    "never_paid",
+    "history_pending",
+    "insufficient_history",
+    "no_data",
+];
+
+/// Uma lista de rótulos (texto de fora): curtos, até [`LABELS_MAX`]; devolve
+/// a lista e se cortou.
+fn labels(value: &Value) -> (Vec<Value>, bool) {
+    let all = items(value);
+    let shown = all
+        .iter()
+        .filter_map(|l| short_text(l.as_str()?, NAME_MAX))
+        .take(LABELS_MAX)
+        .map(Value::String)
+        .collect();
+    (shown, all.len() > LABELS_MAX)
 }
 
-/// O DTO da rota como JSON, para o resumo escolher os campos.
-fn as_json<T: serde::Serialize>(dto: &T) -> Value {
-    serde_json::to_value(dto).unwrap_or(Value::Null)
-}
-
-/// O que a carteira de hoje paga (meta de renda): os números, sem a curva.
+/// O que a carteira de hoje paga (meta de renda): os números, sem a curva, e
+/// cada aviso com `*_total` e `truncated`.
 fn capacity(value: &Value) -> Value {
     if value.is_null() {
         return Value::Null;
@@ -278,15 +299,14 @@ fn capacity(value: &Value) -> Value {
             "bases_diverge",
         ],
     );
-    for key in ["stopped", "never_paid"] {
-        let labels: Vec<Value> = items(&value[key])
-            .iter()
-            .filter_map(|l| short_text(l.as_str()?, NAME_MAX))
-            .take(LABELS_MAX)
-            .map(Value::String)
-            .collect();
-        out[key] = json!(labels);
+    let mut truncated = false;
+    for key in CAPACITY_LISTS {
+        let (shown, cut) = labels(&value[key]);
+        truncated |= cut;
+        out[key] = json!(shown);
+        out[format!("{key}_total")] = json!(items(&value[key]).len());
     }
+    out["truncated"] = json!(truncated);
     out
 }
 
@@ -311,20 +331,6 @@ mod tests {
     }
 
     #[test]
-    fn limit_is_checked() {
-        assert_eq!(limit_of(None, 20, 50).unwrap(), 20);
-        assert_eq!(limit_of(Some(50), 20, 50).unwrap(), 50);
-        assert_eq!(
-            limit_of(Some(0), 20, 50).unwrap_err().outcome,
-            "refused_invalid"
-        );
-        assert!(limit_of(Some(51), 20, 50)
-            .unwrap_err()
-            .message
-            .contains("de 1 a 50"));
-    }
-
-    #[test]
     fn steps_are_named_like_the_app() {
         assert_eq!(step_label(&["a"], "a"), None);
         assert_eq!(
@@ -338,11 +344,21 @@ mod tests {
     fn income_capacity_keeps_the_numbers_and_cuts_the_labels() {
         assert_eq!(capacity(&Value::Null), Value::Null);
         let labels: Vec<String> = (0..15).map(|i| format!("FAKE{i}")).collect();
-        let out = capacity(&json!({ "monthly": 100, "months": [1, 2], "stopped": labels }));
+        let out = capacity(
+            &json!({ "monthly": 100, "months": [1, 2], "stopped": labels,
+                                    "no_data": ["BETA3"] }),
+        );
         assert_eq!(out["monthly"], 100);
         assert!(out.get("months").is_none());
         assert_eq!(items(&out["stopped"]).len(), LABELS_MAX);
+        assert_eq!(out["stopped_total"], 15);
+        assert_eq!(out["no_data"], json!(["BETA3"]));
+        assert_eq!(out["no_data_total"], 1);
         assert_eq!(out["never_paid"], json!([]));
+        assert_eq!(out["history_pending_total"], 0);
+        assert_eq!(out["truncated"], true);
+        let short = capacity(&json!({ "monthly": 1, "stopped": ["FORT3"] }));
+        assert_eq!(short["truncated"], false);
     }
 
     #[test]

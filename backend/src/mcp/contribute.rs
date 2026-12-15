@@ -158,7 +158,7 @@ pub(super) fn tools() -> Vec<Tool> {
 // ------------------------------------------------------------ carteira --
 
 /// O pedido quer dizer "Todas" (quando nenhuma carteira se chama assim).
-fn means_all(raw: &str) -> bool {
+pub(super) fn means_all(raw: &str) -> bool {
     matches!(
         raw.trim().to_lowercase().as_str(),
         "todas" | "all" | "todas as carteiras"
@@ -223,6 +223,9 @@ pub(super) struct Reached {
     pub(super) objective: Objective,
     pub(super) scope: &'static str,
     pub(super) name: String,
+    /// A carteira do objetivo, quando a busca passou por mais de uma (as
+    /// leituras de Planejar sem `portfolio`).
+    pub(super) portfolio: Option<PortfolioRef>,
 }
 
 impl Reached {
@@ -232,6 +235,15 @@ impl Reached {
             name: objective_name(&objective),
             objective,
             scope,
+            portfolio: None,
+        }
+    }
+
+    /// O objetivo de uma carteira dita pelo nome.
+    pub(super) fn of_portfolio(objective: Objective, portfolio: &PortfolioRef) -> Self {
+        Self {
+            portfolio: Some(portfolio.clone()),
+            ..Self::new(objective, "portfolio")
         }
     }
 
@@ -240,21 +252,25 @@ impl Reached {
     }
 
     pub(super) fn json(&self) -> Value {
-        json!({
+        let mut out = json!({
             "id": self.objective.id,
             "name": self.name,
             "kind": self.objective.kind.as_str(),
             "target": number(self.objective.target),
             "scope": self.scope,
-        })
+        });
+        if let Some(portfolio) = &self.portfolio {
+            out["portfolio"] = portfolio.json();
+        }
+        out
     }
 
     /// "Renda mensal (média), meta 500, da carteira, id …".
     fn line(&self) -> String {
-        let place = if self.scope == "all" {
-            "de \"Todas\""
-        } else {
-            "da carteira"
+        let place = match (self.scope, &self.portfolio) {
+            ("all", _) => "de \"Todas\"".to_owned(),
+            (_, Some(portfolio)) => format!("da carteira {}", portfolio.name),
+            _ => "da carteira".to_owned(),
         };
         format!(
             "{}, meta {}, {place}, id {}",

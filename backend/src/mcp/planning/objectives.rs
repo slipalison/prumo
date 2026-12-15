@@ -1,7 +1,7 @@
-//! `get_objectives`: a página Planejar › Objetivos. Os objetivos saem de
-//! `http::objectives::listing` (a mesma função de `GET /objectives`), o
-//! "quanto aportar para chegar no prazo" de `http::objective_need::needs` (a
-//! de `GET /objectives/{id}/need`) e os de ganhar de um índice de
+//! `get_objectives`: a página Planejar › Objetivos. A lista e o "quanto
+//! aportar para chegar no prazo" saem de `http::objectives::ObjectivesReading`
+//! (a mesma leitura de `GET /objectives` e `GET /objectives/{id}/need`, uma
+//! por alcance) e os de ganhar de um índice de
 //! `http::benchmark_objectives::listing` (a de `GET /benchmark-objectives`).
 //! A ordem, os degraus e as conquistas seguem `steps.ts` e `benchmarkStory.ts`
 //! da interface.
@@ -12,13 +12,16 @@ use rmcp::model::JsonObject;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use time::{OffsetDateTime, UtcOffset};
-use uuid::Uuid;
 
-use super::super::contribute::{objective_name, path_name, pick_objective_in, Reached};
-use super::super::inputs;
+use super::super::contribute::{objective_name, path_name};
+use super::super::inputs::{self, dto_json, scope_json};
 use super::super::tools::{args, Ctx, Outcome, Refusal};
-use super::{as_json, capacity, items, limit_of, pick, step_label};
-use crate::http::{benchmark_objectives, objective_need, objectives};
+use super::reach::{self, deadline_arg, objective_arg, Place, Reach};
+use super::{capacity, items, pick, step_label};
+use crate::domain::income::today_in_brazil;
+use crate::domain::portfolio::Scope;
+use crate::http::benchmark_objectives;
+use crate::http::objectives::ObjectivesReading;
 use crate::store::Objective;
 
 pub(super) const LIMIT_MAX: usize = 50;
@@ -29,7 +32,9 @@ const NOTE: &str = "Os números da página Objetivos. Projeção e cenário (sce
     não garante o futuro. Na renda mensal, current, percent e missing contam o recebido (basis \
     received); só quando nada foi recebido ainda entra a estimativa (basis estimate), que é \
     previsão. need.required_contribution é o aporte por mês para chegar no prazo em cada \
-    cenário, em reais de hoje (today) e da época (nominal). O Prumo informa, não recomenda.";
+    cenário, em reais de hoje (today) e da época (nominal). Cada grupo (groups) é um alcance, \
+    \"Todas\" ou uma carteira, medido nele. Como abrir a página, a leitura grava a data de \
+    conquista do objetivo que chegou à meta pela primeira vez. O Prumo informa, não recomenda.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -166,7 +171,7 @@ fn need_json(need: &Value, detail: bool) -> Value {
 }
 
 /// Um objetivo em andamento, como o cartão da tela.
-fn active_json(row: &Row<'_>, all: &[Row<'_>], need: Option<&Value>, detail: bool) -> Value {
+fn active_json(row: &Row<'_>, all: &[Row<'_>], need: &Value, detail: bool) -> Value {
     let mut out = named(
         row,
         &[
@@ -194,10 +199,7 @@ fn active_json(row: &Row<'_>, all: &[Row<'_>], need: Option<&Value>, detail: boo
     out.insert(key.into(), value);
     out.insert("forecast".into(), capacity(&row.json["income_capacity"]));
     out.insert("assumptions".into(), row.json["assumptions"].clone());
-    out.insert(
-        "need".into(),
-        need.map_or(Value::Null, |n| need_json(n, detail)),
-    );
+    out.insert("need".into(), need_json(need, detail));
     let strategy = &row.json["strategy"];
     let chosen = (!strategy.is_null()).then(|| path_name(strategy));
     out.insert("chosen_strategy".into(), json!(chosen));
@@ -223,7 +225,7 @@ fn conquest_json(row: &Row<'_>, all: &[Row<'_>]) -> Value {
     let achieved = row.stored.achieved_at;
     out.insert(
         "achieved_on".into(),
-        json!(achieved.map(|at| at.to_offset(UtcOffset::UTC).date().to_string())),
+        json!(achieved.map(|at| today_in_brazil(at).to_string())),
     );
     let took = achieved.map(|at| months_between(row.stored.created_at, at).max(0));
     out.insert("took_months".into(), json!(took));
@@ -344,22 +346,17 @@ fn benchmark_json(b: &Value, ordered: &[&Value]) -> Value {
     out
 }
 
-/// Os objetivos de ganhar de um índice, na ordem da tela, até `limit`.
-fn benchmarks_json(list: &Value, limit: usize) -> Value {
+/// Os objetivos de ganhar de um índice, na ordem da tela, até `take`; e
+/// quantos são.
+fn benchmark_items(list: &Value, take: usize) -> (Vec<Value>, usize) {
     let all = items(&list["objectives"]);
     let ordered = ordered_benchmarks(all);
-    let shown: Vec<Value> = ordered
+    let shown = ordered
         .iter()
-        .take(limit)
+        .take(take)
         .map(|b| benchmark_json(b, &ordered))
         .collect();
-    json!({
-        "items": shown,
-        "total": all.len(),
-        "more": all.len() > limit,
-        "forward": list["forward"],
-        "fixed_share_percent": list["fixed_share_percent"],
-    })
+    (shown, all.len())
 }
 
 // ------------------------------------------------------------ a tool --
@@ -369,41 +366,19 @@ pub(in super::super) async fn get(
     ctx: &Ctx<'_>,
 ) -> Result<Outcome, Refusal> {
     let a: Args = args(arguments)?;
-    let limit = limit_of(a.limit, LIMIT_DEFAULT, LIMIT_MAX)?;
-    if a.deadline.is_some() && a.objective.is_none() {
+    let limit = inputs::bounded("limit", a.limit, LIMIT_DEFAULT, LIMIT_MAX)?;
+    let objective = objective_arg(a.objective.as_deref());
+    let deadline = deadline_arg(a.deadline.as_deref(), ctx.now)?;
+    if deadline.is_some() && objective.is_none() {
         return Err(Refusal::invalid(
             "deadline vai junto com objective: o prazo \"só para ver\" é de um objetivo.",
         ));
     }
     let active = inputs::active_portfolios(ctx).await?;
-    let (scope, portfolio) = inputs::scope_of(ctx, &active, a.portfolio.as_deref()).await?;
-    let income = &ctx.services.income;
-    let listing = as_json(&objectives::listing(ctx.store, income, ctx.user, &scope).await?);
-    let stored = ctx.store.objectives(&scope).await?;
-    let list = items(&listing["objectives"]);
-    let rows = joined(&stored, list);
-    let mut value = json!({
-        "scope": if portfolio.is_some() { "portfolio" } else { "all" },
-        "portfolio": portfolio.as_ref().map(|p| p.json()),
-        "premises": listing["defaults"],
-    });
-    let shown = match a.objective.as_deref() {
-        Some(raw) => {
-            let id = focused(&stored, raw, portfolio.is_some())?;
-            let detail = one(ctx, &scope, &rows, id, a.deadline.as_deref()).await?;
-            value["objective"] = detail;
-            1
-        }
-        None => {
-            let (objectives, shown) = all_of(ctx, &scope, &rows, limit).await?;
-            let benchmarks =
-                benchmark_objectives::listing(ctx.store, ctx.user, &scope, None).await?;
-            value["benchmarks"] = benchmarks_json(&as_json(&benchmarks), limit);
-            if let (Value::Object(map), Value::Object(extra)) = (&mut value, objectives) {
-                map.extend(extra);
-            }
-            shown
-        }
+    let reach = Reach::of(&active, a.portfolio.as_deref())?;
+    let (mut value, shown) = match objective {
+        Some(raw) => (one(ctx, &reach, raw, deadline.as_deref()).await?, 1),
+        None => every_group(ctx, &reach, limit).await?,
     };
     value["note"] = json!(NOTE);
     let mut outcome = Outcome::ok(value);
@@ -411,89 +386,154 @@ pub(in super::super) async fn get(
     Ok(outcome)
 }
 
-/// O id do objetivo pedido, pelo id ou pelo nome (o resolvedor do Aportar),
-/// entre os da carteira (`of_portfolio`) ou os de "Todas".
-fn focused(stored: &[Objective], raw: &str, of_portfolio: bool) -> Result<Uuid, Refusal> {
-    let (scope, place) = if of_portfolio {
-        ("portfolio", "nesta carteira")
-    } else {
-        ("all", "em \"Todas\"")
-    };
-    let reached: Vec<Reached> = stored
-        .iter()
-        .map(|o| Reached::new(o.clone(), scope))
-        .collect();
-    Ok(pick_objective_in(&reached, raw, place)?.objective.id)
-}
-
-/// Um objetivo só, com o "e se" e o prazo pedido "só para ver".
+/// Um objetivo só, procurado nos alcances, com o "e se" e o prazo pedido "só
+/// para ver"; a conquista, com quando e quanto levou.
 async fn one(
     ctx: &Ctx<'_>,
-    scope: &crate::domain::portfolio::Scope,
-    rows: &[Row<'_>],
-    id: Uuid,
+    reach: &Reach,
+    raw: &str,
     deadline: Option<&str>,
 ) -> Result<Value, Refusal> {
+    let mut places = reach::places(ctx, reach.searched()).await?;
+    let found = reach::find(&places, raw, reach.place_text())?;
+    let Place {
+        scope,
+        portfolio,
+        stored,
+    } = places.swap_remove(found.at);
+    let income = &ctx.services.income;
+    let mut reading = ObjectivesReading::with(ctx.store, income, ctx.user, &scope, stored).await?;
+    let listing = dto_json(&reading.listing().await?)?;
+    let stored = reading.stored().to_vec();
+    let rows = joined(&stored, items(&listing["objectives"]));
     let row = rows
         .iter()
-        .find(|r| r.stored.id == id)
+        .find(|r| r.stored.id == found.id)
         .ok_or_else(|| Refusal::new("refused_not_found", "Objetivo não encontrado."))?;
-    if !row.active() {
-        if deadline.is_some() {
-            return Err(Refusal::invalid(
-                "Esse objetivo já foi conquistado: não há prazo a simular.",
-            ));
-        }
-        return Ok(conquest_json(row, rows));
-    }
-    let needs = objective_need::needs(
-        ctx.store,
-        &ctx.services.income,
-        ctx.user,
-        scope,
-        &[(id, deadline)],
-    )
-    .await?;
-    let need = needs.first().map(as_json);
-    Ok(active_json(row, rows, need.as_ref(), true))
+    let objective = if row.active() {
+        let need = dto_json(&reading.need(found.id, deadline).await?)?;
+        active_json(row, &rows, &need, true)
+    } else if deadline.is_some() {
+        return Err(Refusal::invalid(
+            "Esse objetivo já foi conquistado: não há prazo a simular.",
+        ));
+    } else {
+        conquest_json(row, &rows)
+    };
+    Ok(json!({
+        "scope": scope_json(portfolio.as_ref()),
+        "premises": listing["defaults"],
+        "objective": objective,
+    }))
 }
 
-/// Os em andamento (com o aporte para o prazo) e as conquistas, até `limit`.
-async fn all_of(
+/// Quanto ainda cabe em cada lista, somando os grupos.
+struct Budget {
+    objectives: usize,
+    conquests: usize,
+    benchmarks: usize,
+}
+
+/// Quantos há em cada lista, somando os grupos, e quantos saíram.
+#[derive(Default)]
+struct Totals {
+    objectives: usize,
+    conquests: usize,
+    benchmarks: usize,
+    shown: usize,
+}
+
+/// Cada alcance da lista num grupo, com o teto contando o total.
+async fn every_group(
     ctx: &Ctx<'_>,
-    scope: &crate::domain::portfolio::Scope,
-    rows: &[Row<'_>],
+    reach: &Reach,
     limit: usize,
 ) -> Result<(Value, usize), Refusal> {
-    let active = ordered_active(rows);
-    let page: Vec<&Row<'_>> = active.iter().copied().take(limit).collect();
-    let asked: Vec<(Uuid, Option<&str>)> = page.iter().map(|r| (r.stored.id, None)).collect();
-    let needs =
-        objective_need::needs(ctx.store, &ctx.services.income, ctx.user, scope, &asked).await?;
-    let needs: Vec<Value> = needs.iter().map(as_json).collect();
-    let shown: Vec<Value> = page
-        .iter()
-        .zip(needs.iter().map(Some).chain(std::iter::repeat(None)))
-        .map(|(row, need)| active_json(row, rows, need, false))
-        .collect();
-    let conquests = ordered_conquests(rows);
+    let places = reach::places(ctx, reach.listed()).await?;
+    let mut budget = Budget {
+        objectives: limit,
+        conquests: limit,
+        benchmarks: limit,
+    };
+    let mut totals = Totals::default();
+    let mut groups = Vec::with_capacity(places.len());
+    for place in places {
+        groups.push(group(ctx, place, &mut budget, &mut totals).await?);
+    }
+    let value = json!({
+        "groups": groups,
+        "objectives_total": totals.objectives,
+        "objectives_more": totals.objectives > limit,
+        "conquests_total": totals.conquests,
+        "conquests_more": totals.conquests > limit,
+        "benchmarks_total": totals.benchmarks,
+        "benchmarks_more": totals.benchmarks > limit,
+    });
+    Ok((value, totals.shown))
+}
+
+/// Um alcance: os objetivos (medidos nele) e os de ganhar de um índice.
+async fn group(
+    ctx: &Ctx<'_>,
+    place: Place,
+    budget: &mut Budget,
+    totals: &mut Totals,
+) -> Result<Value, Refusal> {
+    let Place {
+        scope,
+        portfolio,
+        stored,
+    } = place;
+    let mut out = objectives_of(ctx, &scope, stored, budget, totals).await?;
+    let list = benchmark_objectives::listing(ctx.store, ctx.user, &scope, None).await?;
+    let list = dto_json(&list)?;
+    let (shown, total) = benchmark_items(&list, budget.benchmarks);
+    budget.benchmarks -= shown.len();
+    totals.benchmarks += total;
+    totals.shown += shown.len();
+    out["scope"] = scope_json(portfolio.as_ref());
+    out["benchmarks"] = json!(shown);
+    out["benchmark_forward"] = list["forward"].clone();
+    out["fixed_share_percent"] = list["fixed_share_percent"].clone();
+    Ok(out)
+}
+
+/// Os em andamento (com o aporte para o prazo) e as conquistas de um alcance,
+/// numa leitura só, até o que cabe.
+async fn objectives_of(
+    ctx: &Ctx<'_>,
+    scope: &Scope,
+    stored: Vec<Objective>,
+    budget: &mut Budget,
+    totals: &mut Totals,
+) -> Result<Value, Refusal> {
+    let income = &ctx.services.income;
+    let mut reading = ObjectivesReading::with(ctx.store, income, ctx.user, scope, stored).await?;
+    let listing = dto_json(&reading.listing().await?)?;
+    let stored = reading.stored().to_vec();
+    let rows = joined(&stored, items(&listing["objectives"]));
+    let active = ordered_active(&rows);
+    let mut shown = Vec::new();
+    for row in active.iter().take(budget.objectives) {
+        let need = dto_json(&reading.need(row.stored.id, None).await?)?;
+        shown.push(active_json(row, &rows, &need, false));
+    }
+    let conquests = ordered_conquests(&rows);
     let conquests_shown: Vec<Value> = conquests
         .iter()
-        .take(limit)
-        .map(|row| conquest_json(row, rows))
+        .take(budget.conquests)
+        .map(|row| conquest_json(row, &rows))
         .collect();
-    let count = shown.len() + conquests_shown.len();
-    Ok((
-        json!({
-            "objectives": shown,
-            "objectives_total": active.len(),
-            "objectives_more": active.len() > limit,
-            "conquests": conquests_shown,
-            "conquests_total": conquests.len(),
-            "conquests_more": conquests.len() > limit,
-        }),
-        count,
-    ))
+    budget.objectives -= shown.len();
+    budget.conquests -= conquests_shown.len();
+    totals.objectives += active.len();
+    totals.conquests += conquests.len();
+    totals.shown += shown.len() + conquests_shown.len();
+    Ok(json!({
+        "premises": listing["defaults"],
+        "objectives": shown,
+        "conquests": conquests_shown,
+    }))
 }
 
 #[cfg(test)]
@@ -503,6 +543,7 @@ mod tests {
     use crate::domain::income::ObjectiveKind;
     use rust_decimal::Decimal;
     use time::macros::datetime;
+    use uuid::Uuid;
 
     fn objective(kind: ObjectiveKind, target: i64, created: OffsetDateTime) -> Objective {
         Objective {
@@ -561,7 +602,8 @@ mod tests {
     #[test]
     fn conquests_come_newest_first_with_the_time_it_took() {
         let mut old = objective(ObjectiveKind::NetWorth, 1, datetime!(2025-01-31 12:00 UTC));
-        old.achieved_at = Some(datetime!(2026-03-15 12:00 UTC));
+        // 1h de 16/03 em UTC ainda é 15/03 em Brasília: a data do app.
+        old.achieved_at = Some(datetime!(2026-03-16 01:00 UTC));
         let mut new = objective(ObjectiveKind::NetWorth, 2, datetime!(2026-01-01 00:00 UTC));
         new.achieved_at = Some(datetime!(2026-06-01 00:00 UTC));
         let stored = vec![old, new];
@@ -629,10 +671,8 @@ mod tests {
                   "windows": [{ "window": "12m", "state": "scored", "verdict": "above", "shadow": { "value": 1 } }] }
             ]
         });
-        let out = benchmarks_json(&list, 2);
-        assert_eq!(out["total"], 3);
-        assert_eq!(out["more"], true);
-        let shown = items(&out["items"]);
+        let (shown, total) = benchmark_items(&list, 2);
+        assert_eq!(total, 3);
         assert_eq!(shown.len(), 2);
         assert_eq!(shown[0]["id"], "a");
         assert_eq!(shown[0]["step"], "Degrau 1 de 2");

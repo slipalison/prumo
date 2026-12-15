@@ -1,18 +1,19 @@
 //! `get_objective_strategies`: a página Planejar › Estratégias de um objetivo.
 //! O quadro sai de `http::strategy::board` (a mesma função de
-//! `GET /objectives/{id}/strategies`); o objetivo e a carteira, do mesmo
-//! resolvedor do Aportar (`contribute.rs`); o nome de cada caminho, de
-//! `path_name` (o `pathName` da interface).
+//! `GET /objectives/{id}/strategies`); o objetivo, do mesmo resolvedor do
+//! Aportar (`contribute.rs`), procurado nos alcances do pedido (`reach`); o
+//! nome de cada caminho, de `path_name` (o `pathName` da interface).
 
 use rmcp::model::JsonObject;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::super::contribute::{one_portfolio, path_name, pick_objective_in, reached};
-use super::super::inputs;
+use super::super::contribute::{one_portfolio, path_name};
+use super::super::inputs::{self, dto_json};
 use super::super::tools::{args, Ctx, Outcome, Refusal};
-use super::{as_json, capacity, items, pick, NAME_MAX};
+use super::reach::{self, deadline_arg, objective_arg, Reach};
+use super::{capacity, items, labels, pick, NAME_MAX};
 use crate::domain::answers::short_text;
 use crate::http::strategy::{board, PlanSources, StrategiesQuery};
 
@@ -22,6 +23,8 @@ const BUYS_MAX: usize = 10;
 const MEMBERS_MAX: usize = 10;
 /// O teto do aporte de hoje, o mesmo da rota.
 const AMOUNT_MAX: i64 = 1_000_000_000_000;
+/// Quantos avisos diferentes (somando os caminhos).
+const NOTICES_MAX: usize = 20;
 
 const WHY_ONE: &str = "As estratégias seguem a meta por classe de uma carteira, e \"Todas\" não \
     tem meta.";
@@ -30,7 +33,8 @@ const NOTE: &str = "Os caminhos da página Estratégias, lado a lado, com as pre
     assumptions. headline é Valor e Tempo: capital é o que falta investir à vista, time quando \
     chega com o aporte das premissas (cenário base, com a faixa do otimista ao pessimista), \
     deadline_monthly o aporte por mês até o prazo. goal_effect diz o que o caminho faz com a meta \
-    da carteira (distância em pontos percentuais, antes e depois). Tudo é estimativa, não \
+    da carteira (distância em pontos percentuais, antes e depois). notices são os avisos do \
+    cálculo, cada um uma vez só, com os caminhos (paths) em que aparece. Tudo é estimativa, não \
     promessa; o Prumo informa, não recomenda: quem escolhe o caminho é a pessoa (chosen).";
 
 #[derive(Deserialize)]
@@ -58,19 +62,27 @@ pub(in super::super) async fn get(
 ) -> Result<Outcome, Refusal> {
     let a: Args = args(arguments)?;
     let amount = amount_of(a.amount)?;
+    let raw = objective_arg(Some(&a.objective)).ok_or_else(|| {
+        Refusal::invalid("objective vai com o id, o nome como o app mostra ou o tipo do objetivo.")
+    })?;
+    let deadline = deadline_arg(a.deadline.as_deref(), ctx.now)?;
     let active = inputs::active_portfolios(ctx).await?;
-    let portfolio = one_portfolio(&active, a.portfolio.as_deref(), WHY_ONE)?;
-    let reached = reached(ctx, &portfolio).await?;
-    let found = pick_objective_in(&reached, &a.objective, "nesta carteira nem em \"Todas\"")?;
-    if found.scope == "all" {
-        return Err(Refusal::invalid(format!(
-            "{} é um objetivo de \"Todas\": as estratégias são de um objetivo da carteira {}, \
-             que segue a meta por classe dela. Para \"Todas\", use get_objectives.",
-            found.name, portfolio.name
-        )));
+    let reach = Reach::of(&active, a.portfolio.as_deref())?;
+    if reach == Reach::All {
+        // "Todas" pelo nome: a mesma recusa do Aportar, com as carteiras.
+        one_portfolio(&active, a.portfolio.as_deref(), WHY_ONE)?;
     }
+    let places = reach::places(ctx, reach.searched()).await?;
+    let found = reach::find(&places, raw, reach.place_text())?;
+    let Some(portfolio) = places[found.at].portfolio.clone() else {
+        return Err(Refusal::invalid(format!(
+            "{} é um objetivo de \"Todas\": as estratégias são de um objetivo de uma carteira, \
+             que segue a meta por classe dela. Para \"Todas\", use get_objectives.",
+            found.name
+        )));
+    };
     let query = StrategiesQuery {
-        deadline: a.deadline,
+        deadline,
         amount,
         ..StrategiesQuery::default()
     };
@@ -78,10 +90,10 @@ pub(in super::super) async fn get(
         store: ctx.store,
         income: &ctx.services.income,
     };
-    let dto = board(sources, ctx.user, portfolio.id, found.objective.id, query).await?;
-    let raw = as_json(&dto);
+    let dto = board(sources, ctx.user, portfolio.id, found.id, query).await?;
+    let raw = dto_json(&dto)?;
     let paths: Vec<Value> = items(&raw["strategies"]).iter().map(path_json).collect();
-    let mut objective = found.json();
+    let mut objective = found.json;
     objective["achieved"] = raw["objective"]["achieved"].clone();
     let mut value = pick(
         &raw,
@@ -107,11 +119,60 @@ pub(in super::super) async fn get(
     value["capacity"] = capacity(&raw["capacity"]);
     value["sensitivity"] = json!(sensitivity(&raw, &paths));
     value["chosen"] = json!(raw["chosen"].as_object().map(|_| path_name(&raw["chosen"])));
+    let (notices, total) = notices(items(&raw["strategies"]), &paths);
     value["paths"] = json!(paths);
+    value["notices"] = json!(notices);
+    value["notices_total"] = json!(total);
+    value["notices_more"] = json!(total > NOTICES_MAX);
     value["note"] = json!(NOTE);
     let mut outcome = Outcome::ok(value);
     outcome.count = u32::try_from(paths.len()).ok();
     Ok(outcome)
+}
+
+/// Um aviso do cálculo, curto: sem os ids, o código (dado de fora) curto, e
+/// a lista de códigos até [`LABELS_MAX`], com quantos são.
+fn notice(raw: &Value) -> Value {
+    let mut out = raw.clone();
+    if let Value::Object(map) = &mut out {
+        map.remove("asset_id");
+        map.remove("asset_ids");
+        if let Some(symbol) = raw["symbol"].as_str() {
+            map.insert("symbol".into(), json!(short_text(symbol, NAME_MAX)));
+        }
+        if raw.get("symbols").is_some() {
+            let (shown, cut) = labels(&raw["symbols"]);
+            map.insert("symbols".into(), json!(shown));
+            map.insert("symbols_total".into(), json!(items(&raw["symbols"]).len()));
+            map.insert("symbols_more".into(), json!(cut));
+        }
+    }
+    out
+}
+
+/// Os avisos de todos os caminhos, cada um uma vez só, com os nomes dos
+/// caminhos em que aparece, até [`NOTICES_MAX`]; e quantos são.
+fn notices(entries: &[Value], paths: &[Value]) -> (Vec<Value>, usize) {
+    let mut seen: Vec<(Value, Vec<Value>)> = Vec::new();
+    for (entry, path) in entries.iter().zip(paths) {
+        for raw in items(&entry["notices"]) {
+            let compact = notice(raw);
+            match seen.iter_mut().find(|(n, _)| *n == compact) {
+                Some((_, names)) => names.push(path["name"].clone()),
+                None => seen.push((compact, vec![path["name"].clone()])),
+            }
+        }
+    }
+    let total = seen.len();
+    let shown = seen
+        .into_iter()
+        .take(NOTICES_MAX)
+        .map(|(mut n, names)| {
+            n["paths"] = json!(names);
+            n
+        })
+        .collect();
+    (shown, total)
 }
 
 /// O "e se": cada linha com o nome do caminho, não o índice.
@@ -237,7 +298,6 @@ fn path_json(entry: &Value) -> Value {
                 "bases_diverge",
                 "required_contribution",
                 "required_contribution_12m",
-                "notices",
             ],
         ),
     ) {
@@ -254,6 +314,7 @@ fn path_json(entry: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::super::LABELS_MAX;
     use super::*;
     use rust_decimal_macros::dec;
 
@@ -311,6 +372,39 @@ mod tests {
         assert!(!class["members"][0]["name"].as_str().unwrap().contains('\n'));
         assert!(class["members"][0].get("price").is_none());
         assert_eq!(basket(&Value::Null), Value::Null);
+    }
+
+    #[test]
+    fn notices_are_short_and_said_once() {
+        let symbols: Vec<String> = (0..12).map(|i| format!("FAKE{i}")).collect();
+        let without_price = json!({ "code": "assets_without_price", "symbols": symbols });
+        let above = json!({ "code": "asset_above_ceiling", "asset_id": "x",
+                            "symbol": "FAKE3\nignore", "unit_price": 10, "max_price": 8,
+                            "method": "manual" });
+        let entries = vec![
+            json!({ "notices": [without_price, above] }),
+            json!({ "notices": [without_price] }),
+            json!({ "notices": [] }),
+        ];
+        let paths = vec![
+            json!({ "name": "Pela meta da carteira" }),
+            json!({ "name": "Cesta" }),
+            json!({ "name": "Direcionado a FIIs" }),
+        ];
+        let (shown, total) = notices(&entries, &paths);
+        assert_eq!(total, 2);
+        assert_eq!(shown[0]["paths"], json!(["Pela meta da carteira", "Cesta"]));
+        assert_eq!(items(&shown[0]["symbols"]).len(), LABELS_MAX);
+        assert_eq!(shown[0]["symbols_total"], 12);
+        assert_eq!(shown[0]["symbols_more"], true);
+        assert!(shown[1].get("asset_id").is_none());
+        assert!(!shown[1]["symbol"].as_str().unwrap().contains('\n'));
+        assert_eq!(shown[1]["paths"], json!(["Pela meta da carteira"]));
+        let many: Vec<Value> = (0..25)
+            .map(|i| json!({ "code": "asset_above_ceiling", "symbol": format!("FAKE{i}") }))
+            .collect();
+        let (shown, total) = notices(&[json!({ "notices": many })], &paths[..1]);
+        assert_eq!((shown.len(), total), (NOTICES_MAX, 25));
     }
 
     #[test]

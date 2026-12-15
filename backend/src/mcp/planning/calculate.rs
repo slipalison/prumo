@@ -4,7 +4,8 @@
 //! rendimento e as cotas pela mesma função de `GET /fii/magic-number`
 //! (`http::news::magic_inputs`). O que não vier usa o que a tela preenche
 //! (`CalculatorScreen.tsx`): o patrimônio de hoje, o aporte médio e o
-//! rendimento da carteira, por `http::objectives::calculator_prefill`.
+//! rendimento da carteira, por `http::objectives::calculator_prefill`. Sem
+//! `portfolio`, a única carteira ativa, como o app; com várias, "Todas".
 
 use rmcp::model::JsonObject;
 use rust_decimal::prelude::ToPrimitive;
@@ -14,6 +15,7 @@ use serde_json::{json, Value};
 
 use super::super::inputs;
 use super::super::tools::{args, rfc3339, Ctx, Outcome, Refusal};
+use super::reach::{self, Reach};
 use crate::domain::asset_class::Market;
 use crate::domain::calculators::{
     compared_yields, duration_text, future_value, income_by_yield, income_need, magic_number,
@@ -171,7 +173,9 @@ pub(in super::super) async fn run(
     let a: Args = args(arguments)?;
     check_keys(arguments, a.kind)?;
     let active = inputs::active_portfolios(ctx).await?;
-    let (scope, portfolio) = inputs::scope_of(ctx, &active, a.portfolio.as_deref()).await?;
+    let reach = Reach::of(&active, a.portfolio.as_deref())?;
+    let portfolio = reach.single().cloned();
+    let scope = reach::scope_of(ctx, portfolio.as_ref()).await?;
     let mut outcome = match a.kind {
         Kind::FiiMagicNumber => magic(&a, ctx, &scope).await?,
         kind => {

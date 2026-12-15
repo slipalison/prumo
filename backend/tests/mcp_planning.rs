@@ -132,6 +132,15 @@ fn same_objective(mcp: &Value, screen: &Value) {
     }
 }
 
+/// O grupo de um alcance na lista de `get_objectives`: `"all"` ou o nome da
+/// carteira.
+fn group<'a>(value: &'a Value, scope: &str) -> &'a Value {
+    list(&value["groups"])
+        .iter()
+        .find(|g| g["scope"] == scope || g["scope"]["name"] == scope)
+        .unwrap_or_else(|| panic!("sem o grupo {scope}: {value}"))
+}
+
 /// O "quanto aportar" do assistente é o de `GET /objectives/{id}/need`.
 fn same_need(mcp: &Value, screen: &Value) {
     for key in [
@@ -153,13 +162,17 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
     let f = fixture(&db, 100).await;
     switch_on(&f).await;
 
-    // Sem objetivo nenhum: listas vazias, com os totais.
+    // Sem objetivo nenhum: listas vazias, com os totais. Com uma carteira
+    // só, o alcance é ela, como o app (que nem abre "Todas").
     let empty = ok(&f, "get_objectives", json!({})).await;
-    assert_eq!(empty["scope"], "all");
-    assert_eq!(empty["objectives"], json!([]));
-    assert_eq!(empty["conquests"], json!([]));
-    assert_eq!(empty["benchmarks"]["items"], json!([]));
+    assert_eq!(list(&empty["groups"]).len(), 1);
+    let only = group(&empty, "Minha carteira");
+    assert!(only["premises"].is_object(), "{only}");
+    assert_eq!(only["objectives"], json!([]));
+    assert_eq!(only["conquests"], json!([]));
+    assert_eq!(only["benchmarks"], json!([]));
     assert_eq!(empty["objectives_total"], 0);
+    assert_eq!(empty["benchmarks_more"], false);
 
     holdings(&f, &db).await;
     let small = created(
@@ -196,14 +209,18 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
     .await;
 
     // A carteira: os em andamento na ordem da tela, com os números da rota.
-    let mcp = ok(
+    // Sem portfolio, a única carteira ativa, como o app.
+    let whole = ok(&f, "get_objectives", json!({})).await;
+    informs_only(&whole);
+    assert_eq!(list(&whole["groups"]).len(), 1);
+    let mcp = group(&whole, "Minha carteira").clone();
+    let named = ok(
         &f,
         "get_objectives",
-        json!({ "portfolio": "minha carteira" }),
+        json!({ "portfolio": " minha carteira " }),
     )
     .await;
-    informs_only(&mcp);
-    assert_eq!(mcp["portfolio"]["name"], "Minha carteira");
+    assert_eq!(named["groups"], whole["groups"]);
     let page = screen(&f, "/api/v1/objectives").await;
     assert_eq!(mcp["premises"], page["defaults"]);
     let ids: Vec<&str> = list(&mcp["objectives"])
@@ -224,11 +241,18 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
     assert_eq!(mcp["objectives"][1]["step"], "Degrau 2 de 2");
     assert_eq!(mcp["objectives"][2]["name"], "Renda mensal (média)");
     assert!(mcp["objectives"][2]["forecast"]["monthly"].is_number());
-    assert!(mcp["note"].as_str().unwrap().contains("não promessa"));
+    let capacity = &mcp["objectives"][2]["forecast"];
+    assert!(capacity["no_data_total"].is_number(), "{capacity}");
+    assert_eq!(capacity["truncated"], false);
+    assert!(whole["note"].as_str().unwrap().contains("não promessa"));
+    assert!(whole["note"]
+        .as_str()
+        .unwrap()
+        .contains("grava a data de conquista"));
 
     // Ganhar de um índice: o nome da tela e as janelas da rota.
     let benchmarks = screen(&f, "/api/v1/benchmark-objectives").await;
-    let index = &mcp["benchmarks"]["items"][0];
+    let index = &mcp["benchmarks"][0];
     assert_eq!(index["name"], "Ganhar de 110% do CDI");
     let route = &benchmarks["objectives"][0];
     assert_eq!(index["break_even"], route["break_even"]);
@@ -245,7 +269,7 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
         json!({ "portfolio": "Minha carteira", "limit": 1 }),
     )
     .await;
-    assert_eq!(list(&cut["objectives"]).len(), 1);
+    assert_eq!(list(&group(&cut, "Minha carteira")["objectives"]).len(), 1);
     assert_eq!(cut["objectives_total"], 3);
     assert_eq!(cut["objectives_more"], true);
 
@@ -261,6 +285,7 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
     .await;
     let focus = &one["objective"];
     assert_eq!(focus["id"], income.as_str());
+    assert_eq!(one["scope"]["name"], "Minha carteira");
     let need = screen(
         &f,
         &format!("/api/v1/objectives/{income}/need?deadline={deadline}"),
@@ -274,9 +299,12 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
         need["months_by_contribution"]
     );
 
-    // "Todas": os objetivos de "Todas", medidos na soma das carteiras.
-    let all = ok(&f, "get_objectives", json!({})).await;
+    // "Todas" pelo nome: os objetivos de "Todas", medidos na soma das
+    // carteiras.
+    let all = ok(&f, "get_objectives", json!({ "portfolio": "Todas" })).await;
     let page_all = screen(&f, "/api/v1/portfolios/all/objectives").await;
+    assert_eq!(list(&all["groups"]).len(), 1);
+    let all = group(&all, "all");
     assert_eq!(list(&all["objectives"]).len(), 1);
     assert_eq!(all["objectives"][0]["id"], everything.as_str());
     same_objective(
@@ -284,6 +312,12 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
         find(&page_all["objectives"], "id", &everything),
     );
     assert!(all["objectives"][0]["need"]["required_contribution"].is_object());
+    // E pelo nome, o objetivo de "Todas" também se acha sem portfolio.
+    let found = ok(&f, "get_objectives", json!({ "objective": everything })).await;
+    assert_eq!(found["scope"], "all");
+    // O objective vazio vale como não pedido.
+    let blank = ok(&f, "get_objectives", json!({ "objective": "  " })).await;
+    assert_eq!(blank["groups"], whole["groups"]);
 
     // As estratégias do objetivo de renda: os caminhos da tela, com os nomes.
     let chosen = site(
@@ -301,7 +335,7 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
         let mcp = ok(
             &f,
             "get_objective_strategies",
-            json!({ "objective": objective }),
+            json!({ "objective": format!(" {objective} ") }),
         )
         .await;
         informs_only(&mcp);
@@ -331,6 +365,9 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
         let chosen: Vec<&Value> = paths.iter().filter(|p| p["chosen"] == true).collect();
         assert_eq!(chosen.len(), 1);
         assert_eq!(chosen[0]["name"], "Direcionado a FIIs");
+        assert!(paths.iter().all(|p| p.get("notices").is_none()));
+        assert!(mcp["notices"].is_array());
+        assert!(mcp["notices_total"].is_number());
     }
     let amount = ok(
         &f,
@@ -400,6 +437,270 @@ async fn objectives_and_strategies_are_the_screen_numbers() {
     assert!(negative.contains("amount"), "{negative}");
     let missing = refused(&f, "get_objective_strategies", json!({})).await;
     assert!(missing.contains("Argumentos inválidos"), "{missing}");
+    let blank = refused(&f, "get_objective_strategies", json!({ "objective": " " })).await;
+    assert!(blank.contains("objective vai com"), "{blank}");
+
+    // O prazo "só para ver" tem o horizonte da projeção: 100 anos.
+    for tool in ["get_objectives", "get_objective_strategies"] {
+        let far = refused(
+            &f,
+            tool,
+            json!({ "objective": income, "deadline": "9999-12" }),
+        )
+        .await;
+        assert!(far.contains("deadline vai até"), "{tool}: {far}");
+    }
+}
+
+/// A data de conquista guardada de um objetivo.
+async fn achieved_at(pool: &sqlx::PgPool, id: &str) -> Option<OffsetDateTime> {
+    sqlx::query_scalar("select achieved_at from objectives where id = $1")
+        .bind(Uuid::parse_str(id).unwrap())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Os ids dos objetivos de uma lista.
+fn ids(value: &Value) -> Vec<&str> {
+    list(value)
+        .iter()
+        .map(|o| o["id"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn with_several_portfolios_each_scope_is_its_own_group() {
+    let db = database().await;
+    let f = fixture(&db, 100).await;
+    switch_on(&f).await;
+    holdings(&f, &db).await;
+
+    // A carteira 1 (R$ 16.000): dois patrimônios por vir e a renda.
+    let small = created(
+        &f,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 100000, "monthly_contribution": 1000 }),
+    )
+    .await;
+    let won = created(
+        &f,
+        "/api/v1/objectives",
+        json!({ "kind": "net_worth", "target": 20000, "monthly_contribution": 1000 }),
+    )
+    .await;
+    let income = created(
+        &f,
+        "/api/v1/objectives",
+        json!({ "kind": "monthly_income", "target": 500, "monthly_contribution": 1500 }),
+    )
+    .await;
+
+    // Com mais R$ 10.000, o de R$ 20.000 chega; a leitura do assistente
+    // grava a conquista, como abrir a página.
+    add_by_app(
+        &f,
+        json!({ "asset_class": "fixed_income", "display_name": "CDB Extra", "amount": 10000,
+                "score_override": 5 }),
+    )
+    .await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    assert!(achieved_at(&pool, &won).await.is_none());
+    let one = ok(&f, "get_objectives", json!({})).await;
+    assert_eq!(
+        group(&one, "Minha carteira")["conquests"][0]["id"],
+        won.as_str()
+    );
+    assert!(achieved_at(&pool, &won).await.is_some());
+
+    // A segunda carteira (só renda fixa) e "Todas".
+    let second = site(
+        &f,
+        "POST",
+        "/api/v1/portfolios",
+        Some(json!({ "name": "Renda fictícia" })),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.text);
+    let other = second.body["id"].as_str().unwrap().to_owned();
+    let prefix = format!("/api/v1/portfolios/{other}");
+    let goals = site(
+        &f,
+        "PUT",
+        &format!("{prefix}/goals"),
+        Some(json!({ "targets": { "fixed_income": 100 } })),
+    )
+    .await;
+    assert_eq!(goals.status, StatusCode::OK, "{}", goals.text);
+    let fixed = site(
+        &f,
+        "POST",
+        &format!("{prefix}/assets"),
+        Some(
+            json!({ "asset_class": "fixed_income", "display_name": "CDB Fictício",
+                     "amount": 5000, "score_override": 5 }),
+        ),
+    )
+    .await;
+    assert_eq!(fixed.status, StatusCode::CREATED, "{}", fixed.text);
+    let wealth = created(
+        &f,
+        &format!("{prefix}/objectives"),
+        json!({ "kind": "net_worth", "target": 50000, "monthly_contribution": 500 }),
+    )
+    .await;
+    let class = created(
+        &f,
+        &format!("{prefix}/objectives"),
+        json!({ "kind": "class_value", "asset_class": "fixed_income", "target": 20000,
+                "monthly_contribution": 500 }),
+    )
+    .await;
+    let everything = created(
+        &f,
+        "/api/v1/portfolios/all/objectives",
+        json!({ "kind": "net_worth", "target": 1000000,
+                "target_date": format!("{}-01", today().year() + 10) }),
+    )
+    .await;
+
+    // Sem portfolio: "Todas" e cada carteira, cada grupo medido no seu
+    // alcance, com os números da tela dele.
+    let mcp = ok(&f, "get_objectives", json!({})).await;
+    informs_only(&mcp);
+    let scopes: Vec<&Value> = list(&mcp["groups"]).iter().map(|g| &g["scope"]).collect();
+    assert_eq!(scopes.len(), 3, "{mcp}");
+    assert_eq!(scopes[0], "all");
+    for (name, uri, expected) in [
+        (
+            "all",
+            "/api/v1/portfolios/all".to_owned(),
+            vec![everything.as_str()],
+        ),
+        (
+            "Minha carteira",
+            "/api/v1".to_owned(),
+            vec![small.as_str(), income.as_str()],
+        ),
+        (
+            "Renda fictícia",
+            prefix.clone(),
+            vec![wealth.as_str(), class.as_str()],
+        ),
+    ] {
+        let mine = group(&mcp, name);
+        let mut shown = ids(&mine["objectives"]);
+        shown.sort_unstable();
+        let mut wanted = expected.clone();
+        wanted.sort_unstable();
+        assert_eq!(shown, wanted, "{name}");
+        let page = screen(&f, &format!("{uri}/objectives")).await;
+        assert_eq!(mine["premises"], page["defaults"], "{name}");
+        for objective in list(&mine["objectives"]) {
+            let id = objective["id"].as_str().unwrap();
+            same_objective(objective, find(&page["objectives"], "id", id));
+            let need = screen(&f, &format!("{uri}/objectives/{id}/need")).await;
+            same_need(&objective["need"], &need);
+        }
+    }
+    assert_eq!(mcp["objectives_total"], 5);
+    assert_eq!(mcp["conquests_total"], 1);
+
+    // O teto conta o total, somando os grupos.
+    let cut = ok(&f, "get_objectives", json!({ "limit": 2 })).await;
+    let shown: usize = list(&cut["groups"])
+        .iter()
+        .map(|g| list(&g["objectives"]).len())
+        .sum();
+    assert_eq!(shown, 2);
+    assert_eq!(cut["objectives_total"], 5);
+    assert_eq!(cut["objectives_more"], true);
+    assert_eq!(group(&cut, "Renda fictícia")["objectives"], json!([]));
+
+    // A conquista: a data de Brasília, quanto levou e o próximo degrau; o
+    // prazo "só para ver" não cabe nela.
+    let conquest = ok(&f, "get_objectives", json!({ "objective": won })).await;
+    assert_eq!(conquest["scope"]["name"], "Minha carteira");
+    let conquest = &conquest["objective"];
+    assert_eq!(conquest["achieved_on"], today().to_string());
+    assert_eq!(conquest["took_months"], 0);
+    assert_eq!(conquest["step"], "Degrau 1 de 2");
+    assert_eq!(conquest["next_step"]["id"], small.as_str());
+    let deadline = format!("{}-06", today().year() + 3);
+    let done = refused(
+        &f,
+        "get_objectives",
+        json!({ "objective": won, "deadline": deadline }),
+    )
+    .await;
+    assert!(done.contains("já foi conquistado"), "{done}");
+
+    // O mesmo nome em vários alcances: recusa, com onde cada um está.
+    for tool in [
+        "get_objectives",
+        "get_objective_strategies",
+        "get_basket_candidates",
+    ] {
+        let twice = refused(&f, tool, json!({ "objective": "Patrimônio total" })).await;
+        assert!(twice.contains("Mais de um objetivo"), "{tool}: {twice}");
+        assert!(
+            twice.contains("da carteira Minha carteira"),
+            "{tool}: {twice}"
+        );
+        assert!(
+            twice.contains("da carteira Renda fictícia"),
+            "{tool}: {twice}"
+        );
+        assert!(twice.contains("de \"Todas\""), "{tool}: {twice}");
+    }
+
+    // Achou em um alcance só: usa. As estratégias são as da carteira dele.
+    let board = ok(
+        &f,
+        "get_objective_strategies",
+        json!({ "objective": "class_value" }),
+    )
+    .await;
+    assert_eq!(board["portfolio"]["name"], "Renda fictícia");
+    assert_eq!(board["objective"]["id"], class.as_str());
+    let route = screen(&f, &format!("{prefix}/objectives/{class}/strategies")).await;
+    assert_eq!(board["assumptions"], route["assumptions"]);
+    assert_eq!(
+        list(&board["paths"]).len(),
+        list(&route["strategies"]).len()
+    );
+
+    // A cesta: a régua do alcance do objetivo; sem objetivo, "Todas"; numa
+    // carteira sem classe com régua, a cesta vazia diz por quê.
+    let paying = ok(
+        &f,
+        "get_basket_candidates",
+        json!({ "objective": "Renda mensal (média)" }),
+    )
+    .await;
+    assert_eq!(paying["scope"]["name"], "Minha carteira");
+    assert_eq!(paying["income_objective"], true);
+    let all = ok(&f, "get_basket_candidates", json!({})).await;
+    assert_eq!(all["scope"], "all");
+    let empty = ok(
+        &f,
+        "get_basket_candidates",
+        json!({ "portfolio": "Renda fictícia" }),
+    )
+    .await;
+    assert_eq!(empty["classes"], json!([]));
+    assert!(empty["settings"].is_object(), "{empty}");
+    let why = empty["empty_reason"].as_str().unwrap();
+    assert!(why.contains("na carteira Renda fictícia"), "{why}");
+
+    // As calculadoras, com várias carteiras e sem portfolio: "Todas".
+    let filled = ok(&f, "calculate", json!({ "kind": "compound" })).await;
+    assert_eq!(filled["portfolio"], Value::Null);
+    let page_all = screen(&f, "/api/v1/portfolios/all/objectives").await;
+    assert_eq!(
+        filled["inputs"]["monthly"],
+        page_all["defaults"]["monthly_contribution"]
+    );
 }
 
 // --------------------------------------------------------------- cesta --
@@ -657,7 +958,7 @@ async fn the_basket_starts_like_the_app() {
     let first = &cut["classes"][0];
     assert_eq!(list(&first["rows"]).len(), 2);
     assert_eq!(first["more"], true);
-    assert_eq!(cut["scope"], "all");
+    assert_eq!(cut["scope"]["name"], "Minha carteira");
     let next = ok(
         &f,
         "get_basket_candidates",
