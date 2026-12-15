@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -17,16 +17,31 @@ use common::database;
 use common::mcp::{
     add_by_app, fixture, fixture_with_history, ok, refused, site, switch_on, Fixture,
 };
+use prumo::config::Secret;
+use prumo::domain::fundamentals::{
+    Column, Filing, FilingKind, Line, Position as HoldingPosition, Registration,
+    Scope as FilingScope, ShareKind, Statement,
+};
 use prumo::domain::performance::{Position, Quota};
 use prumo::domain::portfolio::PortfolioId;
+use prumo::fundamentals::b3::IssuerInfo;
+use prumo::fundamentals::download::Validators;
+use prumo::fundamentals::reference::{
+    CapitalRow, DeclaredStake, HolderPosition, ReferenceForm, TickerRow,
+};
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::quotes::Quote;
+use prumo::sec::client::Bases;
+use prumo::sec::SecService;
 use prumo::store::Snapshot;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
+use time::macros::{date, datetime};
 use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// Um papel no universo da B3 (o rastreador), como o resto dos testes do MCP.
 async fn screen(url: &str, symbol: &str, kind: &str) {
@@ -208,6 +223,8 @@ async fn composition_reads_the_same_numbers_as_the_screen() {
         &stocks["gap_percent"],
         &json!(num(&stocks["current_percent"]) - 60.0)
     ));
+    assert_eq!(stocks["sectors_total"], 1);
+    assert_eq!(stocks["sectors_truncated"], false);
     let sectors = stocks["sectors"].as_array().unwrap();
     let in_sectors: usize = sectors
         .iter()
@@ -314,6 +331,27 @@ async fn composition_reads_the_same_numbers_as_the_screen() {
     ] {
         refused(&f, "get_composition", bad).await;
     }
+
+    // Duas carteiras: em "Todas" não há meta nem distância, como no histórico.
+    let second = site(
+        &f,
+        "POST",
+        "/api/v1/portfolios",
+        Some(json!({ "name": "Segunda fictícia" })),
+    )
+    .await;
+    assert_eq!(second.status, StatusCode::CREATED, "{}", second.text);
+    let all = ok(&f, "get_composition", json!({})).await;
+    assert_eq!(all["has_targets"], false);
+    assert_eq!(all["concentration"]["max_asset_percent"], Value::Null);
+    for class in all["classes"].as_array().unwrap() {
+        assert_eq!(class["target_percent"], Value::Null, "{class}");
+        assert_eq!(class["gap_percent"], Value::Null, "{class}");
+    }
+    let one = ok(&f, "get_composition", json!({ "portfolio": id })).await;
+    let stocks = find(&one["classes"], "asset_class", "br_stocks");
+    assert!(close(&stocks["target_percent"], &json!(60)));
+    assert!(!stocks["gap_percent"].is_null());
 }
 
 #[tokio::test]
@@ -545,6 +583,20 @@ async fn compare_assets_reads_the_same_table_and_curves_as_the_screen() {
     )
     .await;
     assert_eq!(alone["returns"]["period"], "6m");
+    // Um ponto só não desenha a curva: vale como dois (as duas pontas).
+    let two = ok(
+        &f,
+        "compare_assets",
+        json!({ "assets": ["FORT3"], "points": 1 }),
+    )
+    .await;
+    assert_eq!(
+        find(&two["returns"]["series"], "key", "FORT3")["points"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     assert_eq!(alone["returns"]["series"].as_array().unwrap().len(), 1);
 
     for bad in [
@@ -553,7 +605,6 @@ async fn compare_assets_reads_the_same_table_and_curves_as_the_screen() {
         json!({ "assets": ["FORT3,BETA3"] }),
         json!({ "assets": ["FORT3"], "period": "2w" }),
         json!({ "assets": ["FORT3"], "benchmarks": ["selic"] }),
-        json!({ "assets": ["FORT3"], "points": 1 }),
         json!({ "assets": ["FORT3"], "points": 61 }),
         json!({ "assets": ["FORT3"], "portfolio": "Carteira que não existe" }),
         json!({}),
@@ -607,10 +658,13 @@ async fn the_asset_profile_brings_the_price_references_and_the_registry() {
         let company = &profile["company_profile"];
         if registry.status == StatusCode::NOT_FOUND {
             assert_eq!(*company, Value::Null);
+            assert_eq!(profile["company_profile_reason"], "not_found");
         } else {
             assert_eq!(company["status"], registry.body["status"]);
             assert_eq!(company["kind"], registry.body["kind"]);
+            assert_eq!(profile["company_profile_reason"], Value::Null);
         }
+        assert_eq!(profile["price_references_reason"], Value::Null);
         assert!(!profile.to_string().contains("cnpj"));
         // Os campos de antes continuam.
         assert_eq!(profile["symbol"], symbol);
@@ -620,4 +674,466 @@ async fn the_asset_profile_brings_the_price_references_and_the_registry() {
     assert_eq!(fort["price_references"]["kind"], "stock");
     let fund = ok(&f, "get_asset_profile", json!({ "symbol": "FAKE11" })).await;
     assert_eq!(fund["price_references"]["kind"], "fund");
+}
+
+// ------------------------------------------------------- EUA: SEC falsa --
+
+const UA: &str = "Fulano de Tal contato@exemplo.com";
+
+fn sec_fact(start: Option<&str>, end: &str, val: i64) -> Value {
+    let mut f = json!({ "end": end, "val": val, "accn": "0000000001-26", "form": "10-K", "filed": "2026-02-25" });
+    if let Some(start) = start {
+        f["start"] = json!(start);
+    }
+    f
+}
+
+/// Um 10-K de 2025 de uma empresa fictícia (a SEC no formato real da
+/// `companyfacts`).
+fn sec_facts(cik: u32, name: &str) -> Value {
+    let flow =
+        |val: i64| json!({ "units": { "USD": [sec_fact(Some("2025-01-01"), "2025-12-31", val)] } });
+    json!({ "cik": cik, "entityName": name, "facts": {
+        "dei": { "EntityCommonStockSharesOutstanding": { "units": { "shares": [
+            sec_fact(None, "2026-02-01", 100)
+        ] } } },
+        "us-gaap": {
+            "Revenues": flow(600),
+            "NetIncomeLoss": flow(110),
+            "NetIncomeLossAvailableToCommonStockholdersBasic": flow(100),
+            "DepreciationDepletionAndAmortization": flow(250),
+            "PaymentsOfDividendsCommonStock": flow(270),
+            "WeightedAverageNumberOfDilutedSharesOutstanding": { "units": { "shares": [
+                sec_fact(Some("2025-01-01"), "2025-12-31", 90)
+            ] } },
+            "StockholdersEquity": { "units": { "USD": [sec_fact(None, "2025-12-31", 2000)] } }
+        }
+    } })
+}
+
+/// A SEC falsa: uma empresa (XMPL, SIC 3571) e um REIT (XREIT, SIC 6798).
+async fn fake_sec() -> MockServer {
+    let server = MockServer::start().await;
+    let reply = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+    let routes = [
+        (
+            "/files/company_tickers.json".to_owned(),
+            json!({
+                "0": { "cik_str": 1, "ticker": "XMPL", "title": "Exemplo Corp" },
+                "1": { "cik_str": 2, "ticker": "XREIT", "title": "Exemplo Imoveis Trust" }
+            }),
+        ),
+        (
+            "/submissions/CIK0000000001.json".to_owned(),
+            json!({ "cik": "0000000001", "name": "Exemplo Corp", "sic": "3571",
+                    "sicDescription": "Ficticio", "fiscalYearEnd": "1231", "tickers": ["XMPL"],
+                    "exchanges": ["NYSE"], "filings": { "recent": { "form": ["10-K"] } } }),
+        ),
+        (
+            "/submissions/CIK0000000002.json".to_owned(),
+            json!({ "cik": "0000000002", "name": "Exemplo Imoveis Trust", "sic": "6798",
+                    "sicDescription": "Ficticio", "fiscalYearEnd": "1231", "tickers": ["XREIT"],
+                    "exchanges": ["NYSE"], "filings": { "recent": { "form": ["10-K"] } } }),
+        ),
+        (
+            "/api/xbrl/companyfacts/CIK0000000001.json".to_owned(),
+            sec_facts(1, "Exemplo Corp"),
+        ),
+        (
+            "/api/xbrl/companyfacts/CIK0000000002.json".to_owned(),
+            sec_facts(2, "Exemplo Imoveis Trust"),
+        ),
+    ];
+    for (route, body) in routes {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(header("user-agent", UA))
+            .respond_with(reply(body))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+/// A cotação guardada de um papel dos EUA, em dólar.
+async fn us_quote(db: &common::Database, symbol: &str, price: Decimal) {
+    db.store
+        .upsert_quote(
+            &Quote {
+                symbol: symbol.to_owned(),
+                price,
+                currency: "USD".into(),
+                name: Some("Exemplo".into()),
+                traded_at: Some(OffsetDateTime::now_utc()),
+            },
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn us_papers_read_the_class_references_and_registry_from_the_sec() {
+    let db = database().await;
+    let f = fixture(&db, 30).await;
+    switch_on(&f).await;
+    let sec = fake_sec().await;
+    let service = SecService::new(
+        db.store.clone(),
+        reqwest::Client::new(),
+        Some(Secret::new(UA)),
+        true,
+        Bases {
+            www: sec.uri(),
+            data: sec.uri(),
+        },
+    );
+    us_quote(&db, "XMPL", dec!(150)).await;
+    us_quote(&db, "XREIT", dec!(54)).await;
+    add_by_app(
+        &f,
+        json!({ "asset_class": "intl_stocks", "symbol": "XMPL", "quantity": 1, "listed_on_b3": false }),
+    )
+    .await;
+
+    // Antes da SEC: o REIT de fora ainda é ação, e o perfil pede a leitura.
+    let before = ok(
+        &f,
+        "get_results",
+        json!({ "symbol": "XREIT", "market": "us" }),
+    )
+    .await;
+    assert_eq!(before["asset_class"], "intl_stocks");
+    assert_eq!(before["history"]["reason"], "pending", "{before}");
+    let profile = ok(
+        &f,
+        "get_asset_profile",
+        json!({ "symbol": "XMPL", "market": "us" }),
+    )
+    .await;
+    assert_eq!(
+        profile["price_references"]["sec_reason"], "pending",
+        "{profile}"
+    );
+    assert_eq!(profile["price_references_reason"], Value::Null);
+    ok(
+        &f,
+        "get_asset_profile",
+        json!({ "symbol": "XREIT", "market": "us" }),
+    )
+    .await;
+
+    service.round(OffsetDateTime::now_utc()).await.unwrap();
+
+    // Depois: a SEC diz que é REIT, como a rota do histórico.
+    let reit = ok(
+        &f,
+        "get_results",
+        json!({ "symbol": "xreit", "market": "us", "years": 1 }),
+    )
+    .await;
+    let route = screen_get(
+        &f,
+        "/api/v1/fundamentals/history?symbol=XREIT&class=us_reits",
+    )
+    .await;
+    assert_eq!(reit["asset_class"], "us_reits", "{reit}");
+    assert_eq!(reit["in_portfolio"], false);
+    assert_eq!(reit["history_kind"], route["kind"]);
+    assert_eq!(reit["history"]["company"]["reit"], true);
+    assert_eq!(reit["history"]["company"]["name"], route["company"]["name"]);
+    assert_eq!(reit["holding_discount"], Value::Null);
+    assert_eq!(reit["properties"], Value::Null);
+
+    // Da carteira: a classe da carteira e o item da lista.
+    let held = ok(
+        &f,
+        "get_results",
+        json!({ "symbol": "XMPL", "market": "us" }),
+    )
+    .await;
+    assert_eq!(held["asset_class"], "intl_stocks");
+    assert_eq!(held["in_portfolio"], true);
+    assert_eq!(held["quarterly"]["symbol"], "XMPL");
+
+    // O perfil: as referências como a rota dos EUA e o cadastro sem o CIK.
+    for symbol in ["XMPL", "XREIT"] {
+        let profile = ok(
+            &f,
+            "get_asset_profile",
+            json!({ "symbol": symbol, "market": "us" }),
+        )
+        .await;
+        let refs = &profile["price_references"];
+        let page = screen_get(&f, &format!("/api/v1/market/us/{symbol}/references")).await;
+        for key in [
+            "class",
+            "currency",
+            "price",
+            "sec_reason",
+            "bazin",
+            "graham",
+            "combined",
+        ] {
+            assert_eq!(refs[key], page[key], "{symbol}: {key}");
+        }
+        // O dólar é buscado na hora em cada leitura: a mesma taxa, outra hora.
+        assert_eq!(refs["usd_brl"]["rate"], page["usd_brl"]["rate"], "{symbol}");
+        for key in ["ceiling", "asset_id", "in_portfolio", "symbol"] {
+            assert!(refs.get(key).is_none(), "{symbol}: {key}");
+        }
+        let registry = screen_get(&f, &format!("/api/v1/market/us/{symbol}/profile")).await;
+        let company = &profile["company_profile"];
+        assert_eq!(company["status"], registry["status"], "{symbol}");
+        assert_eq!(company["kind"], "company");
+        assert_eq!(
+            company["company"]["legal_name"],
+            registry["company"]["legal_name"]
+        );
+        assert_eq!(company["company"]["exchanges"], json!(["NYSE"]));
+        assert!(company["company"].get("cik").is_none());
+        assert!(!profile.to_string().contains("0000000001"), "{symbol}");
+        assert_eq!(profile["company_profile_reason"], Value::Null);
+    }
+    let reit_refs = ok(
+        &f,
+        "get_asset_profile",
+        json!({ "symbol": "XREIT", "market": "us" }),
+    )
+    .await;
+    assert_eq!(reit_refs["price_references"]["class"], "us_reits");
+    assert_eq!(
+        reit_refs["price_references"]["graham"]["gap"],
+        "not_for_reit"
+    );
+
+    // Sem cotação e sem a SEC: a rota não tem o papel, o resto do perfil sai.
+    let missing = ok(
+        &f,
+        "get_asset_profile",
+        json!({ "symbol": "ZZZZ", "market": "us" }),
+    )
+    .await;
+    assert_eq!(missing["symbol"], "ZZZZ");
+    assert_eq!(missing["price_references"], Value::Null);
+    assert_eq!(missing["price_references_reason"], "not_found");
+}
+
+// ------------------------------------------------------------- holding --
+
+const HOLDER: &str = "22222222000122";
+const BANK: &str = "33333333000133";
+const PRIVATE: &str = "44444444000144";
+const FORM: (Date, i32) = (date!(2026 - 12 - 31), 2);
+const LOADED: OffsetDateTime = datetime!(2026-11-26 15:00 UTC);
+
+fn line(statement: Statement, code: &str, desc: &str, value: Decimal) -> Line {
+    let flow = statement == Statement::Income;
+    Line {
+        statement,
+        column: Column::Current,
+        period_start: flow.then_some(date!(2024 - 01 - 01)),
+        period_end: date!(2024 - 12 - 31),
+        code: code.to_owned(),
+        description: desc.to_owned(),
+        value,
+    }
+}
+
+/// A DFP de 2024 de uma holding fictícia: lucro 135, 120 da equivalência.
+fn holding_dfp() -> Filing {
+    Filing {
+        cvm_code: 99932,
+        kind: FilingKind::Annual,
+        reference_date: date!(2024 - 12 - 31),
+        version: 1,
+        scope: FilingScope::Consolidated,
+        company_name: "HOLDING FICTICIA SA".into(),
+        lines: vec![
+            line(
+                Statement::Income,
+                "3.01",
+                "Receita de Venda de Bens e/ou Serviços",
+                dec!(1000),
+            ),
+            line(
+                Statement::Income,
+                "3.04.06",
+                "Resultado de Equivalência Patrimonial",
+                dec!(120),
+            ),
+            line(
+                Statement::Income,
+                "3.11",
+                "Lucro/Prejuízo Consolidado do Período",
+                dec!(135),
+            ),
+            line(
+                Statement::Liabilities,
+                "2.03",
+                "Patrimônio Líquido Consolidado",
+                dec!(1000),
+            ),
+        ],
+    }
+}
+
+/// A holding (HOLD3) com 50% de um banco listado e 100% de uma fechada, pelo
+/// Formulário de Referência e pelo Cadastral fictícios.
+async fn holding_company(store: &prumo::store::Store) {
+    store
+        .save_registry(
+            "registry",
+            &[Registration {
+                cvm_code: 99932,
+                cnpj: "22.222.222/0001-22".into(),
+                name: "HOLDING FICTICIA S.A.".into(),
+                status: "ATIVO".into(),
+                issuer_status: Some("FASE OPERACIONAL".into()),
+                sector: Some("Emp. Adm. Part. - Sem Setor Principal".into()),
+                constituted_on: None,
+                share_control: None,
+            }],
+            &Validators::default(),
+            LOADED,
+        )
+        .await
+        .unwrap();
+    store
+        .save_issuer_code(
+            "HOLD",
+            &IssuerInfo {
+                cvm_code: Some(99932),
+                total_shares: Some(dec!(300)),
+            },
+            LOADED,
+        )
+        .await
+        .unwrap();
+    store
+        .save_company_filings(
+            "annual:2024",
+            &[holding_dfp()],
+            &Validators::default(),
+            &BTreeSet::from([99932]),
+            LOADED,
+        )
+        .await
+        .unwrap();
+    let stake = |investee: &str, name: &str, percent: Decimal| DeclaredStake {
+        holder_cnpj: HOLDER.into(),
+        investee_cnpj: investee.into(),
+        investee_name: name.into(),
+        percent: Some(percent),
+        form: FORM,
+    };
+    let capital = |cnpj: &str, common: Decimal, preferred: Decimal| CapitalRow {
+        cnpj: cnpj.into(),
+        common,
+        preferred,
+        approved_on: Some(date!(2025 - 12 - 15)),
+        form: FORM,
+    };
+    let form = ReferenceForm {
+        stakes: vec![
+            stake(BANK, "BANCO FICTICIO S.A.", dec!(50)),
+            stake(PRIVATE, "FECHADA\nFICTICIA   S.A.", dec!(100)),
+        ],
+        investees: vec![(BANK.into(), FORM)],
+        positions: vec![HolderPosition {
+            holder_cnpj: HOLDER.into(),
+            investee_cnpj: BANK.into(),
+            position: HoldingPosition {
+                common: dec!(400),
+                preferred: dec!(100),
+                via: vec!["INTERMEDIARIA\tFICTICIA S.A.".into()],
+                changed_on: Some(date!(2026 - 05 - 19)),
+            },
+            form: FORM,
+        }],
+        capital: vec![
+            capital(HOLDER, dec!(100), dec!(200)),
+            capital(BANK, dec!(600), dec!(400)),
+        ],
+    };
+    store
+        .save_reference_form(
+            "reference_form:2026",
+            &form,
+            &Validators::default(),
+            &BTreeSet::from([99932]),
+            1,
+            LOADED,
+        )
+        .await
+        .unwrap();
+    let ticker = |cnpj: &str, code: &str, kind: ShareKind| TickerRow {
+        cnpj: cnpj.into(),
+        ticker: code.into(),
+        kind,
+        preferred_class: String::new(),
+        form: (date!(2026 - 01 - 01), 1),
+    };
+    store
+        .save_registration_form(
+            "registration_form:2026",
+            &[
+                ticker(HOLDER, "HOLD3", ShareKind::Common),
+                ticker(HOLDER, "HOLD4", ShareKind::Preferred),
+                ticker(BANK, "BANC3", ShareKind::Common),
+                ticker(BANK, "BANC4", ShareKind::Preferred),
+            ],
+            &Validators::default(),
+            LOADED,
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_holding_brings_the_discount_like_the_screen_without_documents() {
+    let db = database().await;
+    let f = fixture(&db, 30).await;
+    switch_on(&f).await;
+    holding_company(&db.store).await;
+    screen(&db.url, "HOLD3", "stock").await;
+    for (symbol, price) in [
+        ("BANC3", dec!(10)),
+        ("BANC4", dec!(12)),
+        ("HOLD3", dec!(9)),
+        ("HOLD4", dec!(10)),
+    ] {
+        quote(&db, symbol, price).await;
+    }
+
+    let tool = ok(&f, "get_results", json!({ "symbol": "HOLD3" })).await;
+    let route = screen_get(&f, "/api/v1/fundamentals/holding?symbol=HOLD3").await;
+    assert_eq!(tool["history"]["company"]["holding"], true, "{tool}");
+    let discount = &tool["holding_discount"];
+    assert_eq!(discount["kind"], route["kind"]);
+    assert_eq!(discount["kind"], "holding");
+    let (mine, theirs) = (&discount["holding"], &route["holding"]);
+    for key in ["holding_value", "stakes_value", "discount", "gap"] {
+        assert_eq!(mine[key], theirs[key], "{key}");
+    }
+    assert_eq!(
+        mine["counted_total"],
+        theirs["counted"].as_array().unwrap().len()
+    );
+    assert_eq!(
+        mine["outside_total"],
+        theirs["outside"].as_array().unwrap().len()
+    );
+    assert_eq!(mine["counted_truncated"], false);
+    let counted = &mine["counted"][0];
+    assert_eq!(counted["name"], theirs["counted"][0]["name"]);
+    assert_eq!(counted["via"], json!(["INTERMEDIARIA FICTICIA S.A."]));
+    assert_eq!(counted["via_truncated"], false);
+    assert_eq!(mine["outside"][0]["name"], "FECHADA FICTICIA S.A.");
+    let text = tool.to_string();
+    assert!(
+        !text.contains("investee_cnpj") && !text.contains("cnpj"),
+        "{text}"
+    );
+    assert!(!text.contains(BANK) && !text.contains(PRIVATE));
 }

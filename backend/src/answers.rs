@@ -78,7 +78,9 @@ pub fn b3_symbol(raw: &str) -> Option<String> {
         .map(|_| upper)
 }
 
-fn same_symbol(market: Market, held: &str, wanted: &str) -> bool {
+/// O mesmo papel: nos EUA pela grafia da SEC (`BRK.B` = `BRK-B`); nas outras
+/// bolsas, sem diferença de caixa.
+pub(crate) fn same_symbol(market: Market, held: &str, wanted: &str) -> bool {
     match market {
         Market::Us => sec_ticker(held) == sec_ticker(wanted),
         _ => held.eq_ignore_ascii_case(wanted),
