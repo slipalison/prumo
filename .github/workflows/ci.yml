@@ -36,8 +36,12 @@ jobs:
         ]
       # O `qualidade / backend` compila instrumentado e roda ~95 binários de
       # teste: 15 a 21 min medidos no runner, e os 20 do padrão cancelaram o
-      # run 47241096594 no meio dos testes.
-      timeout_qualidade: 30
+      # run 47241096594 no meio dos testes. Em 15/12/2026, 24 a 30 min nas
+      # 14 rodadas anteriores (os testes, 21 a 23; o clippy, 2 a 3; liberar
+      # disco, 1 a 2,5; salvar o cache do target, 2,6 a 3,5), e 4 delas
+      # cancelaram nos 30 enquanto salvavam o cache, com os testes já
+      # passados (run 49521421935, duas vezes).
+      timeout_qualidade: 40
 
       imagem: ghcr.io/slipalison/prumo
       # Contexto na raiz: o Dockerfile copia de `backend/` e de `frontend/`.
