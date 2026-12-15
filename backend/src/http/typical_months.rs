@@ -35,7 +35,7 @@ use crate::domain::typical_months::{
 use crate::error::{ApiError, ApiResult};
 use crate::income::{payer_symbol, IncomeService};
 use crate::quotes::fx_symbol;
-use crate::service;
+use crate::service::{self, PortfolioView};
 use crate::store::{CachedDividends, Store};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
@@ -231,20 +231,42 @@ pub(crate) async fn typical_months_dto(
 ) -> ApiResult<TypicalMonthsDto> {
     let targets: Vec<Target> = match targets_of_query(query)? {
         Some(target) => vec![target],
-        None => {
-            let view = service::portfolio(store, user, scope).await?;
-            view.assets
-                .iter()
-                .filter_map(|a| {
-                    Some(Target {
-                        symbol: a.asset.symbol.clone()?,
-                        asset_id: Some(a.asset.id),
-                        market: a.asset.market(),
-                    })
-                })
-                .collect()
-        }
+        None => portfolio_targets(&service::portfolio(store, user, scope).await?),
     };
+    typical_months_for(store, income, &targets, query.symbol.is_some(), today).await
+}
+
+/// Os meses típicos dos ativos de uma carteira já lida (o MCP lê a carteira
+/// uma vez por chamada).
+pub(crate) async fn portfolio_typical_months(
+    store: &Store,
+    income: &Arc<IncomeService>,
+    view: &PortfolioView,
+    today: Date,
+) -> ApiResult<TypicalMonthsDto> {
+    typical_months_for(store, income, &portfolio_targets(view), false, today).await
+}
+
+fn portfolio_targets(view: &PortfolioView) -> Vec<Target> {
+    view.assets
+        .iter()
+        .filter_map(|a| {
+            Some(Target {
+                symbol: a.asset.symbol.clone()?,
+                asset_id: Some(a.asset.id),
+                market: a.asset.market(),
+            })
+        })
+        .collect()
+}
+
+async fn typical_months_for(
+    store: &Store,
+    income: &Arc<IncomeService>,
+    targets: &[Target],
+    single: bool,
+    today: Date,
+) -> ApiResult<TypicalMonthsDto> {
     // O símbolo no provedor de quem paga provento; o resto fica `unsupported`.
     let provider: Vec<Option<String>> = targets
         .iter()
@@ -264,7 +286,7 @@ pub(crate) async fn typical_months_dto(
         let Some(provider_symbol) = provider_symbol else {
             // Só a consulta de um ativo mostra o que não paga; a da carteira
             // deixa de fora cripto e renda fixa sem alarde.
-            if query.symbol.is_some() {
+            if single {
                 assets.push(unsupported(target));
             }
             continue;

@@ -29,7 +29,7 @@ use crate::domain::yoc::asset_yield;
 use crate::error::{ApiError, ApiResult};
 use crate::income::{IncomeService, PortfolioIncome};
 use crate::objectives::{estimated_income, income_progress, needs_estimate, received_income};
-use crate::service;
+use crate::service::{self, PortfolioView};
 use crate::store::{
     Asset, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent, Objective, ObjectiveOwner,
     Store, StoreError,
@@ -919,11 +919,22 @@ pub(crate) async fn summary_dto(
     user: Uuid,
     scope: &Scope,
 ) -> ApiResult<IncomeSummaryDto> {
+    let view = service::portfolio(store, user, scope).await?;
+    summary_with_view(store, income, user, scope, &view).await
+}
+
+/// O resumo sobre a carteira já lida (o MCP lê a carteira uma vez por chamada).
+pub(crate) async fn summary_with_view(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+    view: &PortfolioView,
+) -> ApiResult<IncomeSummaryDto> {
     let (today, now) = today_and_now();
     let (summary, ledger) = summary_of(store, scope, today).await?;
-    let view = service::portfolio(store, user, scope).await?;
-    let estimate = income.estimate_with_ledger(scope, &view, today).await;
-    let yields = YieldReport::build(&view, &summary, &estimate);
+    let estimate = income.estimate_with_ledger(scope, view, today).await;
+    let yields = YieldReport::build(view, &summary, &estimate);
 
     let goal = match store.income_goal(scope).await? {
         Some(objective) => {

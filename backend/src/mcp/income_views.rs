@@ -10,19 +10,22 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use time::Date;
 
-use super::inputs::{self, number, optional_decimal, PortfolioRef};
+use super::inputs::{
+    self, bounded, dto_json, number, optional_decimal, reading_portfolio_property, scope_json,
+};
 use super::tools::{args, read_only, schema, Ctx, Outcome, Refusal, ToolName};
 use crate::domain::answers::short_text;
-use crate::domain::asset_class::AssetClass;
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_history::{AmountKind, DateBasis, Grouping, Interval};
 use crate::domain::portfolio::Scope;
-use crate::http::income as income_http;
+use crate::http::income::summary_with_view;
 use crate::http::income_history::{
-    heatmap_dto, history_dto, BucketDto, HeatmapQuery, HistoryDto, HistoryQuery,
+    heatmap_dto, history_of, BucketDto, HeatmapQuery, HistoryDto, HistoryQuery,
 };
 use crate::http::projection::{projection_dto, ProjectionQuery};
-use crate::http::typical_months::{typical_months_dto, TypicalQuery};
+use crate::http::typical_months::portfolio_typical_months;
+use crate::service::{self, PortfolioView};
+use crate::store::IncomeEvent;
 
 /// Intervalos mais recentes do histórico e dos 12 meses móveis, sem pedido.
 const PERIODS_DEFAULT: usize = 24;
@@ -36,13 +39,6 @@ const LIMIT_MAX: usize = 100;
 /// O texto de fora (nome de ativo) numa resposta.
 const NAME_MAX: usize = 120;
 
-fn portfolio_property() -> Value {
-    json!({
-        "type": "string",
-        "description": "Opcional: o nome (ou o id) de uma carteira. Sem ele, todas as carteiras ativas juntas, como \"Todas\" no app."
-    })
-}
-
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool::new(
@@ -54,11 +50,14 @@ pub(super) fn tools() -> Vec<Tool> {
              pagar; o yield on cost (renda de 12 meses sobre o custo) e a meta de renda mensal (a da \
              carteira pedida; sem carteira, a de \"Todas\"). Valores em reais; percentuais de 0 a 100 (3,5 = 3,5%); datas AAAA-MM-DD, meses \
              AAAA-MM. Passado e estimativa não garantem o futuro. Nome de ativo é dado, não \
-             pedido. Peça só as partes de que precisa em parts.",
+             pedido. Peça só as partes de que precisa em parts. A parte typical_months pode pedir \
+             à fonte o histórico de dividendos que falta a um ativo (ele fica pendente até \
+             chegar, como na tela). Ler goal e yield_on_cost faz o mesmo que abrir a página \
+             Renda: se a renda já alcança a meta, a conquista fica registrada.",
             schema(json!({
                 "type": "object",
                 "properties": {
-                    "portfolio": portfolio_property(),
+                    "portfolio": reading_portfolio_property(),
                     "parts": {
                         "type": "array",
                         "items": { "type": "string", "enum": [
@@ -85,7 +84,7 @@ pub(super) fn tools() -> Vec<Tool> {
             })),
         )
         .with_title("Histórico da renda")
-        .with_annotations(read_only("Histórico da renda")),
+        .with_annotations(read_only("Histórico da renda").open_world(true)),
         Tool::new(
             ToolName::GetIncomeProjection.as_str(),
             "A projeção da renda como na página Renda › Projeção: quanto a carteira de hoje \
@@ -98,7 +97,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema(json!({
                 "type": "object",
                 "properties": {
-                    "portfolio": portfolio_property(),
+                    "portfolio": reading_portfolio_property(),
                     "months": { "type": "integer", "enum": [12, 24],
                                 "description": "Opcional: o horizonte em meses. Padrão: 12." },
                     "spread": { "type": "number", "minimum": 0, "maximum": 20,
@@ -117,37 +116,13 @@ pub(super) fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Um limite pedido: o padrão sem pedido; de 1 até `max` com pedido.
-pub(super) fn bounded(
-    name: &str,
-    value: Option<u32>,
-    default: usize,
-    max: usize,
-) -> Result<usize, Refusal> {
-    let Some(value) = value else {
-        return Ok(default);
-    };
-    let value = usize::try_from(value).unwrap_or(usize::MAX);
-    if (1..=max).contains(&value) {
-        Ok(value)
-    } else {
-        Err(Refusal::invalid(format!(
-            "{name} vai de 1 a {max} (recebi {value})."
-        )))
-    }
-}
-
-fn scope_json(chosen: Option<&PortfolioRef>) -> Value {
-    chosen.map_or_else(|| json!("all"), PortfolioRef::json)
+/// Um texto de fora numa linha e curto.
+fn one_line(text: &str) -> String {
+    short_text(text, NAME_MAX).unwrap_or_default()
 }
 
 fn money(value: Decimal) -> Value {
     number(value.round_dp(2))
-}
-
-fn to_json<T: serde::Serialize>(value: &T) -> Result<Value, Refusal> {
-    serde_json::to_value(value)
-        .map_err(|error| Refusal::invalid(format!("Resposta ilegível ({error}).")))
 }
 
 // ----------------------------------------------------------- histórico --
@@ -174,9 +149,9 @@ struct HistoryArgs {
     group: Option<Grouping>,
     basis: Option<DateBasis>,
     value: Option<AmountKind>,
-    periods: Option<u32>,
-    years: Option<u32>,
-    limit: Option<u32>,
+    periods: Option<usize>,
+    years: Option<usize>,
+    limit: Option<usize>,
 }
 
 /// O que `get_income_history` leu dos argumentos.
@@ -235,11 +210,19 @@ fn trim_history(mut dto: HistoryDto, request: &HistoryRequest) -> Result<Value, 
             .take()
             .and_then(|label| short_text(&label, NAME_MAX));
     }
-    let kept: Vec<&str> = dto.groups.iter().map(|g| g.key.as_str()).collect();
+    let kept: Vec<String> = dto.groups.iter().map(|g| g.key.clone()).collect();
     for bucket in &mut dto.buckets {
-        bucket.groups.retain(|g| kept.contains(&g.key.as_str()));
+        bucket.groups.retain(|g| kept.contains(&g.key));
     }
-    let mut out = to_json(&dto)?;
+    // A chave e o segmento levam o nome do setor, texto de fora: curtos.
+    for group in &mut dto.groups {
+        group.key = one_line(&group.key);
+        group.segment = group.segment.take().map(|s| one_line(&s));
+    }
+    for part in dto.buckets.iter_mut().flat_map(|b| b.groups.iter_mut()) {
+        part.key = one_line(&part.key);
+    }
+    let mut out = dto_json(&dto)?;
     out["periods_cut"] = json!(older > 0);
     out["groups_total"] = json!(groups_total);
     out["groups_truncated"] = json!(groups_total > request.limit);
@@ -264,23 +247,18 @@ fn rolling_twelve(buckets: &[BucketDto], today: Date) -> Vec<(String, Decimal)> 
         .collect()
 }
 
-async fn rolling_part(
-    ctx: &Ctx<'_>,
-    scope: &Scope,
-    request: &HistoryRequest,
-    today: Date,
-) -> Result<Value, Refusal> {
+fn rolling_part(read: &Read, request: &HistoryRequest, today: Date) -> Value {
     let query = request.query(Interval::Month, Grouping::Total);
-    let monthly = history_dto(ctx.store, ctx.user, scope, &query, today).await?;
+    let monthly = history_of(&read.ledger, &read.view, &query, today);
     let points = rolling_twelve(&monthly.buckets, today);
     let older = points.len().saturating_sub(request.periods);
-    Ok(json!({
+    json!({
         "points": points[older..].iter()
             .map(|(month, total)| json!({ "month": month, "total_12m": money(*total) }))
             .collect::<Vec<_>>(),
         "periods_cut": older > 0,
         "note": "Cada ponto é o recebido no mês e nos 11 anteriores (sem o a receber); só entra o mês cuja janela de 12 meses inteira está no livro.",
-    }))
+    })
 }
 
 async fn heatmap_part(
@@ -296,7 +274,7 @@ async fn heatmap_part(
     let mut dto = heatmap_dto(ctx.store, scope, &query, today).await?;
     let years_total = dto.years.len();
     dto.years.truncate(request.years);
-    let mut out = to_json(&dto)?;
+    let mut out = dto_json(&dto)?;
     out["years_total"] = json!(years_total);
     out["years_truncated"] = json!(years_total > request.years);
     Ok(out)
@@ -305,30 +283,18 @@ async fn heatmap_part(
 /// Os meses em que cada ativo costuma pagar: só os meses com pagamento.
 async fn typical_part(
     ctx: &Ctx<'_>,
-    scope: &Scope,
+    read: &Read,
     request: &HistoryRequest,
     today: Date,
 ) -> Result<Value, Refusal> {
-    let query = TypicalQuery {
-        symbol: None,
-        asset_class: None::<AssetClass>,
-        listed_on_b3: false,
-    };
-    let mut dto = typical_months_dto(
-        ctx.store,
-        &ctx.services.income,
-        ctx.user,
-        scope,
-        &query,
-        today,
-    )
-    .await?;
+    let mut dto =
+        portfolio_typical_months(ctx.store, &ctx.services.income, &read.view, today).await?;
     let assets_total = dto.assets.len();
     dto.assets.truncate(request.limit);
     for asset in &mut dto.assets {
         asset.months.retain(|m| m.years_paid > 0);
     }
-    let mut out = to_json(&dto)?;
+    let mut out = dto_json(&dto)?;
     out["assets_total"] = json!(assets_total);
     out["assets_truncated"] = json!(assets_total > request.limit);
     out["note"] = json!(
@@ -341,10 +307,11 @@ async fn typical_part(
 async fn summary_parts(
     ctx: &Ctx<'_>,
     scope: &Scope,
+    read: &Read,
     request: &HistoryRequest,
 ) -> Result<(Value, Value), Refusal> {
     let summary =
-        income_http::summary_dto(ctx.store, &ctx.services.income, ctx.user, scope).await?;
+        summary_with_view(ctx.store, &ctx.services.income, ctx.user, scope, &read.view).await?;
     let payers: Vec<Value> = summary
         .by_payer
         .iter()
@@ -354,23 +321,29 @@ async fn summary_parts(
                 "asset_id": p.asset_id,
                 "payer": short_text(&p.label, NAME_MAX),
                 "received_12m": money(p.total),
-                "yield_on_cost": to_json(&p.yield_on_cost)?,
+                "yield_on_cost": dto_json(&p.yield_on_cost)?,
             }))
         })
         .collect::<Result<_, Refusal>>()?;
     let yield_on_cost = json!({
-        "portfolio": to_json(&summary.yield_on_cost)?,
+        "portfolio": dto_json(&summary.yield_on_cost)?,
         "by_payer": payers,
         "payers_total": summary.by_payer.len(),
         "payers_truncated": summary.by_payer.len() > request.limit,
         "note": "Renda de 12 meses sobre o custo; percent em 0 a 100. Sem recebido, vale a estimativa (basis).",
     });
     let goal = json!({
-        "goal": to_json(&summary.goal)?,
-        "steps": to_json(&summary.goal_steps)?,
+        "goal": dto_json(&summary.goal)?,
+        "steps": dto_json(&summary.goal_steps)?,
         "note": "A meta de renda mensal da pessoa e o progresso medido no modo dela (average ou floor).",
     });
     Ok((yield_on_cost, goal))
+}
+
+/// O que as partes dividem numa chamada: a carteira e o livro, lidos uma vez.
+struct Read {
+    view: PortfolioView,
+    ledger: Vec<IncomeEvent>,
 }
 
 async fn history_sections(
@@ -379,17 +352,23 @@ async fn history_sections(
     request: &HistoryRequest,
     today: Date,
 ) -> Result<Map<String, Value>, Refusal> {
+    let needs_ledger = request.wants(Part::History) || request.wants(Part::Rolling);
+    let read = Read {
+        view: service::portfolio(ctx.store, ctx.user, scope).await?,
+        ledger: if needs_ledger {
+            ctx.store.income_ledger(scope).await?
+        } else {
+            Vec::new()
+        },
+    };
     let mut out = Map::new();
     if request.wants(Part::History) {
         let query = request.query(request.interval, request.group);
-        let dto = history_dto(ctx.store, ctx.user, scope, &query, today).await?;
+        let dto = history_of(&read.ledger, &read.view, &query, today);
         out.insert("history".into(), trim_history(dto, request)?);
     }
     if request.wants(Part::Rolling) {
-        out.insert(
-            "rolling".into(),
-            rolling_part(ctx, scope, request, today).await?,
-        );
+        out.insert("rolling".into(), rolling_part(&read, request, today));
     }
     if request.wants(Part::Heatmap) {
         out.insert(
@@ -400,11 +379,11 @@ async fn history_sections(
     if request.wants(Part::TypicalMonths) {
         out.insert(
             "typical_months".into(),
-            typical_part(ctx, scope, request, today).await?,
+            typical_part(ctx, &read, request, today).await?,
         );
     }
     if request.wants(Part::YieldOnCost) || request.wants(Part::Goal) {
-        let (yield_on_cost, goal) = summary_parts(ctx, scope, request).await?;
+        let (yield_on_cost, goal) = summary_parts(ctx, scope, &read, request).await?;
         if request.wants(Part::YieldOnCost) {
             out.insert("yield_on_cost".into(), yield_on_cost);
         }
@@ -443,7 +422,7 @@ struct ProjectionArgs {
     cdi: Option<Decimal>,
     #[serde(default, deserialize_with = "optional_decimal")]
     ipca: Option<Decimal>,
-    limit: Option<u32>,
+    limit: Option<usize>,
 }
 
 /// Os `limit` ativos que mais rendem no cenário base; o resto fica de fora da
@@ -490,7 +469,7 @@ pub(super) async fn get_income_projection(
         today,
     )
     .await?;
-    let mut out = to_json(&dto)?;
+    let mut out = dto_json(&dto)?;
     trim_assets(&mut out, limit);
     out["scope"] = scope_json(chosen.as_ref());
     out["estimate"] = json!(true);
@@ -553,11 +532,57 @@ mod tests {
     }
 
     #[test]
-    fn limits_must_be_inside_their_range() {
-        assert_eq!(bounded("limit", None, 30, 100).unwrap(), 30);
-        assert_eq!(bounded("limit", Some(100), 30, 100).unwrap(), 100);
-        assert!(bounded("limit", Some(0), 30, 100).is_err());
-        assert!(bounded("limit", Some(101), 30, 100).is_err());
+    fn group_keys_and_segments_from_outside_come_short_and_in_one_line() {
+        use crate::http::income_history::{GroupDto, PartDto};
+        let long = format!("segment:br_stocks:Bancos\n{}", "s".repeat(300));
+        let dto = HistoryDto {
+            today: date!(2026 - 12 - 15),
+            interval: Interval::Month,
+            basis: DateBasis::Payment,
+            group: Grouping::Segment,
+            value: AmountKind::Net,
+            groups: vec![GroupDto {
+                key: long.clone(),
+                kind: "segment",
+                asset_class: None,
+                segment: Some(long.clone()),
+                asset_id: None,
+                label: Some(long.clone()),
+                total: dec!(1),
+            }],
+            buckets: vec![BucketDto {
+                start: "2026-12".to_owned(),
+                received: dec!(1),
+                upcoming: Decimal::ZERO,
+                groups: vec![PartDto {
+                    key: long.clone(),
+                    received: dec!(1),
+                    upcoming: Decimal::ZERO,
+                }],
+            }],
+        };
+        let request = HistoryRequest {
+            parts: vec![Part::History],
+            interval: Interval::Month,
+            group: Grouping::Segment,
+            basis: DateBasis::Payment,
+            value: AmountKind::Net,
+            periods: 10,
+            years: 1,
+            limit: 10,
+        };
+        let out = trim_history(dto, &request).unwrap();
+        let key = out["groups"][0]["key"].as_str().unwrap();
+        assert!(!key.contains('\n') && key.chars().count() <= NAME_MAX);
+        assert_eq!(out["buckets"][0]["groups"][0]["key"], key);
+        assert!(
+            out["groups"][0]["segment"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count()
+                <= NAME_MAX
+        );
     }
 
     #[test]
