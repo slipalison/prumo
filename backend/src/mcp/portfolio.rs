@@ -1,34 +1,43 @@
 //! As leituras da carteira pelo MCP (docs/mcp.md, "Ferramentas"): posições
-//! (`get_portfolio`), aportes (`list_contributions`), proventos
-//! (`get_income`) e IR (`get_taxes`). Cada uma lê o mesmo que a tela —
-//! `service::portfolio`, o resumo da Renda, a apuração do IR — e devolve um
-//! resumo compacto. Nada de documento: nem CPF, nem CNPJ, nem conta de
-//! corretora; o titular do IR aparece só pelo nome que a pessoa deu.
+//! (`get_portfolio`, com o resumo do dia e do mês do painel), aportes
+//! (`list_contributions`), proventos (`get_income`) e IR (`get_taxes`, com a
+//! multa e os juros do DARF em atraso). Cada uma lê o mesmo que a tela —
+//! `service::portfolio`, o painel, o resumo da Renda, a apuração do IR — e
+//! devolve um resumo compacto. Nada de documento: nem CPF, nem CNPJ, nem
+//! conta de corretora; o titular do IR aparece só pelo nome que a pessoa deu.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rmcp::model::Tool;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use time::{Date, Duration};
+use uuid::Uuid;
 
 use super::inputs::{self, number, optional_number, PortfolioRef};
 use super::tools::{args, read_only, rfc3339, schema, Ctx, Outcome, Refusal, ToolName};
 use crate::ceiling;
 use crate::domain::allocation::round_cents;
 use crate::domain::answers::short_text;
+use crate::domain::asset_class::AssetClass;
 use crate::domain::contribution_days::{
     listing, month_start, Block, Filters, Period, Point, Shown, Window,
 };
 use crate::domain::income::{today_in_brazil, YearMonth};
-use crate::domain::portfolio::PortfolioId;
+use crate::domain::panel::{day_move, day_total, top_moves, DayMove, DayReference};
+use crate::domain::performance::to_percent;
+use crate::domain::portfolio::{PortfolioId, Scope};
+use crate::domain::tax::YearMonth as TaxMonth;
 use crate::http::contribution_days::{self, day_text, Recorte, Summary};
 use crate::http::dto::AssetDto;
+use crate::http::panel::{self as panel_http, MonthDto};
 use crate::http::references::CeilingDto;
+use crate::http::tax::{DarfDto, LateDto, MonthDto as TaxMonthDto, MonthsDto};
 use crate::http::taxpayers::TaxScope;
 use crate::http::{income as income_http, tax, tax_abroad};
-use crate::service;
+use crate::performance::local_date;
+use crate::service::{self, AssetView, PortfolioView, PriceSource};
 use crate::store::{IncomeEvent, IncomeFilter};
 
 /// Quantos aportes `list_contributions` devolve sem pedido, e no máximo.
@@ -38,6 +47,9 @@ const CONTRIBUTIONS_MAX: usize = 100;
 const INCOME_MAX: i64 = 500;
 /// O tamanho do texto de fora (nome de ativo) numa resposta.
 const NAME_MAX: usize = 120;
+/// Quantas maiores altas e quantas maiores baixas do dia `get_portfolio`
+/// mostra (as mesmas cinco do painel "Altas e baixas de hoje").
+const DAY_MOVERS: usize = 5;
 
 fn portfolio_property() -> Value {
     json!({
@@ -56,7 +68,12 @@ pub(super) fn tools() -> Vec<Tool> {
             "As posições da pessoa: quantidade, preço médio, custo, preço, valor, peso na \
              carteira, peso da classe contra a meta, ganho não realizado, rentabilidade, nota \
              e teto (a escolha e o valor de hoje). Sem carteira, todas as ativas juntas, com a \
-             parte de cada carteira. Valores em reais.",
+             parte de cada carteira. E o painel da página Carteira › Posições: o resultado do \
+             dia desde o fechamento anterior (em reais e em %, por classe, e as 5 maiores \
+             altas e baixas pelo preço) e o mês (patrimônio contra o fim do mês anterior, \
+             rentabilidade pela cota contra o CDI, proventos e aportes). Valores em reais; \
+             percentuais em % (5 = 5%). É o retrato do que aconteceu, não sinal de compra ou \
+             venda.",
             schema(scope_only.clone()),
         )
         .with_title("Carteira")
@@ -107,8 +124,12 @@ pub(super) fn tools() -> Vec<Tool> {
             ToolName::GetTaxes.as_str(),
             "O IR do ano (padrão: o de hoje) do titular: por mês, vendas, isenção, ganho ou \
              prejuízo por tipo, imposto e DARFs (código, valor, vencimento, pago); o prejuízo a \
-             compensar, os DARFs pendentes e o resumo do exterior. O titular aparece só pelo \
-             nome que a pessoa deu; nenhum documento sai daqui.",
+             compensar, os DARFs a pagar (o em atraso com a multa e os juros se pago hoje, \
+             como a página Imposto do mês: taxas em fração, Selic do mês em %; estimativa, a \
+             conferir no Sicalc) e o resumo do exterior. O titular aparece só pelo nome que a \
+             pessoa deu; nenhum documento sai daqui (nem CPF, nem CNPJ, nem conta de \
+             corretora): o CNPJ da empresa ou do fundo para a declaração sai só em \
+             get_tax_return.",
             schema(json!({
                 "type": "object",
                 "properties": {
@@ -249,11 +270,120 @@ pub(super) async fn get_portfolio(
             "total_profit": number(profit.total),
             "partial": profit.partial,
         },
+        "day": day_summary(ctx, &scope, &view).await?,
+        "month": month_summary(ctx, &scope, view.total_value).await?,
         "note": "Valores em reais (o preço de ativo de fora já convertido; quote_currency é a \
                  moeda da cotação). Sem carteira pedida, a meta por classe é zero (como em \
-                 \"Todas\" no app), a não ser com uma carteira só.",
+                 \"Todas\" no app), a não ser com uma carteira só. day: o resultado desde o \
+                 fechamento do pregão anterior, no preço guardado agora (a compra depois do \
+                 fechamento conta a partir do preço pago, com as taxas; a venda, até o preço \
+                 de venda; preço manual e renda fixa por valor ficam fora; null sem \
+                 fechamento anterior). month: o painel do mês (return_percent pela cota, sem \
+                 o aporte; cdi_percent na mesma janela). Retrato do que aconteceu, não \
+                 sinal.",
     });
     Ok(Outcome::ok(out))
+}
+
+// ------------------------------------------------------- dia e mês --
+
+/// O resumo do dia da página Carteira › Posições: as referências de
+/// `GET /portfolio/day-reference` e a conta da tela (`domain::panel`), com o
+/// preço guardado agora.
+async fn day_summary(ctx: &Ctx<'_>, scope: &Scope, view: &PortfolioView) -> Result<Value, Refusal> {
+    let today = local_date(ctx.now);
+    let references: HashMap<Uuid, DayReference> =
+        panel_http::day_references(ctx.store, scope, view, today)
+            .await?
+            .into_iter()
+            .collect();
+    let moves: Vec<(&AssetView, DayMove)> = view
+        .assets
+        .iter()
+        .filter_map(|asset| asset_move(asset, &references).map(|m| (asset, m)))
+        .collect();
+    Ok(day_json(&moves))
+}
+
+/// O dia de uma linha cotada, como a tela: preço de cotação e referência.
+fn asset_move(asset: &AssetView, references: &HashMap<Uuid, DayReference>) -> Option<DayMove> {
+    if !matches!(asset.price_source, PriceSource::Quote) {
+        return None;
+    }
+    let price = asset.unit_price?;
+    day_move(
+        asset.asset.quantity,
+        price,
+        references.get(&asset.asset.id)?,
+    )
+}
+
+fn day_json(moves: &[(&AssetView, DayMove)]) -> Value {
+    let Some(total) = day_total(moves.iter().map(|(_, m)| m)) else {
+        return Value::Null;
+    };
+    let by_class: Vec<Value> = AssetClass::ALL
+        .iter()
+        .filter_map(|class| {
+            let own = moves
+                .iter()
+                .filter(|(a, _)| a.asset.asset_class == *class)
+                .map(|(_, m)| m);
+            day_total(own).map(|t| {
+                json!({
+                    "asset_class": class.as_str(),
+                    "result": number(round_cents(t.delta)),
+                    "change_percent": number(to_percent(t.change(), 2)),
+                    "assets": t.count,
+                })
+            })
+        })
+        .collect();
+    let top = top_moves(moves, DAY_MOVERS);
+    json!({
+        "since": total.since.to_string(),
+        "result": number(round_cents(total.delta)),
+        "change_percent": number(to_percent(total.change(), 2)),
+        "assets_measured": total.count,
+        "by_class": by_class,
+        "gainers": top.gainers.into_iter().map(mover_json).collect::<Vec<_>>(),
+        "losers": top.losers.into_iter().map(mover_json).collect::<Vec<_>>(),
+    })
+}
+
+fn mover_json((asset, m): &(&AssetView, DayMove)) -> Value {
+    json!({
+        "symbol": asset.asset.symbol,
+        "name": short_text(&asset.asset.display_name, NAME_MAX),
+        "asset_class": asset.asset.asset_class.as_str(),
+        "change_percent": optional_number(m.change.map(|c| to_percent(c, 2))),
+        "result": number(round_cents(m.delta)),
+    })
+}
+
+/// O mês do painel: o mesmo de `GET /portfolio/month`, e a variação do
+/// patrimônio contra o fim do mês anterior (a linha sob o Patrimônio).
+async fn month_summary(ctx: &Ctx<'_>, scope: &Scope, total: Decimal) -> Result<Value, Refusal> {
+    let summary = panel_http::month_summary(ctx.store, scope, ctx.now).await?;
+    let base = summary
+        .and_then(|s| s.previous_month_end)
+        .map(|end| end.value);
+    let mut out = json!(MonthDto::build(summary, local_date(ctx.now)));
+    out["patrimony_change"] = patrimony_change(total, base);
+    Ok(out)
+}
+
+/// Quanto o patrimônio andou desde `base` (o fim do mês anterior): em reais e
+/// em %. `null` sem base positiva.
+fn patrimony_change(total: Decimal, base: Option<Decimal>) -> Value {
+    let Some(base) = base.filter(|b| *b > Decimal::ZERO) else {
+        return Value::Null;
+    };
+    let delta = round_cents(total - base);
+    json!({
+        "delta": number(delta),
+        "percent": optional_number(delta.checked_div(base).map(|f| to_percent(f, 2))),
+    })
 }
 
 // ------------------------------------------------------------- aportes --
@@ -604,21 +734,7 @@ pub(super) async fn get_taxes(
     let (scope, _) = inputs::scope_of(ctx, &active, a.portfolio.as_deref()).await?;
     let taxed = TaxScope::resolve(ctx.store, ctx.user, &scope).await?;
     let months = tax::months_dto(ctx.store, &taxed, a.year).await?;
-    let unpaid: Vec<Value> = months
-        .months
-        .iter()
-        .flat_map(|m| {
-            m.darfs
-                .iter()
-                .filter(|d| d.payable && d.paid.is_none())
-                .map(move |d| {
-                    json!({
-                        "year": m.year, "month": m.month, "code": d.code,
-                        "amount": number(d.amount), "due_date": d.due_date.to_string(),
-                    })
-                })
-        })
-        .collect();
+    let unpaid = unpaid_darfs(ctx, &months).await?;
     let abroad = match tax_abroad::abroad_dto(ctx.store, &taxed, months.year).await {
         Ok(abroad) => json!({
             "summary": abroad.summary,
@@ -641,9 +757,79 @@ pub(super) async fn get_taxes(
         "skipped": months.skipped,
         "pending_transfers": months.pending_transfers.len(),
         "abroad": abroad,
-        "note": "Valores em reais. DARF abaixo do mínimo acumula para o mês seguinte.",
+        "note": "Valores em reais. DARF abaixo do mínimo acumula para o mês seguinte. O DARF \
+                 em atraso (overdue) traz em late a multa e os juros se pago hoje, como a \
+                 página Imposto do mês: penalty_rate e interest_rate em fração, a Selic de \
+                 cada mês em % ao mês; sem a Selic de algum mês, interest e total ficam null \
+                 (missing_selic). É estimativa: confira no Sicalc da Receita antes de pagar.",
     });
     Ok(Outcome::ok(out))
+}
+
+/// Os DARFs a pagar do ano, e no que venceu a multa e os juros se pago hoje:
+/// a conta de `GET /tax/darfs/{year}/{month}/late` (`tax::late_dto`), com a
+/// Selic lida uma vez.
+async fn unpaid_darfs(ctx: &Ctx<'_>, months: &MonthsDto) -> Result<Vec<Value>, Refusal> {
+    let today = months.today;
+    let open: Vec<(&TaxMonthDto, &DarfDto)> = months
+        .months
+        .iter()
+        .flat_map(|m| {
+            m.darfs
+                .iter()
+                .filter(|d| d.payable && d.paid.is_none())
+                .map(move |d| (m, d))
+        })
+        .collect();
+    let selic = if open.iter().any(|(_, d)| d.due_date < today) {
+        ctx.store.tax_selic().await?
+    } else {
+        BTreeMap::new()
+    };
+    open.into_iter()
+        .map(|(m, d)| {
+            let overdue = d.due_date < today;
+            let late = if overdue {
+                let period = TaxMonth {
+                    year: m.year,
+                    month: m.month,
+                };
+                late_json(&tax::late_dto(
+                    d.code, period, d.amount, d.due_date, today, &selic,
+                )?)
+            } else {
+                Value::Null
+            };
+            Ok(json!({
+                "year": m.year, "month": m.month, "code": d.code,
+                "amount": number(d.amount), "due_date": d.due_date.to_string(),
+                "overdue": overdue, "late": late,
+            }))
+        })
+        .collect()
+}
+
+/// A multa e os juros, como a calculadora da página mostra.
+fn late_json(late: &LateDto) -> Value {
+    let selic = |months: &[tax::SelicMonthDto]| -> Vec<Value> {
+        months
+            .iter()
+            .map(|m| json!({ "year": m.year, "month": m.month, "rate": optional_number(m.rate) }))
+            .collect()
+    };
+    json!({
+        "pay_on": late.pay_date.to_string(),
+        "days_late": late.days_late,
+        "principal": number(late.principal),
+        "penalty_rate": number(late.penalty_rate),
+        "penalty": number(late.penalty),
+        "selic_months": selic(&late.selic_months),
+        "payment_month_rate": number(late.payment_month_rate),
+        "interest_rate": optional_number(late.interest_rate),
+        "interest": optional_number(late.interest),
+        "total": optional_number(late.total),
+        "missing_selic": selic(&late.missing_selic),
+    })
 }
 
 #[cfg(test)]
