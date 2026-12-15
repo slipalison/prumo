@@ -40,6 +40,10 @@ pub const MAX_CASH_PAGES: u32 = 60;
 pub struct CompanyPage {
     pub trading_name: Option<String>,
     pub stock: Vec<StockAnnouncement>,
+    /// Quantos proventos em dinheiro a página lista (os de ~12 meses): a
+    /// contraprova do histórico, que a B3 às vezes devolve sem linha nenhuma
+    /// para quem paga.
+    pub recent_cash: usize,
 }
 
 /// Um provento do histórico, por ação da época.
@@ -145,6 +149,7 @@ impl EventSource for B3Events {
 struct RawCompany {
     code: Option<String>,
     trading_name: Option<String>,
+    cash_dividends: Option<Vec<serde_json::Value>>,
     stock_dividends: Option<Vec<RawStock>>,
 }
 
@@ -222,6 +227,7 @@ pub fn parse_company(issuer: &str, value: &serde_json::Value) -> Option<CompanyP
             .filter(|s| !s.is_empty())
             .map(|s| s.chars().take(80).collect()),
         stock: stock.into_values().collect(),
+        recent_cash: raw.cash_dividends.map_or(0, |lines| lines.len()),
     })
 }
 
@@ -320,6 +326,9 @@ mod tests {
         let parsed = parse_company("FICT", &page).unwrap();
         assert_eq!(parsed.trading_name.as_deref(), Some("FICTICIA"));
         assert_eq!(parsed.stock.len(), 2);
+        assert_eq!(parsed.recent_cash, 0);
+        let paying = json!({"code": "FICT", "cashDividends": [{"label": "DIVIDENDO"}, {}]});
+        assert_eq!(parse_company("FICT", &paying).unwrap().recent_cash, 2);
         let reverse = &parsed.stock[1];
         assert_eq!(
             (reverse.isin.as_str(), reverse.label.as_str()),
