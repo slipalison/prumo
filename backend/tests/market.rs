@@ -24,6 +24,7 @@ use prumo::domain::fundamentals::{
 use prumo::domain::income_auto::StockAnnouncement;
 use prumo::domain::sector::{FundComposition, SectorSource};
 use prumo::fundamentals::download::Validators;
+use prumo::income_auto::EMPTY_ANSWER;
 use prumo::market::b3::{B3Series, B3Supplements, IssuerSource, SessionSource};
 use prumo::market::{screen_due, MarketService, CLAIM_FOR};
 use prumo::sectors::SectorEntry;
@@ -969,9 +970,12 @@ async fn the_b3_clients_read_the_series_and_the_issuer_pages() {
     assert_eq!(company.cvm_code, Some(91001));
     assert_eq!(company.total_shares, Some(dec!(100)));
     assert_eq!(company.cash.len(), 1);
-    let fund = pages.issuer("FAKE", "fund").await.unwrap();
-    assert!(fund.cash.is_empty());
-    assert_eq!(fund.total_shares, None);
+    // Sem corpo: a B3 não respondeu; o que estava gravado não é trocado por
+    // nada.
+    assert_eq!(
+        pages.issuer("FAKE", "fund").await,
+        Err(EMPTY_ANSWER.to_owned())
+    );
 }
 
 #[tokio::test]

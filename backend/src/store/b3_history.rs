@@ -598,7 +598,9 @@ impl Store {
     /// Os emissores de companhia (ação ou unit) a ler: nunca lidos primeiro;
     /// depois os que negociaram nos últimos `active_days` dias, a cada
     /// `active_every` dias; os outros a cada `inactive_every`; com falha,
-    /// depois de `retry_after`. Do que negociou por último ao mais velho.
+    /// depois de `retry_hours`, o dobro a cada falha seguida, até
+    /// `retry_max_hours` (o emissor que a B3 nunca responde não a ocupa a
+    /// cada rodada). Do que negociou por último ao mais velho.
     pub async fn b3_history_issuers_due(
         &self,
         now: OffsetDateTime,
@@ -616,7 +618,8 @@ impl Store {
                from companies c
                left join b3_history_issuers i on i.issuer = c.issuer
               where i.issuer is null
-                 or (i.status = 'failed' and i.attempted_at <= $1 - make_interval(hours => $2))
+                 or (i.status = 'failed' and i.attempted_at <= $1 - make_interval(
+                        hours => least($2 * (1 << least(greatest(i.failures, 1) - 1, 16)), $7)))
                  or (i.status <> 'failed' and c.last_traded >= $1::date - $3
                      and i.attempted_at <= $1 - make_interval(days => $4))
                  or (i.status <> 'failed' and c.last_traded < $1::date - $3
@@ -630,6 +633,7 @@ impl Store {
         .bind(windows.active_every_days)
         .bind(windows.inactive_every_days)
         .bind(limit)
+        .bind(windows.retry_max_hours)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -714,7 +718,7 @@ impl Store {
                 status = 'read', trading_name = excluded.trading_name,
                 cash_rows = excluded.cash_rows, stock_rows = excluded.stock_rows,
                 cash_since = excluded.cash_since, fetched_at = excluded.fetched_at,
-                attempted_at = excluded.attempted_at, error = null",
+                attempted_at = excluded.attempted_at, error = null, failures = 0",
         )
         .bind(issuer)
         .bind(trading_name)
@@ -730,6 +734,7 @@ impl Store {
 
     /// O emissor não foi lido: `absent` (a B3 não o conhece) ou `failed`. O
     /// lido antes continua valendo (os eventos e a data da leitura ficam).
+    /// `failures` conta as falhas seguidas (a espera da próxima tentativa).
     pub async fn record_b3_history_issuer(
         &self,
         issuer: &str,
@@ -738,12 +743,13 @@ impl Store {
         now: OffsetDateTime,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "insert into b3_history_issuers as i (issuer, status, attempted_at, error)
-             values ($1, $2, $3, $4)
+            "insert into b3_history_issuers as i (issuer, status, attempted_at, error, failures)
+             values ($1, $2, $3, $4, case when $2 = 'failed' then 1 else 0 end)
              on conflict (issuer) do update set
                 status = case when i.fetched_at is not null and excluded.status = 'failed'
                               then i.status else excluded.status end,
-                attempted_at = excluded.attempted_at, error = excluded.error",
+                attempted_at = excluded.attempted_at, error = excluded.error,
+                failures = case when excluded.status = 'failed' then i.failures + 1 else 0 end",
         )
         .bind(issuer)
         .bind(status)
@@ -988,6 +994,9 @@ pub struct IssuerWindows {
     pub active_every_days: i32,
     /// De quantos em quantos dias o que saiu da bolsa é lido de novo.
     pub inactive_every_days: i32,
-    /// Depois de quantas horas a leitura que falhou é tentada de novo.
+    /// Depois de quantas horas a leitura que falhou é tentada de novo (a
+    /// primeira vez; dobra a cada falha seguida).
     pub retry_hours: i32,
+    /// O teto da espera depois de falhas seguidas.
+    pub retry_max_hours: i32,
 }

@@ -724,9 +724,19 @@ passos, cada um falhando sozinho:
    MGLU não traz os desdobramentos de 2017 e 2019) e todas as páginas do
    histórico de proventos dele (`GetListedCashDividends`). O nunca lido
    primeiro; o que negociou nos últimos 45 dias, a cada 7 dias; o que saiu da
-   bolsa, a cada 180; com falha, de novo em 6 horas. Até 40 emissores por
-   rodada, 1 s entre pedidos. Grava tudo ou nada: falha numa página deixa o que
-   estava (`b3_history_issuers` anota o erro). O valor é bruto e por ação da
+   bolsa, a cada 180; com falha, de novo em 6 horas, o dobro a cada falha
+   seguida, até 30 dias (`b3_history_issuers.failures`, migração `0086`). Até
+   40 emissores por rodada, 1 s entre pedidos. Grava tudo ou nada: falha numa
+   página deixa o que estava (`b3_history_issuers` anota o erro). **Página sem
+   corpo é falha**, nunca "a B3 não conhece o emissor" (`absent`): desde
+   14/12/2026 a página do emissor passa horas travando ou voltando vazia,
+   também para PETR e VALE, de qualquer rede. Só o JSON sem o código do
+   emissor é `absent`. Antes do conserto, CMIG, CSNA, BRAP, BPAC e outras 31
+   companhias que negociam todo dia ficaram `absent` (sem os proventos, o
+   retorno total delas saía incerto); a `0086` as devolveu à fila. A mesma
+   regra vale para a página do emissor no mercado (`market::b3`): o corpo
+   vazio não troca mais o nome de pregão e o total de ações guardados por
+   nada, e a falha volta em 6 horas. O valor é bruto e por ação da
    época (o publicado dividido pelo lote de cotação, `quotedPerShares`: 1000
    nos anos 90).
 4. **Desdobramentos do Yahoo** (`b3_history::splits`). A lista de

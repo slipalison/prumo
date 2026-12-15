@@ -126,6 +126,20 @@ pub fn encoded(query: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(query)
 }
 
+/// O motivo da falha quando a página da B3 volta sem corpo.
+pub const EMPTY_ANSWER: &str = "a B3 respondeu vazio";
+
+/// O corpo de uma página da B3 (`sistemaswebb3-listados`) como JSON. O corpo
+/// vazio é a B3 sem responder, nunca "nada a dizer": a página do emissor passa
+/// horas travando ou voltando vazia, também para PETR e VALE (desde
+/// 14/12/2026). Só o JSON que ela manda diz o que o emissor tem.
+pub fn listed_json(body: &str) -> Result<serde_json::Value, String> {
+    if body.trim().is_empty() {
+        return Err(EMPTY_ANSWER.to_owned());
+    }
+    serde_json::from_str(body).map_err(|e| e.to_string())
+}
+
 /// A consulta da página de eventos de um emissor, na ordem de campos que a
 /// própria B3 usa.
 pub fn supplement_query(issuer: &str, venue: Venue) -> String {
@@ -587,6 +601,18 @@ mod tests {
             detail_query("7617"),
             r#"{"codeCVM":"7617","language":"pt-br"}"#
         );
+    }
+
+    #[test]
+    fn an_empty_body_is_the_b3_not_answering() {
+        assert_eq!(listed_json(""), Err(EMPTY_ANSWER.to_owned()));
+        assert_eq!(listed_json(" \r\n"), Err(EMPTY_ANSWER.to_owned()));
+        assert_eq!(listed_json("[]"), Ok(json!([])));
+        assert_eq!(
+            listed_json(r#"{"code":"FICT"}"#),
+            Ok(json!({"code": "FICT"}))
+        );
+        assert!(listed_json("<html>").is_err());
     }
 
     #[test]
