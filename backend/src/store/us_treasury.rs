@@ -14,8 +14,10 @@ use sqlx::FromRow;
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use super::assistant_changes::{record_change, NewChange};
 use super::income_auto::income_auto_lock;
 use super::{decode_error, Asset, NewAsset, Store, StoreError};
+use crate::domain::assistant_changes::added_value;
 use crate::domain::income::IncomeKind;
 use crate::domain::portfolio::PortfolioId;
 use crate::domain::us_treasury::income::CouponIncome;
@@ -534,47 +536,63 @@ impl Store {
 
     /// Cadastra o Treasury e, com lotes, a compra no livro (data, preço sujo
     /// em dólares e câmbio do dia), numa transação só: ou nasce com a compra,
-    /// ou não nasce.
+    /// ou não nasce. Com `change` (o assistente), a adição entra no histórico
+    /// na mesma transação, com o depois lido do que foi gravado e o retrato
+    /// do ativo e do livro (a compra inclusive) que o desfazer confere.
     pub async fn insert_us_treasury(
         &self,
         user: Uuid,
         portfolio: PortfolioId,
         new: &NewAsset,
         purchase: Option<&Purchase>,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Asset, StoreError> {
         let mut tx = self.pool.begin().await?;
         let asset = super::insert_asset_row(&mut tx, user, portfolio, new).await?;
-        let Some(purchase) = purchase.filter(|p| !p.lots.is_zero()) else {
-            tx.commit().await?;
-            return Ok(asset);
+        let (asset, price) = match purchase.filter(|p| !p.lots.is_zero()) {
+            None => (asset, None),
+            Some(purchase) => {
+                let (kind, currency) = match purchase.unit_price_usd {
+                    Some(_) => (crate::domain::ledger::Kind::Buy, "USD"),
+                    None => (crate::domain::ledger::Kind::Opening, "BRL"),
+                };
+                let fields = TransactionFields {
+                    kind,
+                    trade_date: purchase.trade_date,
+                    quantity: purchase.lots,
+                    unit_price: purchase.unit_price_usd,
+                    fees: Decimal::ZERO,
+                    currency: currency.to_owned(),
+                    fx_rate: purchase.unit_price_usd.and(purchase.fx_rate),
+                };
+                let row = insert_row(
+                    &mut tx,
+                    user,
+                    portfolio,
+                    &asset,
+                    &NewTransaction::manual(asset.id, fields),
+                )
+                .await?;
+                let position = rebuild(&mut tx, asset.id).await?;
+                let asset = Asset {
+                    quantity: position.quantity,
+                    ..asset
+                };
+                (asset, row.fields.unit_price)
+            }
         };
-        let (kind, currency) = match purchase.unit_price_usd {
-            Some(_) => (crate::domain::ledger::Kind::Buy, "USD"),
-            None => (crate::domain::ledger::Kind::Opening, "BRL"),
-        };
-        let fields = TransactionFields {
-            kind,
-            trade_date: purchase.trade_date,
-            quantity: purchase.lots,
-            unit_price: purchase.unit_price_usd,
-            fees: Decimal::ZERO,
-            currency: currency.to_owned(),
-            fx_rate: purchase.unit_price_usd.and(purchase.fx_rate),
-        };
-        insert_row(
-            &mut tx,
-            user,
-            portfolio,
-            &asset,
-            &NewTransaction::manual(asset.id, fields),
-        )
-        .await?;
-        let position = rebuild(&mut tx, asset.id).await?;
+        if let Some(change) = change {
+            let change = NewChange {
+                asset_class: Some(asset.asset_class),
+                portfolio: Some(portfolio),
+                asset_id: Some(asset.id),
+                after: Some(added_value(asset.quantity, price, asset.ceiling, None)),
+                ..change.clone()
+            };
+            record_change(&mut tx, &change).await?;
+        }
         tx.commit().await?;
-        Ok(Asset {
-            quantity: position.quantity,
-            ..asset
-        })
+        Ok(asset)
     }
 
     // ----------------------------------------------------------------- renda --

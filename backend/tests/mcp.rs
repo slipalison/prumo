@@ -852,7 +852,7 @@ async fn assistant_actions_go_to_the_history_and_undo_by_the_rules() {
     .await;
     assert_eq!(ghost.status, StatusCode::NOT_FOUND);
 
-    // Adicionar: com saldo inicial e teto; de novo, recusa; Tesouro, só pelo app.
+    // Adicionar: com saldo inicial e teto; de novo, recusa; Tesouro, pela chave da busca.
     let added = ok(
         &f,
         "add_to_portfolio",
@@ -868,13 +868,11 @@ async fn assistant_actions_go_to_the_history_and_undo_by_the_rules() {
             .await
             .contains("já está na carteira")
     );
-    assert!(refused(
-        &f,
-        "add_to_portfolio",
-        json!({ "symbol": "TD-IPCA-20350515" })
-    )
-    .await
-    .contains("adicione pelo app"));
+    assert!(
+        refused(&f, "add_to_portfolio", json!({ "symbol": "TD-FICTICIO" }))
+            .await
+            .contains("TD-IPCA-20350515")
+    );
     let on_long = site(
         &f,
         "GET",
@@ -1051,7 +1049,6 @@ async fn assistant_actions_go_to_the_history_and_undo_by_the_rules() {
         "refused_not_found",
         "refused_not_held",
         "refused_duplicate",
-        "refused_out_of_scope",
         "refused_ambiguous",
         "refused_invalid",
         "ok",

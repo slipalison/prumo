@@ -605,13 +605,24 @@ pub async fn add_question(
     ApiPath(name): ApiPath<String>,
     ApiJson(body): ApiJson<QuestionRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    let checklist = checklist(&name)?;
-    let prompt = text("A pergunta", &body.prompt, 300)?;
-    let question = state
-        .store
-        .add_question(user.id, checklist, &prompt)
-        .await?;
+    let question = add_question_in(&state.store, user.id, &name, &body.prompt, None).await?;
     Ok((StatusCode::CREATED, Json(QuestionDto::from(&question))))
+}
+
+/// Criar uma pergunta, a mesma regra da tela e do assistente
+/// (`manage_checklist`): o checklist pelo código (desconhecido: 404) e o
+/// texto aparado, de 1 a 300 caracteres. Com `change` (o assistente), a
+/// criação entra no histórico na mesma transação.
+pub(crate) async fn add_question_in(
+    store: &Store,
+    user: Uuid,
+    checklist_code: &str,
+    prompt: &str,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<crate::store::Question> {
+    let checklist = checklist(checklist_code)?;
+    let prompt = text("A pergunta", prompt, 300)?;
+    Ok(store.add_question(user, checklist, &prompt, change).await?)
 }
 
 pub async fn reset_checklist(
@@ -650,6 +661,23 @@ pub async fn update_question(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<QuestionPatchRequest>,
 ) -> ApiResult<Json<QuestionDto>> {
+    let (question, _) = update_question_in(&state.store, user.id, id, &body, None).await?;
+    Ok(Json(QuestionDto::from(&question)))
+}
+
+/// Editar uma pergunta, a mesma regra da tela e do assistente
+/// (`manage_checklist`): o texto (1 a 300 caracteres) e/ou a regra (um
+/// código do checklist da pergunta, ou `null` para só a pessoa responder);
+/// sem nenhum dos dois, recusa. Com `change` (o assistente), a edição entra
+/// no histórico na mesma transação; o `bool` diz se o texto ou a regra
+/// mudou.
+pub(crate) async fn update_question_in(
+    store: &Store,
+    user: Uuid,
+    id: Uuid,
+    body: &QuestionPatchRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<(crate::store::Question, bool)> {
     if body.prompt.is_none() && body.auto_rule.is_none() {
         return Err(ApiError::validation(
             "Envie o texto da pergunta (prompt) ou a regra (auto_rule).",
@@ -660,21 +688,19 @@ pub async fn update_question(
         .as_deref()
         .map(|p| text("A pergunta", p, 300))
         .transpose()?;
-    let rule = match body.auto_rule {
+    let rule = match &body.auto_rule {
         None => None,
         Some(None) => Some(None),
         Some(Some(code)) => {
-            Some(Some(AutoRule::parse(&code).ok_or_else(|| {
+            Some(Some(AutoRule::parse(code).ok_or_else(|| {
                 ApiError::validation(format!("Regra desconhecida: {code}."))
             })?))
         }
     };
-    let question = state
-        .store
-        .update_question(user.id, id, prompt.as_deref(), rule)
+    store
+        .update_question_with(user, id, prompt.as_deref(), rule, change)
         .await?
-        .ok_or_else(ApiError::not_found)?;
-    Ok(Json(QuestionDto::from(&question)))
+        .ok_or_else(ApiError::not_found)
 }
 
 pub async fn delete_question(
@@ -682,8 +708,22 @@ pub async fn delete_question(
     user: CurrentUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_question(user.id, id).await? {
-        Ok(StatusCode::NO_CONTENT)
+    delete_question_in(&state.store, user.id, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Apagar uma pergunta, a mesma regra da tela e do assistente
+/// (`manage_checklist`): as respostas dela saem junto. Com `change` (o
+/// assistente), a ação entra no histórico na mesma transação, com o que o
+/// desfazer devolve. Não existe: 404.
+pub(crate) async fn delete_question_in(
+    store: &Store,
+    user: Uuid,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    if store.delete_question(user, id, change).await? {
+        Ok(())
     } else {
         Err(ApiError::not_found())
     }

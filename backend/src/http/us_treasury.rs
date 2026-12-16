@@ -20,7 +20,7 @@ use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::ceiling::CeilingChoice;
 use crate::domain::income::withholding::foreign_rate;
 use crate::domain::income::{today_in_brazil, IncomeKind, Origin};
-use crate::domain::portfolio::Scope;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::us_treasury::ref_cpi::RefCpiOrigin;
 use crate::domain::us_treasury::{
     index_ratio, maturity_principal, normalize_cusip, value_from_clean, CurveKind, RateSource,
@@ -28,9 +28,10 @@ use crate::domain::us_treasury::{
 };
 use crate::error::{ApiError, ApiResult};
 use crate::history::USD_BRL_SYMBOL;
-use crate::store::{NewAsset, Purchase};
+use crate::store::assistant_changes::NewChange;
+use crate::store::{Asset, NewAsset, Purchase, Store};
 use crate::us_treasury::sources::SourceError;
-use crate::us_treasury::LookupError;
+use crate::us_treasury::{LookupError, UsTreasuryService};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -455,7 +456,7 @@ fn lots_of(face: Decimal) -> ApiResult<Decimal> {
 /// O dólar do dia da compra: o informado, o fechamento guardado (até 7 dias
 /// antes, o fim de semana) ou, se a compra é de hoje, o de agora.
 async fn fx_for(
-    state: &AppState,
+    store: &Store,
     informed: Option<Decimal>,
     day: Date,
     today: Date,
@@ -468,8 +469,7 @@ async fn fx_for(
         }
         return Ok(rate);
     }
-    let stored = state
-        .store
+    let stored = store
         .closes_between(USD_BRL_SYMBOL, day, day)
         .await?
         .range(..=day)
@@ -479,8 +479,7 @@ async fn fx_for(
         return Ok(rate);
     }
     if day == today {
-        if let Some(quote) = state
-            .store
+        if let Some(quote) = store
             .quotes(&[USD_BRL_SYMBOL.to_owned()])
             .await?
             .remove(USD_BRL_SYMBOL)
@@ -497,18 +496,17 @@ async fn fx_for(
 /// O index ratio do TIPS no dia da compra: o CPI guardado ou, se faltar, o do
 /// Fiscal Data na hora.
 async fn purchase_ratio(
-    state: &AppState,
+    service: &UsTreasuryService,
     security: &Security,
     day: Date,
 ) -> ApiResult<Option<Decimal>> {
     if security.kind != SecurityKind::Tips {
         return Ok(None);
     }
-    if let Some(ratio) = state.us_treasury.ratio_on(security, day).await? {
+    if let Some(ratio) = service.ratio_on(security, day).await? {
         return Ok(Some(ratio));
     }
-    let fetched = state
-        .us_treasury
+    let fetched = service
         .fetch_ref_cpi(&security.cusip, day)
         .await
         .map_err(|e| lookup_error(e, &security.cusip))?;
@@ -530,32 +528,41 @@ pub async fn create(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    let asset = create_in(
+        &state.store,
+        &state.us_treasury,
+        user.id,
+        portfolio,
+        &body,
+        OffsetDateTime::now_utc(),
+        None,
+    )
+    .await?;
+    let dto = asset_response(&state.store, user.id, portfolio, asset.id).await?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// Cadastra o Treasury do pedido na carteira, com a compra: a mesma regra de
+/// `POST /us-treasuries`, que o assistente também usa (`add_to_portfolio`).
+/// O título vem do Tesouro americano (o guardado ou a consulta); com
+/// `change` (o assistente), a adição entra no histórico na mesma transação
+/// do cadastro. Depois de gravado, a curva, o preço e os cupons (fonte fora
+/// do ar não impede o cadastro: a rodada de hora em hora completa).
+pub(crate) async fn create_in(
+    store: &Store,
+    service: &UsTreasuryService,
+    user: Uuid,
+    portfolio: PortfolioId,
+    body: &CreateRequest,
+    now: OffsetDateTime,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Asset> {
     let cusip = cusip_from(&body.cusip)?;
     let lots = lots_of(body.face_value.unwrap_or_default())?;
-    let score_override = body
-        .score_override
-        .map(|s| {
-            u8::try_from(s)
-                .ok()
-                .filter(|v| *v <= 10)
-                .ok_or_else(|| ApiError::validation("A nota precisa estar entre 0 e 10."))
-        })
-        .transpose()?;
-    let now = OffsetDateTime::now_utc();
+    let score_override = score_of(body.score_override)?;
     let today = today_in_brazil(now);
-    let day = body.purchase_date.unwrap_or(today);
-    if day > today {
-        return Err(ApiError::validation(
-            "A data da compra nao pode ser no futuro.",
-        ));
-    }
-    if lots.is_zero() && (body.purchase_price.is_some() || body.purchase_date.is_some()) {
-        return Err(ApiError::validation(
-            "Data e preco de compra vao com o valor de face comprado.",
-        ));
-    }
-    let security = state
-        .us_treasury
+    let day = purchase_day(body, lots, today)?;
+    let security = service
         .security(&cusip, now)
         .await
         .map_err(|e| lookup_error(e, &cusip))?;
@@ -565,48 +572,8 @@ pub async fn create(
             format_day(security.maturity)
         )));
     }
-    let display_name = match body.display_name.as_deref().map(str::trim) {
-        Some(name) if !name.is_empty() => {
-            if name.chars().count() > 120 {
-                return Err(ApiError::validation("O nome pode ter ate 120 caracteres."));
-            }
-            name.to_owned()
-        }
-        _ => security.name(),
-    };
-    let purchase = match body.purchase_price {
-        _ if lots.is_zero() => None,
-        None => Some(Purchase {
-            trade_date: day,
-            lots,
-            unit_price_usd: None,
-            fx_rate: None,
-        }),
-        Some(clean) => {
-            if clean <= Decimal::ZERO || clean > Decimal::from(300) {
-                return Err(ApiError::validation(
-                    "O preco de compra e o preco limpo por US$ 100 de face (ex.: 99,5).",
-                ));
-            }
-            if day < security.dated_date {
-                return Err(ApiError::validation(format!(
-                    "A compra e antes da emissao do titulo ({}).",
-                    format_day(security.dated_date)
-                )));
-            }
-            let ratio = purchase_ratio(&state, &security, day).await?;
-            let valued = value_from_clean(&security, day, clean, ratio).map_err(|_| {
-                ApiError::validation("O preco de compra nao fecha com o titulo nessa data.")
-            })?;
-            let fx = fx_for(&state, body.fx_rate, day, today).await?;
-            Some(Purchase {
-                trade_date: day,
-                lots,
-                unit_price_usd: Some(valued.value_per_lot),
-                fx_rate: Some(fx),
-            })
-        }
-    };
+    let display_name = name_of(body.display_name.as_deref(), &security)?;
+    let purchase = purchase_of(store, service, &security, body, lots, day, today).await?;
     let new = NewAsset {
         asset_class: AssetClass::IntlFixedIncome,
         symbol: Some(cusip),
@@ -618,21 +585,101 @@ pub async fn create(
         treasury: true,
         ceiling: CeilingChoice::None,
     };
-    let asset = state
-        .store
-        .insert_us_treasury(user.id, portfolio, &new, purchase.as_ref())
+    let asset = store
+        .insert_us_treasury(user, portfolio, &new, purchase.as_ref(), change)
         .await?;
-    // A curva, o preço e os cupons já na resposta; fonte fora do ar não
-    // impede o cadastro (a rodada de hora em hora completa).
-    if let Err(error) = state
-        .us_treasury
-        .prepare(user.id, portfolio, &security, now)
-        .await
-    {
+    if let Err(error) = service.prepare(user, portfolio, &security, now).await {
         tracing::warn!(error = %error, "treasury cadastrado sem preco ainda");
     }
-    let dto = asset_response(&state.store, user.id, portfolio, asset.id).await?;
-    Ok((StatusCode::CREATED, Json(dto)))
+    Ok(asset)
+}
+
+/// A nota própria, de 0 a 10.
+fn score_of(raw: Option<i64>) -> ApiResult<Option<u8>> {
+    raw.map(|s| {
+        u8::try_from(s)
+            .ok()
+            .filter(|v| *v <= 10)
+            .ok_or_else(|| ApiError::validation("A nota precisa estar entre 0 e 10."))
+    })
+    .transpose()
+}
+
+/// O dia da compra: o pedido (nunca no futuro) ou hoje. Data e preço só vão
+/// com o valor de face comprado.
+fn purchase_day(body: &CreateRequest, lots: Decimal, today: Date) -> ApiResult<Date> {
+    let day = body.purchase_date.unwrap_or(today);
+    if day > today {
+        return Err(ApiError::validation(
+            "A data da compra nao pode ser no futuro.",
+        ));
+    }
+    if lots.is_zero() && (body.purchase_price.is_some() || body.purchase_date.is_some()) {
+        return Err(ApiError::validation(
+            "Data e preco de compra vao com o valor de face comprado.",
+        ));
+    }
+    Ok(day)
+}
+
+/// O nome informado (até 120 caracteres) ou o do título.
+fn name_of(informed: Option<&str>, security: &Security) -> ApiResult<String> {
+    match informed.map(str::trim) {
+        Some(name) if !name.is_empty() => {
+            if name.chars().count() > 120 {
+                return Err(ApiError::validation("O nome pode ter ate 120 caracteres."));
+            }
+            Ok(name.to_owned())
+        }
+        _ => Ok(security.name()),
+    }
+}
+
+/// A compra no livro: sem lotes, nenhuma; sem preço, o saldo inicial sem
+/// custo; com o preço limpo, o preço sujo por lote (× index ratio no TIPS) e
+/// o câmbio do dia.
+async fn purchase_of(
+    store: &Store,
+    service: &UsTreasuryService,
+    security: &Security,
+    body: &CreateRequest,
+    lots: Decimal,
+    day: Date,
+    today: Date,
+) -> ApiResult<Option<Purchase>> {
+    if lots.is_zero() {
+        return Ok(None);
+    }
+    let Some(clean) = body.purchase_price else {
+        return Ok(Some(Purchase {
+            trade_date: day,
+            lots,
+            unit_price_usd: None,
+            fx_rate: None,
+        }));
+    };
+    if clean <= Decimal::ZERO || clean > Decimal::from(300) {
+        return Err(ApiError::validation(
+            "O preco de compra e o preco limpo por US$ 100 de face (ex.: 99,5).",
+        ));
+    }
+    if day < security.dated_date {
+        return Err(ApiError::validation(format!(
+            "A compra e antes da emissao do titulo ({}).",
+            format_day(security.dated_date)
+        )));
+    }
+    let ratio = purchase_ratio(service, security, day).await?;
+    let valued = value_from_clean(security, day, clean, ratio).map_err(|_| {
+        ApiError::validation("O preco de compra nao fecha com o titulo nessa data.")
+    })?;
+    let fx = fx_for(store, body.fx_rate, day, today).await?;
+    Ok(Some(Purchase {
+        trade_date: day,
+        lots,
+        unit_price_usd: Some(valued.value_per_lot),
+        fx_rate: Some(fx),
+    }))
 }
 
 #[cfg(test)]

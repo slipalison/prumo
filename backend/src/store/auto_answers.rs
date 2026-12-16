@@ -503,20 +503,4 @@ impl Store {
         }
         Ok(linked)
     }
-
-    /// Apaga as respostas da pessoa nas perguntas dadas (o lote de "usar o
-    /// dado": a automática passa a valer), num lote do histórico. Só ativos e
-    /// perguntas dela.
-    pub async fn clear_answers(
-        &self,
-        user: Uuid,
-        pairs: &[(Uuid, Uuid)],
-    ) -> Result<u64, StoreError> {
-        self.clear_portfolio_answers(
-            user,
-            pairs,
-            &super::answers::EventMeta::app(OffsetDateTime::now_utc()),
-        )
-        .await
-    }
 }

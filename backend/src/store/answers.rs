@@ -960,14 +960,15 @@ impl Store {
         Ok(events)
     }
 
-    /// Apaga respostas de ativos da carteira (ativo, pergunta), num lote: o
-    /// "usar o dado" das respostas automáticas (a do dado passa a valer). Só
-    /// ativos e perguntas da pessoa. Devolve quantas apagou.
+    /// Apaga respostas de ativos da carteira (ativo, pergunta), no lote
+    /// `batch_id`: o "usar o dado" das respostas automáticas (a do dado passa
+    /// a valer). Só ativos e perguntas da pessoa. Devolve quantas apagou.
     pub async fn clear_portfolio_answers(
         &self,
         user: Uuid,
         pairs: &[(Uuid, Uuid)],
         meta: &EventMeta,
+        batch_id: Uuid,
     ) -> Result<u64, StoreError> {
         if pairs.is_empty() {
             return Ok(0);
@@ -994,7 +995,7 @@ impl Store {
         let lot = Lot {
             user,
             meta,
-            batch_id: Uuid::new_v4(),
+            batch_id,
             action: Action::Answer,
         };
         for row in &rows {
