@@ -257,8 +257,16 @@ mod tests {
         }
     }
 
+    /// Os dois testes que panicam dentro de [`isolate`] passam pelo mesmo
+    /// ponto de log do gancho. Em paralelo, um pode estar registrando esse
+    /// ponto (com o interesse "ninguém quer", calculado antes do assinante do
+    /// outro existir) enquanto o outro recalcula o cache, e o evento some.
+    /// Um de cada vez, o recálculo sempre acha o ponto já registrado.
+    static PANICKING: Mutex<()> = Mutex::new(());
+
     #[test]
     fn isolate_returns_the_value_or_a_bare_marker() {
+        let _one_at_a_time = PANICKING.lock().unwrap();
         assert_eq!(isolate(|| 7), Ok(7));
         let failed: Result<u8, ReaderPanic> = isolate(|| panic!("dado secreto 12345"));
         assert_eq!(failed, Err(ReaderPanic));
@@ -269,6 +277,7 @@ mod tests {
 
     #[test]
     fn the_panic_is_logged_with_the_place_and_never_the_message() {
+        let _one_at_a_time = PANICKING.lock().unwrap();
         let capture = Capture::default();
         let subscriber = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::TRACE)
