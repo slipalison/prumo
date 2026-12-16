@@ -7486,8 +7486,7 @@ ser recusado. Cliente que nunca entrou: `404`.
   `create_portfolio`, `update_portfolio`, `set_class_targets`,
   `add_transaction`, `update_transaction`, `delete_transaction`,
   `register_contribution`, `transfer_position`, `b3_import` e, desde a
-  migração 0089 (as escritas do PR 2 do MCP, em construção na branch
-  `mcp-escrita`), `create_objective`, `update_objective`, `delete_objective`,
+  migração 0089 (as escritas do PR 2 do MCP), `create_objective`, `update_objective`, `delete_objective`,
   `set_objective_strategy`, `add_income`, `update_income`, `delete_income`,
   `set_darf_paid`, `set_withholding`, `set_carryforward`, `create_taxpayer`,
   `rename_taxpayer`, `set_asset_limit`, `set_analysis_rules`,

@@ -9,8 +9,7 @@ com a confirmação da pessoa, responde perguntas,
 segue e deixa de seguir, adiciona um ativo à carteira, escolhe o teto e gere as
 carteiras: cria e edita carteira, muda as metas por classe, lança, edita e
 apaga lançamentos, registra o aporte feito, transfere entre carteiras e
-importa o extrato da B3 (as planilhas da Área do Investidor). No PR 2 das
-escritas (em construção na branch `mcp-escrita`), também mexe nos objetivos e
+importa o extrato da B3 (as planilhas da Área do Investidor). Também mexe nos objetivos e
 na estratégia de cada um, nos proventos lançados à mão, nos dados do IR e nos
 titulares (só o nome), nos ajustes (limite por ativo, regras da análise,
 proventos automáticos, alertas, cesta), nos filtros guardados do Rastreador e
@@ -518,17 +517,14 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
   assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
   própria pessoa.
 
-**As escritas do PR 2** (em construção na branch `mcp-escrita`; cada grupo tem
-a sua seção abaixo): `manage_objective` e `set_objective_strategy`
+**As escritas do PR 2** (cada grupo tem a sua seção abaixo): `manage_objective` e `set_objective_strategy`
 ([Objetivos](#objetivos)); `manage_income`, `update_taxes` e `manage_taxpayer`
 ([Renda e impostos](#renda-e-impostos)); `set_asset_limit`,
 `set_analysis_rules`, `set_income_auto`, `set_alerts` e `set_basket_settings`
 ([Ajustes](#ajustes)); `manage_saved_screen`, `manage_checklist` e
 `adopt_auto_answers` ([Filtros e perguntas](#filtros-e-perguntas)); e a renda
 fixa por valor, o Tesouro Direto e o Treasury em `add_to_portfolio` ([Renda
-fixa e Tesouro](#renda-fixa-e-tesouro)). Até cada grupo ficar pronto, a
-ferramenta está no catálogo com o nome, o título, as marcas e o esquema finais
-e recusa com `failed` ("Ainda não disponível."). Regras comuns a todas:
+fixa e Tesouro](#renda-fixa-e-tesouro)). Regras comuns a todas:
 
 - **A mesma regra e a mesma escrita da tela.** A função da rota sai do
   handler para uma `*_in(…, change)`; a rota passa `None`, o MCP passa a ação
