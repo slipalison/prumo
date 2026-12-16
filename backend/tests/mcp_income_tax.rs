@@ -239,6 +239,38 @@ async fn manual_income_is_added_edited_deleted_and_undone() {
     )
     .await;
     assert!(missing.contains("não encontrado"), "{missing}");
+
+    // O IR retido no editar (decisão 7): ausente fica o de hoje, null volta à
+    // regra (17,5% no JCP pago desde 2026), número informa.
+    let jcp = ok(
+        &f,
+        "manage_income",
+        json!({ "action": "add", "symbol": "FORT3", "kind": "jcp", "pay_date": day(-5),
+                "amount_per_unit": 0.5, "withholding": 1 }),
+    )
+    .await;
+    assert_eq!(jcp["income"]["withholding"], 1.0, "{jcp}");
+    let jcp_id = jcp["income"]["id"].as_str().unwrap().to_owned();
+    let edit = |fields: Value| {
+        let mut arguments = fields;
+        arguments["action"] = json!("update");
+        arguments["income"] = json!(jcp_id);
+        arguments
+    };
+    let kept = ok(&f, "manage_income", edit(json!({ "amount_per_unit": 0.6 }))).await;
+    assert_eq!(kept["income"]["gross"], 60.0, "{kept}");
+    assert_eq!(kept["income"]["withholding"], 1.0);
+    let by_rule = ok(&f, "manage_income", edit(json!({ "withholding": null }))).await;
+    assert_eq!(by_rule["changed"], true, "{by_rule}");
+    assert_eq!(by_rule["income"]["withholding"], 10.5);
+    assert_eq!(by_rule["income"]["net"], 49.5);
+    let still = ok(&f, "manage_income", edit(json!({ "ex_date": day(-30) }))).await;
+    assert_eq!(still["income"]["withholding"], 10.5, "{still}");
+    assert_eq!(still["income"]["amount_per_unit"], 0.6);
+    let informed = ok(&f, "manage_income", edit(json!({ "withholding": "2" }))).await;
+    assert_eq!(informed["income"]["withholding"], 2.0, "{informed}");
+    assert_eq!(informed["income"]["gross"], 60.0);
+    assert_eq!(informed["income"]["ex_date"], day(-30).as_str());
 }
 
 #[tokio::test]
