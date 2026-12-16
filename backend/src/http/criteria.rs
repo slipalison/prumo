@@ -42,8 +42,9 @@ use crate::domain::strategy::yields::MAX_WINDOWS;
 use crate::domain::strategy::Payer;
 use crate::error::{ApiError, ApiResult};
 use crate::service::{self, PortfolioView};
+use crate::store::assistant_changes::NewChange;
 use crate::store::market_income::PaperKind;
-use crate::store::{Store, StoredStrategy};
+use crate::store::{SettingsPatch, Store, StoredStrategy};
 use crate::study_list::StudyStatus;
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
@@ -148,27 +149,46 @@ pub struct StrategySettingsRequest {
 
 impl StrategySettingsRequest {
     fn checked(&self) -> ApiResult<Settings> {
-        if !(BASKET_SIZE_RANGE.0..=BASKET_SIZE_RANGE.1).contains(&self.basket_size) {
+        let settings = Settings {
+            basket_size: self.basket_size,
+            min_liquidity: self.min_liquidity,
+            max_per_segment: self.max_per_segment,
+        };
+        let checked = checked_settings(&SettingsPatch::full(&settings))?;
+        Ok(Settings {
+            min_liquidity: checked.min_liquidity.unwrap_or(settings.min_liquidity),
+            ..settings
+        })
+    }
+}
+
+/// Confere a faixa de cada número que o pedido traz (o que não vem fica como
+/// está): o mesmo do `PUT` da tela e do assistente.
+pub(crate) fn checked_settings(patch: &SettingsPatch) -> ApiResult<SettingsPatch> {
+    if let Some(size) = patch.basket_size {
+        if !(BASKET_SIZE_RANGE.0..=BASKET_SIZE_RANGE.1).contains(&size) {
             return Err(ApiError::validation(
                 "O tamanho da cesta vai de 3 a 10 por classe.",
             ));
         }
-        if !(MAX_PER_SEGMENT_RANGE.0..=MAX_PER_SEGMENT_RANGE.1).contains(&self.max_per_segment) {
+    }
+    if let Some(segment) = patch.max_per_segment {
+        if !(MAX_PER_SEGMENT_RANGE.0..=MAX_PER_SEGMENT_RANGE.1).contains(&segment) {
             return Err(ApiError::validation("O teto por segmento vai de 1 a 10."));
         }
-        let liquidity = self.min_liquidity;
+    }
+    if let Some(liquidity) = patch.min_liquidity {
         let ceiling = Decimal::from(10_i64.pow(MAX_LIQUIDITY_DIGITS));
         if liquidity < Decimal::ZERO || liquidity >= ceiling || liquidity.round_dp(2) != liquidity {
             return Err(ApiError::validation(
                 "A liquidez minima e um valor em reais, de zero para cima, com ate duas casas.",
             ));
         }
-        Ok(Settings {
-            basket_size: self.basket_size,
-            min_liquidity: liquidity.normalize(),
-            max_per_segment: self.max_per_segment,
-        })
     }
+    Ok(SettingsPatch {
+        min_liquidity: patch.min_liquidity.map(|l| l.normalize()),
+        ..*patch
+    })
 }
 
 pub async fn settings(
@@ -183,12 +203,23 @@ pub async fn save_settings(
     user: CurrentUser,
     ApiJson(body): ApiJson<StrategySettingsRequest>,
 ) -> ApiResult<Json<StrategySettingsDto>> {
-    let settings = body.checked()?;
-    state
-        .store
-        .set_strategy_settings(user.id, &settings)
-        .await?;
+    let patch = SettingsPatch::full(&body.checked()?);
+    let (settings, _) = save_settings_in(&state.store, user.id, &patch, None).await?;
     Ok(Json(settings.into()))
+}
+
+/// Grava os números da cesta, a mesma regra da tela e do assistente
+/// (`change`: a ação do assistente, no histórico na mesma transação, só das
+/// chaves que mudaram). O que o pedido não traz fica como está. Devolve os
+/// números de agora e se algo mudou.
+pub(crate) async fn save_settings_in(
+    store: &Store,
+    user: Uuid,
+    patch: &SettingsPatch,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<(Settings, bool)> {
+    let patch = checked_settings(patch)?;
+    Ok(store.change_strategy_settings(user, &patch, change).await?)
 }
 
 // ------------------------------------------------------- os candidatos ----

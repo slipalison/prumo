@@ -15,7 +15,8 @@ use super::{ApiJson, AppState, CurrentUser};
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::{PendingStockEvent, StockEventKind};
 use crate::error::ApiResult;
-use crate::store::IncomeAutoState;
+use crate::store::assistant_changes::NewChange;
+use crate::store::{IncomeAutoState, Store};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -101,9 +102,46 @@ pub async fn save(
     user: CurrentUser,
     ApiJson(body): ApiJson<IncomeAutoRequest>,
 ) -> ApiResult<Json<IncomeAutoDto>> {
-    state.store.set_income_auto(user.id, body.enabled).await?;
-    if body.enabled {
-        state.store.regenerate_income_auto(user.id).await?;
-    }
+    save_in(&state.store, user.id, body.enabled, None).await?;
     Ok(Json(state_of(&state, user.id).await?))
+}
+
+/// O que a chave fez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Saved {
+    /// A chave mudou (com `change`; sem ele, sempre).
+    pub changed: bool,
+    /// Quantos automáticos saíram ao desligar.
+    pub deleted: usize,
+    /// Ligou e os automáticos se refizeram (falso: a rodada seguinte os faz).
+    pub regenerated: bool,
+}
+
+/// Liga ou desliga, a mesma regra da tela e do assistente (`change`: a ação
+/// do assistente, no histórico na mesma transação). Ao ligar, refaz os
+/// automáticos depois do commit; a falha da refeita é erro na tela e, no
+/// assistente (a chave já valeu e está no histórico), só `regenerated: false`.
+pub(crate) async fn save_in(
+    store: &Store,
+    user: Uuid,
+    enabled: bool,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Saved> {
+    let deleted = store.change_income_auto(user, enabled, change).await?;
+    let changed = deleted.is_some() || change.is_none();
+    let mut regenerated = false;
+    if enabled && changed {
+        match store.regenerate_income_auto(user).await {
+            Ok(_) => regenerated = true,
+            Err(error) if change.is_some() => {
+                tracing::warn!(detail = %error, "os automáticos não se refizeram depois de ligar");
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(Saved {
+        changed,
+        deleted: deleted.unwrap_or(0),
+        regenerated,
+    })
 }

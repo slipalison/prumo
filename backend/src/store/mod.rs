@@ -72,8 +72,8 @@ mod retro;
 mod treasury;
 mod us_treasury;
 
-pub use alerts::{AchievedObjective, AlertSettings};
-pub use analysis::{rules_portfolio, ReferenceSettings, SettingsChange};
+pub use alerts::{AchievedObjective, AlertSettings, AlertsWanted, TypePatch};
+pub use analysis::{rules_portfolio, ReferenceSettings, RulePatch, SettingsChange};
 pub use b3_import::{Applied, CreatedAsset, InstitutionLink};
 pub use job_lease::{JobLock, LEASE, RENEW_EVERY};
 
@@ -105,6 +105,7 @@ pub use objectives::{
     ContributionFlows, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner, ObjectivePremises,
 };
 pub use strategy::{ContributionStrategy, StoredStrategy, StrategyKind};
+pub use strategy_settings::SettingsPatch;
 
 /// Padrão do teto do pool por réplica (ver `Config::database_max_connections`).
 pub const DEFAULT_MAX_CONNECTIONS: u32 = 4;

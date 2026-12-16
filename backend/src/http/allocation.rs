@@ -6,12 +6,16 @@ use axum::Json;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::dto::patch_decimal;
 use super::portfolios::WritablePortfolio;
 use super::{ApiJson, AppState, CurrentUser};
 use crate::domain::allocation::{Limits, FULL_BP};
+use crate::domain::portfolio::PortfolioId;
 use crate::error::{ApiError, ApiResult};
+use crate::store::assistant_changes::NewChange;
+use crate::store::Store;
 
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "AllocationSettingsBody")]
@@ -80,14 +84,34 @@ pub async fn save_settings(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<AllocationSettingsRequest>,
 ) -> ApiResult<Json<AllocationSettingsDto>> {
-    let limits = Limits {
-        max_asset_bp: body.max_asset_percent.map(max_asset_bp).transpose()?,
-    };
-    state
-        .store
-        .set_allocation_limits(user.id, portfolio, limits)
-        .await?;
+    let (limits, _) = save_settings_in(
+        &state.store,
+        user.id,
+        portfolio,
+        body.max_asset_percent,
+        None,
+    )
+    .await?;
     Ok(Json(limits.into()))
+}
+
+/// Grava o limite por ativo da carteira, a mesma regra da tela e do
+/// assistente (`change`: a ação do assistente, no histórico na mesma
+/// transação). Devolve o limite de agora e se algo mudou.
+pub(crate) async fn save_settings_in(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+    max_asset_percent: Option<Decimal>,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<(Limits, bool)> {
+    let limits = Limits {
+        max_asset_bp: max_asset_percent.map(max_asset_bp).transpose()?,
+    };
+    let changed = store
+        .save_allocation_limits(user, portfolio, limits, change)
+        .await?;
+    Ok((limits, changed))
 }
 
 #[cfg(test)]

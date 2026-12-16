@@ -11,12 +11,15 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::dto::optional_decimal;
 use super::{ApiJson, AppState, CurrentUser};
 use crate::alerts::{tax_year_covered, AlertError};
-use crate::domain::alerts::{self as rules, AlertConfig, AlertKind, TypeSetting};
+use crate::domain::alerts::{self as rules, AlertConfig, AlertKind};
 use crate::error::{ApiError, ApiResult};
+use crate::store::assistant_changes::NewChange;
+use crate::store::{AlertsWanted, Store, TypePatch};
 use crate::telegram::TelegramError;
 
 impl From<AlertError> for ApiError {
@@ -178,6 +181,23 @@ pub async fn save(
     user: CurrentUser,
     ApiJson(body): ApiJson<AlertsRequest>,
 ) -> ApiResult<Json<AlertsDto>> {
+    let tax_rules = tax_year_covered(state.alerts.today().year());
+    save_in(&state.store, user.id, tax_rules, body, None).await?;
+    Ok(Json(current(&state, &user).await?))
+}
+
+/// A gravação das preferências, a mesma regra da tela e do assistente
+/// (`change`: a ação do assistente, no histórico na mesma transação, só das
+/// chaves que mudaram). `tax_rules`: o Prumo tem a regra de IR do ano (os
+/// tipos de IR só ligam com ela). O chat do Telegram nunca é tocado. `false`:
+/// nada mudou.
+pub(crate) async fn save_in(
+    store: &Store,
+    user: Uuid,
+    tax_rules: bool,
+    body: AlertsRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<bool> {
     if body.send_at.is_none() && body.hide_values.is_none() && body.types.is_none() {
         return Err(ApiError::validation(
             "Informe send_at, hide_values ou types.",
@@ -189,48 +209,52 @@ pub async fn save(
             ApiError::validation("O horario precisa ser HH:MM, de 00:00 a 23:59.")
         })?),
     };
-    let (config, _) = state.store.alert_config(user.id).await?;
-    let tax_rules = tax_year_covered(state.alerts.today().year());
-    let mut changes = Vec::new();
-    for (name, change) in body.types.unwrap_or_default() {
-        let kind = AlertKind::parse(&name)
-            .ok_or_else(|| ApiError::validation(format!("Tipo de alerta desconhecido: {name}.")))?;
-        if change.enabled.is_none() && change.threshold.is_none() {
-            return Err(ApiError::validation(format!(
-                "O tipo {name} precisa de enabled ou threshold."
-            )));
-        }
-        if change.enabled == Some(true) && !kind.is_available(tax_rules) {
-            return Err(ApiError::validation(format!(
-                "O tipo {name} nao esta disponivel: o Prumo ainda nao tem a regra de IR deste ano."
-            )));
-        }
-        let before = config.get(kind);
-        let threshold = match change.threshold {
-            None => before.threshold,
-            Some(value) => Some(
-                kind.validate_threshold(value)
-                    .map_err(|detail| ApiError::validation(format!("{name}: {detail}")))?,
-            ),
-        };
-        changes.push((
-            kind,
-            TypeSetting {
-                enabled: change.enabled.unwrap_or(before.enabled),
-                threshold,
-            },
-        ));
-    }
-    if send_at.is_some() || body.hide_values.is_some() {
-        state
-            .store
-            .save_alert_settings(user.id, send_at, body.hide_values)
-            .await?;
-    }
-    if !changes.is_empty() {
-        state.store.save_alert_types(user.id, &changes).await?;
-    }
-    Ok(Json(current(&state, &user).await?))
+    let wanted = AlertsWanted {
+        send_at,
+        hide_values: body.hide_values,
+        types: type_patches(body.types.unwrap_or_default(), tax_rules)?,
+    };
+    Ok(store.change_alerts(user, &wanted, change).await?)
+}
+
+/// Os pedidos de tipo, cada um com ao menos `enabled` ou `threshold`, o limite
+/// dentro da faixa do tipo e só ligando o que o servidor apura.
+fn type_patches(
+    types: BTreeMap<String, TypeChange>,
+    tax_rules: bool,
+) -> ApiResult<Vec<(AlertKind, TypePatch)>> {
+    types
+        .into_iter()
+        .map(|(name, change)| {
+            let kind = AlertKind::parse(&name).ok_or_else(|| {
+                ApiError::validation(format!("Tipo de alerta desconhecido: {name}."))
+            })?;
+            if change.enabled.is_none() && change.threshold.is_none() {
+                return Err(ApiError::validation(format!(
+                    "O tipo {name} precisa de enabled ou threshold."
+                )));
+            }
+            if change.enabled == Some(true) && !kind.is_available(tax_rules) {
+                return Err(ApiError::validation(format!(
+                    "O tipo {name} nao esta disponivel: o Prumo ainda nao tem a regra de IR deste ano."
+                )));
+            }
+            let threshold = change
+                .threshold
+                .map(|value| {
+                    kind.validate_threshold(value)
+                        .map_err(|detail| ApiError::validation(format!("{name}: {detail}")))
+                })
+                .transpose()?;
+            Ok((
+                kind,
+                TypePatch {
+                    enabled: change.enabled,
+                    threshold,
+                },
+            ))
+        })
+        .collect()
 }
 
 pub async fn link(

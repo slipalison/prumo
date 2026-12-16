@@ -599,7 +599,40 @@ Em construção na branch `mcp-escrita`.
 
 ### Ajustes
 
-Em construção na branch `mcp-escrita`.
+Cinco ferramentas gravam as escolhas da pessoa, com a regra da tela (a mesma
+função da rota, `*_in(…, change)`) e o histórico na mesma transação. Limite,
+regra e valor são escolha dela: as ferramentas não sugerem número, só gravam o
+que ela pede, e o assistente diz o valor de hoje e o novo e confirma antes.
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `set_asset_limit` | `portfolio` (uma carteira; "Todas" é recusada como o `422` da tela), `max_asset_percent` (de 0,01 a 100, até duas casas, ou `null` para desligar; obrigatório) | A regra de `PUT /settings/allocation` (`allocation::save_settings_in`). Devolve `portfolio`, `max_asset_percent` (o de agora), `changed`, `change_id`. Ação `set_asset_limit`, antes e depois `{ max_asset_percent: "15" \| null }`. |
+| `set_analysis_rules` | `portfolio` (uma carteira, ou "Todas"; sem ele e sem `rules`, as referências da pessoa); `rules` `{código: {enabled?, threshold?}}` (os códigos de `get_analysis`); `bazin_yield`, `bazin_yield_us`, `brick_premium` e `paper_premium` | A regra de `PUT /analysis/rules` (`analysis::save_rules_in`; é a mesma tabela `health_rules` do `PUT /health/rules`, então a Saúde também muda). Em "Todas" só as referências da pessoa mudam; `rules` ali volta `refused_invalid`. Só as chaves que diferem de hoje são gravadas. Devolve `portfolio` (ou `"all"`), `rules` (só as citadas, como estão agora), `references`, `changed`, `change_id`. Ação `set_analysis_rules`, antes e depois só das chaves mexidas, como `{ rules: { max_asset: { enabled: false, threshold: "25" } }, bazin_yield: "6" }`. |
+| `set_income_auto` | `enabled` | A regra de `PUT /income/auto` (`income_auto::save_in`). Desligar apaga os proventos automáticos lançados (como a tela) e a resposta traz `deleted` (quantos saíram); ligar refaz os automáticos depois do commit, com o que já está no banco. Devolve `enabled`, `deleted` (ao desligar), `changed`, `change_id`. Ação `set_income_auto`, antes `{ enabled }` e depois `{ enabled, deleted? }`. |
+| `set_alerts` | `send_at` (`HH:MM`, horário de Brasília), `hide_values`, `types` `{tipo: {enabled?, threshold?}}` (`income_tomorrow`, `class_drift`, `price_below_ceiling`, `objective_achieved`, `tax_exemption`, `health_warning`) | A regra de `PUT /alerts` (`alerts::save_in`, os mesmos setters; o `seeded` se refaz como na tela). Só as chaves mandadas mudam. O chat do Telegram (`telegram_chat_id`, `linked_at`, `last_run_on`) nunca entra na entrada, na saída, no antes e no depois, e nunca é regravado: vincular, desvincular e o teste ficam só no app. Devolve `send_at`, `hide_values` e os `types` citados, `changed`, `change_id`. Ação `set_alerts`, antes e depois só das chaves mexidas. |
+| `set_basket_settings` | `basket_size` (3 a 10), `min_liquidity` (em R$, até duas casas, de zero para cima), `max_per_segment` (1 a 10); ao menos um | A regra de `PUT /settings/strategy` (`criteria::save_settings_in`); campo ausente mantém o valor de hoje (a tela exige os três). Devolve `settings` (os três, como o `GET`), `changed`, `change_id`. Ação `set_basket_settings`, antes e depois só das chaves mexidas. |
+
+**Se nada muda, nada grava.** Pedido igual ao de hoje responde `changed: false`
+e `change_id: null`, sem linha no histórico. Argumento fora do esquema (`cpf`,
+`document`, `telegram_chat_id`…) volta `refused_invalid`; valor fora da faixa da
+tela também.
+
+**Desfazer** (o motor de valores, `store/assistant_changes/settings.rs`). A
+ação guarda, só das chaves que mexeu, o valor de antes e o de depois, em texto
+exato (`decimal_text`): `undo_state = {"values": {"before": …, "after": …}}`. O
+Desfazer grava o `before` pelo mesmo setter da tela. Regra sem linha antes volta
+como o padrão, gravado explicitamente (mesmo resultado).
+
+- **Só as chaves mexidas.** Mudar na tela uma chave que a ação não tocou não
+  impede o Desfazer; mudar a mesma chave dá `changed_later` e nada muda. O
+  mesmo `target` (`asset_limit:<carteira>`, `analysis_rules`, `income_auto`,
+  `alerts`, `basket_settings`) segura a mais velha até a mais nova ser
+  desfeita.
+- **Proventos automáticos.** Desligar apaga os automáticos; o Desfazer religa a
+  chave e `regenerate_income_auto` os refaz depois do commit, com ids novos, a
+  partir do que já está no banco (o que a pessoa apagou continua apagado). O
+  Desfazer de um "ligar" desliga e apaga os automáticos, como a tela.
+- **Alertas.** O Desfazer não toca o chat do Telegram.
 
 ### Filtros e perguntas
 
@@ -732,7 +765,7 @@ cima do que a pessoa mudou depois.
   só se todas ainda têm o valor que ela deixou (senão, `changed_later`).
   Desfazer o desligar dos proventos automáticos os religa e refaz os
   automáticos depois de gravado (o que a pessoa dispensou continua
-  dispensado). Em construção na branch `mcp-escrita`.
+  dispensado).
 - **Filtro guardado** → o guardado sai; o apagado volta com o mesmo id, o
   mesmo nome, os mesmos critérios e a mesma data. Pula com `changed_later` se
   a pessoa apagou o guardado, ou se outro filtro já tem o nome do apagado; com

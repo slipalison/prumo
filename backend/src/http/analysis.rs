@@ -37,7 +37,8 @@ use crate::domain::health::{RuleSetting, Unit};
 use crate::domain::income::today_in_brazil;
 use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
-use crate::store::{rules_portfolio, SettingsChange, Store};
+use crate::store::assistant_changes::NewChange;
+use crate::store::{rules_portfolio, RulePatch, SettingsChange, Store};
 
 fn day(date: Date) -> String {
     date.format(format_description!("[year]-[month]-[day]"))
@@ -635,6 +636,20 @@ pub async fn save_rules(
     scope: Scope,
     ApiJson(body): ApiJson<ConfigRequest>,
 ) -> ApiResult<Json<ConfigDto>> {
+    save_rules_in(&state.store, user.id, &scope, body, None).await?;
+    Ok(Json(config_response(&state, user.id, &scope).await?))
+}
+
+/// A gravação das regras e das referências, a mesma regra da tela e do
+/// assistente (`change`: a ação do assistente, no histórico na mesma
+/// transação, só das chaves que mudaram). `false`: nada mudou.
+pub(crate) async fn save_rules_in(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    body: ConfigRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<bool> {
     if body.rules.is_empty()
         && body.bazin_yield.is_none()
         && body.bazin_yield_us.is_none()
@@ -648,32 +663,46 @@ pub async fn save_rules(
     if scope.is_all() && !body.rules.is_empty() {
         return Err(portfolio_required());
     }
-    let portfolio = rules_portfolio(&scope);
-    let current = state.store.analysis_config(portfolio).await?;
-    let mut changes = Vec::with_capacity(body.rules.len());
-    for (rule, change) in body.rules {
-        if change.enabled.is_none() && change.threshold.is_none() {
-            return Err(ApiError::validation(format!(
-                "A regra {} precisa de enabled ou threshold.",
-                rule.as_str()
-            )));
-        }
-        let before = current.get(rule);
-        let threshold =
-            match change.threshold {
-                None => before.threshold,
-                Some(value) => Some(rule.validate_threshold(value).map_err(|detail| {
-                    ApiError::validation(format!("{}: {detail}", rule.as_str()))
-                })?),
-            };
-        changes.push((
-            rule,
-            RuleSetting {
-                enabled: change.enabled.unwrap_or(before.enabled),
-                threshold,
-            },
-        ));
-    }
+    let settings = reference_changes(&body)?;
+    let patches = rule_patches(body.rules)?;
+    Ok(store
+        .change_analysis(user, rules_portfolio(scope), &patches, settings, change)
+        .await?)
+}
+
+/// Os pedidos de regra, cada um com ao menos `enabled` ou `threshold` e o
+/// limite dentro da faixa da regra.
+fn rule_patches(rules: BTreeMap<RuleId, RuleChange>) -> ApiResult<Vec<(RuleId, RulePatch)>> {
+    rules
+        .into_iter()
+        .map(|(rule, change)| {
+            if change.enabled.is_none() && change.threshold.is_none() {
+                return Err(ApiError::validation(format!(
+                    "A regra {} precisa de enabled ou threshold.",
+                    rule.as_str()
+                )));
+            }
+            let threshold = change
+                .threshold
+                .map(|value| {
+                    rule.validate_threshold(value).map_err(|detail| {
+                        ApiError::validation(format!("{}: {detail}", rule.as_str()))
+                    })
+                })
+                .transpose()?;
+            Ok((
+                rule,
+                RulePatch {
+                    enabled: change.enabled,
+                    threshold,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// O Bazin e os prêmios do pedido, dentro da faixa de cada um.
+fn reference_changes(body: &ConfigRequest) -> ApiResult<SettingsChange> {
     let checked = |name: &str,
                    value: Option<Decimal>,
                    check: fn(Decimal) -> Result<Decimal, String>| {
@@ -681,17 +710,12 @@ pub async fn save_rules(
             .map(|v| check(v).map_err(|detail| ApiError::validation(format!("{name}: {detail}"))))
             .transpose()
     };
-    let settings = SettingsChange {
+    Ok(SettingsChange {
         bazin_yield: checked("bazin_yield", body.bazin_yield, validate_bazin_yield)?,
         bazin_yield_us: checked("bazin_yield_us", body.bazin_yield_us, validate_bazin_yield)?,
         brick_premium: checked("brick_premium", body.brick_premium, validate_premium)?,
         paper_premium: checked("paper_premium", body.paper_premium, validate_premium)?,
-    };
-    state
-        .store
-        .save_analysis(user.id, portfolio, &changes, settings)
-        .await?;
-    Ok(Json(config_response(&state, user.id, &scope).await?))
+    })
 }
 
 #[cfg(test)]

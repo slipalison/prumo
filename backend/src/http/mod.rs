@@ -1,8 +1,8 @@
 //! Rotas, estado e extratores.
 
 pub(crate) mod agenda;
-mod alerts;
-mod allocation;
+pub(crate) mod alerts;
+pub(crate) mod allocation;
 pub(crate) mod allocation_history;
 pub(crate) mod analysis;
 mod answers;
@@ -23,7 +23,7 @@ pub(crate) mod handlers;
 pub(crate) mod health;
 mod icons;
 pub(crate) mod income;
-mod income_auto;
+pub(crate) mod income_auto;
 pub(crate) mod income_history;
 pub(crate) mod ledger;
 mod live;

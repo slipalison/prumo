@@ -24,7 +24,7 @@
 mod book;
 pub(crate) mod imports;
 pub mod rows;
-mod settings;
+pub(crate) mod settings;
 mod wallets;
 
 use std::collections::{HashMap, HashSet};
