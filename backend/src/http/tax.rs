@@ -22,12 +22,14 @@ use axum::Json;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::dto::{decimal, decimal_out};
 use super::taxpayers::{TaxScope, TaxpayerDto};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
+use crate::domain::assistant_changes::decimal_text;
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::parse_ticker;
 use crate::domain::tax::irpf::{
@@ -47,6 +49,7 @@ use crate::domain::tax_book::{
     Payment, SkipReason, Skipped, TaxInstrument, TransferDirection,
 };
 use crate::error::{ApiError, ApiResult};
+use crate::store::assistant_changes::NewChange;
 use crate::store::tax::{DarfPayment, PendingTransfer, StoredCarryforward};
 use crate::store::taxpayers::Taxpayer;
 use crate::store::Store;
@@ -1351,6 +1354,273 @@ fn amount(name: &str, value: Decimal) -> ApiResult<Decimal> {
     Ok(value)
 }
 
+/// O DARF a pagar do mês na apuração (só um que existe e passa do mínimo).
+fn payable_darf<'a>(
+    assessment: &'a Assessment,
+    period: YearMonth,
+    code: &'static str,
+) -> ApiResult<&'a DarfAssessment> {
+    assessment
+        .months
+        .iter()
+        .find(|report| report.period == period)
+        .and_then(|report| report.darfs.iter().find(|darf| darf.code == code))
+        .filter(|darf| darf.payable)
+        .ok_or_else(|| not_due(code, period.year, period.month))
+}
+
+// ------------------------------------------------- escritas (e o assistente) --
+//
+// A mesma regra da tela e do assistente pelo MCP (`update_taxes`): a rota passa
+// `change: None`; o assistente passa a ação, que entra no histórico na mesma
+// transação, com o antes e o depois como a tela mostra (o titular pelo nome,
+// os valores em texto exato; nenhum documento).
+
+/// A ação do assistente com o antes e o depois da tela.
+fn shown<'a>(change: &NewChange<'a>, before: Option<Value>, after: Value) -> NewChange<'a> {
+    NewChange {
+        before,
+        after: Some(after),
+        ..change.clone()
+    }
+}
+
+/// A marca de pago de um DARF como o histórico mostra: o titular, o mês, o
+/// código, pago ou não e o valor marcado.
+fn darf_value(taxpayer: &Taxpayer, period: YearMonth, code: &str, paid: Option<Decimal>) -> Value {
+    json!({
+        "taxpayer": taxpayer.name,
+        "year": period.year,
+        "month": period.month,
+        "code": code,
+        "paid": paid.is_some(),
+        "amount": paid.map(decimal_text),
+    })
+}
+
+/// O IR retido informado de um mês como o histórico mostra (`amount` nulo:
+/// o mês segue a regra).
+fn withholding_value(taxpayer: &Taxpayer, period: YearMonth, amount: Option<Decimal>) -> Value {
+    json!({
+        "taxpayer": taxpayer.name,
+        "year": period.year,
+        "month": period.month,
+        "amount": amount.map(decimal_text),
+    })
+}
+
+/// O saldo de antes do Prumo como o histórico mostra: o ano e os números.
+fn carryforward_value(taxpayer: &Taxpayer, value: &StoredCarryforward) -> Value {
+    json!({
+        "taxpayer": taxpayer.name,
+        "year": value.year,
+        "common_loss": decimal_text(value.common_loss),
+        "day_trade_loss": decimal_text(value.day_trade_loss),
+        "real_estate_fund_loss": decimal_text(value.real_estate_fund_loss),
+        "agribusiness_fund_loss": decimal_text(value.agribusiness_fund_loss),
+        "pending_exchange_darf": decimal_text(value.pending_exchange_darf),
+        "pending_capital_gain_darf": decimal_text(value.pending_capital_gain_darf),
+        "abroad_loss": decimal_text(value.abroad_loss),
+    })
+}
+
+/// O valor marcado como pago do DARF do mês, se houver.
+pub(crate) async fn paid_amount(
+    store: &Store,
+    taxpayer: Uuid,
+    period: YearMonth,
+    code: &str,
+) -> ApiResult<Option<Decimal>> {
+    Ok(store
+        .darf_payments(taxpayer, period.year)
+        .await?
+        .into_iter()
+        .find(|paid| paid.month == period.month && paid.code == code)
+        .map(|paid| paid.amount))
+}
+
+/// O saldo de antes do Prumo em vigor: o informado ou, sem ele, zero no
+/// primeiro ano com regra (o que a tela mostra).
+pub(crate) async fn carryforward_now(
+    store: &Store,
+    taxpayer: Uuid,
+) -> ApiResult<(StoredCarryforward, bool)> {
+    let stored = store.tax_carryforward(taxpayer).await?;
+    Ok(match stored {
+        Some(value) => (value, true),
+        None => (empty_carryforward(first_covered_year()), false),
+    })
+}
+
+/// Marca o DARF do mês como pago, com o valor calculado agora: só um DARF que
+/// existe (a pagar). Marcar de novo troca o valor pelo de agora.
+pub(crate) async fn mark_paid_in(
+    store: &Store,
+    scope: &TaxScope,
+    year: i32,
+    month: u8,
+    code: &str,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<DarfDto> {
+    let period = YearMonth {
+        year,
+        month: month_number(month)?,
+    };
+    let code = darf_code(code)?;
+    let (_, assessment) = months_of(store, scope, year).await?;
+    let darf = payable_darf(&assessment, period, code)?;
+    let change = match change {
+        None => None,
+        Some(change) => {
+            let before = paid_amount(store, scope.taxpayer.id, period, code).await?;
+            let before = darf_value(&scope.taxpayer, period, code, before);
+            let after = darf_value(&scope.taxpayer, period, code, Some(darf.amount));
+            Some(shown(change, Some(before), after))
+        }
+    };
+    let paid = store
+        .mark_darf_paid(
+            scope.user,
+            scope.taxpayer.id,
+            period,
+            code,
+            darf.amount,
+            change.as_ref(),
+        )
+        .await?;
+    Ok(DarfDto::new(darf, Some(&paid)))
+}
+
+/// Tira a marca de pago do DARF do mês. Sem marca: 404.
+pub(crate) async fn unmark_paid_in(
+    store: &Store,
+    scope: &TaxScope,
+    year: i32,
+    month: u8,
+    code: &str,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    let period = YearMonth {
+        year,
+        month: month_number(month)?,
+    };
+    let code = darf_code(code)?;
+    let change = match change {
+        None => None,
+        Some(change) => {
+            let before = paid_amount(store, scope.taxpayer.id, period, code).await?;
+            let before = darf_value(&scope.taxpayer, period, code, before);
+            let after = darf_value(&scope.taxpayer, period, code, None);
+            Some(shown(change, Some(before), after))
+        }
+    };
+    if store
+        .unmark_darf_paid(scope.taxpayer.id, period, code, change.as_ref())
+        .await?
+    {
+        Ok(())
+    } else {
+        Err(ApiError::not_found())
+    }
+}
+
+/// O IR retido do mês, da nota: em centavos, não negativo, num ano com regra.
+pub(crate) async fn put_withholding_in(
+    store: &Store,
+    scope: &TaxScope,
+    year: i32,
+    month: u8,
+    informed: Decimal,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<InformedWithholdingDto> {
+    let period = period_of(year, month)?;
+    let value = amount("O IR retido", informed)?;
+    let change = match change {
+        None => None,
+        Some(change) => {
+            let before = store.informed_withholding(scope.taxpayer.id).await?;
+            let before = withholding_value(&scope.taxpayer, period, before.get(&period).copied());
+            let after = withholding_value(&scope.taxpayer, period, Some(value));
+            Some(shown(change, Some(before), after))
+        }
+    };
+    store
+        .set_informed_withholding(
+            scope.user,
+            scope.taxpayer.id,
+            period,
+            value,
+            change.as_ref(),
+        )
+        .await?;
+    Ok(InformedWithholdingDto {
+        year: period.year,
+        month: period.month,
+        amount: value,
+    })
+}
+
+/// Volta o mês para a regra. Sem valor informado: 404.
+pub(crate) async fn delete_withholding_in(
+    store: &Store,
+    scope: &TaxScope,
+    year: i32,
+    month: u8,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    let period = period_of(year, month)?;
+    let change = match change {
+        None => None,
+        Some(change) => {
+            let before = store.informed_withholding(scope.taxpayer.id).await?;
+            let before = withholding_value(&scope.taxpayer, period, before.get(&period).copied());
+            let after = withholding_value(&scope.taxpayer, period, None);
+            Some(shown(change, Some(before), after))
+        }
+    };
+    if store
+        .clear_informed_withholding(scope.taxpayer.id, period, change.as_ref())
+        .await?
+    {
+        Ok(())
+    } else {
+        Err(ApiError::not_found())
+    }
+}
+
+/// Troca o saldo de antes do Prumo inteiro: um ano com regra e cada valor em
+/// centavos, não negativo.
+pub(crate) async fn put_carryforward_in(
+    store: &Store,
+    scope: &TaxScope,
+    body: &CarryforwardRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<CarryforwardDto> {
+    let value = StoredCarryforward {
+        year: check_year(body.year)?,
+        common_loss: amount("O prejuizo em operacoes comuns", body.common_loss)?,
+        day_trade_loss: amount("O prejuizo em day trade", body.day_trade_loss)?,
+        real_estate_fund_loss: amount("O prejuizo em FII", body.real_estate_fund_loss)?,
+        agribusiness_fund_loss: amount("O prejuizo em Fiagro", body.agribusiness_fund_loss)?,
+        pending_exchange_darf: amount("O DARF 6015 acumulado", body.pending_exchange_darf)?,
+        pending_capital_gain_darf: amount("O DARF 4600 acumulado", body.pending_capital_gain_darf)?,
+        abroad_loss: amount("O prejuizo no exterior", body.abroad_loss)?,
+    };
+    let change = match change {
+        None => None,
+        Some(change) => {
+            let before = store.tax_carryforward(scope.taxpayer.id).await?;
+            let before = before.map(|before| carryforward_value(&scope.taxpayer, &before));
+            let after = carryforward_value(&scope.taxpayer, &value);
+            Some(shown(change, before, after))
+        }
+    };
+    store
+        .set_tax_carryforward(scope.user, scope.taxpayer.id, &value, change.as_ref())
+        .await?;
+    Ok(CarryforwardDto::new(&scope.taxpayer, Some(value)))
+}
+
 // ----------------------------------------------------------------- rotas --
 
 /// `GET /tax/months?year=`: os 12 meses do ano (o ano de hoje, sem `year`).
@@ -1381,28 +1651,8 @@ pub async fn mark_paid(
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiJson(body): ApiJson<PaidRequest>,
 ) -> ApiResult<Json<DarfDto>> {
-    let month = month_number(month)?;
-    let code = darf_code(&body.code)?;
-    let (_, assessment) = months_of(&state.store, &scope, year).await?;
-    let darf = assessment
-        .months
-        .iter()
-        .find(|report| report.period == YearMonth { year, month })
-        .and_then(|report| report.darfs.iter().find(|darf| darf.code == code))
-        .filter(|darf| darf.payable)
-        .ok_or_else(|| not_due(code, year, month))?;
-    let paid = state
-        .store
-        .mark_darf_paid(
-            scope.user,
-            scope.taxpayer.id,
-            year,
-            month,
-            code,
-            darf.amount,
-        )
-        .await?;
-    Ok(Json(DarfDto::new(darf, Some(&paid))))
+    let darf = mark_paid_in(&state.store, &scope, year, month, &body.code, None).await?;
+    Ok(Json(darf))
 }
 
 /// `DELETE /tax/darfs/{year}/{month}/paid?code=`: tira a marca.
@@ -1412,17 +1662,8 @@ pub async fn unmark_paid(
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiQuery(query): ApiQuery<CodeQuery>,
 ) -> ApiResult<StatusCode> {
-    let month = month_number(month)?;
-    let code = darf_code(&query.code)?;
-    if state
-        .store
-        .unmark_darf_paid(scope.taxpayer.id, year, month, code)
-        .await?
-    {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found())
-    }
+    unmark_paid_in(&state.store, &scope, year, month, &query.code, None).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /tax/rules/{year}`: a tabela de regras do ano, cada número com a
@@ -1445,13 +1686,7 @@ pub async fn late(
     let code = darf_code(&query.code)?;
     let pay_on = pay_date(query.pay_on.as_deref(), today())?;
     let (_, assessment) = months_of(&state.store, &scope, year).await?;
-    let darf = assessment
-        .months
-        .iter()
-        .find(|report| report.period == YearMonth { year, month })
-        .and_then(|report| report.darfs.iter().find(|darf| darf.code == code))
-        .filter(|darf| darf.payable)
-        .ok_or_else(|| not_due(code, year, month))?;
+    let darf = payable_darf(&assessment, YearMonth { year, month }, code)?;
     let selic = state.store.tax_selic().await?;
     Ok(Json(late_dto(
         darf.code,
@@ -1470,17 +1705,8 @@ pub async fn put_withholding(
     ApiPath((year, month)): ApiPath<(i32, u8)>,
     ApiJson(body): ApiJson<WithholdingRequest>,
 ) -> ApiResult<Json<InformedWithholdingDto>> {
-    let period = period_of(year, month)?;
-    let value = amount("O IR retido", body.amount)?;
-    state
-        .store
-        .set_informed_withholding(scope.user, scope.taxpayer.id, period, value)
-        .await?;
-    Ok(Json(InformedWithholdingDto {
-        year: period.year,
-        month: period.month,
-        amount: value,
-    }))
+    let informed = put_withholding_in(&state.store, &scope, year, month, body.amount, None).await?;
+    Ok(Json(informed))
 }
 
 /// `DELETE /tax/withholding/{year}/{month}`: volta o mês para a regra.
@@ -1489,16 +1715,8 @@ pub async fn delete_withholding(
     scope: TaxScope,
     ApiPath((year, month)): ApiPath<(i32, u8)>,
 ) -> ApiResult<StatusCode> {
-    let period = period_of(year, month)?;
-    if state
-        .store
-        .clear_informed_withholding(scope.taxpayer.id, period)
-        .await?
-    {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found())
-    }
+    delete_withholding_in(&state.store, &scope, year, month, None).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /tax/carryforward`: o saldo de antes do Prumo (zero se não informado).
@@ -1516,21 +1734,8 @@ pub async fn put_carryforward(
     scope: TaxScope,
     ApiJson(body): ApiJson<CarryforwardRequest>,
 ) -> ApiResult<Json<CarryforwardDto>> {
-    let value = StoredCarryforward {
-        year: check_year(body.year)?,
-        common_loss: amount("O prejuizo em operacoes comuns", body.common_loss)?,
-        day_trade_loss: amount("O prejuizo em day trade", body.day_trade_loss)?,
-        real_estate_fund_loss: amount("O prejuizo em FII", body.real_estate_fund_loss)?,
-        agribusiness_fund_loss: amount("O prejuizo em Fiagro", body.agribusiness_fund_loss)?,
-        pending_exchange_darf: amount("O DARF 6015 acumulado", body.pending_exchange_darf)?,
-        pending_capital_gain_darf: amount("O DARF 4600 acumulado", body.pending_capital_gain_darf)?,
-        abroad_loss: amount("O prejuizo no exterior", body.abroad_loss)?,
-    };
-    state
-        .store
-        .set_tax_carryforward(scope.user, scope.taxpayer.id, &value)
-        .await?;
-    Ok(Json(CarryforwardDto::new(&scope.taxpayer, Some(value))))
+    let saved = put_carryforward_in(&state.store, &scope, &body, None).await?;
+    Ok(Json(saved))
 }
 
 #[cfg(test)]

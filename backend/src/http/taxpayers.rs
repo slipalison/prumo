@@ -13,12 +13,14 @@ use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use uuid::Uuid;
 
 use super::portfolios::WritablePortfolio;
 use super::{ApiJson, ApiPath, AppState, CurrentUser};
 use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
+use crate::store::assistant_changes::NewChange;
 use crate::store::taxpayers::{Taxpayer, TaxpayerPortfolios, TaxpayerRemoval};
 use crate::store::{Store, StoreError};
 
@@ -69,6 +71,22 @@ impl TaxScope {
                     .ok_or_else(ApiError::not_found)?
             }
         };
+        let portfolios = store.taxpayer_portfolios(taxpayer.id).await?;
+        Ok(TaxScope {
+            user,
+            taxpayer,
+            portfolios,
+        })
+    }
+
+    /// O IR de um titular escolhido pelo id (o assistente aponta o titular
+    /// pelo nome ou pelo id, `update_taxes`), com as carteiras dele. Titular
+    /// de outra pessoa ou que não existe: 404.
+    pub async fn of_taxpayer(store: &Store, user: Uuid, id: Uuid) -> ApiResult<Self> {
+        let taxpayer = store
+            .taxpayer(user, id)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         let portfolios = store.taxpayer_portfolios(taxpayer.id).await?;
         Ok(TaxScope {
             user,
@@ -199,13 +217,31 @@ pub async fn create(
     user: CurrentUser,
     ApiJson(body): ApiJson<TaxpayerRequest>,
 ) -> ApiResult<(StatusCode, Json<TaxpayerDto>)> {
-    let name = clean_name(&body.name)?;
-    let taxpayer = match state.store.create_taxpayer(user.id, &name).await {
-        Ok(taxpayer) => taxpayer,
-        Err(StoreError::Duplicate) => return Err(name_taken()),
-        Err(error) => return Err(error.into()),
-    };
+    let taxpayer = create_in(&state.store, user.id, &body.name, None).await?;
     Ok((StatusCode::CREATED, Json(TaxpayerDto::from(&taxpayer))))
+}
+
+/// Criar um titular, a mesma regra da tela e do assistente (`change`: a ação
+/// do assistente, no histórico na mesma transação, com o depois `{ name }`):
+/// o nome aparado, de 1 a 60 caracteres, único na pessoa. Só o nome: nenhum
+/// documento.
+pub(crate) async fn create_in(
+    store: &Store,
+    user: Uuid,
+    name: &str,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Taxpayer> {
+    let name = clean_name(name)?;
+    let change = change.map(|change| NewChange {
+        before: None,
+        after: Some(json!({ "name": name })),
+        ..change.clone()
+    });
+    match store.create_taxpayer(user, &name, change.as_ref()).await {
+        Ok(taxpayer) => Ok(taxpayer),
+        Err(StoreError::Duplicate) => Err(name_taken()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// `PATCH /taxpayers/{id}`: troca o nome (o "Eu" também pode).
@@ -215,13 +251,43 @@ pub async fn rename(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<TaxpayerRequest>,
 ) -> ApiResult<Json<TaxpayerDto>> {
-    let name = clean_name(&body.name)?;
-    let renamed = match state.store.rename_taxpayer(user.id, id, &name).await {
-        Ok(found) => found.ok_or_else(ApiError::not_found)?,
-        Err(StoreError::Duplicate) => return Err(name_taken()),
-        Err(error) => return Err(error.into()),
-    };
+    let renamed = rename_in(&state.store, user.id, id, &body.name, None).await?;
     Ok(Json(TaxpayerDto::from(&renamed)))
+}
+
+/// Renomear um titular, a mesma regra da tela e do assistente (`change`, com
+/// o antes e o depois `{ name }`): o nome como na criação; o "Eu" também
+/// pode. Titular de outra pessoa: 404.
+pub(crate) async fn rename_in(
+    store: &Store,
+    user: Uuid,
+    id: Uuid,
+    name: &str,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<Taxpayer> {
+    let name = clean_name(name)?;
+    let change = match change {
+        None => None,
+        Some(change) => {
+            let current = store
+                .taxpayer(user, id)
+                .await?
+                .ok_or_else(ApiError::not_found)?;
+            Some(NewChange {
+                before: Some(json!({ "name": current.name })),
+                after: Some(json!({ "name": name })),
+                ..change.clone()
+            })
+        }
+    };
+    match store
+        .rename_taxpayer(user, id, &name, change.as_ref())
+        .await
+    {
+        Ok(found) => found.ok_or_else(ApiError::not_found),
+        Err(StoreError::Duplicate) => Err(name_taken()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// `DELETE /taxpayers/{id}`: tira um titular sem carteira. O "Eu" não sai.

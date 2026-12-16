@@ -9,14 +9,17 @@
 use std::collections::HashMap;
 
 use rust_decimal::Decimal;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use super::assistant_changes::rows::{Effect, Kept, RowKey};
+use super::assistant_changes::NewChange;
 use super::objectives::{
     income_goal_lock, next_step_order, objective_columns, owner_binds, owner_filter, Objective,
     ObjectiveOwner, ObjectiveRow,
 };
+use super::tax::{kept_before, record_kept};
 use super::{decode_error, is_unique_violation, Store, StoreError};
 use crate::dividends::{DividendEvent, DividendHistory};
 use crate::domain::income::{status, Entry, IncomeAmounts, IncomeKind, IncomeSource, IncomeStatus};
@@ -195,6 +198,97 @@ impl TryFrom<IncomeRow> for IncomeEvent {
     }
 }
 
+/// Grava um provento com o id dado, na conexão de quem chama. `Duplicate`
+/// quando o `external_ref` já existe na carteira.
+async fn insert_income_event_in(
+    conn: &mut PgConnection,
+    id: Uuid,
+    user: Uuid,
+    portfolio: PortfolioId,
+    new: &NewIncomeEvent,
+) -> Result<IncomeEvent, StoreError> {
+    let result: Result<IncomeRow, sqlx::Error> = sqlx::query_as(concat!(
+        "insert into income_events
+            (id, user_id, asset_id, symbol, display_name, kind, ex_date, pay_date,
+             amount_per_unit, quantity, gross, withholding, net, source, external_ref,
+             portfolio_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+         returning ",
+        income_columns!()
+    ))
+    .bind(id)
+    .bind(user)
+    .bind(new.asset_id)
+    .bind(&new.symbol)
+    .bind(&new.display_name)
+    .bind(new.kind.as_str())
+    .bind(new.ex_date)
+    .bind(new.pay_date)
+    .bind(new.amount_per_unit)
+    .bind(new.quantity)
+    .bind(new.amounts.gross)
+    .bind(new.amounts.withholding)
+    .bind(new.amounts.net)
+    .bind(new.source.as_str())
+    .bind(&new.external_ref)
+    .bind(portfolio.as_uuid())
+    .fetch_one(conn)
+    .await;
+    match result {
+        Ok(row) => Ok(IncomeEvent::try_from(row)?),
+        Err(error) if is_unique_violation(&error) => Err(StoreError::Duplicate),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Troca os campos de um provento lançado à mão, na conexão de quem chama.
+async fn update_manual_income_event_in(
+    conn: &mut PgConnection,
+    portfolio: PortfolioId,
+    id: Uuid,
+    fields: &IncomeFields,
+) -> Result<Option<IncomeEvent>, StoreError> {
+    let row: Option<IncomeRow> = sqlx::query_as(concat!(
+        "update income_events set
+            kind = $3, ex_date = $4, pay_date = $5, amount_per_unit = $6,
+            quantity = $7, gross = $8, withholding = $9, net = $10
+          where portfolio_id = $1 and id = $2 and source = 'manual'
+          returning ",
+        income_columns!()
+    ))
+    .bind(portfolio.as_uuid())
+    .bind(id)
+    .bind(fields.kind.as_str())
+    .bind(fields.ex_date)
+    .bind(fields.pay_date)
+    .bind(fields.amount_per_unit)
+    .bind(fields.quantity)
+    .bind(fields.amounts.gross)
+    .bind(fields.amounts.withholding)
+    .bind(fields.amounts.net)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(IncomeEvent::try_from).transpose()?)
+}
+
+/// Apaga um provento lançado à mão (`source = 'manual'`), na conexão de quem
+/// chama. O automático e o importado ficam: nada a lembrar em
+/// `income_auto_dismissed`. `false` se não havia.
+async fn delete_manual_income_event_in(
+    conn: &mut PgConnection,
+    portfolio: PortfolioId,
+    id: Uuid,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query(
+        "delete from income_events where portfolio_id = $1 and id = $2 and source = 'manual'",
+    )
+    .bind(portfolio.as_uuid())
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// O histórico de dividendos de um símbolo, como está no cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedDividends {
@@ -276,69 +370,71 @@ impl Store {
         portfolio: PortfolioId,
         new: &NewIncomeEvent,
     ) -> Result<IncomeEvent, StoreError> {
-        let result: Result<IncomeRow, sqlx::Error> = sqlx::query_as(concat!(
-            "insert into income_events
-                (id, user_id, asset_id, symbol, display_name, kind, ex_date, pay_date,
-                 amount_per_unit, quantity, gross, withholding, net, source, external_ref,
-                 portfolio_id)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-             returning ",
-            income_columns!()
-        ))
-        .bind(Uuid::new_v4())
-        .bind(user)
-        .bind(new.asset_id)
-        .bind(&new.symbol)
-        .bind(&new.display_name)
-        .bind(new.kind.as_str())
-        .bind(new.ex_date)
-        .bind(new.pay_date)
-        .bind(new.amount_per_unit)
-        .bind(new.quantity)
-        .bind(new.amounts.gross)
-        .bind(new.amounts.withholding)
-        .bind(new.amounts.net)
-        .bind(new.source.as_str())
-        .bind(&new.external_ref)
-        .bind(portfolio.as_uuid())
-        .fetch_one(&self.pool)
-        .await;
-        match result {
-            Ok(row) => Ok(IncomeEvent::try_from(row)?),
-            Err(error) if is_unique_violation(&error) => Err(StoreError::Duplicate),
-            Err(error) => Err(error.into()),
-        }
+        let mut conn = self.pool.acquire().await?;
+        insert_income_event_in(&mut conn, Uuid::new_v4(), user, portfolio, new).await
+    }
+
+    /// O provento lançado à mão pela tela ou pelo assistente. Com `change` (o
+    /// assistente), a ação entra no histórico na mesma transação, pelo motor
+    /// de linhas.
+    pub async fn insert_manual_income_event(
+        &self,
+        user: Uuid,
+        portfolio: PortfolioId,
+        new: &NewIncomeEvent,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<IncomeEvent, StoreError> {
+        let id = Uuid::new_v4();
+        let mut tx = self.pool.begin().await?;
+        let key = RowKey::Id(id);
+        let before = kept_before(&mut tx, change, Kept::IncomeEvent, &key, Effect::Writes).await?;
+        let event = insert_income_event_in(&mut tx, id, user, portfolio, new).await?;
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(event)
     }
 
     /// Troca os campos de um provento lançado à mão. Só `manual` muda: o que
-    /// veio de extrato é o que o extrato diz.
+    /// veio de extrato é o que o extrato diz. Com `change` (o assistente), a
+    /// troca que mudou alguma coisa entra no histórico na mesma transação.
     pub async fn update_manual_income_event(
         &self,
         portfolio: PortfolioId,
         id: Uuid,
         fields: &IncomeFields,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Option<IncomeEvent>, StoreError> {
-        let row: Option<IncomeRow> = sqlx::query_as(concat!(
-            "update income_events set
-                kind = $3, ex_date = $4, pay_date = $5, amount_per_unit = $6,
-                quantity = $7, gross = $8, withholding = $9, net = $10
-              where portfolio_id = $1 and id = $2 and source = 'manual'
-              returning ",
-            income_columns!()
-        ))
-        .bind(portfolio.as_uuid())
-        .bind(id)
-        .bind(fields.kind.as_str())
-        .bind(fields.ex_date)
-        .bind(fields.pay_date)
-        .bind(fields.amount_per_unit)
-        .bind(fields.quantity)
-        .bind(fields.amounts.gross)
-        .bind(fields.amounts.withholding)
-        .bind(fields.amounts.net)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(IncomeEvent::try_from).transpose()?)
+        let mut tx = self.pool.begin().await?;
+        let key = RowKey::Id(id);
+        let before = kept_before(&mut tx, change, Kept::IncomeEvent, &key, Effect::Writes).await?;
+        let Some(event) = update_manual_income_event_in(&mut tx, portfolio, id, fields).await?
+        else {
+            return Ok(None);
+        };
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(Some(event))
+    }
+
+    /// Apaga um provento lançado à mão (o assistente só apaga esse; o
+    /// automático e o importado se apagam pela tela, [`Store::delete_income_event`]).
+    /// `false` se não havia. Com `change`, a ação entra no histórico na mesma
+    /// transação, com a linha inteira para o desfazer.
+    pub async fn delete_manual_income_event(
+        &self,
+        portfolio: PortfolioId,
+        id: Uuid,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let key = RowKey::Id(id);
+        let before = kept_before(&mut tx, change, Kept::IncomeEvent, &key, Effect::Removes).await?;
+        if !delete_manual_income_event_in(&mut tx, portfolio, id).await? {
+            return Ok(false);
+        }
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Apaga um provento. O automático apagado (`b3_announcement`, e o cupom

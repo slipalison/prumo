@@ -11,10 +11,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rust_decimal::Decimal;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use super::assistant_changes::rows::{record_rows, rows_before, Effect, Kept, RowKey, RowsBefore};
+use super::assistant_changes::NewChange;
 use super::{decode_error, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::IncomeKind;
@@ -341,12 +343,19 @@ impl Store {
         }))
     }
 
+    /// Troca o saldo de antes do Prumo do titular. Com `change` (o
+    /// assistente), a troca que mudou algum número entra no histórico na mesma
+    /// transação, pelo motor de linhas.
     pub async fn set_tax_carryforward(
         &self,
         user: Uuid,
         taxpayer: Uuid,
         value: &StoredCarryforward,
+        change: Option<&NewChange<'_>>,
     ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let key = RowKey::Taxpayer(taxpayer);
+        let before = kept_before(&mut tx, change, Kept::Carryforward, &key, Effect::Writes).await?;
         sqlx::query(
             "insert into tax_carryforward
                 (user_id, taxpayer_id, year, common_loss, day_trade_loss, real_estate_fund_loss,
@@ -374,8 +383,10 @@ impl Store {
         .bind(value.pending_exchange_darf)
         .bind(value.pending_capital_gain_darf)
         .bind(value.abroad_loss)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -405,16 +416,21 @@ impl Store {
             .collect())
     }
 
-    /// Marca (ou marca de novo, com o valor de agora) um DARF como pago.
+    /// Marca (ou marca de novo, com o valor de agora) um DARF como pago. Com
+    /// `change` (o assistente), a marca que mudou o valor entra no histórico
+    /// na mesma transação.
     pub async fn mark_darf_paid(
         &self,
         user: Uuid,
         taxpayer: Uuid,
-        year: i32,
-        month: u8,
+        period: YearMonth,
         code: &str,
         amount: Decimal,
+        change: Option<&NewChange<'_>>,
     ) -> Result<DarfPayment, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let key = darf_key(taxpayer, period, code);
+        let before = kept_before(&mut tx, change, Kept::DarfPayment, &key, Effect::Writes).await?;
         let row: PaymentRow = sqlx::query_as(
             "insert into tax_darf_payments (user_id, taxpayer_id, year, month, code, amount)
              values ($1, $2, $3, $4, $5, $6)
@@ -424,15 +440,17 @@ impl Store {
         )
         .bind(user)
         .bind(taxpayer)
-        .bind(year)
-        .bind(i16::from(month))
+        .bind(period.year)
+        .bind(i16::from(period.month))
         .bind(code)
         .bind(amount)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
         Ok(DarfPayment {
             year: row.year,
-            month,
+            month: period.month,
             code: row.code,
             amount: row.amount,
             paid_at: row.paid_at,
@@ -459,14 +477,20 @@ impl Store {
             .collect()
     }
 
-    /// Grava (ou troca) o IR retido do mês que a pessoa leu na nota.
+    /// Grava (ou troca) o IR retido do mês que a pessoa leu na nota. Com
+    /// `change` (o assistente), a troca que mudou o valor entra no histórico
+    /// na mesma transação.
     pub async fn set_informed_withholding(
         &self,
         user: Uuid,
         taxpayer: Uuid,
         period: YearMonth,
         amount: Decimal,
+        change: Option<&NewChange<'_>>,
     ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let key = withholding_key(taxpayer, period);
+        let before = kept_before(&mut tx, change, Kept::Withholding, &key, Effect::Writes).await?;
         sqlx::query(
             "insert into tax_withholding_informed (user_id, taxpayer_id, year, month, amount)
              values ($1, $2, $3, $4, $5)
@@ -478,26 +502,39 @@ impl Store {
         .bind(period.year)
         .bind(i16::from(period.month))
         .bind(amount)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
         Ok(())
     }
 
     /// Volta o mês para a retenção pela regra. `false` se não havia valor.
+    /// Com `change` (o assistente), a volta entra no histórico na mesma
+    /// transação, com a linha inteira para o desfazer.
     pub async fn clear_informed_withholding(
         &self,
         taxpayer: Uuid,
         period: YearMonth,
+        change: Option<&NewChange<'_>>,
     ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let key = withholding_key(taxpayer, period);
+        let before = kept_before(&mut tx, change, Kept::Withholding, &key, Effect::Removes).await?;
         let done = sqlx::query(
             "delete from tax_withholding_informed where taxpayer_id = $1 and year = $2 and month = $3",
         )
         .bind(taxpayer)
         .bind(period.year)
         .bind(i16::from(period.month))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(done.rows_affected() == 1)
+        if done.rows_affected() != 1 {
+            return Ok(false);
+        }
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// A Selic de cada mês fechado já guardado (% no mês).
@@ -603,25 +640,86 @@ impl Store {
         Ok((by_company, by_fund))
     }
 
-    /// Tira a marca de pago. `false` se não havia.
+    /// Tira a marca de pago. `false` se não havia. Com `change` (o
+    /// assistente), a ação entra no histórico na mesma transação, com a linha
+    /// inteira para o desfazer.
     pub async fn unmark_darf_paid(
         &self,
         taxpayer: Uuid,
-        year: i32,
-        month: u8,
+        period: YearMonth,
         code: &str,
+        change: Option<&NewChange<'_>>,
     ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let key = darf_key(taxpayer, period, code);
+        let before = kept_before(&mut tx, change, Kept::DarfPayment, &key, Effect::Removes).await?;
         let done = sqlx::query(
             "delete from tax_darf_payments where taxpayer_id = $1 and year = $2 and month = $3 and code = $4",
         )
         .bind(taxpayer)
-        .bind(year)
-        .bind(i16::from(month))
+        .bind(period.year)
+        .bind(i16::from(period.month))
         .bind(code)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(done.rows_affected() == 1)
+        if done.rows_affected() != 1 {
+            return Ok(false);
+        }
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(true)
     }
+}
+
+/// A chave de um DARF do titular no motor de linhas.
+fn darf_key(taxpayer: Uuid, period: YearMonth, code: &str) -> RowKey {
+    RowKey::TaxMonth {
+        taxpayer,
+        year: period.year,
+        month: period.month,
+        code: Some(code.to_owned()),
+    }
+}
+
+/// A chave do IR retido informado de um mês do titular.
+fn withholding_key(taxpayer: Uuid, period: YearMonth) -> RowKey {
+    RowKey::TaxMonth {
+        taxpayer,
+        year: period.year,
+        month: period.month,
+        code: None,
+    }
+}
+
+/// As linhas da chave antes da escrita, só quando o assistente grava
+/// (`change`): o motor de linhas do desfazer (`assistant_changes::rows`). O
+/// mesmo para o provento e o titular.
+pub(super) async fn kept_before(
+    conn: &mut PgConnection,
+    change: Option<&NewChange<'_>>,
+    kept: Kept,
+    key: &RowKey,
+    effect: Effect,
+) -> Result<Option<RowsBefore>, StoreError> {
+    match change {
+        Some(change) => Ok(Some(
+            rows_before(conn, change.user, kept, key, effect).await?,
+        )),
+        None => Ok(None),
+    }
+}
+
+/// Depois da escrita, na mesma transação: a ação do assistente no histórico
+/// (nada, se as colunas da pessoa ficaram como estavam: `changed: false`).
+pub(super) async fn record_kept(
+    conn: &mut PgConnection,
+    change: Option<&NewChange<'_>>,
+    before: Option<RowsBefore>,
+) -> Result<(), StoreError> {
+    if let (Some(change), Some(before)) = (change, before) {
+        record_rows(conn, change, &before).await?;
+    }
+    Ok(())
 }
 
 fn payer(cnpj: &str, name: String, source: PayerSource) -> Payer {
