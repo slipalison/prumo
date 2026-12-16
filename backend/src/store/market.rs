@@ -12,6 +12,7 @@ use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use super::assistant_changes::rows::{record_rows, rows_before, Effect, Kept, RowKey};
 use super::assistant_changes::{record_change, NewChange};
 use super::market_returns::gaps_of;
 use super::{decode_error, lock_user, ListAdd, Store, StoreError};
@@ -1240,14 +1241,44 @@ impl Store {
             .collect())
     }
 
+    /// Guarda os critérios com um nome, com a pessoa travada: o limite
+    /// ([`MAX_SAVED_SCREENS`]) e o nome único valem também com dois pedidos
+    /// ao mesmo tempo. Com `change` (o assistente), a ação entra no histórico
+    /// na mesma transação, pelo motor de linhas.
     pub async fn save_screen(
         &self,
         user: Uuid,
         name: &str,
         criteria: &serde_json::Value,
         now: OffsetDateTime,
+        change: Option<&NewChange<'_>>,
     ) -> Result<SavedScreen, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock_user(&mut tx, user).await?;
+        let (count,): (i64,) =
+            sqlx::query_as("select count(*) from market_saved_screens where user_id = $1")
+                .bind(user)
+                .fetch_one(&mut *tx)
+                .await?;
+        if count >= MAX_SAVED_SCREENS {
+            return Err(StoreError::Invalid(format!(
+                "Limite de {MAX_SAVED_SCREENS} filtros guardados."
+            )));
+        }
         let id = Uuid::new_v4();
+        let before = match change {
+            Some(_) => Some(
+                rows_before(
+                    &mut tx,
+                    user,
+                    Kept::SavedScreen,
+                    &RowKey::Id(id),
+                    Effect::Writes,
+                )
+                .await?,
+            ),
+            None => None,
+        };
         let result = sqlx::query(
             "insert into market_saved_screens (id, user_id, name, criteria, created_at)
              values ($1, $2, $3, $4, $5)",
@@ -1257,30 +1288,63 @@ impl Store {
         .bind(name)
         .bind(sqlx::types::Json(criteria))
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await;
         match result {
-            Ok(_) => Ok(SavedScreen {
-                id,
-                name: name.to_owned(),
-                criteria: criteria.clone(),
-                created_at: now,
-            }),
-            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(StoreError::Duplicate),
-            Err(e) => Err(e.into()),
+            Ok(_) => {}
+            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+                return Err(StoreError::Duplicate)
+            }
+            Err(e) => return Err(e.into()),
         }
+        if let (Some(change), Some(before)) = (change, &before) {
+            record_rows(&mut tx, change, before).await?;
+        }
+        tx.commit().await?;
+        Ok(SavedScreen {
+            id,
+            name: name.to_owned(),
+            criteria: criteria.clone(),
+            created_at: now,
+        })
     }
 
-    pub async fn delete_screen(&self, user: Uuid, id: Uuid) -> Result<(), StoreError> {
+    /// Apaga um filtro guardado. Com `change` (o assistente), a ação entra no
+    /// histórico na mesma transação, com a linha inteira para o desfazer.
+    pub async fn delete_screen(
+        &self,
+        user: Uuid,
+        id: Uuid,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        lock_user(&mut tx, user).await?;
+        let before = match change {
+            Some(_) => Some(
+                rows_before(
+                    &mut tx,
+                    user,
+                    Kept::SavedScreen,
+                    &RowKey::Id(id),
+                    Effect::Removes,
+                )
+                .await?,
+            ),
+            None => None,
+        };
         let deleted =
             sqlx::query("delete from market_saved_screens where user_id = $1 and id = $2")
                 .bind(user)
                 .bind(id)
-                .execute(&self.pool)
+                .execute(&mut *tx)
                 .await?;
         if deleted.rows_affected() == 0 {
             return Err(StoreError::NotFound);
         }
+        if let (Some(change), Some(before)) = (change, &before) {
+            record_rows(&mut tx, change, before).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }
