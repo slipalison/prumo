@@ -9,9 +9,12 @@
 //! `simulate`, o desempenho, o risco e a análise em `performance`, a renda no
 //! tempo em `income_views`, a agenda e as notícias em `events`, os objetivos,
 //! a cesta e as calculadoras em `planning`, a composição, os resultados e a
-//! comparação em `research`, a declaração anual em `tax_return` e o histórico
-//! das ações em `changes`. O texto de fora (nome de empresa, setor, manchete)
-//! vai curto e numa linha: é dado, não pedido.
+//! comparação em `research`, a declaração anual em `tax_return`, o histórico
+//! das ações em `changes` e, desde o PR 2 das escritas, os objetivos que
+//! gravam em `objectives`, os proventos e o IR em `income_tax`, os ajustes em
+//! `settings`, os filtros guardados em `screens` e as perguntas em
+//! `checklists`. O texto de fora (nome de empresa, setor, manchete) vai curto
+//! e numa linha: é dado, não pedido.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -26,8 +29,9 @@ use uuid::Uuid;
 
 use super::inputs::market_symbol;
 use super::{
-    assets, book, changes, contribute, events, history, imports, income_views, market, performance,
-    planning, portfolio, research, simulate, tax_return, wallets, McpServices,
+    assets, book, changes, checklists, contribute, events, history, imports, income_tax,
+    income_views, market, objectives, performance, planning, portfolio, research, screens,
+    settings, simulate, tax_return, wallets, McpServices,
 };
 use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
@@ -99,10 +103,23 @@ pub enum ToolName {
     GetResults,
     CompareAssets,
     GetTaxReturn,
+    ManageObjective,
+    SetObjectiveStrategy,
+    ManageIncome,
+    UpdateTaxes,
+    ManageTaxpayer,
+    SetAssetLimit,
+    SetAnalysisRules,
+    SetIncomeAuto,
+    SetAlerts,
+    SetBasketSettings,
+    ManageSavedScreen,
+    ManageChecklist,
+    AdoptAutoAnswers,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 46] = [
+    pub const ALL: [ToolName; 59] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
@@ -149,6 +166,19 @@ impl ToolName {
         ToolName::GetResults,
         ToolName::CompareAssets,
         ToolName::GetTaxReturn,
+        ToolName::ManageObjective,
+        ToolName::SetObjectiveStrategy,
+        ToolName::ManageIncome,
+        ToolName::UpdateTaxes,
+        ToolName::ManageTaxpayer,
+        ToolName::SetAssetLimit,
+        ToolName::SetAnalysisRules,
+        ToolName::SetIncomeAuto,
+        ToolName::SetAlerts,
+        ToolName::SetBasketSettings,
+        ToolName::ManageSavedScreen,
+        ToolName::ManageChecklist,
+        ToolName::AdoptAutoAnswers,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -199,6 +229,19 @@ impl ToolName {
             ToolName::GetResults => "get_results",
             ToolName::CompareAssets => "compare_assets",
             ToolName::GetTaxReturn => "get_tax_return",
+            ToolName::ManageObjective => "manage_objective",
+            ToolName::SetObjectiveStrategy => "set_objective_strategy",
+            ToolName::ManageIncome => "manage_income",
+            ToolName::UpdateTaxes => "update_taxes",
+            ToolName::ManageTaxpayer => "manage_taxpayer",
+            ToolName::SetAssetLimit => "set_asset_limit",
+            ToolName::SetAnalysisRules => "set_analysis_rules",
+            ToolName::SetIncomeAuto => "set_income_auto",
+            ToolName::SetAlerts => "set_alerts",
+            ToolName::SetBasketSettings => "set_basket_settings",
+            ToolName::ManageSavedScreen => "manage_saved_screen",
+            ToolName::ManageChecklist => "manage_checklist",
+            ToolName::AdoptAutoAnswers => "adopt_auto_answers",
         }
     }
 
@@ -225,6 +268,19 @@ impl ToolName {
                 | ToolName::RegisterContribution
                 | ToolName::TransferPosition
                 | ToolName::CommitB3Import
+                | ToolName::ManageObjective
+                | ToolName::SetObjectiveStrategy
+                | ToolName::ManageIncome
+                | ToolName::UpdateTaxes
+                | ToolName::ManageTaxpayer
+                | ToolName::SetAssetLimit
+                | ToolName::SetAnalysisRules
+                | ToolName::SetIncomeAuto
+                | ToolName::SetAlerts
+                | ToolName::SetBasketSettings
+                | ToolName::ManageSavedScreen
+                | ToolName::ManageChecklist
+                | ToolName::AdoptAutoAnswers
         )
     }
 }
@@ -263,7 +319,9 @@ pub(super) fn read_only(title: &str) -> ToolAnnotations {
 
 /// O catálogo, como `tools/list` devolve: as do questionário, as leituras da
 /// carteira, as do mercado, as escritas da carteira, a gestão dela, o livro,
-/// a importação da B3 e o cálculo do Aportar.
+/// a importação da B3, o cálculo do Aportar, as leituras de análise e, por
+/// fim, as escritas do PR 2 (objetivos, renda e IR, ajustes, filtros e
+/// perguntas).
 pub fn catalog() -> Vec<Tool> {
     let mut all = questionnaire_tools();
     all.extend(portfolio::tools());
@@ -281,6 +339,11 @@ pub fn catalog() -> Vec<Tool> {
     all.extend(planning::tools());
     all.extend(research::tools());
     all.extend(tax_return::tools());
+    all.extend(objectives::tools());
+    all.extend(income_tax::tools());
+    all.extend(settings::tools());
+    all.extend(screens::tools());
+    all.extend(checklists::tools());
     all
 }
 
@@ -596,6 +659,19 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::GetResults => research::get_results(arguments, ctx).await,
         ToolName::CompareAssets => research::compare_assets(arguments, ctx).await,
         ToolName::GetTaxReturn => tax_return::get_tax_return(arguments, ctx).await,
+        ToolName::ManageObjective => objectives::manage(arguments, ctx).await,
+        ToolName::SetObjectiveStrategy => objectives::set_strategy(arguments, ctx).await,
+        ToolName::ManageIncome => income_tax::manage_income(arguments, ctx).await,
+        ToolName::UpdateTaxes => income_tax::update_taxes(arguments, ctx).await,
+        ToolName::ManageTaxpayer => income_tax::manage_taxpayer(arguments, ctx).await,
+        ToolName::SetAssetLimit => settings::asset_limit(arguments, ctx).await,
+        ToolName::SetAnalysisRules => settings::analysis_rules(arguments, ctx).await,
+        ToolName::SetIncomeAuto => settings::income_auto(arguments, ctx).await,
+        ToolName::SetAlerts => settings::alerts(arguments, ctx).await,
+        ToolName::SetBasketSettings => settings::basket(arguments, ctx).await,
+        ToolName::ManageSavedScreen => screens::manage(arguments, ctx).await,
+        ToolName::ManageChecklist => checklists::manage(arguments, ctx).await,
+        ToolName::AdoptAutoAnswers => checklists::adopt(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }
@@ -1228,6 +1304,19 @@ mod tests {
                 ToolName::RegisterContribution,
                 ToolName::TransferPosition,
                 ToolName::CommitB3Import,
+                ToolName::ManageObjective,
+                ToolName::SetObjectiveStrategy,
+                ToolName::ManageIncome,
+                ToolName::UpdateTaxes,
+                ToolName::ManageTaxpayer,
+                ToolName::SetAssetLimit,
+                ToolName::SetAnalysisRules,
+                ToolName::SetIncomeAuto,
+                ToolName::SetAlerts,
+                ToolName::SetBasketSettings,
+                ToolName::ManageSavedScreen,
+                ToolName::ManageChecklist,
+                ToolName::AdoptAutoAnswers,
             ]
         );
     }
@@ -1273,6 +1362,31 @@ mod tests {
             ToolName::DeleteTransaction,
         ] {
             assert_eq!(destructive(replaces), Some(true), "{replaces:?}");
+        }
+    }
+
+    #[test]
+    fn the_writes_of_the_second_pr_replace_and_the_settings_repeat() {
+        let hints = |name: ToolName| {
+            catalog()
+                .into_iter()
+                .find(|t| t.name == name.as_str())
+                .and_then(|t| t.annotations)
+                .unwrap()
+        };
+        let second = &ToolName::ALL[46..];
+        assert_eq!(second.len(), 13);
+        for &tool in second {
+            let hints = hints(tool);
+            assert!(tool.writes(), "{tool:?}");
+            // Cada uma troca ou apaga alguma coisa.
+            assert_eq!(hints.destructive_hint, Some(true), "{tool:?}");
+            assert_eq!(hints.open_world_hint, Some(false), "{tool:?}");
+            // Gravar o mesmo valor de novo não muda nada nas set_* e no
+            // adopt_auto_answers; criar de novo nas manage_* cria outro.
+            let name = tool.as_str();
+            let idempotent = name.starts_with("set_") || tool == ToolName::AdoptAutoAnswers;
+            assert_eq!(hints.idempotent_hint, Some(idempotent), "{tool:?}");
         }
     }
 

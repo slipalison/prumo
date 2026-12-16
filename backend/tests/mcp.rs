@@ -104,7 +104,7 @@ async fn one_token_does_not_open_the_other_door() {
     .await;
     assert_eq!(other_host.status, StatusCode::FORBIDDEN);
 
-    // O catálogo: as trinta e uma ferramentas, leitura marcada como leitura
+    // O catálogo: as cinquenta e nove ferramentas, leitura marcada como leitura
     // e destrutivas só as escritas que trocam uma escolha ou apagam.
     let list = rpc(
         &f.router,
@@ -163,6 +163,19 @@ async fn one_token_does_not_open_the_other_door() {
             "get_results",
             "compare_assets",
             "get_tax_return",
+            "manage_objective",
+            "set_objective_strategy",
+            "manage_income",
+            "update_taxes",
+            "manage_taxpayer",
+            "set_asset_limit",
+            "set_analysis_rules",
+            "set_income_auto",
+            "set_alerts",
+            "set_basket_settings",
+            "manage_saved_screen",
+            "manage_checklist",
+            "adopt_auto_answers",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -189,8 +202,28 @@ async fn one_token_does_not_open_the_other_door() {
         ("register_contribution", false),
         ("transfer_position", false),
         ("commit_b3_import", true),
+        ("manage_objective", true),
+        ("set_objective_strategy", true),
+        ("manage_income", true),
+        ("update_taxes", true),
+        ("manage_taxpayer", true),
+        ("set_asset_limit", true),
+        ("set_analysis_rules", true),
+        ("set_income_auto", true),
+        ("set_alerts", true),
+        ("set_basket_settings", true),
+        ("manage_saved_screen", true),
+        ("manage_checklist", true),
+        ("adopt_auto_answers", true),
     ] {
         assert_eq!(hint(name, "destructiveHint"), destructive, "{name}");
+    }
+    // Das escritas do PR 2, gravar de novo o mesmo valor não muda nada nas
+    // set_* e no adopt_auto_answers; as manage_* e update_taxes criam ou
+    // apagam.
+    for name in &WRITES[WRITES.len() - 13..] {
+        let idempotent = name.starts_with("set_") || *name == "adopt_auto_answers";
+        assert_eq!(hint(name, "idempotentHint"), idempotent, "{name}");
     }
 }
 
@@ -246,6 +279,19 @@ const WRITES: &[&str] = &[
     "register_contribution",
     "transfer_position",
     "commit_b3_import",
+    "manage_objective",
+    "set_objective_strategy",
+    "manage_income",
+    "update_taxes",
+    "manage_taxpayer",
+    "set_asset_limit",
+    "set_analysis_rules",
+    "set_income_auto",
+    "set_alerts",
+    "set_basket_settings",
+    "manage_saved_screen",
+    "manage_checklist",
+    "adopt_auto_answers",
 ];
 
 #[tokio::test]
