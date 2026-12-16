@@ -1,11 +1,15 @@
-//! O histórico das ações de um assistente pelo MCP (migrações 0073 e 0081;
-//! docs/mcp.md, "Desfazer"): seguir, deixar de seguir, adicionar à carteira,
-//! escolher teto e a gestão da carteira — a carteira e as metas dela
-//! ([`wallets`]) e o livro: lançamentos, aporte e transferência ([`book`]).
-//! Uma linha por ação aceita que mudou alguma coisa, gravada na
-//! mesma transação da ação ([`record_change`]), com o antes e o depois
-//! (`domain::assistant_changes`) e, quando desfeita, quando e por onde. As
-//! respostas do questionário continuam em `answer_events`.
+//! O histórico das ações de um assistente pelo MCP (migrações 0073, 0081,
+//! 0082 e 0089; docs/mcp.md, "Desfazer"): seguir, deixar de seguir, adicionar
+//! à carteira, escolher teto, a gestão da carteira — a carteira e as metas
+//! dela ([`wallets`]) e o livro: lançamentos, aporte e transferência
+//! ([`book`]) —, a importação da B3 ([`imports`]) e, desde a 0089, as ações
+//! sobre linhas com id ou chave — objetivo, estratégia, provento, dado do IR,
+//! titular, filtro guardado, pergunta ([`rows`]) — e os ajustes por valor
+//! ([`settings`]). Uma linha por ação aceita que mudou alguma coisa, gravada
+//! na mesma transação da ação ([`record_change`]), com o antes e o depois
+//! (`domain::assistant_changes`), o alvo (`target`: o que a ação mudou) e,
+//! quando desfeita, quando e por onde. As respostas do questionário continuam
+//! em `answer_events`.
 //!
 //! O desfazer ([`Store::undo_assistant_change`]) é uma transação só: trava o
 //! que a ação mudou, confere a regra com o estado travado, volta e marca
@@ -19,6 +23,8 @@
 
 mod book;
 pub(crate) mod imports;
+pub mod rows;
+mod settings;
 mod wallets;
 
 use std::collections::{HashMap, HashSet};
@@ -38,8 +44,8 @@ use super::{
 use crate::domain::answers::{Client, Origin};
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::assistant_changes::{
-    blocked, ceiling_code, ceiling_from_code, AssetToday, Blocked, ChangeAction, FollowToday,
-    Records, Today, UndoSkip,
+    blocked, ceiling_code, ceiling_from_code, AssetToday, Blocked, BookToday, ChangeAction,
+    FieldsToday, FollowToday, PortfolioToday, Records, RowsToday, Today, UndoSkip, ValuesToday,
 };
 
 use crate::domain::ceiling::CeilingChoice;
@@ -107,9 +113,10 @@ pub struct BookUndo {
 }
 
 /// Uma ação a registrar. O `id` vem de quem chama, que o devolve ao
-/// assistente; o ativo, a carteira, o antes e o depois a escrita completa com
-/// o que gravou. Sem mercado e símbolo: a ação na carteira (criar, editar,
-/// metas) e o aporte de mais de um ativo.
+/// assistente; o ativo, a carteira, o antes, o depois e o alvo a escrita
+/// completa com o que gravou. Sem mercado e símbolo: a ação na carteira
+/// (criar, editar, metas), o aporte de mais de um ativo e as ações da 0089
+/// fora de um ativo (objetivo, IR, ajustes, filtros, perguntas).
 #[derive(Debug, Clone)]
 pub struct NewChange<'a> {
     pub id: Uuid,
@@ -129,6 +136,11 @@ pub struct NewChange<'a> {
     pub state: Option<Value>,
     /// Só nas ações do livro.
     pub book: Option<BookUndo>,
+    /// O que a ação mudou (`objective:<id>`, `darf:<titular>:<aaaa-mm>:<código>`,
+    /// `alerts`…; migração 0089): a mais velha espera a mais nova no mesmo alvo
+    /// ser desfeita ([`newer_on_target`]). Nas ações sobre linhas, o motor
+    /// preenche pela tabela e pela chave ([`rows::record_rows`]).
+    pub target: Option<String>,
     pub at: OffsetDateTime,
 }
 
@@ -150,6 +162,7 @@ impl<'a> NewChange<'a> {
             ceiling: None,
             state: None,
             book: None,
+            target: None,
             at,
         }
     }
@@ -296,9 +309,11 @@ fn count(value: i64) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// Registra a ação na transação que a fez. Na adição, guarda junto o retrato
-/// do ativo como ficou ([`asset_snapshot`]); no teto, as duas escolhas exatas;
-/// nas metas, o estado pequeno; no livro, os lançamentos ([`book`]).
+/// Registra a ação na transação que a fez, com o alvo. Na adição, guarda junto
+/// o retrato do ativo como ficou ([`asset_snapshot`]); no teto, as duas
+/// escolhas exatas; nas metas, o estado pequeno; no livro, os lançamentos
+/// ([`book`]). As ações sobre linhas gravam o desfazer delas depois
+/// ([`rows::record_rows`]).
 pub(crate) async fn record_change(
     conn: &mut PgConnection,
     change: &NewChange<'_>,
@@ -315,11 +330,11 @@ pub(crate) async fn record_change(
     sqlx::query(concat!(
         "insert into assistant_changes (id, user_id, client_key, client_name, action, market,
                                         symbol, asset_class, portfolio_id, asset_id, before,
-                                        after, undo_state, at)
+                                        after, undo_state, at, target)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
                  case when $5 = 'add_asset' then ",
         asset_snapshot!("$10"),
-        " else $14 end, $13)"
+        " else $14 end, $13, $15)"
     ))
     .bind(change.id)
     .bind(change.user)
@@ -335,6 +350,7 @@ pub(crate) async fn record_change(
     .bind(change.after.as_ref().map(Json))
     .bind(change.at)
     .bind(state.map(Json))
+    .bind(change.target.as_deref())
     .execute(&mut *conn)
     .await?;
     if let Some(undo) = &change.book {
@@ -404,8 +420,10 @@ impl Lists {
 /// desfeita, no mesmo alvo: o mesmo papel, em seguir e deixar de seguir; o
 /// mesmo ativo, em adicionar e teto; um lançamento em comum, no livro e na
 /// importação da B3; a mesma carteira, na edição dela e nas metas (na
-/// criação, qualquer ação nela). Uma ação de versão mais nova no mesmo ativo
-/// também segura: esta versão não sabe o que ela mudou.
+/// criação, qualquer ação nela); o mesmo `target`, nas ações da 0089 (o
+/// mesmo objetivo, provento, mês do IR, ajuste, filtro, pergunta). Uma ação
+/// de versão mais nova no mesmo ativo também segura: esta versão não sabe o
+/// que ela mudou.
 async fn newer_on_target(
     conn: &mut PgConnection,
     user: Uuid,
@@ -437,6 +455,7 @@ async fn newer_on_target(
                              or (c.action in ('update_portfolio', 'set_class_targets')
                                  and n.action = c.action
                                  and n.portfolio_id = c.portfolio_id)
+                             or (c.target is not null and n.target = c.target)
                              or (n.action <> all($3) and n.asset_id = c.asset_id)))",
     )
     .bind(user)
@@ -513,6 +532,96 @@ async fn ceilings_today(
         .collect()
 }
 
+/// O estado de hoje das ações pendentes, lido de uma vez por motor.
+struct States {
+    lists: Lists,
+    assets: HashMap<Uuid, AssetToday>,
+    ceilings: HashMap<Uuid, CeilingChoice>,
+    created: HashMap<Uuid, PortfolioToday>,
+    fields: HashMap<Uuid, FieldsToday>,
+    books: HashMap<Uuid, BookToday>,
+    imports: HashMap<Uuid, BookToday>,
+    rows: HashMap<Uuid, RowsToday>,
+    values: HashMap<Uuid, ValuesToday>,
+}
+
+impl States {
+    async fn load(
+        conn: &mut PgConnection,
+        user: Uuid,
+        pending: &[&AssistantChange],
+    ) -> Result<Self, StoreError> {
+        let of = |action: ChangeAction| -> Vec<Uuid> {
+            pending
+                .iter()
+                .filter(|c| c.action == action)
+                .map(|c| c.id)
+                .collect()
+        };
+        let book_ids: Vec<Uuid> = pending
+            .iter()
+            .filter(|c| c.action.writes_book())
+            .map(|c| c.id)
+            .collect();
+        Ok(Self {
+            lists: Lists::load(conn, user, pending).await?,
+            assets: assets_today(conn, user, &of(ChangeAction::AddAsset)).await?,
+            ceilings: ceilings_today(conn, user, &of(ChangeAction::SetCeiling)).await?,
+            created: wallets::created_today(conn, user, &of(ChangeAction::CreatePortfolio)).await?,
+            fields: wallets::fields_today(conn, user, pending).await?,
+            books: book::books_today(conn, user, &book_ids).await?,
+            imports: imports::imports_today(conn, user, &of(ChangeAction::B3Import)).await?,
+            rows: rows::rows_today(conn, user, pending).await?,
+            values: settings::values_today(conn, user, pending).await?,
+        })
+    }
+
+    /// Como a ação está hoje, pelo motor dela.
+    fn today(&self, change: &AssistantChange) -> Today {
+        let id = &change.id;
+        match change.action {
+            ChangeAction::Follow | ChangeAction::Unfollow => {
+                Today::Follow(self.lists.today(change))
+            }
+            ChangeAction::AddAsset => Today::Asset(self.assets.get(id).copied()),
+            ChangeAction::SetCeiling => Today::Ceiling(self.ceilings.get(id).copied()),
+            ChangeAction::CreatePortfolio => Today::Portfolio(self.created.get(id).copied()),
+            ChangeAction::UpdatePortfolio | ChangeAction::SetClassTargets => {
+                Today::Fields(self.fields.get(id).copied())
+            }
+            ChangeAction::AddTransaction
+            | ChangeAction::UpdateTransaction
+            | ChangeAction::DeleteTransaction
+            | ChangeAction::RegisterContribution
+            | ChangeAction::TransferPosition => Today::Book(self.books.get(id).copied()),
+            ChangeAction::B3Import => Today::Book(self.imports.get(id).copied()),
+            ChangeAction::CreateObjective
+            | ChangeAction::UpdateObjective
+            | ChangeAction::DeleteObjective
+            | ChangeAction::SetObjectiveStrategy
+            | ChangeAction::AddIncome
+            | ChangeAction::UpdateIncome
+            | ChangeAction::DeleteIncome
+            | ChangeAction::SetDarfPaid
+            | ChangeAction::SetWithholding
+            | ChangeAction::SetCarryforward
+            | ChangeAction::CreateTaxpayer
+            | ChangeAction::RenameTaxpayer
+            | ChangeAction::SaveScreen
+            | ChangeAction::DeleteScreen
+            | ChangeAction::AddQuestion
+            | ChangeAction::UpdateQuestion
+            | ChangeAction::DeleteQuestion => Today::Rows(self.rows.get(id).copied()),
+            ChangeAction::SetAssetLimit
+            | ChangeAction::SetAnalysisRules
+            | ChangeAction::SetIncomeAuto
+            | ChangeAction::SetAlerts
+            | ChangeAction::SetBasketSettings => Today::Values(self.values.get(id).copied()),
+            ChangeAction::Unknown => Today::Unknown,
+        }
+    }
+}
+
 /// Por que cada ação não se desfaz hoje, na ordem dada (`None` também na já
 /// desfeita). A mesma conta da tela, do assistente e do desfazer, que a faz
 /// com o estado travado.
@@ -522,49 +631,16 @@ async fn blocked_on(
     changes: &[AssistantChange],
 ) -> Result<Vec<Option<Blocked>>, StoreError> {
     let pending: Vec<&AssistantChange> = changes.iter().filter(|c| c.undone.is_none()).collect();
-    let of = |action: ChangeAction| -> Vec<Uuid> {
-        pending
-            .iter()
-            .filter(|c| c.action == action)
-            .map(|c| c.id)
-            .collect()
-    };
-    let lists = Lists::load(conn, user, &pending).await?;
     let ids: Vec<Uuid> = pending.iter().map(|c| c.id).collect();
     let newer = newer_on_target(conn, user, &ids).await?;
-    let assets = assets_today(conn, user, &of(ChangeAction::AddAsset)).await?;
-    let ceilings = ceilings_today(conn, user, &of(ChangeAction::SetCeiling)).await?;
-    let created = wallets::created_today(conn, user, &of(ChangeAction::CreatePortfolio)).await?;
-    let fields = wallets::fields_today(conn, user, &pending).await?;
-    let book_ids: Vec<Uuid> = pending
-        .iter()
-        .filter(|c| c.action.writes_book())
-        .map(|c| c.id)
-        .collect();
-    let books = book::books_today(conn, user, &book_ids).await?;
-    let imports = imports::imports_today(conn, user, &of(ChangeAction::B3Import)).await?;
+    let states = States::load(conn, user, &pending).await?;
     Ok(changes
         .iter()
         .map(|change| {
             if change.undone.is_some() {
                 return None;
             }
-            let today = match change.action {
-                ChangeAction::Follow | ChangeAction::Unfollow => Today::Follow(lists.today(change)),
-                ChangeAction::AddAsset => Today::Asset(assets.get(&change.id).copied()),
-                ChangeAction::SetCeiling => Today::Ceiling(ceilings.get(&change.id).copied()),
-                ChangeAction::CreatePortfolio => Today::Portfolio(created.get(&change.id).copied()),
-                ChangeAction::UpdatePortfolio | ChangeAction::SetClassTargets => {
-                    Today::Fields(fields.get(&change.id).copied())
-                }
-                ChangeAction::AddTransaction
-                | ChangeAction::UpdateTransaction
-                | ChangeAction::DeleteTransaction
-                | ChangeAction::RegisterContribution
-                | ChangeAction::TransferPosition => Today::Book(books.get(&change.id).copied()),
-                ChangeAction::B3Import => Today::Book(imports.get(&change.id).copied()),
-                ChangeAction::Unknown => Today::Unknown,
-            };
+            let today = states.today(change);
             let after = change.ceiling.map(|c| c.after);
             let newer = newer.contains(&change.id);
             blocked(change.action, change.at, after, newer, &today)
@@ -575,9 +651,11 @@ async fn blocked_on(
 // ------------------------------------------------------------- desfazer --
 
 /// Trava o que a ação mudou: a pessoa (os limites e as listas dela), a lista
-/// de carteiras, a carteira (metas), os ativos do livro ou o ativo, se ainda
-/// existe. Antes da própria ação, na mesma ordem de quem apaga um ativo (o
-/// ativo, depois o histórico que aponta para ele).
+/// de carteiras, a carteira (metas), os ativos do livro, o ativo, se ainda
+/// existe, as linhas da chave com o pai delas ([`rows::lock_rows`]) ou o que
+/// um ajuste grava ([`settings::lock_values`]). Antes da própria ação, na
+/// mesma ordem de quem apaga um ativo (o ativo, depois o histórico que aponta
+/// para ele).
 async fn lock_target(
     tx: &mut DbTransaction<'_, Postgres>,
     user: Uuid,
@@ -589,6 +667,12 @@ async fn lock_target(
     }
     if change.follows() {
         return lock_user(tx, user).await;
+    }
+    if change.action.restores_rows() {
+        return rows::lock_rows(tx, user, change).await;
+    }
+    if change.action.restores_values() {
+        return settings::lock_values(tx, user, change).await;
     }
     match change.action {
         ChangeAction::CreatePortfolio | ChangeAction::UpdatePortfolio => {
@@ -668,6 +752,34 @@ async fn revert(
             _,
         ) => book::revert_book(tx, user, change, now).await,
         (ChangeAction::B3Import, _) => imports::revert_import(tx, user, change, now).await,
+        (
+            ChangeAction::CreateObjective
+            | ChangeAction::UpdateObjective
+            | ChangeAction::DeleteObjective
+            | ChangeAction::SetObjectiveStrategy
+            | ChangeAction::AddIncome
+            | ChangeAction::UpdateIncome
+            | ChangeAction::DeleteIncome
+            | ChangeAction::SetDarfPaid
+            | ChangeAction::SetWithholding
+            | ChangeAction::SetCarryforward
+            | ChangeAction::CreateTaxpayer
+            | ChangeAction::RenameTaxpayer
+            | ChangeAction::SaveScreen
+            | ChangeAction::DeleteScreen
+            | ChangeAction::AddQuestion
+            | ChangeAction::UpdateQuestion
+            | ChangeAction::DeleteQuestion,
+            _,
+        ) => rows::revert_rows(tx, user, change).await,
+        (
+            ChangeAction::SetAssetLimit
+            | ChangeAction::SetAnalysisRules
+            | ChangeAction::SetIncomeAuto
+            | ChangeAction::SetAlerts
+            | ChangeAction::SetBasketSettings,
+            _,
+        ) => settings::revert_values(tx, user, change).await,
         // A regra já pula a de versão mais nova; aqui, nada se faz.
         (ChangeAction::Unknown, _) => Ok(false),
     }
@@ -692,6 +804,23 @@ async fn revert_follow(
             let class = change.asset_class.unwrap_or(AssetClass::IntlStocks);
             insert_study(tx, user, symbol, class, now).await
         }
+    }
+}
+
+/// Uma regra do banco recusou a volta (a linha de antes não cabe mais: a
+/// referência já é de outra, o ativo dela saiu, o nome já é de outra):
+/// `None`, e o desfazer pula sem nada gravado (quem chama descarta a
+/// transação). Vale para a importação da B3 ([`imports`]) e para as linhas
+/// ([`rows`]).
+fn unless_refused<T>(result: Result<T, sqlx::Error>) -> Result<Option<T>, StoreError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(sqlx::Error::Database(db))
+            if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 

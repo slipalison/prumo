@@ -1,9 +1,12 @@
 //! O histórico das ações de um assistente pelo MCP (docs/mcp.md, "Desfazer";
-//! migrações 0073 e 0081): seguir, deixar de seguir, adicionar à carteira,
-//! escolher teto e a gestão da carteira — criar e editar carteira, metas por
-//! classe, lançamentos, aporte e transferência. Cada ação que mudou alguma
-//! coisa vira uma linha, com o antes e o depois, e se desfaz — pela tela ou
-//! pelo próprio assistente — sem passar por cima do que a pessoa mudou depois.
+//! migrações 0073, 0081, 0082 e 0089): seguir, deixar de seguir, adicionar à
+//! carteira, escolher teto, a gestão da carteira — criar e editar carteira,
+//! metas por classe, lançamentos, aporte e transferência —, a importação da
+//! B3 e, desde a 0089, os objetivos, os proventos lançados à mão, os dados do
+//! IR, os ajustes, os filtros guardados e as perguntas do questionário. Cada
+//! ação que mudou alguma coisa vira uma linha, com o antes e o depois, e se
+//! desfaz — pela tela ou pelo próprio assistente — sem passar por cima do que
+//! a pessoa mudou depois.
 //!
 //! Aqui só a regra pura: os nomes, o formato do antes e do depois (o mesmo que
 //! a tela lê), o teto exato que o desfazer confere e restaura
@@ -55,6 +58,50 @@ pub enum ChangeAction {
     /// As planilhas da Área do Investidor da B3 (0082): os ativos, os
     /// lançamentos, os proventos e as ligações de corretora que a gravação fez.
     B3Import,
+    /// Um objetivo novo (de patrimônio, de classe, de renda ou de índice).
+    CreateObjective,
+    /// Os campos de um objetivo.
+    UpdateObjective,
+    /// Um objetivo apagado (com a estratégia e a ligação dos aportes).
+    DeleteObjective,
+    /// A estratégia escolhida (ou tirada) de um objetivo.
+    SetObjectiveStrategy,
+    /// Um provento lançado à mão.
+    AddIncome,
+    /// Um provento lançado à mão, editado.
+    UpdateIncome,
+    /// Um provento lançado à mão, apagado.
+    DeleteIncome,
+    /// A marca de pago de um DARF.
+    SetDarfPaid,
+    /// O IR retido informado de um mês (ou a volta à regra).
+    SetWithholding,
+    /// O saldo de antes do Prumo de um titular.
+    SetCarryforward,
+    /// Um titular do IR novo (só o nome).
+    CreateTaxpayer,
+    /// O nome de um titular do IR.
+    RenameTaxpayer,
+    /// O limite por ativo de uma carteira.
+    SetAssetLimit,
+    /// As regras da análise e as referências de preço.
+    SetAnalysisRules,
+    /// A chave dos proventos automáticos.
+    SetIncomeAuto,
+    /// As preferências dos alertas (o vínculo do Telegram fica fora).
+    SetAlerts,
+    /// Os ajustes da cesta.
+    SetBasketSettings,
+    /// Um filtro guardado do Rastreador.
+    SaveScreen,
+    /// Um filtro guardado, apagado.
+    DeleteScreen,
+    /// Uma pergunta nova no questionário.
+    AddQuestion,
+    /// O texto ou a regra automática de uma pergunta.
+    UpdateQuestion,
+    /// Uma pergunta apagada (com as respostas dela).
+    DeleteQuestion,
     /// Gravada por uma versão mais nova do Prumo, com um código que esta não
     /// conhece. Só se lê (o código fica com quem leu a linha); nunca se grava
     /// nem se desfaz aqui. Fora de [`ChangeAction::ALL`].
@@ -62,7 +109,7 @@ pub enum ChangeAction {
 }
 
 impl ChangeAction {
-    pub const ALL: [ChangeAction; 13] = [
+    pub const ALL: [ChangeAction; 35] = [
         ChangeAction::Follow,
         ChangeAction::Unfollow,
         ChangeAction::AddAsset,
@@ -76,6 +123,28 @@ impl ChangeAction {
         ChangeAction::RegisterContribution,
         ChangeAction::TransferPosition,
         ChangeAction::B3Import,
+        ChangeAction::CreateObjective,
+        ChangeAction::UpdateObjective,
+        ChangeAction::DeleteObjective,
+        ChangeAction::SetObjectiveStrategy,
+        ChangeAction::AddIncome,
+        ChangeAction::UpdateIncome,
+        ChangeAction::DeleteIncome,
+        ChangeAction::SetDarfPaid,
+        ChangeAction::SetWithholding,
+        ChangeAction::SetCarryforward,
+        ChangeAction::CreateTaxpayer,
+        ChangeAction::RenameTaxpayer,
+        ChangeAction::SetAssetLimit,
+        ChangeAction::SetAnalysisRules,
+        ChangeAction::SetIncomeAuto,
+        ChangeAction::SetAlerts,
+        ChangeAction::SetBasketSettings,
+        ChangeAction::SaveScreen,
+        ChangeAction::DeleteScreen,
+        ChangeAction::AddQuestion,
+        ChangeAction::UpdateQuestion,
+        ChangeAction::DeleteQuestion,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -93,6 +162,28 @@ impl ChangeAction {
             ChangeAction::RegisterContribution => "register_contribution",
             ChangeAction::TransferPosition => "transfer_position",
             ChangeAction::B3Import => "b3_import",
+            ChangeAction::CreateObjective => "create_objective",
+            ChangeAction::UpdateObjective => "update_objective",
+            ChangeAction::DeleteObjective => "delete_objective",
+            ChangeAction::SetObjectiveStrategy => "set_objective_strategy",
+            ChangeAction::AddIncome => "add_income",
+            ChangeAction::UpdateIncome => "update_income",
+            ChangeAction::DeleteIncome => "delete_income",
+            ChangeAction::SetDarfPaid => "set_darf_paid",
+            ChangeAction::SetWithholding => "set_withholding",
+            ChangeAction::SetCarryforward => "set_carryforward",
+            ChangeAction::CreateTaxpayer => "create_taxpayer",
+            ChangeAction::RenameTaxpayer => "rename_taxpayer",
+            ChangeAction::SetAssetLimit => "set_asset_limit",
+            ChangeAction::SetAnalysisRules => "set_analysis_rules",
+            ChangeAction::SetIncomeAuto => "set_income_auto",
+            ChangeAction::SetAlerts => "set_alerts",
+            ChangeAction::SetBasketSettings => "set_basket_settings",
+            ChangeAction::SaveScreen => "save_screen",
+            ChangeAction::DeleteScreen => "delete_screen",
+            ChangeAction::AddQuestion => "add_question",
+            ChangeAction::UpdateQuestion => "update_question",
+            ChangeAction::DeleteQuestion => "delete_question",
             ChangeAction::Unknown => "unknown",
         }
     }
@@ -113,6 +204,45 @@ impl ChangeAction {
         )
     }
 
+    /// Os ajustes: o desfazer grava de volta os valores de antes das chaves
+    /// que a ação mexeu (store/assistant_changes/settings.rs).
+    pub fn restores_values(self) -> bool {
+        matches!(
+            self,
+            ChangeAction::SetAssetLimit
+                | ChangeAction::SetAnalysisRules
+                | ChangeAction::SetIncomeAuto
+                | ChangeAction::SetAlerts
+                | ChangeAction::SetBasketSettings
+        )
+    }
+
+    /// As linhas com id ou chave (objetivo, estratégia, provento, dado do IR,
+    /// titular, filtro guardado, pergunta): o desfazer volta as linhas de
+    /// antes (store/assistant_changes/rows.rs).
+    pub fn restores_rows(self) -> bool {
+        matches!(
+            self,
+            ChangeAction::CreateObjective
+                | ChangeAction::UpdateObjective
+                | ChangeAction::DeleteObjective
+                | ChangeAction::SetObjectiveStrategy
+                | ChangeAction::AddIncome
+                | ChangeAction::UpdateIncome
+                | ChangeAction::DeleteIncome
+                | ChangeAction::SetDarfPaid
+                | ChangeAction::SetWithholding
+                | ChangeAction::SetCarryforward
+                | ChangeAction::CreateTaxpayer
+                | ChangeAction::RenameTaxpayer
+                | ChangeAction::SaveScreen
+                | ChangeAction::DeleteScreen
+                | ChangeAction::AddQuestion
+                | ChangeAction::UpdateQuestion
+                | ChangeAction::DeleteQuestion
+        )
+    }
+
     /// A ação de uma linha do histórico: a que esta versão conhece, ou
     /// [`ChangeAction::Unknown`].
     pub fn read(text: &str) -> Self {
@@ -124,12 +254,14 @@ impl ChangeAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blocked {
     /// O ativo adicionado já tem lançamento além do saldo inicial, aporte ou
-    /// provento.
+    /// provento; o que a ação criou (carteira, objetivo, titular, pergunta)
+    /// já tem registro da pessoa que depende dele.
     HasRecords,
     /// A pessoa mudou depois (seguiu ou deixou de seguir, apagou o ativo,
     /// trocou o teto).
     ChangedLater,
-    /// Voltar a seguir passaria do limite de seguidos ou da lista de estudo.
+    /// Voltar a seguir passaria do limite de seguidos ou da lista de estudo;
+    /// recriar o apagado passaria do limite (os 50 filtros guardados).
     Limit,
     /// A ação foi gravada por uma versão mais nova do Prumo: só ela sabe
     /// desfazer (nada muda aqui).
@@ -245,6 +377,30 @@ pub struct BookToday {
     pub fits: bool,
 }
 
+/// As linhas de uma ação (objetivo, provento, dado do IR, titular, filtro,
+/// pergunta), hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsToday {
+    /// As colunas da pessoa estão como a ação deixou (o resumo bate; no apagar:
+    /// continuam apagadas).
+    pub as_left: bool,
+    /// Há registro da pessoa que depende do que a ação criou (o aporte ligado
+    /// ao objetivo, a carteira do titular, a resposta da pergunta).
+    pub records: bool,
+    /// Voltar não esbarra numa regra (o nome de antes livre, o ativo da
+    /// resposta ainda existe).
+    pub fits: bool,
+    /// Recriar o apagado passaria de um limite.
+    pub full: bool,
+}
+
+/// Os valores de um ajuste, hoje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValuesToday {
+    /// Cada chave que a ação mexeu ainda tem o valor que ela deixou.
+    pub as_left: bool,
+}
+
 /// Como a mudança está hoje, para decidir o "Desfazer".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Today {
@@ -260,6 +416,10 @@ pub enum Today {
     /// Lançamentos, aporte e transferência: `None`, o que a ação gravou (ou
     /// o ativo de um lançamento apagado) saiu.
     Book(Option<BookToday>),
+    /// As ações sobre linhas: `None`, o histórico delas não se lê.
+    Rows(Option<RowsToday>),
+    /// Os ajustes: `None`, o histórico deles não se lê.
+    Values(Option<ValuesToday>),
     /// Uma ação que esta versão não conhece: nada a conferir.
     Unknown,
 }
@@ -339,8 +499,24 @@ fn by_state(
                 None => Some(Blocked::ChangedLater),
             }
         }
+        (action, Today::Rows(rows)) if action.restores_rows() => rows_blocked(*rows),
+        (action, Today::Values(values)) if action.restores_values() => match values {
+            Some(v) if v.as_left => None,
+            _ => Some(Blocked::ChangedLater),
+        },
         // Estado que não é da ação: ninguém mexe no que não conhece.
         _ => Some(Blocked::ChangedLater),
+    }
+}
+
+/// Voltar as linhas: um registro da pessoa que depende do que a ação criou é
+/// o motivo mais claro; depois, o que mudou ou não cabe; por fim, o limite.
+fn rows_blocked(rows: Option<RowsToday>) -> Option<Blocked> {
+    match rows {
+        None => Some(Blocked::ChangedLater),
+        Some(r) if r.records => Some(Blocked::HasRecords),
+        Some(r) if !r.as_left || !r.fits => Some(Blocked::ChangedLater),
+        Some(r) => r.full.then_some(Blocked::Limit),
     }
 }
 
@@ -463,17 +639,24 @@ pub fn book_fits(current: &[BookLine], removed: &HashSet<Uuid>, restored: &[Book
 }
 
 /// O depois de uma adição à carteira: a quantidade e o preço médio do saldo
-/// inicial e o teto escolhido (`null` sem teto).
+/// inicial e o teto escolhido (`null` sem teto). `name`: o nome do ativo sem
+/// código (a renda fixa por valor), que a tela mostra no lugar do símbolo;
+/// com código, nada (o histórico de antes não tem a chave).
 pub fn added_value(
     quantity: Decimal,
     average_price: Option<Decimal>,
     ceiling: CeilingChoice,
+    name: Option<&str>,
 ) -> Value {
-    json!({
+    let mut value = json!({
         "quantity": decimal_text(quantity),
         "average_price": average_price.map(decimal_text),
         "ceiling": (ceiling != CeilingChoice::None).then(|| ceiling_value(ceiling)),
-    })
+    });
+    if let Some(name) = name {
+        value["name"] = json!(name);
+    }
+    value
 }
 
 #[cfg(test)]
@@ -569,12 +752,25 @@ mod tests {
     #[test]
     fn an_addition_keeps_quantity_and_price_as_text() {
         assert_eq!(
-            added_value(dec!(10.000), Some(dec!(25.50)), CeilingChoice::None),
+            added_value(dec!(10.000), Some(dec!(25.50)), CeilingChoice::None, None),
             json!({ "quantity": "10", "average_price": "25.5", "ceiling": null })
         );
-        let with_ceiling = added_value(dec!(3), None, CeilingChoice::Method(CeilingMethod::Bazin));
+        let with_ceiling = added_value(
+            dec!(3),
+            None,
+            CeilingChoice::Method(CeilingMethod::Bazin),
+            None,
+        );
         assert_eq!(with_ceiling["average_price"], Value::Null);
         assert_eq!(with_ceiling["ceiling"]["method"], "bazin");
+        // Sem código (renda fixa por valor), o nome vai junto.
+        let by_value = added_value(
+            dec!(1),
+            None,
+            CeilingChoice::None,
+            Some("CDB Banco Fictício"),
+        );
+        assert_eq!(by_value["name"], "CDB Banco Fictício");
     }
 
     fn follow(since: Option<OffsetDateTime>) -> Today {
@@ -920,6 +1116,174 @@ mod tests {
                 None,
                 false,
                 &Today::Asset(None)
+            ),
+            Some(Blocked::ChangedLater)
+        );
+    }
+
+    #[test]
+    fn rows_and_values_split_the_new_actions() {
+        let new = &ChangeAction::ALL[13..];
+        assert_eq!(new.len(), 22);
+        for action in new {
+            assert!(
+                action.restores_rows() != action.restores_values(),
+                "{action:?}"
+            );
+            assert!(!action.writes_book(), "{action:?}");
+        }
+        for action in &ChangeAction::ALL[..13] {
+            assert!(
+                !action.restores_rows() && !action.restores_values(),
+                "{action:?}"
+            );
+        }
+        let values: Vec<ChangeAction> = ChangeAction::ALL
+            .into_iter()
+            .filter(|a| a.restores_values())
+            .collect();
+        assert_eq!(
+            values,
+            [
+                ChangeAction::SetAssetLimit,
+                ChangeAction::SetAnalysisRules,
+                ChangeAction::SetIncomeAuto,
+                ChangeAction::SetAlerts,
+                ChangeAction::SetBasketSettings,
+            ]
+        );
+        assert!(!ChangeAction::Unknown.restores_rows());
+        assert!(!ChangeAction::Unknown.restores_values());
+    }
+
+    #[test]
+    fn rows_undo_as_left_and_say_why_they_do_not() {
+        let left = RowsToday {
+            as_left: true,
+            records: false,
+            fits: true,
+            full: false,
+        };
+        let rows_actions: Vec<ChangeAction> = ChangeAction::ALL
+            .into_iter()
+            .filter(|a| a.restores_rows())
+            .collect();
+        assert_eq!(rows_actions.len(), 17);
+        for action in rows_actions {
+            let undo =
+                |today: Option<RowsToday>| blocked(action, AT, None, false, &Today::Rows(today));
+            assert_eq!(undo(Some(left)), None, "{action:?}");
+            // O que a ação criou já tem registro da pessoa: o motivo mais
+            // claro, mesmo com o resto mudado ou cheio.
+            let records = RowsToday {
+                records: true,
+                as_left: false,
+                fits: false,
+                full: true,
+            };
+            assert_eq!(undo(Some(records)), Some(Blocked::HasRecords), "{action:?}");
+            for changed in [
+                RowsToday {
+                    as_left: false,
+                    ..left
+                },
+                RowsToday {
+                    fits: false,
+                    full: true,
+                    ..left
+                },
+            ] {
+                assert_eq!(
+                    undo(Some(changed)),
+                    Some(Blocked::ChangedLater),
+                    "{action:?}"
+                );
+            }
+            assert_eq!(
+                undo(Some(RowsToday { full: true, ..left })),
+                Some(Blocked::Limit),
+                "{action:?}"
+            );
+            assert_eq!(undo(None), Some(Blocked::ChangedLater), "{action:?}");
+            // Uma mais nova no mesmo alvo segura, mas o registro continua
+            // sendo o motivo dito.
+            assert_eq!(
+                blocked(action, AT, None, true, &Today::Rows(Some(left))),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+            assert_eq!(
+                blocked(action, AT, None, true, &Today::Rows(Some(records))),
+                Some(Blocked::HasRecords),
+                "{action:?}"
+            );
+            // O estado de outro motor nunca desfaz.
+            assert_eq!(
+                blocked(
+                    action,
+                    AT,
+                    None,
+                    false,
+                    &Today::Values(Some(ValuesToday { as_left: true }))
+                ),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn values_undo_only_while_every_key_is_as_left() {
+        for action in ChangeAction::ALL
+            .into_iter()
+            .filter(|a| a.restores_values())
+        {
+            let undo = |today: Option<ValuesToday>| {
+                blocked(action, AT, None, false, &Today::Values(today))
+            };
+            assert_eq!(
+                undo(Some(ValuesToday { as_left: true })),
+                None,
+                "{action:?}"
+            );
+            assert_eq!(
+                undo(Some(ValuesToday { as_left: false })),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+            assert_eq!(undo(None), Some(Blocked::ChangedLater), "{action:?}");
+            assert_eq!(
+                blocked(
+                    action,
+                    AT,
+                    None,
+                    true,
+                    &Today::Values(Some(ValuesToday { as_left: true }))
+                ),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+            // O estado de outro motor nunca desfaz.
+            let rows = RowsToday {
+                as_left: true,
+                records: false,
+                fits: true,
+                full: false,
+            };
+            assert_eq!(
+                blocked(action, AT, None, false, &Today::Rows(Some(rows))),
+                Some(Blocked::ChangedLater),
+                "{action:?}"
+            );
+        }
+        // Uma ação de antes com o estado de um motor novo: ninguém mexe.
+        assert_eq!(
+            blocked(
+                ChangeAction::AddAsset,
+                AT,
+                None,
+                false,
+                &Today::Values(Some(ValuesToday { as_left: true }))
             ),
             Some(Blocked::ChangedLater)
         );

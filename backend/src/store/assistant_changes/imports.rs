@@ -33,7 +33,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::book::LineRow;
-use super::{record_change, AssistantChange, NewChange};
+use super::{record_change, unless_refused, AssistantChange, NewChange};
 use crate::domain::assistant_changes::{book_fits, BookLine, BookToday};
 use crate::domain::b3_plan::{AssetAction, Plan};
 use crate::domain::portfolio::PortfolioId;
@@ -493,21 +493,6 @@ struct UndoIds {
     income_ids: Vec<Uuid>,
     created_asset_ids: Vec<Uuid>,
     institutions: Vec<String>,
-}
-
-/// Uma regra do banco recusou a volta (a linha de antes não cabe mais: a
-/// referência já é de outra, o ativo dela saiu): `None`, e o desfazer pula
-/// sem nada gravado (quem chama descarta a transação).
-fn unless_refused<T>(result: Result<T, sqlx::Error>) -> Result<Option<T>, StoreError> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(sqlx::Error::Database(db))
-            if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) =>
-        {
-            Ok(None)
-        }
-        Err(error) => Err(error.into()),
-    }
 }
 
 /// Volta a importação, já conferida com tudo travado. `false`: o que ela

@@ -178,6 +178,9 @@ pub struct Facets {
     pub returns_pending: i64,
 }
 
+/// Quantos filtros guardados a pessoa pode ter.
+pub const MAX_SAVED_SCREENS: i64 = 50;
+
 /// Um filtro guardado.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedScreen {

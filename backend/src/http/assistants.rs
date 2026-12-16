@@ -330,9 +330,10 @@ fn outcome_rank(outcome: &str) -> usize {
 /// carteira", "Entrou nos seus seguidos", "Saiu…", "Teto…" e, depois, a
 /// gestão da carteira: "Carteira criada", "Carteira editada", "Metas por
 /// classe", "Lançamento…", "Aporte registrado", "Transferência" e
-/// "Importação da B3". A ação de uma versão mais nova (fora da lista) vai
-/// para o fim.
-const ACTION_ORDER: [ChangeAction; 13] = [
+/// "Importação da B3"; por fim, as da 0089, na ordem do menu: objetivos,
+/// proventos, IR, titulares, ajustes, filtros e perguntas. A ação de uma
+/// versão mais nova (fora da lista) vai para o fim.
+const ACTION_ORDER: [ChangeAction; 35] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
     ChangeAction::Unfollow,
@@ -346,6 +347,28 @@ const ACTION_ORDER: [ChangeAction; 13] = [
     ChangeAction::RegisterContribution,
     ChangeAction::TransferPosition,
     ChangeAction::B3Import,
+    ChangeAction::CreateObjective,
+    ChangeAction::UpdateObjective,
+    ChangeAction::DeleteObjective,
+    ChangeAction::SetObjectiveStrategy,
+    ChangeAction::AddIncome,
+    ChangeAction::UpdateIncome,
+    ChangeAction::DeleteIncome,
+    ChangeAction::SetDarfPaid,
+    ChangeAction::SetWithholding,
+    ChangeAction::SetCarryforward,
+    ChangeAction::CreateTaxpayer,
+    ChangeAction::RenameTaxpayer,
+    ChangeAction::SetAssetLimit,
+    ChangeAction::SetAnalysisRules,
+    ChangeAction::SetIncomeAuto,
+    ChangeAction::SetAlerts,
+    ChangeAction::SetBasketSettings,
+    ChangeAction::SaveScreen,
+    ChangeAction::DeleteScreen,
+    ChangeAction::AddQuestion,
+    ChangeAction::UpdateQuestion,
+    ChangeAction::DeleteQuestion,
 ];
 
 fn client_key(name: Option<&str>) -> Option<TextKey> {

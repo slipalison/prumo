@@ -862,7 +862,15 @@ impl Store {
                 asset_class: Some(asset.asset_class),
                 portfolio: Some(portfolio),
                 asset_id: Some(asset.id),
-                after: Some(added_value(quantity, average_price, asset.ceiling)),
+                after: Some(added_value(
+                    quantity,
+                    average_price,
+                    asset.ceiling,
+                    asset
+                        .symbol
+                        .is_none()
+                        .then_some(asset.display_name.as_str()),
+                )),
                 ..change.clone()
             };
             record_change(&mut tx, &change).await?;
