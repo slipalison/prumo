@@ -55,7 +55,7 @@ pub(crate) mod taxpayers;
 mod treasury;
 pub(crate) mod typical_months;
 mod us_fundamentals;
-mod us_treasury;
+pub(crate) mod us_treasury;
 mod yoc;
 
 use std::collections::HashMap;

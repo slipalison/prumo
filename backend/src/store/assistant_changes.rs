@@ -466,7 +466,10 @@ async fn newer_on_target(
     Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
-/// Os ativos adicionados, como estão hoje, pela ação.
+/// Os ativos adicionados, como estão hoje, pela ação. Os lançamentos que a
+/// própria adição gravou (o livro do retrato: o ajuste da renda fixa por
+/// valor, a compra do Treasury) não contam como registro da pessoa, nem os
+/// cupons que o Prumo gera sozinho para o Treasury (`us_treasury`).
 async fn assets_today(
     conn: &mut PgConnection,
     user: Uuid,
@@ -480,9 +483,14 @@ async fn assets_today(
                 (select count(*) from transactions t
                   where t.asset_id = a.id and t.kind = 'opening'),
                 (select count(*) from transactions t
-                  where t.asset_id = a.id and t.kind <> 'opening'),
+                  where t.asset_id = a.id and t.kind <> 'opening'
+                    and t.id not in (
+                        select (b ->> 'id')::uuid
+                          from jsonb_array_elements(
+                                   coalesce(c.undo_state -> 'book', '[]'::jsonb)) b)),
                 (select count(*) from contribution_items i where i.asset_id = a.id),
-                (select count(*) from income_events e where e.asset_id = a.id),
+                (select count(*) from income_events e
+                  where e.asset_id = a.id and e.source <> 'us_treasury'),
                 coalesce(c.undo_state = ",
         asset_snapshot!("a.id"),
         ", false)
@@ -683,6 +691,16 @@ async fn lock_target(
         }
         ChangeAction::B3Import => return imports::lock_import(tx, user, change.id).await,
         action if action.writes_book() => return book::lock_book(tx, user, change.id).await,
+        // O Treasury tem cupons gerados: a trava dos automáticos da carteira
+        // vem antes do ativo, na ordem da rodada que os regrava.
+        ChangeAction::AddAsset if change.market() == Some(Market::UsTreasury) => {
+            if let Some((portfolio, _)) = &change.portfolio {
+                sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+                    .bind(super::income_auto::income_auto_lock(portfolio.as_uuid()))
+                    .execute(&mut **tx)
+                    .await?;
+            }
+        }
         _ => {}
     }
     if let Some(asset) = change.asset_id {
@@ -715,6 +733,17 @@ async fn revert(
             let (Some(portfolio), Some(asset)) = (portfolio, change.asset_id) else {
                 return Ok(false);
             };
+            // Os cupons que o Prumo gerou para o Treasury saem antes do ativo
+            // (a ligação é `on delete set null`: ficariam órfãos), sob a trava
+            // dos automáticos da carteira, tomada em `lock_target`.
+            sqlx::query(
+                "delete from income_events
+                  where asset_id = $1 and portfolio_id = $2 and source = 'us_treasury'",
+            )
+            .bind(asset)
+            .bind(portfolio.as_uuid())
+            .execute(&mut **tx)
+            .await?;
             // O livro do ativo é só o que a adição gravou (o retrato confere):
             // sai junto, para não ficar posição fantasma no IR.
             sqlx::query("delete from transactions where asset_id = $1 and portfolio_id = $2")
