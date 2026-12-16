@@ -193,6 +193,14 @@ async fn composition_reads_the_same_numbers_as_the_screen() {
         json!({ "asset_class": "br_reits", "symbol": "FAKE11", "quantity": 10, "average_price": 100 }),
     )
     .await;
+    // Cadastrado sem quantidade: abre a classe na tela, mas não é ativo que a
+    // pessoa tem, e a Composição não o conta.
+    screen(&db.url, "DELT3", "stock").await;
+    add_by_app(
+        &f,
+        json!({ "asset_class": "br_stocks", "symbol": "DELT3", "quantity": 0 }),
+    )
+    .await;
     quote(&db, "FORT3", dec!(10)).await;
     quote(&db, "BETA3", dec!(10)).await;
     quote(&db, "FAKE11", dec!(95)).await;
@@ -216,7 +224,12 @@ async fn composition_reads_the_same_numbers_as_the_screen() {
         for key in ["current_value", "current_percent", "target_percent"] {
             assert!(close(&mine[key], &class[key]), "{key}: {mine} × {class}");
         }
-        assert_eq!(mine["asset_count"], class["asset_count"]);
+        let registered_only = u64::from(class["asset_class"] == "br_stocks");
+        assert_eq!(
+            mine["asset_count"].as_u64().unwrap() + registered_only,
+            class["asset_count"].as_u64().unwrap(),
+            "{mine} × {class}"
+        );
     }
     let stocks = find(&tool["classes"], "asset_class", "br_stocks");
     assert!(close(
@@ -234,6 +247,7 @@ async fn composition_reads_the_same_numbers_as_the_screen() {
         in_sectors, 2,
         "GAMA3 sem cotação não entra nos setores: {sectors:?}"
     );
+    assert_eq!(stocks["asset_count"], 3, "DELT3 sem quantidade não conta");
 
     // Os ativos pelo peso, a concentração com o limite da pessoa.
     assert_eq!(tool["assets"][0]["symbol"], "FAKE11");
