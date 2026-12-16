@@ -7,7 +7,7 @@ pub(crate) mod allocation_history;
 pub(crate) mod analysis;
 mod answers;
 pub(crate) mod assistants;
-mod auto_answers;
+pub(crate) mod auto_answers;
 pub(crate) mod b3_import;
 pub(crate) mod benchmark_objectives;
 pub(crate) mod cash;

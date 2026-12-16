@@ -319,6 +319,28 @@ struct QuestionRow {
     auto_rule: Option<String>,
 }
 
+/// A pergunta antes da ação do assistente: as linhas que o desfazer devolve e
+/// o antes que a tela mostra (`None`: não existia).
+struct QuestionBefore {
+    rows: assistant_changes::rows::RowsBefore,
+    shown: Option<serde_json::Value>,
+}
+
+/// A pergunta como o histórico do assistente a mostra (docs/mcp.md, "Filtros
+/// e perguntas"): o checklist, o texto e a regra; ao apagar a respondida,
+/// quantas respostas saíram com ela (`answers`).
+fn question_shown(question: &Question, answers: i64) -> serde_json::Value {
+    let mut shown = serde_json::json!({
+        "checklist": question.checklist.as_str(),
+        "prompt": question.prompt,
+        "auto_rule": question.auto_rule.map(AutoRule::code),
+    });
+    if answers > 0 {
+        shown["answers"] = serde_json::json!(answers);
+    }
+    shown
+}
+
 #[derive(FromRow)]
 struct QuoteRow {
     symbol: String,
@@ -998,12 +1020,18 @@ impl Store {
         Ok(questions)
     }
 
+    /// Cria a pergunta no fim do checklist. Com `change` (o assistente), a
+    /// criação entra no histórico na mesma transação, pelo motor de linhas.
     pub async fn add_question(
         &self,
         user: Uuid,
         checklist: Checklist,
         prompt: &str,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Question, StoreError> {
+        let id = Uuid::new_v4();
+        let mut tx = self.pool.begin().await?;
+        let before = Self::question_before(&mut tx, user, id, change, false).await?;
         // A pergunta nova com o texto de uma conhecida já nasce com a regra.
         let rule = rule_for_prompt(checklist, prompt);
         let row: QuestionRow = sqlx::query_as(
@@ -1014,14 +1042,17 @@ impl Store {
                      $4, $5, true)
              returning id, checklist, position, prompt, auto_rule",
         )
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(user)
         .bind(checklist.as_str())
         .bind(prompt)
         .bind(rule.map(AutoRule::code))
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
-        Ok(Question::try_from(row)?)
+        let question = Question::try_from(row)?;
+        Self::record_question(&mut tx, change, before.as_ref(), Some(&question)).await?;
+        tx.commit().await?;
+        Ok(question)
     }
 
     /// Troca o texto (`Some`) e/ou a regra (`Some(None)` tira). Editar o texto
@@ -1034,6 +1065,25 @@ impl Store {
         prompt: Option<&str>,
         rule: Option<Option<AutoRule>>,
     ) -> Result<Option<Question>, StoreError> {
+        let updated = self
+            .update_question_with(user, id, prompt, rule, None)
+            .await?;
+        Ok(updated.map(|(question, _)| question))
+    }
+
+    /// [`Store::update_question`] com o histórico do assistente (`change`) na
+    /// mesma transação, pelo motor de linhas. O `bool`: o texto ou a regra
+    /// mudou (só então a ação entra no histórico).
+    pub async fn update_question_with(
+        &self,
+        user: Uuid,
+        id: Uuid,
+        prompt: Option<&str>,
+        rule: Option<Option<AutoRule>>,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<Option<(Question, bool)>, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let before = Self::question_before(&mut tx, user, id, change, false).await?;
         if let Some(Some(rule)) = rule {
             let checklist: Option<(String,)> = sqlx::query_as(
                 "select checklist from checklist_questions
@@ -1042,7 +1092,7 @@ impl Store {
             .bind(user)
             .bind(id)
             .bind(known_checklists())
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?;
             match checklist {
                 None => return Ok(None),
@@ -1066,21 +1116,115 @@ impl Store {
         .bind(rule.is_some())
         .bind(rule.flatten().map(AutoRule::code))
         .bind(known_checklists())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
-        Ok(row.map(Question::try_from).transpose()?)
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let question = Question::try_from(row)?;
+        let changed =
+            Self::record_question(&mut tx, change, before.as_ref(), Some(&question)).await?;
+        tx.commit().await?;
+        Ok(Some((question, changed)))
     }
 
-    pub async fn delete_question(&self, user: Uuid, id: Uuid) -> Result<bool, StoreError> {
+    /// Apaga a pergunta; as respostas dela saem em cascata. Com `change` (o
+    /// assistente), a ação entra no histórico na mesma transação, com a
+    /// pergunta inteira, as respostas e os eventos do histórico delas, que o
+    /// desfazer devolve.
+    pub async fn delete_question(
+        &self,
+        user: Uuid,
+        id: Uuid,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<bool, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let before = Self::question_before(&mut tx, user, id, change, true).await?;
         let done = sqlx::query(
             "delete from checklist_questions where user_id = $1 and id = $2 and checklist = any($3)",
         )
         .bind(user)
         .bind(id)
         .bind(known_checklists())
-        .execute(&self.pool)
-            .await?;
-        Ok(done.rows_affected() == 1)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() != 1 {
+            return Ok(false);
+        }
+        Self::record_question(&mut tx, change, before.as_ref(), None).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Só com o assistente (`change`): a pessoa travada (a mesma ordem do
+    /// desfazer) e a pergunta como está, antes de mexer: as linhas do motor
+    /// e o antes que a tela mostra; ao apagar (`removes`), também as
+    /// respostas e os eventos que a cascata leva, e quantas respostas saem.
+    async fn question_before(
+        conn: &mut PgConnection,
+        user: Uuid,
+        id: Uuid,
+        change: Option<&NewChange<'_>>,
+        removes: bool,
+    ) -> Result<Option<QuestionBefore>, StoreError> {
+        use assistant_changes::rows::{rows_before, Effect, Kept, RowKey};
+        if change.is_none() {
+            return Ok(None);
+        }
+        lock_user(conn, user).await?;
+        let effect = if removes {
+            Effect::Removes
+        } else {
+            Effect::Writes
+        };
+        let rows = rows_before(conn, user, Kept::Question, &RowKey::Id(id), effect).await?;
+        type Row = (Uuid, String, i32, String, Option<String>, i64);
+        let row: Option<Row> = sqlx::query_as(
+            "select q.id, q.checklist, q.position, q.prompt, q.auto_rule,
+                    (select count(*) from asset_answers a where a.question_id = q.id)
+                  + (select count(*) from study_answers s
+                      where s.user_id = $1 and s.question_id = q.id)
+               from checklist_questions q where q.user_id = $1 and q.id = $2",
+        )
+        .bind(user)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let shown = match row {
+            Some((id, checklist, position, prompt, auto_rule, answers)) => {
+                let row = QuestionRow {
+                    id,
+                    checklist,
+                    position,
+                    prompt,
+                    auto_rule,
+                };
+                let answers = if removes { answers } else { 0 };
+                Some(question_shown(&Question::try_from(row)?, answers))
+            }
+            None => None,
+        };
+        Ok(Some(QuestionBefore { rows, shown }))
+    }
+
+    /// Grava a ação do assistente sobre a pergunta, se houver, com o antes e
+    /// o depois (`after`: a pergunta como ficou; `None` ao apagar). `false`:
+    /// sem assistente, ou o texto e a regra ficaram como estavam.
+    async fn record_question(
+        conn: &mut PgConnection,
+        change: Option<&NewChange<'_>>,
+        before: Option<&QuestionBefore>,
+        after: Option<&Question>,
+    ) -> Result<bool, StoreError> {
+        let (Some(change), Some(before)) = (change, before) else {
+            return Ok(false);
+        };
+        let change = NewChange {
+            before: before.shown.clone(),
+            after: after.map(|question| question_shown(question, 0)),
+            ..change.clone()
+        };
+        assistant_changes::rows::record_rows(conn, &change, &before.rows).await
     }
 
     /// Volta o checklist ao padrão: apaga as perguntas da pessoa (e as
