@@ -174,6 +174,19 @@ async fn options_cut_the_answer_and_change_the_view() {
     let db = database().await;
     let f = fixture(&db, 30).await;
     seed(&db, &f).await;
+    // Uma parcela que cai daqui a quase dois anos (provento pago em parcelas):
+    // não pode empurrar a janela para o futuro nem trazer os meses vazios até lá.
+    let positions = site(&f, "GET", "/api/v1/portfolio", None).await;
+    let knri = find(&positions.body["assets"], "symbol", "KNRI11")["id"].clone();
+    let far = day(600);
+    let parcel = site(
+        &f,
+        "POST",
+        "/api/v1/income",
+        Some(json!({ "asset_id": knri, "kind": "reit_income", "pay_date": far, "amount_per_unit": 0.5 })),
+    )
+    .await;
+    assert_eq!(parcel.status, StatusCode::CREATED, "{}", parcel.text);
 
     let cut = ok(
         &f,
@@ -181,7 +194,23 @@ async fn options_cut_the_answer_and_change_the_view() {
         json!({ "parts": ["history", "rolling"], "periods": 2 }),
     )
     .await;
-    assert_eq!(cut["history"]["buckets"].as_array().unwrap().len(), 2);
+    let this_month = &day(0)[..7];
+    let buckets = cut["history"]["buckets"].as_array().unwrap();
+    let start = |b: &Value| b["start"].as_str().unwrap().to_owned();
+    let past: Vec<String> = buckets
+        .iter()
+        .map(start)
+        .filter(|s| s.as_str() <= this_month)
+        .collect();
+    assert_eq!(past.len(), 2, "{buckets:?}");
+    assert_eq!(past[1], this_month, "a janela termina no mês de hoje");
+    for bucket in buckets.iter().filter(|b| start(b).as_str() > this_month) {
+        assert!(
+            bucket["upcoming"].as_f64().unwrap() > 0.0,
+            "mês futuro vazio: {bucket}"
+        );
+    }
+    assert_eq!(start(buckets.last().unwrap()), &far[..7]);
     assert_eq!(cut["history"]["periods_cut"], true);
     assert_eq!(cut["rolling"]["points"].as_array().unwrap().len(), 2);
 
@@ -201,10 +230,23 @@ async fn options_cut_the_answer_and_change_the_view() {
     .await;
     assert_eq!(yearly["history"]["interval"], "year");
     assert_eq!(yearly["history"]["value"], "gross");
-    assert_eq!(
-        yearly["history"]["buckets"].as_array().unwrap().len(),
-        screen.body["buckets"].as_array().unwrap().len()
-    );
+    // Os anos da tela, menos os futuros sem nada a receber (2027 entre hoje e
+    // a parcela distante).
+    let screen_years: Vec<String> = screen.body["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| start(b).as_str() <= this_month || b["upcoming"].as_f64().unwrap() > 0.0)
+        .map(start)
+        .collect();
+    let years: Vec<String> = yearly["history"]["buckets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(start)
+        .collect();
+    assert_eq!(years, screen_years);
+    assert!(years.len() < screen.body["buckets"].as_array().unwrap().len());
     assert_eq!(yearly["history"]["groups"].as_array().unwrap().len(), 1);
     assert_eq!(yearly["history"]["groups_truncated"], true);
     assert_eq!(yearly["history"]["groups_total"], 2);
