@@ -240,7 +240,8 @@ async fn manual_income_is_added_edited_deleted_and_undone() {
     .await;
     assert!(missing.contains("não encontrado"), "{missing}");
 
-    // O IR retido no editar (decisão 7): ausente fica o de hoje, null volta à
+    // O IR retido no editar (decisão 7): ausente mantém o modo (informado
+    // fica o valor; pela regra, recalcula sobre o bruto novo), null volta à
     // regra (17,5% no JCP pago desde 2026), número informa.
     let jcp = ok(
         &f,
@@ -264,12 +265,18 @@ async fn manual_income_is_added_edited_deleted_and_undone() {
     assert_eq!(by_rule["changed"], true, "{by_rule}");
     assert_eq!(by_rule["income"]["withholding"], 10.5);
     assert_eq!(by_rule["income"]["net"], 49.5);
+    let recalculated = ok(&f, "manage_income", edit(json!({ "amount_per_unit": 0.8 }))).await;
+    assert_eq!(recalculated["income"]["gross"], 80.0, "{recalculated}");
+    assert_eq!(recalculated["income"]["withholding"], 14.0);
     let still = ok(&f, "manage_income", edit(json!({ "ex_date": day(-30) }))).await;
-    assert_eq!(still["income"]["withholding"], 10.5, "{still}");
-    assert_eq!(still["income"]["amount_per_unit"], 0.6);
+    assert_eq!(still["income"]["withholding"], 14.0, "{still}");
+    assert_eq!(still["income"]["amount_per_unit"], 0.8);
     let informed = ok(&f, "manage_income", edit(json!({ "withholding": "2" }))).await;
     assert_eq!(informed["income"]["withholding"], 2.0, "{informed}");
-    assert_eq!(informed["income"]["gross"], 60.0);
+    assert_eq!(informed["income"]["gross"], 80.0);
+    let fixed = ok(&f, "manage_income", edit(json!({ "amount_per_unit": 0.9 }))).await;
+    assert_eq!(fixed["income"]["gross"], 90.0, "{fixed}");
+    assert_eq!(fixed["income"]["withholding"], 2.0);
     assert_eq!(informed["income"]["ex_date"], day(-30).as_str());
 }
 

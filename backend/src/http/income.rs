@@ -20,9 +20,9 @@ use crate::domain::assistant_changes::decimal_text;
 use crate::domain::entitlement::{quantity_on, record_date};
 use crate::domain::income::estimate::{EstimateSource, LastPayment, UsualEstimate};
 use crate::domain::income::{
-    amounts, monthly_estimate, summarize, today_in_brazil, AmountsError, Entry, GoalProgress,
-    IncomeAmounts, IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, ObjectiveKind, Origin,
-    ProgressBasis,
+    amounts, default_withholding, monthly_estimate, summarize, today_in_brazil, AmountsError,
+    Entry, GoalProgress, IncomeAmounts, IncomeKind, IncomeSource, IncomeStatus, IncomeSummary,
+    ObjectiveKind, Origin, ProgressBasis,
 };
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
@@ -860,6 +860,32 @@ fn origin_of(asset: &Asset) -> Origin {
     )
 }
 
+/// A origem de um provento para a regra do IR retido: a do ativo. Evento sem
+/// ativo (o ativo foi apagado) não tem mercado: vale o da B3.
+async fn event_origin(store: &Store, scope: &Scope, event: &IncomeEvent) -> ApiResult<Origin> {
+    Ok(match event.asset_id {
+        Some(asset_id) => store
+            .asset(scope, asset_id)
+            .await?
+            .map_or(Origin::Brazil, |asset| origin_of(&asset)),
+        None => Origin::Brazil,
+    })
+}
+
+/// O provento está pela regra: o IR retido gravado é o que a regra do tipo
+/// (`default_withholding`, a mesma do lançar e do editar) dá para o bruto, o
+/// tipo e a data dele. O provento guarda só o valor; diferente da regra, foi
+/// informado. O assistente usa para manter o modo quando o editar não traz o
+/// IR retido.
+pub(crate) async fn withholding_by_rule(
+    store: &Store,
+    portfolio: PortfolioId,
+    event: &IncomeEvent,
+) -> ApiResult<bool> {
+    let origin = event_origin(store, &Scope::One(portfolio), event).await?;
+    Ok(default_withholding(origin, event.kind, event.gross, event.pay_date) == event.withholding)
+}
+
 /// Sem quantidade, vale a do livro na data com; sem cotas nela, a pessoa
 /// informa a quantidade.
 async fn quantity_or_entitled(
@@ -956,14 +982,7 @@ pub(crate) async fn update_in(
             "So se edita provento lancado a mao. O que veio de extrato fica como o extrato diz.",
         ));
     }
-    // Evento sem ativo (o ativo foi apagado) não tem mercado: vale o da B3.
-    let origin = match current.asset_id {
-        Some(asset_id) => store
-            .asset(&scope, asset_id)
-            .await?
-            .map_or(Origin::Brazil, |asset| origin_of(&asset)),
-        None => Origin::Brazil,
-    };
+    let origin = event_origin(store, &scope, &current).await?;
     let fields = build_fields(
         origin,
         body.kind.unwrap_or(current.kind),

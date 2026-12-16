@@ -33,7 +33,7 @@ use crate::domain::portfolio::Scope;
 use crate::error::ApiError;
 use crate::http::dto::patch_decimal;
 use crate::http::income::{
-    create_in, delete_in, update_in, CreateIncomeRequest, UpdateIncomeRequest,
+    create_in, delete_in, update_in, withholding_by_rule, CreateIncomeRequest, UpdateIncomeRequest,
 };
 use crate::http::tax::{
     carryforward_now, delete_withholding_in, mark_paid_in, put_carryforward_in, put_withholding_in,
@@ -57,8 +57,9 @@ pub(super) fn tools() -> Vec<Tool> {
              pay_date, amount_per_unit (R$ por cota; na renda fixa por valor, o valor \
              recebido); sem quantity, vale a quantidade do livro na data com, como no app; sem \
              withholding, o IR retido da regra do tipo. Editar: income (o id, de get_income) e \
-             só os campos a mudar: o omitido fica como está, o IR retido também (informado ou \
-             pela regra); withholding null volta o IR retido à regra. Apagar: income. Confirme com a pessoa antes. Fica no histórico e se desfaz \
+             só os campos a mudar: o omitido fica como está; sem withholding, o IR retido \
+             mantém o modo (pela regra, recalcula sobre o bruto novo; informado, fica o \
+             valor); withholding null volta à regra. Apagar: income. Confirme com a pessoa antes. Fica no histórico e se desfaz \
              (undo_last_batch ou o Desfazer no app).",
             schema(income_schema()),
         )
@@ -122,7 +123,7 @@ fn income_schema() -> Value {
             "amount_per_unit": money_property("O valor bruto por cota, em R$ (maior que zero)."),
             "quantity": money_property("A quantidade de cotas. Sem ela no add, a do livro na data com."),
             "withholding": { "type": ["number", "string", "null"],
-                             "description": "O IR retido, em R$ (de 0 ao bruto). No add, sem ele, o da regra do tipo. No update, sem ele fica o de hoje; null volta à regra." }
+                             "description": "O IR retido, em R$ (de 0 ao bruto). No add, sem ele, o da regra do tipo. No update, sem ele mantém o modo (pela regra recalcula, informado fica); null volta à regra." }
         },
         "required": ["action"]
     })
@@ -222,10 +223,12 @@ impl IncomeArgs {
             || self.withholding.is_some()
     }
 
-    /// O IR retido do editar (decisão 7): ausente, o de hoje (informado ou
-    /// pela regra); `null`, a regra (`None`); número, o informado.
-    fn withholding_after(&self, current: &IncomeEvent) -> Option<Decimal> {
+    /// O IR retido do editar (decisão 7): ausente, o modo de hoje — pela
+    /// regra (`by_rule`) recalcula sobre o bruto novo (`None`), informado fica
+    /// o valor; `null`, a regra; número, o informado.
+    fn withholding_after(&self, current: &IncomeEvent, by_rule: bool) -> Option<Decimal> {
         match self.withholding {
+            None if by_rule => None,
             None => Some(current.withholding),
             Some(chosen) => chosen,
         }
@@ -460,13 +463,15 @@ async fn update_income(a: IncomeArgs, ctx: &Ctx<'_>) -> Result<Outcome, Refusal>
         ));
     }
     let (portfolio, current) = manual_event(ctx, &a).await?;
+    let by_rule =
+        a.withholding.is_none() && withholding_by_rule(ctx.store, portfolio.id, &current).await?;
     let body = UpdateIncomeRequest {
         kind: a.kind,
         ex_date: a.ex_date()?,
         pay_date: date_arg("pay_date", a.pay_date.as_deref())?,
         amount_per_unit: a.amount_per_unit,
         quantity: a.quantity,
-        withholding: a.withholding_after(&current),
+        withholding: a.withholding_after(&current, by_rule),
     };
     let asset = event_market(ctx, &portfolio, &current).await?;
     let change = income_change(
