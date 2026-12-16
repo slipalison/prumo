@@ -591,7 +591,41 @@ funções das rotas). Nenhuma regra é repetida.
 
 ### Objetivos
 
-Em construção na branch `mcp-escrita`.
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `manage_objective` | `action: create\|update\|delete`. No `create`, `kind` (`net_worth`, `class_value` com `asset_class`, `monthly_income` — a meta de renda, com `income_mode?` `average\|floor` — ou `benchmark`), `target` (reais; na renda, reais por mês), `target_date?` (`AAAA-MM`, depois do mês de hoje) e as premissas `monthly_contribution?`, `real_return?`, `inflation?`, `reinvest_income?`, `income_growth?`, `income_yield?`, `scenario_spread?`; no de índice, `index_code`, `rule`, `value` e `main_window` no lugar de meta e premissas; `portfolio?` (o nome, o id ou Todas; obrigatório com mais de uma carteira ativa). No `update`, `objective` (o id, o nome do app — "Renda mensal (média)", "Ganhar de 110% do CDI" — ou o tipo) e os campos que mudam (`null` tira o prazo ou volta a premissa ao padrão; tipo e classe não mudam). No `delete`, só `objective`. No `update` e no `delete`, `portfolio?` só restringe a busca | A regra de `POST`, `PATCH` e `DELETE /objectives` e `/benchmark-objectives` (as mesmas funções: `create_in`, `update_in`, `delete_in`), com a avaliação depois de gravar, como a tela. Devolve o objetivo pequeno (`id`, `name`, `kind`, `scope` e os números de `GET /objectives`: `target`, `target_date`, `status`, `current`, `percent`, `basis`, `missing`, `achieved_at`; no de índice, `index_code`, `rule`, `value`, `main_window` e `status`), `changed`, `change_id` e, quando mudou, `before` e `after`. Ação: `create_objective`, `update_objective` ou `delete_objective`, com o antes ou o depois `{ name, portfolio, kind, … }` (valores como texto exato); no `update`, só os campos que mudam, com o nome sempre. |
+| `set_objective_strategy` | `objective` (o id ou o nome do app), `portfolio?` (só restringe a busca) e `strategy`: `"none"` tira; ou `{ kind: balanced\|directed\|basket, classes? }`, com `classes: [{ asset_class, share }]` (partes em %) em `directed` e `basket` | A regra de `PUT` e `DELETE /objectives/{id}/strategy` (as mesmas funções: `objective_strategy`, `put_in`, `delete_in`). Só objetivo de uma carteira: o de "Todas" e o de índice recusam. Devolve `objective` (`id`, `name`, `scope`), `strategy` (`kind`, `classes` e o `name` do caminho, como em `get_objective_strategies`; nulo quando saiu), `changed` e `change_id`. A mesma escolha de hoje (ou tirar sem ter): `changed: false`, sem registro. Ação: `set_objective_strategy`, com o antes e o depois `{ objective, kind, params }` ou nulo. |
+
+- **Onde.** No `create`, a carteira pedida, "Todas" pedida pelo nome ou, sem
+  `portfolio`, a única carteira ativa; com mais de uma, `refused_ambiguous`
+  com os nomes e Todas. No `update`, no `delete` e na estratégia, a busca passa
+  por "Todas" e por cada carteira ativa; pelo nome ou pelo tipo, só os em
+  andamento (o conquistado, só pelo id); mais de um com o mesmo nome dá
+  `refused_ambiguous` com os ids, e nenhum, `refused_not_found` com a lista
+  dos em andamento (os de índice inclusive).
+- **Apagar é como na tela.** A estratégia escolhida sai junto e os aportes
+  ligados ficam sem objetivo; a mensagem diz quantos. O Desfazer devolve os
+  três: o objetivo com o mesmo id e a mesma data, a estratégia e a ligação
+  dos aportes que seguem sem objetivo.
+- **O Desfazer** é o do motor de linhas. O objetivo e a estratégia dele são o
+  mesmo alvo (`objective:{id}`; o de índice, `benchmark:{id}`): a ação mais
+  velha espera a mais nova no mesmo objetivo ser desfeita. Desfazer a criação
+  apaga o objetivo, se ele ainda não tem estratégia escolhida nem aporte
+  ligado (`has_records`). Mudar depois, pela tela, o que a ação gravou (a
+  meta, o prazo, uma premissa, a estratégia) ou apagar o objetivo dá
+  `changed_later`. A conquista que a tarefa
+  diária marca depois da ação não segura o Desfazer (`achieved_at` e as
+  colunas da conquista do de índice ficam fora da comparação), e o objetivo
+  volta como era, com a marca de antes.
+- **Recusas:** a regra da tela (`refused_invalid`, com o texto da API: classe
+  só em `class_value`, `income_mode` só na renda, meta maior que zero, prazo
+  depois do mês de hoje, `percent_of` só com o CDI, os intervalos das
+  premissas e do valor); campo fora do esquema (`cpf`, `document`, `kind` ou
+  `asset_class` no `update`); `update` sem campo a mudar; `delete` com campo a
+  mais.
+- **Meta, prazo, premissa e estratégia são escolha da pessoa:** as descrições
+  das ferramentas não sugerem número nenhum, e o assistente confirma com a
+  pessoa antes de gravar.
 
 ### Renda e impostos
 

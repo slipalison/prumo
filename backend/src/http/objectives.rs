@@ -47,6 +47,7 @@ use crate::projection::{
     net_yield_percent, portfolio_shape, scope_income, InflationSource, Outlook,
 };
 use crate::service::{self, PortfolioView};
+use crate::store::assistant_changes::NewChange;
 use crate::store::{
     ContributionFlows, IncomeEvent, NewObjective, Objective, ObjectiveChanges, ObjectiveOwner,
     ObjectivePremises, Store, StoreError,
@@ -1358,6 +1359,15 @@ pub async fn create(
     scope: Scope,
     ApiJson(body): ApiJson<CreateObjectiveRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    let dto = create_in(&state.store, &state.income, user.id, &scope, &body, None).await?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// O objetivo novo de um pedido, conferido: a classe só no objetivo por
+/// classe (e obrigatória nele), o modo só na meta de renda, a meta positiva,
+/// as premissas nos limites e o prazo depois do mês de `today`. A regra da
+/// tela e do assistente.
+pub(crate) fn new_objective(body: &CreateObjectiveRequest, today: Date) -> ApiResult<NewObjective> {
     let asset_class = match (body.kind, body.asset_class) {
         (ObjectiveKind::ClassValue, Some(class)) => Some(class),
         (ObjectiveKind::ClassValue, None) => {
@@ -1377,23 +1387,37 @@ pub async fn create(
             "So a meta de renda mensal tem income_mode.",
         ));
     }
-    let new = NewObjective {
+    Ok(NewObjective {
         kind: body.kind,
         asset_class,
         target: positive_money("A meta", body.target)?,
-        premises: premises_of(&body)?,
+        premises: premises_of(body)?,
         income_mode: body.income_mode,
         target_date: body
             .target_date
             .as_deref()
-            .map(|d| deadline_date(d, today_in_brazil(OffsetDateTime::now_utc())))
+            .map(|d| deadline_date(d, today))
             .transpose()?,
-    };
+    })
+}
+
+/// Criar um objetivo no alcance, a regra da tela e do assistente (`change`:
+/// a ação do assistente, no histórico na mesma transação). A avaliação (que
+/// grava a conquista de quem já nasce na meta) vem depois do commit.
+pub(crate) async fn create_in(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+    body: &CreateObjectiveRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<ObjectiveDto> {
+    let new = new_objective(body, today_in_brazil(OffsetDateTime::now_utc()))?;
     let owner = ObjectiveOwner {
-        user: user.id,
+        user,
         portfolio: scope.one(),
     };
-    let objective = match state.store.insert_objective(owner, &new).await {
+    let objective = match store.insert_objective_with(owner, &new, change).await {
         Ok(objective) => objective,
         Err(StoreError::Duplicate) => {
             return Err(ApiError::validation(
@@ -1402,11 +1426,10 @@ pub async fn create(
         }
         Err(error) => return Err(error.into()),
     };
-    let dto = Evaluator::new(&state, user.id, &scope)
+    Evaluator::over(store, income, user, scope)
         .await?
         .evaluate(objective)
-        .await?;
-    Ok((StatusCode::CREATED, Json(dto)))
+        .await
 }
 
 pub async fn update(
@@ -1416,7 +1439,27 @@ pub async fn update(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateObjectiveRequest>,
 ) -> ApiResult<Json<ObjectiveDto>> {
-    let changes = ObjectiveChanges {
+    let dto = update_in(
+        &state.store,
+        &state.income,
+        user.id,
+        &scope,
+        id,
+        &body,
+        None,
+    )
+    .await?;
+    Ok(Json(dto))
+}
+
+/// O que um `PATCH` troca, conferido: a meta positiva, as premissas nos
+/// limites (`null` volta ao padrão) e o prazo depois do mês de `today`
+/// (`null` tira). A regra da tela e do assistente.
+pub(crate) fn objective_changes(
+    body: &UpdateObjectiveRequest,
+    today: Date,
+) -> ApiResult<ObjectiveChanges> {
+    Ok(ObjectiveChanges {
         target: optional(body.target, |v| positive_money("A meta", v))?,
         monthly_contribution: patched(body.monthly_contribution, contribution_input)?,
         real_return: patched(body.real_return, |v| rate_input(&REAL_RETURN, v))?,
@@ -1428,15 +1471,28 @@ pub async fn update(
         income_mode: body.income_mode,
         target_date: body
             .target_date
-            .map(|d| {
-                d.as_deref()
-                    .map(|d| deadline_date(d, today_in_brazil(OffsetDateTime::now_utc())))
-                    .transpose()
-            })
+            .as_ref()
+            .map(|d| d.as_deref().map(|d| deadline_date(d, today)).transpose())
             .transpose()?,
-    };
+    })
+}
+
+/// Mudar um objetivo do alcance, a regra da tela e do assistente (`change`:
+/// a ação do assistente, no histórico na mesma transação; nada muda, nada se
+/// grava): o modo só na meta de renda; fora do alcance é 404. A avaliação vem
+/// depois do commit.
+pub(crate) async fn update_in(
+    store: &Store,
+    income: &IncomeService,
+    user: Uuid,
+    scope: &Scope,
+    id: Uuid,
+    body: &UpdateObjectiveRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<ObjectiveDto> {
+    let changes = objective_changes(body, today_in_brazil(OffsetDateTime::now_utc()))?;
     if changes.income_mode.is_some() {
-        let stored = state.store.objectives(&scope).await?;
+        let stored = store.objectives(scope).await?;
         match stored.iter().find(|o| o.id == id) {
             None => return Err(ApiError::not_found()),
             Some(o) if o.kind != ObjectiveKind::MonthlyIncome => {
@@ -1447,16 +1503,14 @@ pub async fn update(
             Some(_) => {}
         }
     }
-    let objective = state
-        .store
-        .update_objective(&scope, id, &changes)
+    let objective = store
+        .update_objective(scope, id, &changes, change)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    let dto = Evaluator::new(&state, user.id, &scope)
+    Evaluator::over(store, income, user, scope)
         .await?
         .evaluate(objective)
-        .await?;
-    Ok(Json(dto))
+        .await
 }
 
 pub async fn delete(
@@ -1464,8 +1518,22 @@ pub async fn delete(
     scope: Scope,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_objective(&scope, id).await? {
-        Ok(StatusCode::NO_CONTENT)
+    delete_in(&state.store, &scope, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Apagar um objetivo do alcance, a regra da tela e do assistente
+/// (`change`: a ação do assistente, no histórico na mesma transação): a
+/// estratégia escolhida sai junto e os aportes ligados ficam sem objetivo;
+/// fora do alcance é 404.
+pub(crate) async fn delete_in(
+    store: &Store,
+    scope: &Scope,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    if store.delete_objective(scope, id, change).await? {
+        Ok(())
     } else {
         Err(ApiError::not_found())
     }

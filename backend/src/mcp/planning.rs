@@ -13,7 +13,7 @@
 
 mod basket;
 mod calculate;
-mod objectives;
+pub(super) mod objectives;
 mod reach;
 mod strategies;
 

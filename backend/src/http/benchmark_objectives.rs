@@ -29,6 +29,7 @@ use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::rates::PathSource;
 use crate::error::{ApiError, ApiResult};
 use crate::history::IndexCode;
+use crate::store::assistant_changes::NewChange;
 use crate::store::{
     BenchmarkFields, BenchmarkObjective, BenchmarkRule, BenchmarkWindow, ObjectiveOwner, Store,
     BENCHMARK_INDEXES,
@@ -480,24 +481,41 @@ pub async fn create(
     scope: Scope,
     ApiJson(body): ApiJson<CreateBenchmarkRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    let fields = checked(BenchmarkFields {
-        index: index_of(&body.index_code)?,
-        rule: rule_of(&body.rule)?,
-        value: body.value,
-        main_window: window_of(&body.main_window)?,
-    })?;
-    let owner = ObjectiveOwner {
-        user: user.id,
-        portfolio: scope.one(),
-    };
-    let objective = state
-        .store
-        .insert_benchmark_objective(owner, fields)
-        .await?;
+    let objective = create_in(&state.store, user.id, &scope, &body, None).await?;
     let now = OffsetDateTime::now_utc();
     let ctx = service::context(&state.store, user.id, &scope, now).await?;
     let dto = evaluate(&ctx, &objective, None, false);
     Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// O alvo de um pedido de criação, conferido (o índice, a regra, a janela e
+/// o valor que a regra aceita). A regra da tela e do assistente.
+pub(crate) fn new_fields(body: &CreateBenchmarkRequest) -> ApiResult<BenchmarkFields> {
+    checked(BenchmarkFields {
+        index: index_of(&body.index_code)?,
+        rule: rule_of(&body.rule)?,
+        value: body.value,
+        main_window: window_of(&body.main_window)?,
+    })
+}
+
+/// Criar um objetivo de índice no alcance, a regra da tela e do assistente
+/// (`change`: a ação do assistente, no histórico na mesma transação).
+pub(crate) async fn create_in(
+    store: &Store,
+    user: Uuid,
+    scope: &Scope,
+    body: &CreateBenchmarkRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<BenchmarkObjective> {
+    let fields = new_fields(body)?;
+    let owner = ObjectiveOwner {
+        user,
+        portfolio: scope.one(),
+    };
+    Ok(store
+        .insert_benchmark_objective_with(owner, fields, change)
+        .await?)
 }
 
 pub async fn update(
@@ -507,14 +525,19 @@ pub async fn update(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateBenchmarkRequest>,
 ) -> ApiResult<Json<BenchmarkObjectiveDto>> {
-    let stored = state
-        .store
-        .benchmark_objectives(&scope)
-        .await?
-        .into_iter()
-        .find(|o| o.id == id)
-        .ok_or_else(ApiError::not_found)?;
-    let fields = checked(BenchmarkFields {
+    let objective = update_in(&state.store, &scope, id, &body, None).await?;
+    let now = OffsetDateTime::now_utc();
+    let ctx = service::context(&state.store, user.id, &scope, now).await?;
+    Ok(Json(evaluate(&ctx, &objective, None, false)))
+}
+
+/// O alvo depois de um `PATCH`, conferido: o que veio troca, o resto fica
+/// como `stored`. A regra da tela e do assistente.
+pub(crate) fn updated_fields(
+    stored: &BenchmarkObjective,
+    body: &UpdateBenchmarkRequest,
+) -> ApiResult<BenchmarkFields> {
+    checked(BenchmarkFields {
         index: body
             .index_code
             .as_deref()
@@ -534,15 +557,30 @@ pub async fn update(
             .map(window_of)
             .transpose()?
             .unwrap_or(stored.main_window),
-    })?;
-    let objective = state
-        .store
-        .update_benchmark_objective(&scope, id, fields)
+    })
+}
+
+/// Mudar um objetivo de índice do alcance, a regra da tela e do assistente
+/// (`change`: a ação do assistente, no histórico na mesma transação; nada
+/// muda, nada se grava). Fora do alcance é 404.
+pub(crate) async fn update_in(
+    store: &Store,
+    scope: &Scope,
+    id: Uuid,
+    body: &UpdateBenchmarkRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<BenchmarkObjective> {
+    let stored = store
+        .benchmark_objectives(scope)
         .await?
+        .into_iter()
+        .find(|o| o.id == id)
         .ok_or_else(ApiError::not_found)?;
-    let now = OffsetDateTime::now_utc();
-    let ctx = service::context(&state.store, user.id, &scope, now).await?;
-    Ok(Json(evaluate(&ctx, &objective, None, false)))
+    let fields = updated_fields(&stored, body)?;
+    store
+        .update_benchmark_objective(scope, id, fields, change)
+        .await?
+        .ok_or_else(ApiError::not_found)
 }
 
 pub async fn delete(
@@ -550,8 +588,21 @@ pub async fn delete(
     scope: Scope,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    if state.store.delete_benchmark_objective(&scope, id).await? {
-        Ok(StatusCode::NO_CONTENT)
+    delete_in(&state.store, &scope, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Apagar um objetivo de índice do alcance, a regra da tela e do assistente
+/// (`change`: a ação do assistente, no histórico na mesma transação). Fora
+/// do alcance é 404.
+pub(crate) async fn delete_in(
+    store: &Store,
+    scope: &Scope,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    if store.delete_benchmark_objective(scope, id, change).await? {
+        Ok(())
     } else {
         Err(ApiError::not_found())
     }
