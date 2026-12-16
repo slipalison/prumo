@@ -5,12 +5,14 @@
 //! migração).
 
 use rust_decimal::Decimal;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use super::objectives::{owner_binds, owner_filter, ObjectiveOwner};
-use super::{decode_error, Store, StoreError};
+use super::assistant_changes::rows::{rows_before, Effect, Kept, RowKey, RowsBefore};
+use super::assistant_changes::NewChange;
+use super::objectives::{owner_binds, owner_filter, record, ObjectiveOwner};
+use super::{decode_error, lock_user, Store, StoreError};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::history::IndexCode;
 
@@ -220,6 +222,30 @@ impl TryFrom<BenchmarkRow> for BenchmarkObjective {
     }
 }
 
+/// Com `change` (o assistente), na transação da escrita: a pessoa travada
+/// (a ordem do desfazer), a linha do objetivo travada e lida como está. Sem
+/// `change` (a tela), nada.
+async fn benchmark_before(
+    conn: &mut PgConnection,
+    change: Option<&NewChange<'_>>,
+    id: Uuid,
+    effect: Effect,
+) -> Result<Option<RowsBefore>, StoreError> {
+    let Some(change) = change else {
+        return Ok(None);
+    };
+    lock_user(conn, change.user).await?;
+    sqlx::query("select 1 from benchmark_objectives where id = $1 and user_id = $2 for update")
+        .bind(id)
+        .bind(change.user)
+        .execute(&mut *conn)
+        .await?;
+    let key = RowKey::Id(id);
+    Ok(Some(
+        rows_before(conn, change.user, Kept::BenchmarkObjective, &key, effect).await?,
+    ))
+}
+
 impl Store {
     /// Os objetivos de índice do alcance, do mais antigo para o mais novo.
     /// "Todas" lê só os de "Todas".
@@ -250,6 +276,21 @@ impl Store {
         owner: ObjectiveOwner,
         fields: BenchmarkFields,
     ) -> Result<BenchmarkObjective, StoreError> {
+        self.insert_benchmark_objective_with(owner, fields, None)
+            .await
+    }
+
+    /// O mesmo, e com `change` (o assistente) a ação entra no histórico na
+    /// mesma transação, pelo motor de linhas.
+    pub async fn insert_benchmark_objective_with(
+        &self,
+        owner: ObjectiveOwner,
+        fields: BenchmarkFields,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<BenchmarkObjective, StoreError> {
+        let id = Uuid::new_v4();
+        let mut tx = self.pool.begin().await?;
+        let before = benchmark_before(&mut tx, change, id, Effect::Writes).await?;
         let row: BenchmarkRow = sqlx::query_as(concat!(
             "insert into benchmark_objectives
                  (id, user_id, portfolio_id, index_code, rule, value, main_window)
@@ -257,15 +298,17 @@ impl Store {
              returning ",
             benchmark_columns!()
         ))
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(owner.user)
         .bind(owner.portfolio.map(PortfolioId::as_uuid))
         .bind(fields.index.as_str())
         .bind(fields.rule.as_str())
         .bind(fields.value)
         .bind(fields.main_window.as_str())
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await?;
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
         Ok(BenchmarkObjective::try_from(row)?)
     }
 
@@ -273,13 +316,18 @@ impl Store {
     /// conquista (o que o objetivo mede mudou), como trocar o valor ou o modo
     /// nos outros objetivos; a tarefa diária volta a apurar o alvo novo. O
     /// mesmo alvo de antes deixa a conquista como está. `None`: não é do alcance.
+    /// Com `change` (o assistente), a ação entra no histórico na mesma
+    /// transação (nada muda, nada se grava).
     pub async fn update_benchmark_objective(
         &self,
         scope: &Scope,
         id: Uuid,
         fields: BenchmarkFields,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Option<BenchmarkObjective>, StoreError> {
         let (portfolio, user) = owner_binds(scope);
+        let mut tx = self.pool.begin().await?;
+        let before = benchmark_before(&mut tx, change, id, Effect::Writes).await?;
         let row: Option<BenchmarkRow> = sqlx::query_as(concat!(
             "with old as (
                  select (index_code, rule, value, main_window)
@@ -310,17 +358,28 @@ impl Store {
         .bind(fields.value)
         .bind(fields.main_window.as_str())
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
-        Ok(row.map(BenchmarkObjective::try_from).transpose()?)
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
+        Ok(Some(BenchmarkObjective::try_from(row)?))
     }
 
+    /// Apaga o objetivo de índice do alcance (`false`: não existe nele). Com
+    /// `change` (o assistente), a ação entra no histórico na mesma transação,
+    /// com a linha inteira para o desfazer.
     pub async fn delete_benchmark_objective(
         &self,
         scope: &Scope,
         id: Uuid,
+        change: Option<&NewChange<'_>>,
     ) -> Result<bool, StoreError> {
         let (portfolio, user) = owner_binds(scope);
+        let mut tx = self.pool.begin().await?;
+        let before = benchmark_before(&mut tx, change, id, Effect::Removes).await?;
         let done = sqlx::query(concat!(
             "delete from benchmark_objectives where id = $3 and ",
             owner_filter!()
@@ -328,9 +387,14 @@ impl Store {
         .bind(portfolio)
         .bind(user)
         .bind(id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(done.rows_affected() > 0)
+        if done.rows_affected() == 0 {
+            return Ok(false);
+        }
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Grava a conquista se ainda não há uma (duas réplicas nunca gravam duas

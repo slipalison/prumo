@@ -46,6 +46,7 @@ use crate::domain::strategy::distance::{self, ClassValues, Verdict};
 use crate::domain::strategy::{Basis, Book, ClassShare, Strategy};
 use crate::error::{ApiError, ApiResult};
 use crate::income::IncomeService;
+use crate::store::assistant_changes::NewChange;
 use crate::store::{ContributionStrategy, Objective, Store, StoredStrategy, StrategyKind};
 use crate::strategy::Loaded;
 
@@ -1084,21 +1085,43 @@ pub async fn put_strategy(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<StrategyRequest>,
 ) -> ApiResult<Json<StrategyDto>> {
+    let stored = objective_strategy(id, body)?;
+    put_in(&state.store, portfolio, id, &stored, None).await?;
+    Ok(Json(StrategyDto::stored(&stored, id)))
+}
+
+/// A estratégia a deixar escolhida no objetivo `id`, conferida (o objetivo
+/// do corpo, se vier, é o do caminho; as classes e as partes do
+/// direcionado e da cesta). A regra da tela e do assistente.
+pub(crate) fn objective_strategy(id: Uuid, body: StrategyRequest) -> ApiResult<StoredStrategy> {
     if body.objective_id.is_some_and(|o| o != id) {
         return Err(ApiError::validation(
             "O objetivo do corpo e o do caminho diferem.",
         ));
     }
     let (strategy, _) = checked_strategy(Some(body))?;
-    let stored = StoredStrategy::of(&strategy);
-    if !state
-        .store
-        .set_objective_strategy(&Scope::One(portfolio), id, &stored)
+    Ok(StoredStrategy::of(&strategy))
+}
+
+/// Deixar a estratégia escolhida num objetivo da carteira, a regra da tela e
+/// do assistente (`change`: a ação do assistente, no histórico na mesma
+/// transação; a mesma escolha de antes não grava nada). O objetivo fora da
+/// carteira (de outra, ou de "Todas") é 404.
+pub(crate) async fn put_in(
+    store: &Store,
+    portfolio: PortfolioId,
+    id: Uuid,
+    stored: &StoredStrategy,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    if store
+        .set_objective_strategy(&Scope::One(portfolio), id, stored, change)
         .await?
     {
-        return Err(ApiError::not_found());
+        Ok(())
+    } else {
+        Err(ApiError::not_found())
     }
-    Ok(Json(StrategyDto::stored(&stored, id)))
 }
 
 pub async fn delete_strategy(
@@ -1106,14 +1129,28 @@ pub async fn delete_strategy(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
-    if !state
-        .store
-        .clear_objective_strategy(&Scope::One(portfolio), id)
+    delete_in(&state.store, portfolio, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tirar a estratégia escolhida de um objetivo da carteira, a regra da tela
+/// e do assistente (`change`: a ação do assistente, no histórico na mesma
+/// transação; sem escolha guardada, nada se grava). O objetivo fora da
+/// carteira é 404.
+pub(crate) async fn delete_in(
+    store: &Store,
+    portfolio: PortfolioId,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    if store
+        .clear_objective_strategy(&Scope::One(portfolio), id, change)
         .await?
     {
-        return Err(ApiError::not_found());
+        Ok(())
+    } else {
+        Err(ApiError::not_found())
     }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

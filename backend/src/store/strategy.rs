@@ -6,10 +6,12 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
-use sqlx::{Postgres, Transaction as DbTransaction};
+use sqlx::{PgConnection, Postgres, Transaction as DbTransaction};
 use uuid::Uuid;
 
-use super::objectives::{owner_binds, owner_filter};
+use super::assistant_changes::rows::{rows_before, Effect, Kept, RowKey, RowsBefore};
+use super::assistant_changes::NewChange;
+use super::objectives::{owner_binds, owner_filter, record};
 use super::{Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::portfolio::Scope;
@@ -73,6 +75,12 @@ impl StoredStrategy {
                 symbols: mix.symbols.clone(),
             },
         }
+    }
+
+    /// Os parâmetros como o banco guarda (`{"classes": [{asset_class,
+    /// share}]}`): o antes e o depois que o histórico do assistente mostra.
+    pub fn params(&self) -> serde_json::Value {
+        serde_json::to_value(params_json(self)).unwrap_or(serde_json::Value::Null)
     }
 
     /// A estratégia que a conta usa; `None` na cesta (os membros são os de
@@ -199,6 +207,38 @@ pub(super) async fn write_contribution_strategy(
     Ok(())
 }
 
+/// O objetivo `id` do alcance, travado: `false` se não é dele. Com `change`
+/// (o assistente), também a estratégia de agora, lida na transação (a
+/// trava do objetivo é a do desfazer).
+async fn strategy_before(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+    effect: Effect,
+) -> Result<Option<Option<RowsBefore>>, StoreError> {
+    let (portfolio, user) = owner_binds(scope);
+    let found: Option<(Uuid,)> = sqlx::query_as(concat!(
+        "select id from objectives where id = $3 and ",
+        owner_filter!(),
+        " for update"
+    ))
+    .bind(portfolio)
+    .bind(user)
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if found.is_none() {
+        return Ok(None);
+    }
+    let Some(change) = change else {
+        return Ok(Some(None));
+    };
+    let key = RowKey::Id(id);
+    let before = rows_before(conn, change.user, Kept::ObjectiveStrategy, &key, effect).await?;
+    Ok(Some(Some(before)))
+}
+
 impl Store {
     /// A estratégia escolhida de cada objetivo de `ids` que tem uma.
     pub async fn objective_strategies(
@@ -218,55 +258,57 @@ impl Store {
     }
 
     /// Deixa `strategy` escolhida no objetivo `id` do alcance. `false` quando o
-    /// objetivo não é do alcance.
+    /// objetivo não é do alcance. Com `change` (o assistente), a ação entra no
+    /// histórico na mesma transação (a mesma escolha de antes não grava nada).
     pub async fn set_objective_strategy(
         &self,
         scope: &Scope,
         id: Uuid,
         strategy: &StoredStrategy,
+        change: Option<&NewChange<'_>>,
     ) -> Result<bool, StoreError> {
-        let (portfolio, user) = owner_binds(scope);
-        let done = sqlx::query(concat!(
+        let mut tx = self.pool.begin().await?;
+        let Some(before) = strategy_before(&mut tx, scope, id, change, Effect::Writes).await?
+        else {
+            return Ok(false);
+        };
+        sqlx::query(
             "insert into objective_strategies (objective_id, kind, params, updated_at)
-             select id, $4, $5, now() from objectives where id = $3 and ",
-            owner_filter!(),
-            " on conflict (objective_id) do update
-                 set kind = excluded.kind, params = excluded.params, updated_at = now()"
-        ))
-        .bind(portfolio)
-        .bind(user)
+             values ($1, $2, $3, now())
+             on conflict (objective_id) do update
+                 set kind = excluded.kind, params = excluded.params, updated_at = now()",
+        )
         .bind(id)
         .bind(strategy.kind.as_str())
         .bind(Json(params_json(strategy)))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(done.rows_affected() > 0)
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Tira a estratégia escolhida do objetivo `id` do alcance. `false` quando
-    /// o objetivo não é do alcance (sem escolha guardada também é `true`).
+    /// o objetivo não é do alcance (sem escolha guardada também é `true`). Com
+    /// `change` (o assistente), a ação entra no histórico na mesma transação
+    /// (sem escolha guardada, nada se grava).
     pub async fn clear_objective_strategy(
         &self,
         scope: &Scope,
         id: Uuid,
+        change: Option<&NewChange<'_>>,
     ) -> Result<bool, StoreError> {
-        let (portfolio, user) = owner_binds(scope);
-        let found: Option<(Uuid,)> = sqlx::query_as(concat!(
-            "select id from objectives where id = $3 and ",
-            owner_filter!()
-        ))
-        .bind(portfolio)
-        .bind(user)
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
-        if found.is_none() {
+        let mut tx = self.pool.begin().await?;
+        let Some(before) = strategy_before(&mut tx, scope, id, change, Effect::Removes).await?
+        else {
             return Ok(false);
-        }
+        };
         sqlx::query("delete from objective_strategies where objective_id = $1")
             .bind(id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
         Ok(true)
     }
 }
