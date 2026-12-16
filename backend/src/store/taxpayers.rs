@@ -7,6 +7,9 @@
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use super::assistant_changes::rows::{Effect, Kept, RowKey};
+use super::assistant_changes::NewChange;
+use super::tax::{kept_before, record_kept};
 use super::{is_unique_violation, Store, StoreError};
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -111,32 +114,63 @@ impl Store {
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
-    /// Um titular novo. `Duplicate` se a pessoa já tem um com o nome.
-    pub async fn create_taxpayer(&self, user: Uuid, name: &str) -> Result<Taxpayer, StoreError> {
+    /// Um titular novo. `Duplicate` se a pessoa já tem um com o nome. Com
+    /// `change` (o assistente), a ação entra no histórico na mesma transação,
+    /// pelo motor de linhas.
+    pub async fn create_taxpayer(
+        &self,
+        user: Uuid,
+        name: &str,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<Taxpayer, StoreError> {
+        let id = Uuid::new_v4();
+        let mut tx = self.pool.begin().await?;
+        let before = kept_before(
+            &mut tx,
+            change,
+            Kept::Taxpayer,
+            &RowKey::Id(id),
+            Effect::Writes,
+        )
+        .await?;
         let created = sqlx::query_as(
             "insert into taxpayers (id, user_id, name) values ($1, $2, $3)
              returning id, name, is_self",
         )
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(user)
         .bind(name)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await;
-        match created {
-            Ok(taxpayer) => Ok(taxpayer),
-            Err(error) if is_unique_violation(&error) => Err(StoreError::Duplicate),
-            Err(error) => Err(error.into()),
-        }
+        let taxpayer = match created {
+            Ok(taxpayer) => taxpayer,
+            Err(error) if is_unique_violation(&error) => return Err(StoreError::Duplicate),
+            Err(error) => return Err(error.into()),
+        };
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(taxpayer)
     }
 
     /// Troca o nome. `None` se o titular não é da pessoa; `Duplicate` se o
-    /// nome já é de outro titular dela.
+    /// nome já é de outro titular dela. Com `change` (o assistente), a troca
+    /// que mudou o nome entra no histórico na mesma transação.
     pub async fn rename_taxpayer(
         &self,
         user: Uuid,
         id: Uuid,
         name: &str,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Option<Taxpayer>, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let before = kept_before(
+            &mut tx,
+            change,
+            Kept::Taxpayer,
+            &RowKey::Id(id),
+            Effect::Writes,
+        )
+        .await?;
         let renamed = sqlx::query_as(
             "update taxpayers set name = $3 where user_id = $1 and id = $2
              returning id, name, is_self",
@@ -144,13 +178,17 @@ impl Store {
         .bind(user)
         .bind(id)
         .bind(name)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await;
-        match renamed {
-            Ok(taxpayer) => Ok(taxpayer),
-            Err(error) if is_unique_violation(&error) => Err(StoreError::Duplicate),
-            Err(error) => Err(error.into()),
-        }
+        let taxpayer = match renamed {
+            Ok(Some(taxpayer)) => taxpayer,
+            Ok(None) => return Ok(None),
+            Err(error) if is_unique_violation(&error) => return Err(StoreError::Duplicate),
+            Err(error) => return Err(error.into()),
+        };
+        record_kept(&mut tx, change, before).await?;
+        tx.commit().await?;
+        Ok(Some(taxpayer))
     }
 
     /// Tira um titular sem carteira (o saldo, os DARFs pagos e o IR retido

@@ -660,6 +660,9 @@ async fn the_assistant_reads_portfolio_income_taxes_and_market() {
     assert_eq!(event["kind"], "reit_income");
     assert_eq!(event["status"], "received");
     assert_eq!(event["net"], 11.0);
+    // O id e a origem: o lançado à mão é o que manage_income edita e apaga.
+    assert!(event["id"].is_string(), "{paid}");
+    assert_eq!(event["source"], "manual");
     assert_eq!(paid["window_total_net"], 11.0);
     assert!(paid["total_12m"].is_number());
     assert!(paid["monthly_average"].is_number());

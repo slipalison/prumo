@@ -3,9 +3,20 @@
 //! (`income_events`, só o manual), o DARF pago, o IR retido informado, o
 //! saldo de antes do Prumo e o titular (só o nome: nenhum documento).
 //!
-//! Esqueleto: a tabela, a chave, o dono e a trava valem; as colunas
-//! comparadas, `records` (o titular criado já tem carteira ou dado do IR) e
-//! `conflicts` (o nome de antes do titular já é de outro) são da frente B.
+//! O que segura o desfazer, além do resumo das colunas da pessoa:
+//! - o provento apagado não volta se o ativo dele saiu da carteira (ou a
+//!   carteira saiu): a chave estrangeira recusaria;
+//! - a marca de DARF, o IR retido e o saldo apagados não voltam se o titular
+//!   saiu;
+//! - o titular criado não sai se já tem carteira ou dado do IR (decisão 15:
+//!   apagar levaria esse dado junto, em cascata);
+//! - o nome de antes de um titular renomeado não volta se já é de outro
+//!   titular da pessoa (o nome é único).
+//!
+//! Nada guardado no IR depende de um provento (a apuração e a declaração são
+//! calculadas na hora; o DARF pago guarda o próprio valor): o provento não tem
+//! `records`, e desfazer a exclusão de um que já entra na declaração vale
+//! (decisão 5).
 
 use super::{Lock, Spec};
 
@@ -13,6 +24,19 @@ use super::{Lock, Spec};
 const TAXPAYER_LOCK: &str = "select 1 from taxpayers p
   where p.id = ($2::jsonb ->> 'taxpayer_id')::uuid and p.user_id = $1
     for update";
+
+/// O titular das linhas de antes saiu: voltar esbarraria na chave
+/// estrangeira. `$table` é a tabela do IR.
+macro_rules! taxpayer_gone {
+    ($table:literal) => {
+        concat!(
+            "exists (select 1 from ",
+            before_rows!($table),
+            " b where not exists (select 1 from taxpayers p
+                                   where p.id = b.taxpayer_id and p.user_id = $1))"
+        )
+    };
+}
 
 /// Um provento lançado à mão. Alvo `income:<id>`.
 pub(super) static INCOME_EVENT: Spec = Spec {
@@ -36,7 +60,16 @@ pub(super) static INCOME_EVENT: Spec = Spec {
     ],
     lock: Lock::Rows,
     records: None,
-    conflicts: None,
+    // O ativo do provento apagado saiu da carteira (ou a carteira saiu).
+    conflicts: Some(concat!(
+        "exists (select 1 from ",
+        before_rows!("income_events"),
+        " b where (b.asset_id is not null
+                   and not exists (select 1 from assets a
+                                    where a.id = b.asset_id and a.portfolio_id = b.portfolio_id))
+               or not exists (select 1 from portfolios p
+                               where p.id = b.portfolio_id and p.user_id = $1))"
+    )),
     limit: None,
     links: None,
 };
@@ -50,7 +83,7 @@ pub(super) static DARF_PAYMENT: Spec = Spec {
     compared: &["amount"],
     lock: Lock::Parent(TAXPAYER_LOCK),
     records: None,
-    conflicts: None,
+    conflicts: Some(taxpayer_gone!("tax_darf_payments")),
     limit: None,
     links: None,
 };
@@ -64,7 +97,7 @@ pub(super) static WITHHOLDING: Spec = Spec {
     compared: &["amount"],
     lock: Lock::Parent(TAXPAYER_LOCK),
     records: None,
-    conflicts: None,
+    conflicts: Some(taxpayer_gone!("tax_withholding_informed")),
     limit: None,
     links: None,
 };
@@ -87,7 +120,7 @@ pub(super) static CARRYFORWARD: Spec = Spec {
     ],
     lock: Lock::Parent(TAXPAYER_LOCK),
     records: None,
-    conflicts: None,
+    conflicts: Some(taxpayer_gone!("tax_carryforward")),
     limit: None,
     links: None,
 };
@@ -100,8 +133,19 @@ pub(super) static TAXPAYER: Spec = Spec {
     owner: "t.user_id = $1",
     compared: &["name"],
     lock: Lock::Person,
-    records: None,
-    conflicts: None,
+    // O titular criado já tem carteira ou dado do IR (decisão 15).
+    records: Some(
+        "exists (select 1 from portfolios p where p.taxpayer_id = k.id)
+         or exists (select 1 from tax_darf_payments d where d.taxpayer_id = k.id)
+         or exists (select 1 from tax_withholding_informed w where w.taxpayer_id = k.id)
+         or exists (select 1 from tax_carryforward f where f.taxpayer_id = k.id)",
+    ),
+    // O nome de antes já é de outro titular da pessoa.
+    conflicts: Some(concat!(
+        "exists (select 1 from ",
+        before_rows!("taxpayers"),
+        " b join taxpayers o on o.user_id = $1 and o.name = b.name and o.id <> b.id)"
+    )),
     limit: None,
     links: None,
 };
