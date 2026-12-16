@@ -1,6 +1,7 @@
 import type { AnswerEvent, AnswerMarket } from "./answersTypes";
 import type { IncomeKind } from "./incomeTypes";
 import type { TransactionKind } from "./ledgerTypes";
+import type { ChecklistKind } from "./types";
 
 /*
  * Ajustes › Assistentes de IA (docs/api.md § Assistentes de IA (MCP)): o
@@ -262,7 +263,7 @@ export type ChangeSettings = Record<string, unknown>;
 export type ChangeScreen = { name: string; criteria: Record<string, unknown> };
 
 /** Uma pergunta do questionário; ao apagar a respondida, quantas respostas saíram com ela. */
-export type ChangeQuestion = { checklist: "stocks" | "real_estate"; prompt: string; auto_rule: string | null; answers?: number };
+export type ChangeQuestion = { checklist: ChecklistKind; prompt: string; auto_rule: string | null; answers?: number };
 
 /** O antes ou o depois de uma mudança: a forma vem da ação. */
 export type ChangeValue =

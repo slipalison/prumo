@@ -170,6 +170,7 @@ fn own_subject(change: &AssistantChange) -> Option<String> {
         ChangeAction::SetIncomeAuto => "proventos automáticos".to_owned(),
         ChangeAction::SetAlerts => "alertas".to_owned(),
         ChangeAction::SetBasketSettings => "ajustes da cesta".to_owned(),
+        ChangeAction::AddAsset => told(change, "name")?.to_owned(),
         ChangeAction::SaveScreen | ChangeAction::DeleteScreen => format!("filtro {}", name()),
         ChangeAction::AddQuestion | ChangeAction::UpdateQuestion | ChangeAction::DeleteQuestion => {
             format!(
@@ -287,7 +288,12 @@ fn skipped_where(change: &AssistantChange) -> String {
 
 /// A frase de uma ação desfeita.
 fn undone_sentence(change: &AssistantChange) -> String {
-    let symbol = change.symbol.as_deref().unwrap_or("o ativo");
+    // A renda fixa por valor não tem código: o nome dela.
+    let symbol = change
+        .symbol
+        .as_deref()
+        .or_else(|| told(change, "name"))
+        .unwrap_or("o ativo");
     let portfolio = portfolio_name(change).unwrap_or_default();
     match change.action {
         ChangeAction::Follow => format!("Desfeito: o Prumo deixou de seguir {symbol}."),
@@ -775,6 +781,14 @@ mod tests {
             "Desfeito: FORT3 saiu da carteira Renda."
         );
         assert!(undone_sentence(&change(ChangeAction::Unfollow)).contains("voltou a seguir"));
+        let mut by_value = change(ChangeAction::AddAsset);
+        by_value.symbol = None;
+        by_value.after = Some(json!({ "name": "CDB Banco Fictício 2030" }));
+        assert_eq!(
+            undone_sentence(&by_value),
+            "Desfeito: CDB Banco Fictício 2030 saiu da carteira Renda."
+        );
+        assert_eq!(subject(&by_value), "CDB Banco Fictício 2030");
         let mut created = change(ChangeAction::CreatePortfolio);
         created.symbol = None;
         created.market = None;
