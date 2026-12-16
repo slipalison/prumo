@@ -95,9 +95,12 @@ pub(super) fn tools() -> Vec<Tool> {
         .with_annotations(read_only("Aportes")),
         Tool::new(
             ToolName::GetIncome.as_str(),
-            "Os proventos da janela (padrão: os últimos 12 meses; até 500): pagamento, data ex, \
-             símbolo, tipo, valor por cota, quantidade, bruto, IR retido, líquido e situação; e \
-             os totais (da janela, de 12 meses, média mensal, por pagador e a receber).",
+            "Os proventos da janela (padrão: os últimos 12 meses; até 500): o id, pagamento, \
+             data ex, símbolo, tipo, valor por cota, quantidade, bruto, IR retido, líquido, \
+             situação e a origem (source: manual, o lançado à mão, que manage_income edita e \
+             apaga pelo id; b3_import, b3_announcement ou us_treasury, que só se mexem no \
+             app); e os totais (da janela, de 12 meses, média mensal, por pagador e a \
+             receber), em R$.",
             schema(json!({
                 "type": "object",
                 "properties": {
@@ -609,6 +612,7 @@ fn window(from: Option<Date>, to: Option<Date>, today: Date) -> Result<(Date, Da
 
 fn event_json(e: &IncomeEvent, today: Date, names: Option<&HashMap<PortfolioId, String>>) -> Value {
     let mut out = json!({
+        "id": e.id,
         "pay_date": e.pay_date.to_string(),
         "ex_date": e.ex_date.map(|d| d.to_string()),
         "symbol": e.symbol,
@@ -620,6 +624,7 @@ fn event_json(e: &IncomeEvent, today: Date, names: Option<&HashMap<PortfolioId, 
         "withholding": number(e.withholding),
         "net": number(e.net),
         "status": e.status(today),
+        "source": e.source.as_str(),
     });
     if let Some(names) = names {
         out["portfolio"] = json!(names.get(&e.portfolio_id));
