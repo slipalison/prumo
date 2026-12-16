@@ -174,7 +174,7 @@ function darfLine(change: AssistantChange, money: Money): Phrase {
   const code = darf?.code ? ` ${darf.code}` : "";
   const what = `o DARF${code} de ${taxMonth(darf)}`;
   const after = side<ChangeDarf>(change, "after", ["set_darf_paid"]);
-  if (after === null || !after.paid) return plainPhrase(`Desmarcou como pago ${what}.`);
+  if (!after?.paid) return plainPhrase(`Desmarcou como pago ${what}.`);
   if (after.amount === null) return plainPhrase(`Marcou como pago ${what}.`);
   return { text: `Marcou como pago ${what}: `, strong: money.brl(Number(after.amount)) };
 }
