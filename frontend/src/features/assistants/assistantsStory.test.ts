@@ -228,6 +228,33 @@ describe("a atividade", () => {
     expect(entry("constructor", "ok")).toBe("Usou constructor");
   });
 
+  it("as escritas do PR 2: o aceito no passado, o recusado como pedido", () => {
+    const entry = (tool: string, outcome: string, symbol: string | null = null, count: number | null = null) =>
+      toolText({ tool, symbol, count, market: symbol ? "b3" : null, outcome });
+    const phrases: [string, string, string][] = [
+      ["manage_objective", "Mexeu nos objetivos", "Pediu para mexer nos objetivos"],
+      ["set_objective_strategy", "Mudou a estratégia de um objetivo", "Pediu para mudar a estratégia de um objetivo"],
+      ["manage_income", "Mexeu nos proventos", "Pediu para mexer nos proventos"],
+      ["update_taxes", "Mudou dados do imposto", "Pediu para mudar dados do imposto"],
+      ["manage_taxpayer", "Mexeu num titular do IR", "Pediu para mexer num titular do IR"],
+      ["set_asset_limit", "Mudou o limite por ativo", "Pediu para mudar o limite por ativo"],
+      ["set_analysis_rules", "Mudou as regras da análise", "Pediu para mudar as regras da análise"],
+      ["set_income_auto", "Mudou os proventos automáticos", "Pediu para mudar os proventos automáticos"],
+      ["set_alerts", "Mudou os alertas", "Pediu para mudar os alertas"],
+      ["set_basket_settings", "Mudou os ajustes da cesta", "Pediu para mudar os ajustes da cesta"],
+      ["manage_saved_screen", "Mexeu nos filtros guardados", "Pediu para mexer nos filtros guardados"],
+      ["manage_checklist", "Mexeu nas perguntas do questionário", "Pediu para mexer nas perguntas do questionário"],
+      ["adopt_auto_answers", "Passou 0 respostas ao dado", "Pediu para usar o dado no lugar das respostas"],
+    ];
+    for (const [tool, done, asked] of phrases) {
+      expect(entry(tool, "ok")).toBe(done);
+      expect(entry(tool, "refused_invalid")).toBe(asked);
+    }
+    expect(entry("manage_income", "ok", "FAKE11")).toBe("Mexeu nos proventos de FAKE11");
+    expect(entry("adopt_auto_answers", "ok", null, 1)).toBe("Passou 1 resposta ao dado");
+    expect(entry("adopt_auto_answers", "ok", null, 4)).toBe("Passou 4 respostas ao dado");
+  });
+
   it("a recusa diz o motivo em palavra; código novo aparece pelo nome, nunca como undefined", () => {
     const of = (outcome: string, symbol: string | null = null, market: "b3" | "us" | null = null) => outcomeText({ outcome, symbol, market });
     expect(of("ok")).toBe("Feito");
@@ -260,10 +287,16 @@ describe("o que o assistente pode e não pode fazer", () => {
 
   it("três listas, com o que não pode por extenso e nenhum “nunca vê”", () => {
     expect(CAN_READ).toHaveLength(4);
-    expect(CAN_CHANGE).toHaveLength(9);
-    expect(CANNOT).toContain("Registrar ou mudar proventos, e importar da B3.");
+    expect(CAN_CHANGE).toHaveLength(16);
+    expect(CAN_CHANGE).toContain("Importar o extrato da Área do Investidor da B3, depois de mostrar a prévia.");
+    expect(CAN_CHANGE).toContain("Lançar, editar e apagar proventos lançados à mão.");
     expect(CANNOT).toContain("Apagar uma carteira.");
-    expect(CANNOT).toContain("Ver CPF, documentos, e-mail ou número de conta da corretora.");
+    expect(CANNOT).toContain("Apagar provento automático ou importado.");
+    expect(CANNOT).toContain("Vincular ou desvincular o Telegram, ou mandar o teste.");
+    expect(CANNOT).toContain("Ver ou informar CPF, documentos, e-mail ou número de conta da corretora.");
+    // Apagar pergunta respondida pode (o Desfazer devolve as respostas); restaurar o padrão, não.
+    expect(CANNOT).toContain("Restaurar o padrão do questionário.");
+    expect(CANNOT.join(" ")).not.toMatch(/proventos, e importar|Adicionar renda fixa|dados de impostos|perguntas do questionário/);
     const all = [...CAN_READ, CAN_CHANGE_LEAD, ...CAN_CHANGE, ...CANNOT, ACCESS_SCOPE_OFF, ACCESS_SCOPE_ON, canFooter(60)];
     for (const line of all) expect(line).not.toContain("nunca vê");
     expect(offending(all)).toEqual([]);
