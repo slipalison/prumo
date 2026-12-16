@@ -369,12 +369,12 @@ async fn the_us_treasury_is_bought_and_undone_with_its_coupons() {
         ),
         (
             json!({ "symbol": "91282CZZ8", "market": "us_treasury" }),
-            "digito verificador",
+            "dígito verificador",
         ),
         (json!({ "symbol": UNKNOWN }), "não tem título"),
         (
             json!({ "symbol": NOTE, "face_value": 150 }),
-            "multiplos de US$ 100",
+            "múltiplos de US$ 100",
         ),
     ] {
         let text = refused(&f, "add_to_portfolio", arguments.clone()).await;

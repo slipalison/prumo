@@ -441,13 +441,13 @@ fn format_day(day: Date) -> String {
 fn lots_of(face: Decimal) -> ApiResult<Decimal> {
     if face < Decimal::ZERO || face > MAX_FACE {
         return Err(ApiError::validation(
-            "O valor de face precisa estar entre 0 e US$ 10 bilhoes.",
+            "O valor de face precisa estar entre 0 e US$ 10 bilhões.",
         ));
     }
     let lots = face / LOT_FACE;
     if lots.fract() != Decimal::ZERO {
         return Err(ApiError::validation(
-            "O valor de face e em multiplos de US$ 100, como o Tesouro americano emite.",
+            "O valor de face é em múltiplos de US$ 100, como o Tesouro americano emite.",
         ));
     }
     Ok(lots.normalize())
@@ -627,7 +627,7 @@ fn name_of(informed: Option<&str>, security: &Security) -> ApiResult<String> {
     match informed.map(str::trim) {
         Some(name) if !name.is_empty() => {
             if name.chars().count() > 120 {
-                return Err(ApiError::validation("O nome pode ter ate 120 caracteres."));
+                return Err(ApiError::validation("O nome pode ter até 120 caracteres."));
             }
             Ok(name.to_owned())
         }

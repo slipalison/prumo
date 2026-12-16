@@ -303,7 +303,7 @@ async fn us_treasuries_end_to_end() {
         "{}",
         invalid.text
     );
-    assert!(invalid.text.contains("digito verificador"));
+    assert!(invalid.text.contains("dígito verificador"));
     let unknown = get(&app.router, "/api/v1/us-treasuries/912810ZZ4").await;
     assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(unknown.text.contains("não tem título"));
@@ -347,7 +347,7 @@ async fn us_treasuries_end_to_end() {
     for (body, hint) in [
         (
             json!({ "cusip": NOTE, "face_value": 150 }),
-            "multiplos de US$ 100",
+            "múltiplos de US$ 100",
         ),
         (
             json!({ "cusip": NOTE, "face_value": 1000, "purchase_date": (today() + Duration::days(1)).to_string() }),
