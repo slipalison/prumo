@@ -9,7 +9,12 @@ com a confirmação da pessoa, responde perguntas,
 segue e deixa de seguir, adiciona um ativo à carteira, escolhe o teto e gere as
 carteiras: cria e edita carteira, muda as metas por classe, lança, edita e
 apaga lançamentos, registra o aporte feito, transfere entre carteiras e
-importa o extrato da B3 (as planilhas da Área do Investidor). Toda
+importa o extrato da B3 (as planilhas da Área do Investidor). No PR 2 das
+escritas (em construção na branch `mcp-escrita`), também mexe nos objetivos e
+na estratégia de cada um, nos proventos lançados à mão, nos dados do IR e nos
+titulares (só o nome), nos ajustes (limite por ativo, regras da análise,
+proventos automáticos, alertas, cesta), nos filtros guardados do Rastreador e
+nas perguntas do questionário, e adiciona renda fixa por valor e Tesouro. Toda
 escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 [api.md](api.md#assistentes-de-ia-mcp) (Ajustes › Assistentes de IA) e em
 [api.md](api.md#respostas-do-questionário-estudo-histórico-e-desfazer)
@@ -18,11 +23,15 @@ escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla 
 **Um interruptor só.** O acesso da pessoa (Ajustes › Assistentes de IA, nasce
 desligado) liga tudo o que o MCP oferece; não há permissão por grupo.
 
-**O que fica fora**: apagar carteira (só arquivar); registrar ou editar
-provento à mão (os do extrato da B3 entram pela importação); mudar o caixa à mão (ele é calculado: não há
-lançamento de caixa); tirar ativo da carteira (só o desfazer de uma adição
-feita por assistente); editar dado do IR; criar ou editar pergunta; apagar
-histórico; notícia. Nenhum documento sai
+**O que fica fora**: apagar carteira (só arquivar); apagar provento
+automático (o apagado vai para a lista dos dispensados da rodada) ou importado
+(sai pelo desfazer da importação); apagar titular do IR; mudar o caixa à mão
+(ele é calculado: não há lançamento de caixa); tirar ativo da carteira (só o
+desfazer de uma adição feita por assistente); vincular ou desvincular o
+Telegram e mandar o teste dos alertas (o código de vínculo entregaria o chat a
+um terceiro, e desvincular não se desfaz); mudar o próprio acesso (Ajustes ›
+Assistentes de IA); restaurar o padrão do questionário; apagar histórico;
+notícia. Nenhum documento entra nem sai
 pelo MCP: nem CPF, nem conta ou CNPJ de corretora ou custodiante, nem e-mail;
 o titular do IR aparece só pelo nome que a pessoa deu. A exceção é o CNPJ
 público da empresa ou do fundo (de quem paga o rendimento e do emissor do bem),
@@ -126,8 +135,11 @@ Nomes em inglês, descrições em português. As de leitura têm
 `readOnlyHint: true`; as escritas, `readOnlyHint: false`, e
 `destructiveHint: true` só nas que trocam uma escolha da pessoa ou apagam
 (`unfollow_asset`, `set_ceiling`, `update_portfolio`, `set_class_targets`,
-`update_transaction`, `delete_transaction` e `commit_b3_import`, que troca
-saldos iniciais e proventos provisionados). `market` é `b3` ou `us` (no
+`update_transaction`, `delete_transaction`, `commit_b3_import`, que troca
+saldos iniciais e proventos provisionados, e as treze do PR 2, que trocam ou
+apagam alguma coisa). Das treze, `idempotentHint: true` nas `set_*` e em
+`adopt_auto_answers` (gravar o mesmo valor de novo não muda nada); `false` nas
+`manage_*` e em `update_taxes`. `market` é `b3` ou `us` (no
 livro, também `crypto`, `treasury`, `us_treasury` e `manual`); sem ele, código no formato da B3 é
 da B3 e o resto, dos EUA. `portfolio` é o nome (sem diferença de maiúsculas) ou
 o id de uma carteira ativa; nas leituras, sem ele, valem todas as carteiras
@@ -506,6 +518,31 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
   assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
   própria pessoa.
 
+**As escritas do PR 2** (em construção na branch `mcp-escrita`; cada grupo tem
+a sua seção abaixo): `manage_objective` e `set_objective_strategy`
+([Objetivos](#objetivos)); `manage_income`, `update_taxes` e `manage_taxpayer`
+([Renda e impostos](#renda-e-impostos)); `set_asset_limit`,
+`set_analysis_rules`, `set_income_auto`, `set_alerts` e `set_basket_settings`
+([Ajustes](#ajustes)); `manage_saved_screen`, `manage_checklist` e
+`adopt_auto_answers` ([Filtros e perguntas](#filtros-e-perguntas)); e a renda
+fixa por valor, o Tesouro Direto e o Treasury em `add_to_portfolio` ([Renda
+fixa e Tesouro](#renda-fixa-e-tesouro)). Até cada grupo ficar pronto, a
+ferramenta está no catálogo com o nome, o título, as marcas e o esquema finais
+e recusa com `failed` ("Ainda não disponível."). Regras comuns a todas:
+
+- **A mesma regra e a mesma escrita da tela.** A função da rota sai do
+  handler para uma `*_in(…, change)`; a rota passa `None`, o MCP passa a ação
+  e o histórico entra na mesma transação.
+- **Se nada muda, nada grava:** o pedido igual ao de hoje responde
+  `changed: false`, sem linha no histórico.
+- **Respostas pequenas:** o objeto mexido, `changed`, `change_id` e `message`
+  com como desfazer; nunca a lista inteira.
+- **Nenhum documento entra:** os argumentos recusam campo fora do esquema
+  (`refused_invalid`), então `cpf`, `document` e parecidos não passam; o
+  titular do IR é só o nome.
+- **Valor e regra são escolha da pessoa:** as instruções pedem ao assistente
+  que diga o valor de hoje e o novo e não proponha números.
+
 ### Importação da B3
 
 `preview_b3_import` e `commit_b3_import` são a importação do app
@@ -552,15 +589,42 @@ funções das rotas). Nenhuma regra é repetida.
   buscas de proventos, logos e fundamentos dos ativos novos correm fora da
   transação.
 
+### Objetivos
+
+Em construção na branch `mcp-escrita`.
+
+### Renda e impostos
+
+Em construção na branch `mcp-escrita`.
+
+### Ajustes
+
+Em construção na branch `mcp-escrita`.
+
+### Filtros e perguntas
+
+Em construção na branch `mcp-escrita`.
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `manage_saved_screen` | `action: save\|delete`; no `save`, `name` (1 a 60 caracteres) e `criteria` (os campos de critério do `screen_assets`, sem `page`, `page_size` e `saved_screen`); no `delete`, `screen` (o nome, sem diferença de maiúsculas, ou o id) | A regra de `POST /market/screens` e `DELETE /market/screens/{id}` (a mesma função, `save_screen_in`): nome aparado, critérios válidos, até 50 filtros e o nome único (`refused_duplicate`). O mesmo nome com os mesmos critérios: `changed: false`, sem registro; o filtro não se edita (apaga e guarda de novo). Devolve o filtro (`id`, `name`, `criteria`, `created_at`), `changed` e `change_id`. Ação: `save_screen` ou `delete_screen`, com o antes ou o depois `{ name, criteria }`. |
+
+### Renda fixa e Tesouro
+
+Em construção na branch `mcp-escrita`.
+
 ## Desfazer
 
 Toda escrita aceita que mudou alguma coisa fica no histórico: as respostas em
 `answer_events` (um lote por chamada) e as ações (seguir, deixar de seguir,
 adicionar, teto; e, desde a migração 0081, criar e editar carteira, metas por
-classe, lançar, editar e apagar lançamento, registrar aporte e transferir; e,
-desde a 0082, importar da B3) em
-`assistant_changes` (migração 0073), com o cliente, a hora, o antes e o
-depois. Nas ações de carteira e de metas, `market` e `symbol` vêm nulos; no
+classe, lançar, editar e apagar lançamento, registrar aporte e transferir;
+desde a 0082, importar da B3; e, desde a 0089, as ações do PR 2: objetivo,
+estratégia, provento lançado à mão, DARF pago, IR retido, saldo de antes do
+Prumo, titular, os ajustes, filtro guardado e pergunta) em
+`assistant_changes` (migração 0073), com o cliente, a hora, o antes, o
+depois e, desde a 0089, o alvo (`target`: o que a ação mudou, como
+`objective:<id>`, `darf:<id do titular>:<aaaa-mm>:<código>` ou `screen:<id>`). Nas ações de carteira e de metas, `market` e `symbol` vêm nulos; no
 aporte, também quando ele tem mais de um ativo. A regra é a mesma das respostas: o desfazer nunca passa por
 cima do que a pessoa mudou depois.
 
@@ -569,7 +633,10 @@ cima do que a pessoa mudou depois.
   alvo — o mesmo papel (seguir e deixar de seguir), o mesmo ativo (adicionar e
   teto; a adição e um teto depois nesse ativo), a mesma pergunta do mesmo
   lugar (respostas), a mesma carteira (a criação e qualquer ação depois nela;
-  duas edições; duas trocas de metas), o mesmo lançamento (no livro) —, mesmo que o estado de hoje bata com o depois da antiga:
+  duas edições; duas trocas de metas), o mesmo lançamento (no livro), o mesmo
+  `target` (nas ações da 0089: o mesmo objetivo e a estratégia dele, o mesmo
+  provento, o mesmo mês do IR, o mesmo ajuste, o mesmo filtro, a mesma
+  pergunta) —, mesmo que o estado de hoje bata com o depois da antiga:
   a pessoa pode ter voltado a esse valor depois da mais nova. A ação pula com
   `changed_later`; nas respostas, a pergunta fica como está e conta em
   `skipped`. Desfeita a mais nova, a antiga volta a se desfazer. Vale para a
@@ -638,6 +705,38 @@ cima do que a pessoa mudou depois.
   refaz na mesma transação; o desempenho fica marcado para refazer desde o
   lançamento mais antigo tocado; o caixa, que é calculado, volta junto.
   Importação gravada pela tela não entra no histórico (não é de assistente).
+- **As ações sobre linhas da 0089** (objetivo, estratégia, provento, DARF
+  pago, IR retido, saldo de antes do Prumo, titular, filtro guardado,
+  pergunta; `store/assistant_changes/rows.rs`) → as linhas da chave voltam ao
+  de antes: a criada sai; a editada volta inteira, com o mesmo id; a apagada
+  volta com o mesmo id e a mesma data, e com o que a cascata levou junto,
+  pelas ligações de cada tabela (o gancho `Links`: a estratégia e a ligação
+  dos aportes do objetivo; as respostas da pergunta e os eventos do histórico
+  delas). A linha do histórico guarda as linhas
+  inteiras de antes, as colunas da tabela naquela hora (uma coluna nova de uma
+  migração futura fica com o padrão dela, nunca nula) e um resumo (SHA-256) só
+  das colunas da pessoa como a ação as deixou; o que o sistema escreve
+  (`created_at`, `updated_at`, a conquista do objetivo) fica fora do resumo,
+  para a tarefa diária não travar o desfazer. Recusa com `changed_later` se o
+  resumo de hoje não bate, se a linha sumiu ou se o que volta esbarra numa
+  regra (o nome de antes já é de outro, o ativo do provento saiu); com
+  `has_records` se o que a ação criou já tem registro da pessoa que depende
+  dele (o objetivo com estratégia escolhida ou aporte ligado, o titular com
+  carteira ou dado do IR, a pergunta com resposta); e com `limit` se recriar
+  o apagado passaria do limite (os 50 filtros guardados). Volta numa escrita
+  só (`insert … on conflict do update`), sem apagar antes: apagar levaria os
+  filhos em cascata.
+- **Os ajustes da 0089** (limite por ativo, regras da análise, proventos
+  automáticos, alertas, cesta; `store/assistant_changes/settings.rs`) → cada
+  chave que a ação mexeu volta ao valor de antes, pelo mesmo setter da tela,
+  só se todas ainda têm o valor que ela deixou (senão, `changed_later`).
+  Desfazer o desligar dos proventos automáticos os religa e refaz os
+  automáticos depois de gravado (o que a pessoa dispensou continua
+  dispensado). Em construção na branch `mcp-escrita`.
+- **Filtro guardado** → o guardado sai; o apagado volta com o mesmo id, o
+  mesmo nome, os mesmos critérios e a mesma data. Pula com `changed_later` se
+  a pessoa apagou o guardado, ou se outro filtro já tem o nome do apagado; com
+  `limit` se já há 50 guardados.
 - **Já desfeita** → nada (`already_undone`).
 - **Ação de uma versão mais nova do Prumo** (depois de uma volta de versão, o
   histórico pode ter ações que esta versão não conhece, com mercado e símbolo
@@ -649,7 +748,10 @@ O desfazer é uma transação só: trava o que a ação mudou (a pessoa, nos
 seguidos, na lista e na carteira criada ou editada; o ativo, na adição e no
 teto; a carteira, nas metas; os ativos tocados, em ordem, no livro; na
 importação, as carteiras com a trava da importação e as dos proventos
-automáticos, e depois os ativos, os proventos e as corretoras tocados) e a
+automáticos, e depois os ativos, os proventos e as corretoras tocados; nas
+ações sobre linhas da 0089, a pessoa ou a linha pai — o titular, o objetivo —
+e depois as linhas da chave; nos ajustes, a pessoa e, na chave dos proventos
+automáticos, as rodadas deles em cada carteira) e a
 própria ação, confere a
 regra com o estado travado, volta e marca desfeita. Pulada, nada muda e a ação
 segue aberta; dois desfazer ao mesmo tempo desfazem uma vez (o outro diz
@@ -682,8 +784,13 @@ Em toda chamada de ferramenta, nesta ordem:
    `follow_asset`, `unfollow_asset`, `add_to_portfolio`, `set_ceiling`,
    `create_portfolio`, `update_portfolio`, `set_class_targets`,
    `add_transaction`, `update_transaction`, `delete_transaction`,
-   `register_contribution`, `transfer_position` e `commit_b3_import` (uma
-   escrita por gravação, seja qual for o tamanho). Leitura não conta.
+   `register_contribution`, `transfer_position`, `commit_b3_import` (uma
+   escrita por gravação, seja qual for o tamanho) e as do PR 2:
+   `manage_objective`, `set_objective_strategy`, `manage_income`,
+   `update_taxes`, `manage_taxpayer`, `set_asset_limit`,
+   `set_analysis_rules`, `set_income_auto`, `set_alerts`,
+   `set_basket_settings`, `manage_saved_screen`, `manage_checklist` e
+   `adopt_auto_answers`. Leitura não conta.
 
 Antes delas, o tamanho: o corpo do pedido ao `/mcp` vai até 16 MiB (cabem as
 10 planilhas da importação em base64); acima, `413 payload_too_large`, com o
@@ -726,8 +833,9 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as trinta e uma ferramentas na ordem, com a leitura
-marcada e destrutivas só as que trocam uma escolha ou apagam; o interruptor desligado
+recusado; o catálogo tem as cinquenta e nove ferramentas na ordem, com a
+leitura marcada, destrutivas só as que trocam uma escolha ou apagam e, das
+treze do PR 2, idempotentes só as `set_*` e `adopt_auto_answers`; o interruptor desligado
 recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
 o lote do assistente aparece na página com origem, cliente e nota; o desfazer
@@ -799,6 +907,18 @@ sai com as compras. O limite de escritas conta as novas, e as leituras não.
 Os testes de unidade cobrem as regras puras do desfazer do livro (o retrato
 como a ação deixou, o livro que fecha sem o que o assistente gravou), da
 carteira criada e editada e das metas em pontos-base.
+
+`backend/tests/mcp_lists.rs` cobre o filtro guardado pelo assistente
+(`manage_saved_screen`, o exemplo do motor de linhas do desfazer): guardar, o
+mesmo de novo sem registro; o nome de outro filtro, o nome vazio, o critério
+inválido, a ação desconhecida e o campo fora do esquema (um `cpf`) recusados;
+apagar pelo nome sem diferença de maiúsculas e pelo id, e o que não existe
+recusado com os nomes; o desfazer do guardado pela tela e do apagado pelo
+`undo_last_batch` (que volta com o mesmo id e a mesma data); o guardado que a
+pessoa apagou e o apagado cujo nome a pessoa deu a outro filtro pulam com
+`changed_later` (com o nome livre de novo, volta), o 51º filtro é recusado e,
+com 50 guardados, o apagado pula com `limit`; duas mudanças no mesmo filtro
+desfazem da mais nova, e a mais antiga espera a mais nova sair.
 
 `backend/tests/mcp_b3_import.rs` cobre a importação, com planilhas fictícias
 montadas no teste: a mesma Negociação por arquivo e transcrita dá o mesmo plano

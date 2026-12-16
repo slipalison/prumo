@@ -7466,7 +7466,7 @@ ser recusado. Cliente que nunca entrou: `404`.
   | `changes` | `at` | `at` | `desc` |
   | | `client` | `client_name` (texto) | `asc` |
   | | `symbol` | `symbol` (texto; sem ativo no fim) | `asc` |
-  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position, b3_import` (código desconhecido no fim) | `asc` |
+  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position, b3_import, create_objective, update_objective, delete_objective, set_objective_strategy, add_income, update_income, delete_income, set_darf_paid, set_withholding, set_carryforward, create_taxpayer, rename_taxpayer, set_asset_limit, set_analysis_rules, set_income_auto, set_alerts, set_basket_settings, save_screen, delete_screen, add_question, update_question, delete_question` (código desconhecido no fim) | `asc` |
 
 ### `ChangeDto`: uma ação de assistente
 
@@ -7485,13 +7485,21 @@ ser recusado. Cliente que nunca entrou: `404`.
 - `action`: `follow`, `unfollow`, `add_asset`, `set_ceiling`,
   `create_portfolio`, `update_portfolio`, `set_class_targets`,
   `add_transaction`, `update_transaction`, `delete_transaction`,
-  `register_contribution`, `transfer_position` ou `b3_import` (a ordem de
-  `sort=action`).
+  `register_contribution`, `transfer_position`, `b3_import` e, desde a
+  migração 0089 (as escritas do PR 2 do MCP, em construção na branch
+  `mcp-escrita`), `create_objective`, `update_objective`, `delete_objective`,
+  `set_objective_strategy`, `add_income`, `update_income`, `delete_income`,
+  `set_darf_paid`, `set_withholding`, `set_carryforward`, `create_taxpayer`,
+  `rename_taxpayer`, `set_asset_limit`, `set_analysis_rules`,
+  `set_income_auto`, `set_alerts`, `set_basket_settings`, `save_screen`,
+  `delete_screen`, `add_question`, `update_question` ou `delete_question` (a
+  ordem de `sort=action`).
 - `market` e `symbol`: o ativo da ação. `market` é `b3` ou `us`; nas ações do
   livro, também `crypto`, `treasury`, `us_treasury` ou `manual`, e `symbol`
   `null` na renda fixa sem código (o nome está no lançamento). Os dois são
   `null` nas ações de carteira e de metas e no aporte com mais de um ativo; na
-  importação da B3, `market` é `b3` e `symbol` `null`.
+  importação da B3, `market` é `b3` e `symbol` `null`. Nas da 0089, só os
+  proventos têm ativo; as outras vêm com os dois `null`.
 - `client_name`: `null` → a tela diz "assistente via MCP".
 - **Ação de uma versão mais nova.** Depois de uma volta de versão, o histórico
   pode ter ações que esta versão não conhece. Elas vêm com o código como está
@@ -7512,7 +7520,8 @@ ser recusado. Cliente que nunca entrou: `404`.
   "combined" | "nav" | "fund_yield", "value": número | null }` (`value` só no
   `manual`). `after`: no teto, o mesmo formato; na adição, o saldo inicial em
   texto decimal e o teto,
-  `{ "quantity": "10", "average_price": "9.5" | null, "ceiling": teto | null }`;
+  `{ "quantity": "10", "average_price": "9.5" | null, "ceiling": teto | null }`,
+  com `"name"` quando o ativo não tem código (renda fixa por valor);
   `null` no seguir e no deixar de seguir. Nas outras, números em texto
   decimal:
   - `create_portfolio`: `after` `{ "name", "taxpayer_id": id | null }`.
@@ -7538,13 +7547,30 @@ ser recusado. Cliente que nunca entrou: `404`.
     "linked_institutions", "created_symbols" (os códigos dos ativos criados,
     até 20, em ordem) }`. O antes para o desfazer fica no servidor, fora do
     `ChangeDto`.
+  - As da 0089 (o texto de cada uma está em
+    `frontend/src/features/assistants/ownChangesStory.ts`): objetivo
+    `{ "name", "kind", … }` (na edição, só os campos mudados, com o nome
+    sempre); estratégia `{ "objective", "kind", "params" }` ou `null` (sem
+    estratégia); provento `{ "symbol", "name", "kind", "ex_date",
+    "pay_date", "gross", "withholding", "net" }`; DARF `{ "taxpayer", "year",
+    "month", "code", "paid", "amount" }`; IR retido `{ "taxpayer", "year",
+    "month", "amount" }` (`amount` nulo: pela regra); saldo de antes do Prumo
+    `{ "taxpayer", "year", … }` com os números; titular `{ "name" }`; limite
+    por ativo `{ "max_asset_percent" }` (nulo: sem limite); proventos
+    automáticos `{ "enabled" }` e, ao desligar, `after.deleted`; regras da
+    análise, alertas e ajustes da cesta, só as chaves mexidas; filtro guardado
+    `{ "name", "criteria" }`; pergunta `{ "checklist", "prompt", "auto_rule" }`
+    e, ao apagar a respondida, `before.answers` (quantas respostas saíram com
+    ela). O titular do IR vai só pelo nome, nunca com documento.
 - `undone`: `{ "at", "origin": "app" | "mcp" }` quando desfeita (pela tela ou
   pelo próprio assistente).
 - `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia
   agora; `blocked` diz por quê (só na não desfeita): `has_records` (o ativo
   adicionado já tem lançamento além do saldo inicial, aporte ou provento; a
   carteira criada já tem registros; no livro e na importação, um lançamento
-  posterior depende do que a ação gravou ou apagou),
+  posterior depende do que a ação gravou ou apagou; o objetivo criado já tem
+  estratégia ou aporte ligado, o titular criado já tem carteira ou dado do
+  IR, a pergunta criada já tem resposta),
   `changed_later` (a pessoa mudou depois: o teto não é mais o escolhido; deixou
   de seguir, ou seguiu de novo pela tela depois do seguir do assistente; voltou
   a seguir; o ativo adicionado saiu ou foi editado — nome, teto, preço manual,
@@ -7552,8 +7578,10 @@ ser recusado. Cliente que nunca entrou: `404`.
   que a importação gravou mudou depois, ou um ativo criado por ela ganhou
   lançamento, provento ou aporte de outra fonte; ou uma
   ação mais nova do assistente, ainda não desfeita, mexeu no mesmo papel, no
-  mesmo ativo, na mesma carteira ou no mesmo lançamento),
-  `limit` (voltar a seguir passaria do limite) ou `newer_version` (a ação é de
+  mesmo ativo, na mesma carteira, no mesmo lançamento ou no mesmo alvo das
+  ações da 0089),
+  `limit` (voltar a seguir, ou voltar o filtro guardado apagado, passaria do
+  limite) ou `newer_version` (a ação é de
   uma versão mais nova do Prumo). As regras estão em
   [mcp.md](mcp.md#desfazer).
 
