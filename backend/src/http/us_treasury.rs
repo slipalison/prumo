@@ -244,10 +244,10 @@ pub struct AssetTreasuryDto {
 fn lookup_error(error: LookupError, cusip: &str) -> ApiError {
     match error {
         LookupError::NotFound => ApiError::validation(format!(
-            "O Tesouro americano nao tem titulo com o CUSIP {cusip}."
+            "O Tesouro americano não tem título com o CUSIP {cusip}."
         )),
         LookupError::Source(SourceError::Unsupported(reason)) => ApiError::validation(format!(
-            "O CUSIP {cusip} e um titulo que o Prumo nao cobre: {reason}."
+            "O CUSIP {cusip} é um título que o Prumo não cobre: {reason}."
         )),
         LookupError::Source(error) => {
             tracing::warn!(cusip = %cusip, error = %error, "consulta do treasury falhou");
@@ -270,7 +270,7 @@ fn lookup_error(error: LookupError, cusip: &str) -> ApiError {
 fn cusip_from(raw: &str) -> ApiResult<String> {
     normalize_cusip(raw).ok_or_else(|| {
         ApiError::validation(
-            "CUSIP invalido: sao 9 caracteres e o ultimo e o digito verificador (ex.: 91282CJN2).",
+            "CUSIP inválido: são 9 caracteres e o último é o dígito verificador (ex.: 91282CJN2).",
         )
     })
 }
@@ -464,7 +464,7 @@ async fn fx_for(
     if let Some(rate) = informed {
         if rate <= Decimal::ZERO || rate > Decimal::ONE_THOUSAND {
             return Err(ApiError::validation(
-                "O cambio (fx_rate) precisa ser maior que zero.",
+                "O câmbio (fx_rate) precisa ser maior que zero.",
             ));
         }
         return Ok(rate);
@@ -488,7 +488,7 @@ async fn fx_for(
         }
     }
     Err(ApiError::validation(format!(
-        "Informe o cambio (fx_rate, reais por dolar) de {}: o Prumo nao tem o dolar desse dia.",
+        "Informe o câmbio (fx_rate, reais por dólar) de {}: o Prumo não tem o dólar desse dia.",
         format_day(day)
     )))
 }
@@ -515,7 +515,7 @@ async fn purchase_ratio(
         .map(Some)
         .ok_or_else(|| {
             ApiError::validation(format!(
-                "O Tesouro americano nao publicou o CPI de referencia de {}: sem ele nao ha index ratio.",
+                "O Tesouro americano não publicou o CPI de referência de {}: sem ele não há index ratio.",
                 format_day(day)
             ))
         })
@@ -568,7 +568,7 @@ pub(crate) async fn create_in(
         .map_err(|e| lookup_error(e, &cusip))?;
     if security.maturity <= today {
         return Err(ApiError::validation(format!(
-            "Esse titulo venceu em {}.",
+            "Esse título venceu em {}.",
             format_day(security.maturity)
         )));
     }
@@ -611,12 +611,12 @@ fn purchase_day(body: &CreateRequest, lots: Decimal, today: Date) -> ApiResult<D
     let day = body.purchase_date.unwrap_or(today);
     if day > today {
         return Err(ApiError::validation(
-            "A data da compra nao pode ser no futuro.",
+            "A data da compra não pode ser no futuro.",
         ));
     }
     if lots.is_zero() && (body.purchase_price.is_some() || body.purchase_date.is_some()) {
         return Err(ApiError::validation(
-            "Data e preco de compra vao com o valor de face comprado.",
+            "Data e preço de compra vão com o valor de face comprado.",
         ));
     }
     Ok(day)
@@ -660,18 +660,18 @@ async fn purchase_of(
     };
     if clean <= Decimal::ZERO || clean > Decimal::from(300) {
         return Err(ApiError::validation(
-            "O preco de compra e o preco limpo por US$ 100 de face (ex.: 99,5).",
+            "O preço de compra é o preço limpo por US$ 100 de face (ex.: 99,5).",
         ));
     }
     if day < security.dated_date {
         return Err(ApiError::validation(format!(
-            "A compra e antes da emissao do titulo ({}).",
+            "A compra é antes da emissão do título ({}).",
             format_day(security.dated_date)
         )));
     }
     let ratio = purchase_ratio(service, security, day).await?;
     let valued = value_from_clean(security, day, clean, ratio).map_err(|_| {
-        ApiError::validation("O preco de compra nao fecha com o titulo nessa data.")
+        ApiError::validation("O preço de compra não fecha com o título nessa data.")
     })?;
     let fx = fx_for(store, body.fx_rate, day, today).await?;
     Ok(Some(Purchase {

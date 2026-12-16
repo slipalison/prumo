@@ -145,7 +145,7 @@ const problem = (status: number, detail: string) =>
 export const usTreasuryHandlers: HttpHandler[] = [
   http.get("/api/v1/us-treasuries/:cusip", ({ params }) => {
     const cusip = String(params.cusip).toUpperCase();
-    if (!KNOWN.has(cusip)) return problem(422, `O Tesouro americano nao tem titulo com o CUSIP ${cusip}.`);
+    if (!KNOWN.has(cusip)) return problem(422, `O Tesouro americano não tem título com o CUSIP ${cusip}.`);
     return HttpResponse.json(sampleLookup(cusip));
   }),
   http.get("/api/v1/assets/:id/us-treasury", ({ request, params }) => {
@@ -156,7 +156,7 @@ export const usTreasuryHandlers: HttpHandler[] = [
   http.post("/api/v1/us-treasuries", async ({ request }) => {
     const body = (await request.json()) as CreateTreasuryRequest;
     const cusip = body.cusip.toUpperCase();
-    if (!KNOWN.has(cusip)) return problem(422, `O Tesouro americano nao tem titulo com o CUSIP ${cusip}.`);
+    if (!KNOWN.has(cusip)) return problem(422, `O Tesouro americano não tem título com o CUSIP ${cusip}.`);
     const pid = portfolioOf(request);
     const db = getDb(pid);
     const lookup = sampleLookup(cusip);
