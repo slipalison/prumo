@@ -21,12 +21,14 @@ import { MASK_QUANTITY, type Money } from "../../lib/money";
 import { assetPath } from "../market/marketText";
 import { kindLabel } from "../ledger/kinds";
 import { dayAtTime, dayTime, originLabel, shortDayAtTime } from "../answers/answersStory";
+import { OWN_CHANGED_LATER, OWN_HREF, OWN_LINE, OWN_PAGE, OWN_UNDONE, OWN_WITHOUT_PORTFOLIO, ownBlock, ownSubject } from "./ownChangesStory";
 
 /*
  * O texto das mudanças que um assistente fez fora do questionário (seguir,
  * deixar de seguir, adicionar à carteira, escolher teto, criar e editar
- * carteira, metas por classe, lançamentos, aporte, transferência e importação
- * da B3), em Ajustes
+ * carteira, metas por classe, lançamentos, aporte, transferência, importação
+ * da B3 e, desde a 0089, objetivos, proventos, IR, titulares, ajustes, filtros
+ * e perguntas — o texto dessas mora em `ownChangesStory`), em Ajustes
  * › Assistentes de IA › Mudanças e na faixa da Página do ativo. Funções puras,
  * testadas. O ativo da mudança é o sujeito da frase (nas de carteira, a
  * carteira); o valor do dinheiro passa sempre pelo olho (`Money`), e o nome do
@@ -41,8 +43,12 @@ const DAY_MS = 24 * 3600 * 1000;
 const MASK_USD = "US$ ••••";
 /** Os mercados cotados em dólar; o resto (B3, Tesouro, cripto, manual) em real. */
 const USD_MARKETS: ReadonlySet<string> = new Set(["us", "us_treasury"]);
-/** Valem sem carteira: seguir, deixar de seguir e a de uma versão mais nova (esta não sabe se ela tinha carteira). */
-const WITHOUT_PORTFOLIO: ReadonlySet<ChangeAction> = new Set(["follow", "unfollow", "unknown"]);
+/**
+ * Valem sem carteira: seguir, deixar de seguir, a de uma versão mais nova (esta
+ * não sabe se ela tinha carteira) e as da pessoa fora de uma carteira (objetivo,
+ * IR, titular, ajustes, filtros, perguntas; o objetivo sem carteira é o de Todas).
+ */
+const WITHOUT_PORTFOLIO: ReadonlySet<ChangeAction> = new Set<ChangeAction>(["follow", "unfollow", "unknown", ...OWN_WITHOUT_PORTFOLIO]);
 const BOOK_LINES: readonly ChangeAction[] = ["add_transaction", "update_transaction", "delete_transaction"];
 /** As ações do livro: o link vai à folha do ativo na Carteira, onde os lançamentos estão. */
 const BOOK_ACTIONS: ReadonlySet<ChangeAction> = new Set([...BOOK_LINES, "register_contribution", "transfer_position"]);
@@ -92,14 +98,15 @@ function tradeDay(date: string): string {
 
 /**
  * O assunto da mudança, no cabeçalho e no Desfazer: o ativo; sem código (renda
- * fixa), o nome do lançamento; nas de carteira e metas, a carteira. Na de uma
- * versão mais nova, o ativo, a carteira ou "Sem ativo".
+ * fixa), o nome do lançamento ou do ativo adicionado; nas de objetivo, IR,
+ * ajustes, filtros e perguntas, o que ela mexeu; nas de carteira e metas, a
+ * carteira. Na de uma versão mais nova, o ativo, a carteira ou "Sem ativo".
  */
 export function changeSubject(change: AssistantChange): string {
   if (change.action === "unknown") return change.symbol ?? change.portfolio?.name ?? "Sem ativo";
   if (change.symbol !== null) return change.symbol;
-  const line = lineOf(change, "after") ?? lineOf(change, "before");
-  if (line) return line.name;
+  const named = (lineOf(change, "after") ?? lineOf(change, "before"))?.name ?? addedOf(change)?.name ?? ownSubject(change);
+  if (named) return named;
   if (change.action === "register_contribution") return "Aporte";
   if (change.action === "b3_import") return "Importação da B3";
   return change.portfolio?.name ?? fieldsOf(change, "after").name ?? "Carteira";
@@ -281,6 +288,7 @@ const BOOK_LINE: Partial<Record<ChangeAction, LineText>> = {
   },
   transfer_position: (change, money) => plainPhrase(`Transferido ${fromPortfolio(change)} ${transferTarget(change)}: ${transferAmount(change, money)}.`),
   b3_import: (change) => plainPhrase(`Extrato da B3 importado ${importWhere(change)}: ${importDetail(importOf(change))}.`),
+  ...OWN_LINE,
 };
 
 function bookDetail(line: ChangeTransaction | null, change: AssistantChange, money: Money): string {
@@ -332,6 +340,7 @@ const BOOK_PAGE: Partial<Record<ChangeAction, PageText>> = {
   register_contribution: (change, s) => `O assistente registrou um aporte com ${s} ${inPortfolio(change)}`,
   transfer_position: (change, s) => `O assistente transferiu ${s} ${fromPortfolio(change)} ${transferTarget(change)}`,
   b3_import: (change) => `O assistente importou o extrato da B3 ${importWhere(change)}`,
+  ...OWN_PAGE,
 };
 
 /** A frase de uma linha da faixa da Página do ativo ("O assistente adicionou FORT3 à carteira Aposentadoria em 10/12/2026 às 13:32"). */
@@ -423,7 +432,7 @@ function blockedCore(change: AssistantChange, reason: ChangeBlock | null): Block
   }
   const s = changeSubject(change);
   const list = us(change) ? "a lista de estudo" : "os seguidos";
-  const records = reason === "has_records" ? recordsBlock(change) : null;
+  const records = ownBlock(change, reason, s) ?? (reason === "has_records" ? recordsBlock(change) : null);
   if (records) return records;
   if (change.action === "add_asset" && reason === "has_records") {
     return {
@@ -453,6 +462,7 @@ const CHANGED_LATER: Partial<Record<ChangeAction, (s: string) => string>> = {
   register_contribution: () => "as compras do aporte já mudaram depois, e as de agora ficam.",
   transfer_position: (s) => `a transferência de ${s} já mudou depois, e a de agora fica.`,
   b3_import: () => "algo que a importação gravou mudou depois (um lançamento, um provento ou um ativo criado), e o de agora fica.",
+  ...OWN_CHANGED_LATER,
 };
 
 /** Neutro de propósito: quem mudou depois pode ter sido a pessoa ou outro assistente. */
@@ -497,6 +507,7 @@ const BOOK_UNDONE: Partial<Record<ChangeAction, (change: AssistantChange, s: str
   register_contribution: (change) => `Desfeito: o aporte e as compras saíram ${fromPortfolio(change)}.`,
   transfer_position: (change, s) => `Desfeito: a transferência de ${s} saiu, e as cotas voltaram ${toPortfolio(change)}.`,
   b3_import: (change) => `Desfeito: a importação da B3 ${importWhere(change)} saiu, com os ativos, lançamentos e proventos que ela gravou; o que ela trocou voltou ao que era.`,
+  ...OWN_UNDONE,
 };
 
 /** "para a carteira Aposentadoria" ou "para uma carteira já apagada". */
@@ -569,9 +580,11 @@ export function undoContext(change: AssistantChange): string {
   return ` ${what} de ${shortDayAtTime(change.at)}`;
 }
 
-/** O link do cabeçalho: a página do ativo (no teto, direto às referências de preço), a folha dele na Carteira nas do livro, Gerenciar carteiras ou as metas; sem ativo, na de uma versão mais nova, nenhum. */
+/** O link do cabeçalho: a página do ativo (no teto, direto às referências de preço), a folha dele na Carteira nas do livro, Gerenciar carteiras, as metas ou a página do que a ação mexeu (objetivos, proventos, IR, ajustes, Rastreador, critérios); sem ativo, na de uma versão mais nova, nenhum. */
 export function changeHref(change: AssistantChange): string | null {
   if (change.action === "unknown") return change.symbol === null ? null : `#/${assetPath(change.symbol)}`;
+  const own = OWN_HREF[change.action];
+  if (own) return own;
   if (PORTFOLIO_FIELDS.includes(change.action)) return MANAGE_HREF;
   if (change.action === "set_class_targets") return "#/ajustes/metas";
   if (change.symbol === null || BOOK_ACTIONS.has(change.action)) return holdingHref(change);
