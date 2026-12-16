@@ -455,7 +455,10 @@ fn classes_json(view: &service::PortfolioView, pieces: &[Piece], has_targets: bo
                 "current_percent": number(c.current_percent),
                 "target_percent": optional_number(target),
                 "gap_percent": optional_number(gap),
-                "asset_count": c.asset_count,
+                // Só quem tem quantidade, como os setores e a lista: o papel
+                // cadastrado sem quantidade abre a classe na tela, mas não é
+                // um ativo que a pessoa tem.
+                "asset_count": own.iter().filter(|p| p.quantity > Decimal::ZERO).count(),
             });
             if let (Value::Object(class), Value::Object(sectors)) = (&mut class, sectors_json(&own))
             {

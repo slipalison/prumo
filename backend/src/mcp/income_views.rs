@@ -75,7 +75,7 @@ pub(super) fn tools() -> Vec<Tool> {
                     "value": { "type": "string", "enum": ["net", "gross"],
                                "description": "Opcional: líquido (net, o que caiu na conta) ou bruto (gross, antes do IR retido). Padrão: net." },
                     "periods": { "type": "integer", "minimum": 1, "maximum": PERIODS_MAX,
-                                 "description": "Opcional: quantos intervalos recentes em history e em rolling (padrão 24, até 120)." },
+                                 "description": "Opcional: quantos intervalos em history e em rolling, até o de hoje (padrão 24, até 120); depois de hoje, history traz só os intervalos com algo a receber." },
                     "years": { "type": "integer", "minimum": 1, "maximum": YEARS_MAX,
                                "description": "Opcional: quantos anos recentes no mapa de calor (padrão 3, até 30)." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": LIMIT_MAX,
@@ -198,10 +198,35 @@ impl HistoryRequest {
     }
 }
 
-/// As barras: os `periods` intervalos mais novos e os `limit` maiores grupos.
-fn trim_history(mut dto: HistoryDto, request: &HistoryRequest) -> Result<Value, Refusal> {
-    let older = dto.buckets.len().saturating_sub(request.periods);
-    dto.buckets.drain(..older);
+/// Os baldes que a barra mostra: os `periods` intervalos até o de hoje (o
+/// último que começa no mês de hoje ou antes), como a tela, que conta o
+/// período a partir de hoje; e, depois dele, só os intervalos com algo a
+/// receber (um provento parcelado pode cair anos à frente, e os meses vazios
+/// até lá não dizem nada). Devolve quantos intervalos antigos ficaram fora.
+fn window_buckets(buckets: &mut Vec<BucketDto>, periods: usize, today: Date) -> usize {
+    let current = format!("{:04}-{:02}", today.year(), u8::from(today.month()));
+    let past = buckets
+        .iter()
+        .take_while(|b| b.start.as_str() <= current.as_str())
+        .count();
+    let older = past.saturating_sub(periods);
+    let mut index = 0;
+    buckets.retain(|b| {
+        let keep = index >= older && (index < past || !b.upcoming.is_zero());
+        index += 1;
+        keep
+    });
+    older
+}
+
+/// As barras: os intervalos da janela (`window_buckets`) e os `limit` maiores
+/// grupos.
+fn trim_history(
+    mut dto: HistoryDto,
+    request: &HistoryRequest,
+    today: Date,
+) -> Result<Value, Refusal> {
+    let older = window_buckets(&mut dto.buckets, request.periods, today);
     let groups_total = dto.groups.len();
     dto.groups.truncate(request.limit);
     for group in &mut dto.groups {
@@ -365,7 +390,7 @@ async fn history_sections(
     if request.wants(Part::History) {
         let query = request.query(request.interval, request.group);
         let dto = history_of(&read.ledger, &read.view, &query, today);
-        out.insert("history".into(), trim_history(dto, request)?);
+        out.insert("history".into(), trim_history(dto, request, today)?);
     }
     if request.wants(Part::Rolling) {
         out.insert("rolling".into(), rolling_part(&read, request, today));
@@ -571,7 +596,7 @@ mod tests {
             years: 1,
             limit: 10,
         };
-        let out = trim_history(dto, &request).unwrap();
+        let out = trim_history(dto, &request, date!(2026 - 12 - 16)).unwrap();
         let key = out["groups"][0]["key"].as_str().unwrap();
         assert!(!key.contains('\n') && key.chars().count() <= NAME_MAX);
         assert_eq!(out["buckets"][0]["groups"][0]["key"], key);
@@ -583,6 +608,62 @@ mod tests {
                 .count()
                 <= NAME_MAX
         );
+    }
+
+    fn slot(start: &str, received: Decimal, upcoming: Decimal) -> BucketDto {
+        BucketDto {
+            start: start.to_owned(),
+            received,
+            upcoming,
+            groups: Vec::new(),
+        }
+    }
+
+    fn starts(buckets: &[BucketDto]) -> Vec<&str> {
+        buckets.iter().map(|b| b.start.as_str()).collect()
+    }
+
+    #[test]
+    fn the_window_ends_today_and_keeps_only_what_is_still_to_receive() {
+        // Um provento parcelado de anos à frente não empurra a janela para o
+        // futuro: os `periods` meses terminam no de hoje, como a tela.
+        let zero = Decimal::ZERO;
+        let mut buckets = vec![
+            slot("2026-09", dec!(10), zero),
+            slot("2026-10", zero, zero),
+            slot("2026-11", dec!(30), zero),
+            slot("2026-12", dec!(5), dec!(7)),
+            slot("2027-01", zero, zero),
+            slot("2027-08", zero, dec!(62.75)),
+            slot("2028-06", zero, zero),
+            slot("2028-08", zero, dec!(62.75)),
+        ];
+        let older = window_buckets(&mut buckets, 3, date!(2026 - 12 - 16));
+        assert_eq!(older, 1);
+        assert_eq!(
+            starts(&buckets),
+            ["2026-10", "2026-11", "2026-12", "2027-08", "2028-08"]
+        );
+    }
+
+    #[test]
+    fn the_window_counts_intervals_and_survives_a_ledger_only_ahead() {
+        let zero = Decimal::ZERO;
+        // Por trimestre, o de hoje é o que começou em outubro.
+        let mut quarters = vec![
+            slot("2026-04", dec!(1), zero),
+            slot("2026-07", dec!(2), zero),
+            slot("2026-10", dec!(3), dec!(1)),
+            slot("2027-01", zero, dec!(4)),
+        ];
+        let older = window_buckets(&mut quarters, 2, date!(2026 - 12 - 16));
+        assert_eq!(older, 1);
+        assert_eq!(starts(&quarters), ["2026-07", "2026-10", "2027-01"]);
+
+        // Só o que ainda vai cair: nada fica fora por ser antigo.
+        let mut ahead = vec![slot("2027-02", zero, dec!(9)), slot("2027-03", zero, zero)];
+        assert_eq!(window_buckets(&mut ahead, 1, date!(2026 - 12 - 16)), 0);
+        assert_eq!(starts(&ahead), ["2027-02"]);
     }
 
     #[test]
