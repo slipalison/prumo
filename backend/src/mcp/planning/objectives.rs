@@ -252,7 +252,7 @@ fn amount(value: f64) -> String {
 
 /// "Ganhar de 110% do CDI", "Ganhar do IPCA + 6% ao ano", "Ganhar do
 /// Ibovespa" (`benchmarkName`).
-fn benchmark_name(label: &str, rule: &str, value: f64) -> String {
+pub(in super::super) fn benchmark_name(label: &str, rule: &str, value: f64) -> String {
     if rule == "percent_of" {
         return format!("Ganhar de {}% do {label}", amount(value));
     }
