@@ -603,15 +603,83 @@ Em construção na branch `mcp-escrita`.
 
 ### Filtros e perguntas
 
-Em construção na branch `mcp-escrita`.
+Os filtros guardados do mercado, as perguntas do questionário e o "usar o
+dado" das respostas automáticas, pelas funções das rotas da tela
+(`save_screen_in`; `add_question_in`, `update_question_in` e
+`delete_question_in` de `http::handlers`; `adopt_in` de `http::auto_answers`).
 
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
 | `manage_saved_screen` | `action: save\|delete`; no `save`, `name` (1 a 60 caracteres) e `criteria` (os campos de critério do `screen_assets`, sem `page`, `page_size` e `saved_screen`); no `delete`, `screen` (o nome, sem diferença de maiúsculas, ou o id) | A regra de `POST /market/screens` e `DELETE /market/screens/{id}` (a mesma função, `save_screen_in`): nome aparado, critérios válidos, até 50 filtros e o nome único (`refused_duplicate`). O mesmo nome com os mesmos critérios: `changed: false`, sem registro; o filtro não se edita (apaga e guarda de novo). Devolve o filtro (`id`, `name`, `criteria`, `created_at`), `changed` e `change_id`. Ação: `save_screen` ou `delete_screen`, com o antes ou o depois `{ name, criteria }`. |
+| `manage_checklist` | `action: add\|update\|delete`; no `add`, `checklist` (`stocks`, `real_estate` ou uma parte do ETF, `etf_*`) e `prompt` (1 a 300 caracteres); no `update`, `question` (o id ou o texto exato) e `prompt` e/ou `auto_rule` (o código de uma regra do mesmo questionário, ou `null` para só a pessoa responder); no `delete`, `question`. `checklist` no `update` e no `delete` escolhe entre perguntas de mesmo texto | A regra de `POST /checklists/{checklist}/questions`, `PATCH /checklist-questions/{id}` e `DELETE /checklist-questions/{id}`: texto aparado, a pergunta nova no fim (o texto de uma pergunta conhecida já nasce com a regra), regra só do questionário dela. Devolve a pergunta (`id`, `checklist`, `position`, `prompt`, `auto_rule`, `auto_rule_label`), `changed` e `change_id`; o `update` traz também o `before`, o `delete` traz `answers_removed`. A mesma pergunta de antes: `changed: false`, sem registro. Ação: `add_question`, `update_question` ou `delete_question`, com o antes e o depois `{ checklist, prompt, auto_rule }` (e `answers` no antes da apagada respondida). |
+| `adopt_auto_answers` | `apply` (obrigatório), `portfolio?` (obrigatório com mais de uma carteira ativa), `symbols?` (só esses ativos da carteira; sem ele, a carteira inteira) | O "Usar o dado" de `POST /auto-answers/adopt`: nas perguntas que a regra responde (Sim ou Não), a resposta da pessoa sai e a automática passa a valer. Com `apply: false`, só a prévia, sem gravar. Devolve `applied`, `handed_over` (respostas que passam ao dado), `answers_changed` (as que mudam de valor), `scores_changed` e, por ativo, a nota de antes e a de depois e cada resposta que passa (`question_id`, `prompt`, `from`, `to`); aplicado, `batch_id`. |
+
+- **A pergunta pelo texto.** `question` aceita o id (o `get_questionnaire`
+  mostra) ou o texto exato; sem o exato, o texto sem diferença de
+  maiúsculas, se só uma pergunta bate. O mesmo texto em mais de um
+  questionário vira `refused_ambiguous` com os questionários, até vir
+  `checklist` ou o id; nenhuma escolha calada.
+- **Apagar a pergunta respondida leva as respostas** (as da carteira e as de
+  estudo) e tira a pergunta do histórico das respostas, como na tela; a
+  mensagem diz quantas saíram. O Desfazer devolve tudo: a pergunta com o
+  mesmo id, a mesma posição e a mesma data, as respostas como estavam e a
+  pergunta de volta nos eventos do histórico. Não volta (`changed_later`)
+  se um ativo que a respondeu saiu da carteira depois.
+- **Criar se desfaz enquanto ninguém responde.** Com uma resposta (da
+  carteira ou de estudo), o desfazer da criação recusa com `has_records`
+  ("a pergunta já tem resposta"); apagar a pergunta é a ação da pessoa.
+- **Editar se desfaz** enquanto o texto e a regra são os que o assistente
+  deixou; a edição da pessoa depois segura (`changed_later`). Duas ações na
+  mesma pergunta se desfazem da mais nova para a mais velha.
+- **Restaurar o padrão do questionário fica no app.** Não há ferramenta.
+- **"Usar o dado" é um lote de respostas,** como o `answer_questions`: as
+  respostas que passam ao dado vão para o histórico das respostas com origem
+  `mcp` e o nome do assistente, num lote só (o `batch_id`), e não para o
+  histórico do assistente. O `undo_last_batch` e o Desfazer da tela de
+  respostas devolvem as respostas da pessoa; a que ela mudou depois fica.
+  Nada a passar: `changed: false`, sem lote. As instruções pedem a prévia e
+  a confirmação da pessoa antes de aplicar: a resposta dela vence a do dado.
+- **Recusas:** questionário ou regra desconhecidos e regra de outro
+  questionário (`refused_invalid`), pergunta que não existe
+  (`refused_not_found`), símbolo fora da carteira (`refused_not_held`), lista
+  de símbolos vazia e campo fora do esquema (`refused_invalid`).
 
 ### Renda fixa e Tesouro
 
-Em construção na branch `mcp-escrita`.
+O `add_to_portfolio` adiciona também o que não tem código da B3 ou dos EUA,
+pela mesma regra do formulário do app (`create_asset_in` de `http::handlers`
+e `create_in` de `http::us_treasury`). O tipo sai do pedido:
+
+| Pedido | Entrada | O que grava |
+| --- | --- | --- |
+| Renda fixa por valor (CDB, LCI, fundo) | sem `symbol` (nem `market`), `asset_class` (`fixed_income` ou `intl_fixed_income`), `name` (até 120 caracteres), `amount` (o valor de hoje, em reais) e `invested?` (quanto foi aplicado) | O ativo sem cotação e o saldo inicial pelo valor; com `invested`, o custo é ele, sem ele o custo fica desconhecido. Mercado `manual`; nenhum aporte. |
+| Tesouro Direto | `symbol` com a chave do título (`TD-IPCA-20350515`, a que a busca devolve; `TD-…` já diz o mercado, ou `market: treasury`), `quantity?` em centésimos, `average_price?`, `name?`, `ceiling?` | O título em Renda Fixa, com o saldo inicial, como no app. Chave fora da forma: `refused_invalid`. |
+| Treasury americano | `symbol` com o CUSIP (o formato já diz o mercado, ou `market: us_treasury`), `face_value?` em dólares (múltiplo de 100), `purchase_date?` (AAAA-MM-DD, padrão hoje), `purchase_price?` (o preço limpo por US$ 100 de face), `fx_rate?` (reais por dólar no dia; padrão, o dólar guardado), `name?` | O título vem do Tesouro americano (o guardado ou a consulta); com o valor de face, a compra no livro (com o preço, a compra em dólares pelo preço sujo e o câmbio; sem ele, o saldo inicial sem custo). Depois de gravado, a curva, o preço do dia e os cupons na Renda, como na tela; fonte fora do ar nessa hora não desfaz o cadastro (a rodada de hora em hora completa). |
+
+- **A saída** é a de sempre do `add_to_portfolio`: `asset_id`, `name`,
+  `symbol` (nulo na renda fixa por valor), `market`, `asset_class`,
+  `portfolio`, `quantity`, `average_price`, `cost_basis`, `currency`,
+  `ceiling`, `changed`, `change_id` e `message`.
+- **O argumento que não vale para o tipo recusa** com o nome dele
+  (`refused_invalid`): o saldo inicial, o teto e `bring_study_answers` não
+  valem na renda fixa por valor nem no Treasury; `amount` e `invested` só
+  valem nela; `face_value`, `purchase_date`, `purchase_price` e `fx_rate` só
+  no Treasury; o título do Tesouro só cabe na classe dele.
+- **Já na carteira:** `refused_duplicate`, como os outros. A renda fixa por
+  valor não tem código, então pode haver duas com o mesmo nome.
+- **O Tesouro americano fora do ar** na consulta do título: `failed` ("O
+  Tesouro americano não respondeu agora"), sem gravar nada. CUSIP inválido ou
+  que o Tesouro não tem: `refused_invalid`, com o texto da API.
+- **Ação e histórico numa transação só,** com o depois (`quantity`,
+  `average_price`, o teto e, na renda fixa por valor, o `name`) e o retrato
+  do ativo e do livro que o Desfazer confere.
+- **O Desfazer tira o ativo e o que a adição gravou:** o saldo inicial ou a
+  compra do Treasury, e os cupons que o Prumo gerou para ele (sob a trava dos
+  proventos automáticos da carteira, para não cruzar com a rodada que os
+  regrava). A compra da própria adição e os cupons gerados não contam como
+  registro da pessoa; um lançamento, aporte ou provento dela depois segura o
+  desfazer (`has_records`), e a mudança no ativo ou no livro da adição dá
+  `changed_later`.
 
 ## Desfazer
 
