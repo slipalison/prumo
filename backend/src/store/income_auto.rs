@@ -8,10 +8,12 @@
 use std::collections::{HashMap, HashSet};
 
 use rust_decimal::Decimal;
+use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use super::assistant_changes::{settings::record_values, NewChange};
 use super::cash::entries_by_asset_in;
 use super::{decode_error, Store, StoreError};
 use crate::domain::asset_class::{AssetClass, Market};
@@ -337,6 +339,54 @@ async fn delete_all_automatic(
     .execute(&mut *conn)
     .await?;
     Ok(usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
+}
+
+/// A chave dos automáticos da pessoa, na conexão dada.
+pub(crate) async fn income_auto_enabled_in(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<bool, StoreError> {
+    let (enabled,): (bool,) = sqlx::query_as("select income_auto from users where id = $1")
+        .bind(user)
+        .fetch_one(conn)
+        .await?;
+    Ok(enabled)
+}
+
+/// Trava a rodada de cada carteira da pessoa, na ordem do id (duas chamadas
+/// não se travam), e devolve os ids.
+async fn lock_income_auto_in(conn: &mut PgConnection, user: Uuid) -> Result<Vec<Uuid>, StoreError> {
+    let portfolios: Vec<(Uuid,)> =
+        sqlx::query_as("select id from portfolios where user_id = $1 order by id")
+            .bind(user)
+            .fetch_all(&mut *conn)
+            .await?;
+    let portfolios: Vec<Uuid> = portfolios.into_iter().map(|(id,)| id).collect();
+    for portfolio in &portfolios {
+        lock_portfolio(conn, *portfolio).await?;
+    }
+    Ok(portfolios)
+}
+
+/// Liga ou desliga os automáticos da pessoa, na conexão dada (o setter da
+/// tela): trava a rodada de cada carteira, grava a chave e, ao desligar, apaga
+/// os automáticos. Devolve quantos saíram. Ligar não refaz nada aqui (quem
+/// chama refaz, depois do commit).
+pub(crate) async fn set_income_auto_in(
+    conn: &mut PgConnection,
+    user: Uuid,
+    enabled: bool,
+) -> Result<usize, StoreError> {
+    let portfolios = lock_income_auto_in(conn, user).await?;
+    sqlx::query("update users set income_auto = $2 where id = $1")
+        .bind(user)
+        .bind(enabled)
+        .execute(&mut *conn)
+        .await?;
+    if enabled {
+        return Ok(0);
+    }
+    delete_all_automatic(conn, &portfolios).await
 }
 
 async fn apply_plan(
@@ -775,27 +825,47 @@ impl Store {
     /// carteira (na ordem do id: duas chamadas não se travam); ligar não grava
     /// nada aqui (quem chama refaz).
     pub async fn set_income_auto(&self, user: Uuid, enabled: bool) -> Result<(), StoreError> {
-        let mut portfolios: Vec<Uuid> = self
-            .portfolios(user)
-            .await?
-            .into_iter()
-            .map(|p| p.id.as_uuid())
-            .collect();
-        portfolios.sort();
+        self.change_income_auto(user, enabled, None).await?;
+        Ok(())
+    }
+
+    /// A mesma chave, com `change` (a ação de um assistente) gravando o
+    /// histórico na mesma transação. Devolve quantos automáticos saíram, ou
+    /// `None` se a chave já estava assim (nada se gravou).
+    pub async fn change_income_auto(
+        &self,
+        user: Uuid,
+        enabled: bool,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<Option<usize>, StoreError> {
         let mut tx = self.pool.begin().await?;
-        for portfolio in &portfolios {
-            lock_portfolio(&mut tx, *portfolio).await?;
+        // Primeiro a trava da rodada de cada carteira (a ordem do desfazer),
+        // depois a leitura de antes.
+        lock_income_auto_in(&mut tx, user).await?;
+        let before = income_auto_enabled_in(&mut tx, user).await?;
+        if before == enabled && change.is_some() {
+            return Ok(None);
         }
-        sqlx::query("update users set income_auto = $2 where id = $1")
-            .bind(user)
-            .bind(enabled)
-            .execute(&mut *tx)
+        let deleted = set_income_auto_in(&mut tx, user, enabled).await?;
+        if let (Some(change), true) = (change, before != enabled) {
+            let shown = NewChange {
+                after: Some(if enabled {
+                    json!({ "enabled": true })
+                } else {
+                    json!({ "enabled": false, "deleted": deleted })
+                }),
+                ..change.clone()
+            };
+            record_values(
+                &mut tx,
+                &shown,
+                json!({ "enabled": before }),
+                json!({ "enabled": enabled }),
+            )
             .await?;
-        if !enabled {
-            delete_all_automatic(&mut tx, &portfolios).await?;
         }
         tx.commit().await?;
-        Ok(())
+        Ok(Some(deleted))
     }
 
     /// A chave, a data da busca e as pendências de eventos em ações da pessoa
