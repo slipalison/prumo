@@ -23,10 +23,12 @@ use super::{ApiJson, AppState, CurrentUser};
 use crate::auto_answers::{adoption, AdoptionPreview, AutoAnswerView, AutoChangeView};
 use crate::domain::asset_class::Checklist;
 use crate::domain::auto_answers::AutoRule;
-use crate::domain::portfolio::Scope;
+use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::scoring::ScoreSource;
 use crate::error::{ApiError, ApiResult};
 use crate::service;
+use crate::store::answers::EventMeta;
+use crate::store::Store;
 
 #[derive(Debug, Serialize)]
 pub struct RuleDto {
@@ -181,23 +183,53 @@ pub async fn adopt(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<AdoptRequest>,
 ) -> ApiResult<Json<AdoptDto>> {
-    let view = service::portfolio(&state.store, user.id, &Scope::One(portfolio)).await?;
-    if let Some(ids) = &body.asset_ids {
+    let adopted = adopt_in(
+        &state.store,
+        user.id,
+        portfolio,
+        body.asset_ids.as_deref(),
+        body.apply,
+        &EventMeta::app(OffsetDateTime::now_utc()),
+        Uuid::new_v4(),
+    )
+    .await?;
+    Ok(Json(adopted))
+}
+
+/// "Usar o dado" em lote, a mesma regra da tela e do assistente
+/// (`adopt_auto_answers`): a prévia de agora (`apply: false`) ou, aplicada,
+/// as respostas da pessoa nas perguntas que o dado responde saem num lote do
+/// histórico das respostas (`batch`, com quem fez em `meta`), e a automática
+/// passa a valer. `asset_ids`: só estes ativos da carteira (algum de fora:
+/// 404); `None`, a carteira inteira.
+pub(crate) async fn adopt_in(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+    asset_ids: Option<&[Uuid]>,
+    apply: bool,
+    meta: &EventMeta,
+    batch: Uuid,
+) -> ApiResult<AdoptDto> {
+    let view = service::portfolio(store, user, &Scope::One(portfolio)).await?;
+    if let Some(ids) = asset_ids {
         if ids.is_empty() || ids.iter().any(|id| view.asset(*id).is_none()) {
             return Err(ApiError::not_found());
         }
     }
-    let previews = adoption(&view, body.asset_ids.as_deref());
-    if body.apply {
+    let previews = adoption(&view, asset_ids);
+    if apply {
         let pairs: Vec<(Uuid, Uuid)> = previews
             .iter()
             .flat_map(|p| p.handovers.iter().map(|h| (p.asset_id, h.question_id)))
             .collect();
-        state.store.clear_answers(user.id, &pairs).await?;
+        store
+            .clear_portfolio_answers(user, &pairs, meta, batch)
+            .await?;
     }
     let assets: Vec<AdoptAssetDto> = previews.iter().map(AdoptAssetDto::from).collect();
-    Ok(Json(AdoptDto {
-        applied: body.apply,
+    Ok(AdoptDto {
+        applied: apply,
         handed_over: assets.iter().map(|a| a.handovers.len()).sum(),
         changed: assets.iter().map(|a| a.changed).sum(),
         scores_changed: previews
@@ -205,7 +237,7 @@ pub async fn adopt(
             .filter(|p| (p.score_before, p.source_before) != (p.score_after, p.source_after))
             .count(),
         assets,
-    }))
+    })
 }
 
 /// As respostas automáticas de um ativo, por id da pergunta.

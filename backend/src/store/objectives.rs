@@ -9,11 +9,13 @@
 //! carteiras. A carteira lê os dela; "Todas" lê os nulos da pessoa.
 
 use rust_decimal::Decimal;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
-use super::{decode_error, Store, StoreError};
+use super::assistant_changes::rows::{record_rows, rows_before, Effect, Kept, RowKey, RowsBefore};
+use super::assistant_changes::NewChange;
+use super::{decode_error, lock_user, Store, StoreError};
 use crate::domain::asset_class::AssetClass;
 use crate::domain::income::ObjectiveKind;
 use crate::domain::portfolio::{PortfolioId, Scope};
@@ -196,6 +198,43 @@ pub struct ObjectiveOwner {
     pub portfolio: Option<PortfolioId>,
 }
 
+/// Com `change` (o assistente), na transação da escrita: a pessoa travada
+/// (a mesma ordem do desfazer, que trava a pessoa e depois a linha), a linha
+/// do objetivo travada e lida como está (e, quando a escrita apaga, a
+/// estratégia e os aportes ligados). Sem `change` (a tela), nada.
+async fn objective_before(
+    conn: &mut PgConnection,
+    change: Option<&NewChange<'_>>,
+    id: Uuid,
+    effect: Effect,
+) -> Result<Option<RowsBefore>, StoreError> {
+    let Some(change) = change else {
+        return Ok(None);
+    };
+    lock_user(conn, change.user).await?;
+    sqlx::query("select 1 from objectives where id = $1 and user_id = $2 for update")
+        .bind(id)
+        .bind(change.user)
+        .execute(&mut *conn)
+        .await?;
+    let key = RowKey::Id(id);
+    Ok(Some(
+        rows_before(conn, change.user, Kept::Objective, &key, effect).await?,
+    ))
+}
+
+/// Grava a ação do assistente, se houver, com as linhas de antes.
+pub(super) async fn record(
+    conn: &mut PgConnection,
+    change: Option<&NewChange<'_>>,
+    before: Option<&RowsBefore>,
+) -> Result<(), StoreError> {
+    if let (Some(change), Some(before)) = (change, before) {
+        record_rows(conn, change, before).await?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// Os objetivos do alcance, do mais antigo para o mais novo, a meta de
     /// renda mensal inclusive. "Todas" lê só os objetivos de "Todas".
@@ -227,9 +266,22 @@ impl Store {
         owner: ObjectiveOwner,
         new: &NewObjective,
     ) -> Result<Objective, StoreError> {
+        self.insert_objective_with(owner, new, None).await
+    }
+
+    /// O mesmo, e com `change` (o assistente) a ação entra no histórico na
+    /// mesma transação, pelo motor de linhas.
+    pub async fn insert_objective_with(
+        &self,
+        owner: ObjectiveOwner,
+        new: &NewObjective,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<Objective, StoreError> {
         let ObjectiveOwner { user, portfolio } = owner;
         let portfolio = portfolio.map(PortfolioId::as_uuid);
+        let id = Uuid::new_v4();
         let mut tx = self.pool.begin().await?;
+        let before = objective_before(&mut tx, change, id, Effect::Writes).await?;
         let p = &new.premises;
         let row: ObjectiveRow = sqlx::query_as(concat!(
             "insert into objectives
@@ -240,7 +292,7 @@ impl Store {
              returning ",
             objective_columns!()
         ))
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(user)
         .bind(new.kind.as_str())
         .bind(new.asset_class.map(AssetClass::as_str))
@@ -257,6 +309,7 @@ impl Store {
         .bind(new.target_date)
         .fetch_one(&mut *tx)
         .await?;
+        record(&mut tx, change, before.as_ref()).await?;
         tx.commit().await?;
         Ok(Objective::try_from(row)?)
     }
@@ -264,14 +317,19 @@ impl Store {
     /// Troca os campos dados. Meta nova é conquista nova: mudar o valor da
     /// meta, ou o que a meta de renda mede, apaga o `achieved_at`. `None` se o
     /// objetivo não existe ou é de outro alcance (outra carteira, ou "Todas").
+    /// Com `change` (o assistente), a ação entra no histórico na mesma
+    /// transação, pelo motor de linhas (nada muda, nada se grava).
     pub async fn update_objective(
         &self,
         scope: &Scope,
         id: Uuid,
         changes: &ObjectiveChanges,
+        change: Option<&NewChange<'_>>,
     ) -> Result<Option<Objective>, StoreError> {
         let mode = changes.income_mode.map(|m| m.map(IncomeMode::as_str));
         let (portfolio, user) = owner_binds(scope);
+        let mut tx = self.pool.begin().await?;
+        let before = objective_before(&mut tx, change, id, Effect::Writes).await?;
         let row: Option<ObjectiveRow> = sqlx::query_as(concat!(
             "update objectives set
                  achieved_at = case
@@ -316,14 +374,30 @@ impl Store {
         .bind(mode.flatten())
         .bind(changes.target_date.is_some())
         .bind(changes.target_date.flatten())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?;
-        Ok(row.map(Objective::try_from).transpose()?)
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
+        Ok(Some(Objective::try_from(row)?))
     }
 
-    /// Apaga o objetivo do alcance (`false`: não existe nele).
-    pub async fn delete_objective(&self, scope: &Scope, id: Uuid) -> Result<bool, StoreError> {
+    /// Apaga o objetivo do alcance (`false`: não existe nele). A estratégia
+    /// escolhida sai junto (cascata) e os aportes ligados ficam sem objetivo
+    /// (`on delete set null`). Com `change` (o assistente), a ação entra no
+    /// histórico na mesma transação, com a linha inteira, a estratégia e os
+    /// aportes ligados, para o desfazer devolver os três.
+    pub async fn delete_objective(
+        &self,
+        scope: &Scope,
+        id: Uuid,
+        change: Option<&NewChange<'_>>,
+    ) -> Result<bool, StoreError> {
         let (portfolio, user) = owner_binds(scope);
+        let mut tx = self.pool.begin().await?;
+        let before = objective_before(&mut tx, change, id, Effect::Removes).await?;
         let done = sqlx::query(concat!(
             "delete from objectives where ",
             owner_filter!(),
@@ -332,9 +406,27 @@ impl Store {
         .bind(portfolio)
         .bind(user)
         .bind(id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(done.rows_affected() > 0)
+        if done.rows_affected() == 0 {
+            return Ok(false);
+        }
+        record(&mut tx, change, before.as_ref()).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Quantos aportes da pessoa estão ligados ao objetivo `id` (os que
+    /// ficam sem objetivo se ele for apagado).
+    pub async fn linked_contributions(&self, user: Uuid, id: Uuid) -> Result<i64, StoreError> {
+        let (count,): (i64,) = sqlx::query_as(
+            "select count(*) from contributions where user_id = $1 and objective_id = $2",
+        )
+        .bind(user)
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count)
     }
 
     /// O que entra no aporte médio (o dinheiro novo,

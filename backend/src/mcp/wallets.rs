@@ -27,7 +27,7 @@ use crate::store::portfolios::Portfolio;
 use crate::store::taxpayers::Taxpayer;
 
 /// A frase do desfazer, igual em toda escrita daqui.
-const UNDO_HINT: &str = "Para desfazer: undo_last_batch, ou o Desfazer no app.";
+pub(super) const UNDO_HINT: &str = "Para desfazer: undo_last_batch, ou o Desfazer no app.";
 
 fn portfolio_property(description: &str) -> Value {
     json!({ "type": "string", "description": description })
@@ -41,7 +41,7 @@ fn taxpayer_property() -> Value {
     })
 }
 
-fn write_hints(title: &str, destructive: bool, idempotent: bool) -> ToolAnnotations {
+pub(super) fn write_hints(title: &str, destructive: bool, idempotent: bool) -> ToolAnnotations {
     ToolAnnotations::with_title(title)
         .read_only(false)
         .destructive(destructive)
@@ -166,7 +166,10 @@ async fn taxpayers(ctx: &Ctx<'_>) -> Result<Vec<Taxpayer>, Refusal> {
 
 /// O titular pedido: `none` tira do IR; senão o id ou o nome (sem diferença de
 /// maiúsculas). `None`: nada pedido.
-fn taxpayer_choice(all: &[Taxpayer], raw: Option<&str>) -> Result<Option<Option<Uuid>>, Refusal> {
+pub(super) fn taxpayer_choice(
+    all: &[Taxpayer],
+    raw: Option<&str>,
+) -> Result<Option<Option<Uuid>>, Refusal> {
     let Some(raw) = raw.map(str::trim).filter(|r| !r.is_empty()) else {
         return Ok(None);
     };

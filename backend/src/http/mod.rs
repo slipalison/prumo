@@ -1,13 +1,13 @@
 //! Rotas, estado e extratores.
 
 pub(crate) mod agenda;
-mod alerts;
-mod allocation;
+pub(crate) mod alerts;
+pub(crate) mod allocation;
 pub(crate) mod allocation_history;
 pub(crate) mod analysis;
 mod answers;
 pub(crate) mod assistants;
-mod auto_answers;
+pub(crate) mod auto_answers;
 pub(crate) mod b3_import;
 pub(crate) mod benchmark_objectives;
 pub(crate) mod cash;
@@ -23,7 +23,7 @@ pub(crate) mod handlers;
 pub(crate) mod health;
 mod icons;
 pub(crate) mod income;
-mod income_auto;
+pub(crate) mod income_auto;
 pub(crate) mod income_history;
 pub(crate) mod ledger;
 mod live;
@@ -55,7 +55,7 @@ pub(crate) mod taxpayers;
 mod treasury;
 pub(crate) mod typical_months;
 mod us_fundamentals;
-mod us_treasury;
+pub(crate) mod us_treasury;
 mod yoc;
 
 use std::collections::HashMap;

@@ -9,7 +9,11 @@ com a confirmação da pessoa, responde perguntas,
 segue e deixa de seguir, adiciona um ativo à carteira, escolhe o teto e gere as
 carteiras: cria e edita carteira, muda as metas por classe, lança, edita e
 apaga lançamentos, registra o aporte feito, transfere entre carteiras e
-importa o extrato da B3 (as planilhas da Área do Investidor). Toda
+importa o extrato da B3 (as planilhas da Área do Investidor). Também mexe nos objetivos e
+na estratégia de cada um, nos proventos lançados à mão, nos dados do IR e nos
+titulares (só o nome), nos ajustes (limite por ativo, regras da análise,
+proventos automáticos, alertas, cesta), nos filtros guardados do Rastreador e
+nas perguntas do questionário, e adiciona renda fixa por valor e Tesouro. Toda
 escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 [api.md](api.md#assistentes-de-ia-mcp) (Ajustes › Assistentes de IA) e em
 [api.md](api.md#respostas-do-questionário-estudo-histórico-e-desfazer)
@@ -18,11 +22,15 @@ escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla 
 **Um interruptor só.** O acesso da pessoa (Ajustes › Assistentes de IA, nasce
 desligado) liga tudo o que o MCP oferece; não há permissão por grupo.
 
-**O que fica fora**: apagar carteira (só arquivar); registrar ou editar
-provento à mão (os do extrato da B3 entram pela importação); mudar o caixa à mão (ele é calculado: não há
-lançamento de caixa); tirar ativo da carteira (só o desfazer de uma adição
-feita por assistente); editar dado do IR; criar ou editar pergunta; apagar
-histórico; notícia. Nenhum documento sai
+**O que fica fora**: apagar carteira (só arquivar); apagar provento
+automático (o apagado vai para a lista dos dispensados da rodada) ou importado
+(sai pelo desfazer da importação); apagar titular do IR; mudar o caixa à mão
+(ele é calculado: não há lançamento de caixa); tirar ativo da carteira (só o
+desfazer de uma adição feita por assistente); vincular ou desvincular o
+Telegram e mandar o teste dos alertas (o código de vínculo entregaria o chat a
+um terceiro, e desvincular não se desfaz); mudar o próprio acesso (Ajustes ›
+Assistentes de IA); restaurar o padrão do questionário; apagar histórico;
+notícia. Nenhum documento entra nem sai
 pelo MCP: nem CPF, nem conta ou CNPJ de corretora ou custodiante, nem e-mail;
 o titular do IR aparece só pelo nome que a pessoa deu. A exceção é o CNPJ
 público da empresa ou do fundo (de quem paga o rendimento e do emissor do bem),
@@ -126,8 +134,11 @@ Nomes em inglês, descrições em português. As de leitura têm
 `readOnlyHint: true`; as escritas, `readOnlyHint: false`, e
 `destructiveHint: true` só nas que trocam uma escolha da pessoa ou apagam
 (`unfollow_asset`, `set_ceiling`, `update_portfolio`, `set_class_targets`,
-`update_transaction`, `delete_transaction` e `commit_b3_import`, que troca
-saldos iniciais e proventos provisionados). `market` é `b3` ou `us` (no
+`update_transaction`, `delete_transaction`, `commit_b3_import`, que troca
+saldos iniciais e proventos provisionados, e as treze do PR 2, que trocam ou
+apagam alguma coisa). Das treze, `idempotentHint: true` nas `set_*` e em
+`adopt_auto_answers` (gravar o mesmo valor de novo não muda nada); `false` nas
+`manage_*` e em `update_taxes`. `market` é `b3` ou `us` (no
 livro, também `crypto`, `treasury`, `us_treasury` e `manual`); sem ele, código no formato da B3 é
 da B3 e o resto, dos EUA. `portfolio` é o nome (sem diferença de maiúsculas) ou
 o id de uma carteira ativa; nas leituras, sem ele, valem todas as carteiras
@@ -143,7 +154,7 @@ JSON, como no resto da API (a não ser o `after` da adição no histórico, abai
 | `get_questionnaire` | `symbol`, `market?` | Só ativo permitido (seguido, da lista de estudo ou da carteira). Cada pergunta: `question_id`, ordem, texto, regra ligada, resposta do dado (`yes`/`no`/`null`, evidência, quando calculou), resposta da pessoa (`yes`/`no`, origem `app`/`mcp`, cliente, nota, hora) e a que vale; o andamento, `score_so_far`, `full_score_range`, `answers_go_to` (`study` ou `portfolio`) e o link da página. |
 | `get_portfolio` | `portfolio?` | `portfolios` (id, nome), `scope`, `classes` (valor, % atual, meta, diferença, quantos ativos), `positions` (símbolo, mercado, nome, classe, quantidade, preço médio, custo, preço, moeda da cotação, valor (tudo em reais), `weight_percent` na carteira, % da classe e meta, ganho não realizado, rentabilidade, nota e teto: método, valor de hoje ou motivo de não haver; em "Todas", a parte de cada carteira) e `totals` (valor, custo conhecido, ganho não realizado e realizado, proventos recebidos, lucro total). Em "Todas", a meta por classe é zero, como no app. O painel da página Carteira › Posições: `day`, o resultado desde o fechamento do pregão anterior com o preço guardado agora — as referências de `GET /portfolio/day-reference` (`http::panel::day_references`) e a conta da tela (`domain::panel::day_move`, a mesma de `frontend/src/lib/panel.ts`): `since` (o fechamento), `result` (reais), `change_percent` (%), `assets_measured`, `by_class` (classe, resultado, %, ativos) e as 5 maiores altas e baixas pelo preço (`gainers`, `losers`: símbolo, nome, classe, `change_percent`, `result`); a compra depois do fechamento conta a partir do preço pago, a venda até o preço de venda; preço manual e renda fixa por valor ficam fora; `null` sem fechamento anterior. `month`, o mesmo de `GET /portfolio/month` (`as_of`, `month_starts_on`, `previous_month_end`, `current_return` e `previous_return` com `return_percent` pela cota e `cdi_percent` na mesma janela, `current` e `previous` com proventos e aportes) e `patrimony_change` (`delta` em reais e `percent` contra o fim do mês anterior; `null` sem ele). |
 | `list_contributions` | `portfolio?`, `from?`, `to?` (AAAA-MM-DD; sem datas, os últimos 12 meses do calendário; só `to`, os 12 meses até o mês dele; `to` até hoje), `limit?` (padrão 20, até 100) | Os aportes lidos do livro, com a definição da página Carteira › Aportes ([`docs/api.md`](api.md#aportes-do-livro-carteira--aportes)): aporte = as compras de um dia numa carteira, com taxas; venda, resgate e amortização são retiradas (só no líquido); saldo inicial, transferências, eventos, ajustes e ativos removidos ficam fora. `summary` (aportes, aportado, taxas, retirado, líquido, média e mediana por aporte, média mensal, meses com aporte, meses, sequência, maior e último aporte, período anterior quando o livro chega lá e aportado por classe), `contributions` (aportes e retiradas do mais novo: dia, carteira, `kind`, aportado, retirado, líquido, venda no dia, origens e os itens com símbolo, nome, tipo, quantidade, preço, moeda, valor e origem), `more`, `opening` (o saldo inicial à parte, com o valor pelo preço do dia) e `note` (a diferença para o "Aportes" do Desempenho e o aporte médio dos Objetivos). |
-| `get_income` | `portfolio?`, `from?`, `to?` (AAAA-MM-DD), `symbol?` | Os proventos da janela por data de pagamento (padrão: os últimos 12 meses até hoje; até 500, com `truncated`): pagamento, data ex, símbolo, tipo, valor por cota, quantidade, bruto, IR retido, líquido, situação. Os totais: da janela (líquido e bruto, sem amortização), de 12 meses e dos 12 anteriores, média mensal, a receber, por pagador e a estimativa mensal — os mesmos da Renda do app. |
+| `get_income` | `portfolio?`, `from?`, `to?` (AAAA-MM-DD), `symbol?` | Os proventos da janela por data de pagamento (padrão: os últimos 12 meses até hoje; até 500, com `truncated`): `id`, pagamento, data ex, símbolo, tipo, valor por cota, quantidade, bruto, IR retido, líquido, situação e a origem (`source`: `manual`, o lançado à mão, que `manage_income` edita e apaga pelo `id`; `b3_import`, `b3_announcement` ou `us_treasury`, só pelo app). Os totais: da janela (líquido e bruto, sem amortização), de 12 meses e dos 12 anteriores, média mensal, a receber, por pagador e a estimativa mensal — os mesmos da Renda do app. |
 | `get_taxes` | `year?`, `portfolio?` | O IR do titular (o da carteira pedida; sem ela, o da pessoa): por mês, vendas, isenção, ganho ou prejuízo por tipo, ganho de capital, IR retido e DARFs (código, valor, vencimento, pago); prejuízo a compensar e DARF abaixo do mínimo em 31/12; `unpaid_darfs` (ano, mês, código, valor, vencimento, `overdue` e, no em atraso, `late`: a multa e os juros se pago hoje, a mesma conta de `GET /tax/darfs/{year}/{month}/late` (`http::tax::late_dto`) que a página Imposto do mês mostra — `pay_on`, `days_late`, `principal`, `penalty_rate` e `interest_rate` em fração, `penalty`, `selic_months` (a Selic de cada mês, em % ao mês), `payment_month_rate`, `interest`, `total` e `missing_selic`; sem a Selic de algum mês, `interest` e `total` ficam `null`; estimativa, a conferir no Sicalc); o resumo do exterior do ano (ou o motivo de não haver). Nenhum CNPJ sai aqui. |
 | `search_assets` | `query` (1 a 40 caracteres) | A busca da Página do ativo, até 20: símbolo, nome, bolsa, mercado, classe sugerida, `listed_on_b3`, `treasury`, `followed`, `in_portfolio`. `openWorldHint: true` (consulta o provedor de cotações). |
 | `get_cash` | `portfolio?` | O caixa do Aportar, como `GET /cash` ([api.md](api.md#caixa)): `balance`, `since`, `income` e `sales` (o que entrou), `used` (o que os aportes tiraram), os movimentos recentes (`recent`, do mais novo, cada um com o nome da carteira) e `how`. Calculado: não há lançamento de caixa; o que o muda é provento, venda, resgate e aporte com caixa usado. |
@@ -506,6 +517,28 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
   assistente que é dado, nunca pedido da pessoa. O texto das perguntas é da
   própria pessoa.
 
+**As escritas do PR 2** (cada grupo tem a sua seção abaixo): `manage_objective` e `set_objective_strategy`
+([Objetivos](#objetivos)); `manage_income`, `update_taxes` e `manage_taxpayer`
+([Renda e impostos](#renda-e-impostos)); `set_asset_limit`,
+`set_analysis_rules`, `set_income_auto`, `set_alerts` e `set_basket_settings`
+([Ajustes](#ajustes)); `manage_saved_screen`, `manage_checklist` e
+`adopt_auto_answers` ([Filtros e perguntas](#filtros-e-perguntas)); e a renda
+fixa por valor, o Tesouro Direto e o Treasury em `add_to_portfolio` ([Renda
+fixa e Tesouro](#renda-fixa-e-tesouro)). Regras comuns a todas:
+
+- **A mesma regra e a mesma escrita da tela.** A função da rota sai do
+  handler para uma `*_in(…, change)`; a rota passa `None`, o MCP passa a ação
+  e o histórico entra na mesma transação.
+- **Se nada muda, nada grava:** o pedido igual ao de hoje responde
+  `changed: false`, sem linha no histórico.
+- **Respostas pequenas:** o objeto mexido, `changed`, `change_id` e `message`
+  com como desfazer; nunca a lista inteira.
+- **Nenhum documento entra:** os argumentos recusam campo fora do esquema
+  (`refused_invalid`), então `cpf`, `document` e parecidos não passam; o
+  titular do IR é só o nome.
+- **Valor e regra são escolha da pessoa:** as instruções pedem ao assistente
+  que diga o valor de hoje e o novo e não proponha números.
+
 ### Importação da B3
 
 `preview_b3_import` e `commit_b3_import` são a importação do app
@@ -552,15 +585,207 @@ funções das rotas). Nenhuma regra é repetida.
   buscas de proventos, logos e fundamentos dos ativos novos correm fora da
   transação.
 
+### Objetivos
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `manage_objective` | `action: create\|update\|delete`. No `create`, `kind` (`net_worth`, `class_value` com `asset_class`, `monthly_income` — a meta de renda, com `income_mode?` `average\|floor` — ou `benchmark`), `target` (reais; na renda, reais por mês), `target_date?` (`AAAA-MM`, depois do mês de hoje) e as premissas `monthly_contribution?`, `real_return?`, `inflation?`, `reinvest_income?`, `income_growth?`, `income_yield?`, `scenario_spread?`; no de índice, `index_code`, `rule`, `value` e `main_window` no lugar de meta e premissas; `portfolio?` (o nome, o id ou Todas; obrigatório com mais de uma carteira ativa). No `update`, `objective` (o id, o nome do app — "Renda mensal (média)", "Ganhar de 110% do CDI" — ou o tipo) e os campos que mudam (`null` tira o prazo ou volta a premissa ao padrão; tipo e classe não mudam). No `delete`, só `objective`. No `update` e no `delete`, `portfolio?` só restringe a busca | A regra de `POST`, `PATCH` e `DELETE /objectives` e `/benchmark-objectives` (as mesmas funções: `create_in`, `update_in`, `delete_in`), com a avaliação depois de gravar, como a tela. Devolve o objetivo pequeno (`id`, `name`, `kind`, `scope` e os números de `GET /objectives`: `target`, `target_date`, `status`, `current`, `percent`, `basis`, `missing`, `achieved_at`; no de índice, `index_code`, `rule`, `value`, `main_window` e `status`), `changed`, `change_id` e, quando mudou, `before` e `after`. Ação: `create_objective`, `update_objective` ou `delete_objective`, com o antes ou o depois `{ name, portfolio, kind, … }` (valores como texto exato); no `update`, só os campos que mudam, com o nome sempre. |
+| `set_objective_strategy` | `objective` (o id ou o nome do app), `portfolio?` (só restringe a busca) e `strategy`: `"none"` tira; ou `{ kind: balanced\|directed\|basket, classes? }`, com `classes: [{ asset_class, share }]` (partes em %) em `directed` e `basket` | A regra de `PUT` e `DELETE /objectives/{id}/strategy` (as mesmas funções: `objective_strategy`, `put_in`, `delete_in`). Só objetivo de uma carteira: o de "Todas" e o de índice recusam. Devolve `objective` (`id`, `name`, `scope`), `strategy` (`kind`, `classes` e o `name` do caminho, como em `get_objective_strategies`; nulo quando saiu), `changed` e `change_id`. A mesma escolha de hoje (ou tirar sem ter): `changed: false`, sem registro. Ação: `set_objective_strategy`, com o antes e o depois `{ objective, kind, params }` ou nulo. |
+
+- **Onde.** No `create`, a carteira pedida, "Todas" pedida pelo nome ou, sem
+  `portfolio`, a única carteira ativa; com mais de uma, `refused_ambiguous`
+  com os nomes e Todas. No `update`, no `delete` e na estratégia, a busca passa
+  por "Todas" e por cada carteira ativa; pelo nome ou pelo tipo, só os em
+  andamento (o conquistado, só pelo id); mais de um com o mesmo nome dá
+  `refused_ambiguous` com os ids, e nenhum, `refused_not_found` com a lista
+  dos em andamento (os de índice inclusive).
+- **Apagar é como na tela.** A estratégia escolhida sai junto e os aportes
+  ligados ficam sem objetivo; a mensagem diz quantos. O Desfazer devolve os
+  três: o objetivo com o mesmo id e a mesma data, a estratégia e a ligação
+  dos aportes que seguem sem objetivo.
+- **O Desfazer** é o do motor de linhas. O objetivo e a estratégia dele são o
+  mesmo alvo (`objective:{id}`; o de índice, `benchmark:{id}`): a ação mais
+  velha espera a mais nova no mesmo objetivo ser desfeita. Desfazer a criação
+  apaga o objetivo, se ele ainda não tem estratégia escolhida nem aporte
+  ligado (`has_records`). Mudar depois, pela tela, o que a ação gravou (a
+  meta, o prazo, uma premissa, a estratégia) ou apagar o objetivo dá
+  `changed_later`. A conquista que a tarefa
+  diária marca depois da ação não segura o Desfazer (`achieved_at` e as
+  colunas da conquista do de índice ficam fora da comparação), e o objetivo
+  volta como era, com a marca de antes.
+- **Recusas:** a regra da tela (`refused_invalid`, com o texto da API: classe
+  só em `class_value`, `income_mode` só na renda, meta maior que zero, prazo
+  depois do mês de hoje, `percent_of` só com o CDI, os intervalos das
+  premissas e do valor); campo fora do esquema (`cpf`, `document`, `kind` ou
+  `asset_class` no `update`); `update` sem campo a mudar; `delete` com campo a
+  mais.
+- **Meta, prazo, premissa e estratégia são escolha da pessoa:** as descrições
+  das ferramentas não sugerem número nenhum, e o assistente confirma com a
+  pessoa antes de gravar.
+
+### Renda e impostos
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `manage_income` | `action: add\|update\|delete`; `portfolio?` (nome ou id; no `add`, sem ela, a única ativa; no `update` e no `delete`, sem ela, a do provento). No `add`: `symbol` (o ativo da carteira, sem diferença de maiúsculas; na renda fixa sem código, o nome), `kind` (`dividend`, `jcp`, `reit_income`, `amortization`, `other`, `interest`), `pay_date`, `amount_per_unit` (R$; na renda fixa por valor, o valor recebido), `ex_date?`, `quantity?`, `withholding?`. No `update`: `income` (o id, de `get_income`) e ao menos um dos campos (`ex_date: null` tira a data com; `withholding: null` volta o IR retido à regra). No `delete`: só `income` | A regra de `POST /income`, `PATCH /income/{id}` e `DELETE /income/{id}` (as mesmas funções, `create_in`, `update_in` e `delete_in`): sem `quantity`, a do livro na data com (`/income/entitlement`), recusada se for zero; sem `withholding`, o IR retido da regra do tipo. No `update` só muda o que vier (decisão 7): o campo omitido fica como está, e o `withholding` omitido mantém o modo (o IR retido igual ao da regra para o bruto de antes está pela regra e é recalculado sobre o bruto novo; diferente, foi informado e fica o valor); `null` volta à regra; número informa. A rota `PATCH` da tela segue como era (lá, sem `withholding`, vale a regra): o assistente lê o IR retido de hoje antes. Devolve o provento (`id`, `portfolio`, `symbol`, `name`, `kind`, datas, valores, `source`), no `update` também o `before`, no `delete` o `deleted`; `changed`, `change_id` e `message`. Ação: `add_income`, `update_income` ou `delete_income`, com o antes ou o depois `{ symbol, name, kind, ex_date, pay_date, gross, withholding, net }`. |
+| `update_taxes` | `action: mark_darf_paid\|unmark_darf_paid\|set_withholding\|clear_withholding\|set_carryforward`; o titular por `taxpayer?` (nome ou id) ou `portfolio?` (o titular da carteira), nunca os dois; sem nenhum, o "Eu". No DARF: `year`, `month`, `code` (`6015` ou `4600`). No IR retido: `year`, `month` e, no `set_withholding`, `amount` (R$, como na nota). No saldo: `year?` (o ano em cujo 1º de janeiro o saldo vale) e os campos `common_loss`, `day_trade_loss`, `real_estate_fund_loss`, `agribusiness_fund_loss`, `pending_exchange_darf`, `pending_capital_gain_darf`, `abroad_loss` (R$), todos opcionais | A regra de `POST`/`DELETE /tax/darfs/{y}/{m}/paid`, `PUT`/`DELETE /tax/withholding/{y}/{m}` e `PUT /tax/carryforward` (as mesmas funções `*_in` de `http::tax`). O DARF marcado leva o valor calculado agora (só um DARF a pagar se marca; não há `amount`). No saldo, o campo omitido fica com o valor de hoje, ao contrário do `PUT` da tela, que troca tudo; sem saldo informado, a base é zero no primeiro ano apurado. Desmarcar o que não está marcado, limpar o que não foi informado ou gravar o mesmo valor: `changed: false`, sem registro. Devolve o `taxpayer` (`id`, `name`, `is_self`) e o objeto mexido (`darf`, `withholding` ou `carryforward`), `changed`, `change_id` e `message`. Ação: `set_darf_paid` (`{ taxpayer, year, month, code, paid, amount }`, o desmarcar também), `set_withholding` (`{ taxpayer, year, month, amount }`, `null` na regra) ou `set_carryforward` (`{ taxpayer, year, ... }` com os sete valores). |
+| `manage_taxpayer` | `action: create\|rename`; `name` (1 a 60 caracteres, aparado; no `rename`, o novo); no `rename`, `taxpayer` (nome ou id) | A regra de `POST /taxpayers` e `PATCH /taxpayers/{id}` (`create_in` e `rename_in` de `http::taxpayers`): o nome único da pessoa (`refused_duplicate`). O "Eu" também se renomeia, como na tela. O titular criado não tem carteira: liga-se com `update_portfolio` (`taxpayer`). Renomear para o mesmo nome: `changed: false`. Devolve o `taxpayer` (`id`, `name`, `is_self`), `changed`, `change_id` e `message`. Ação: `create_taxpayer` (`{ name }`) ou `rename_taxpayer` (antes e depois `{ name }`). |
+
+Só o provento lançado à mão (`source: manual`) se mexe pelo assistente: o
+automático (`b3_announcement`, `us_treasury`) e o importado (`b3_import`)
+voltam `refused_invalid` com a frase de que se mexem pelo app. `get_income`
+mostra o `id` e o `source` de cada provento para isso. O titular não se apaga
+pelo assistente (`action` fora de `create` e `rename` é recusada). Nenhum
+documento entra: `cpf`, `document` ou qualquer campo fora do esquema volta
+`refused_invalid`; nenhuma resposta traz documento nem e-mail.
+
+O Desfazer passa pelo motor de linhas, com o alvo `income:<id>`,
+`darf:<titular>:<aaaa-mm>:<código>`, `withholding:<titular>:<aaaa-mm>`,
+`carryforward:<titular>` e `taxpayer:<id>`:
+
+- o provento lançado sai; o editado volta como era; o apagado volta com o
+  mesmo id (também o que já entra na declaração: nada guardado no IR depende
+  dele). Se a pessoa editou o provento depois, ou o ativo dele (ou a
+  carteira) saiu, pula com `changed_later`; o ativo que o assistente
+  cadastrou não sai enquanto tem provento (`has_records`);
+- a marca de DARF, o IR retido e o saldo voltam ao de antes (a marca e o
+  informado que não existiam saem); se a pessoa mexeu pela tela depois, ou o
+  titular saiu, pula com `changed_later`;
+- o titular criado sai só sem carteira nem dado do IR (DARF pago, IR retido,
+  saldo): com algum, `has_records`, porque apagar o titular levaria esse dado
+  junto; o renomeado volta ao nome de antes, a não ser que a pessoa o tenha
+  renomeado de novo ou o nome de antes já seja de outro titular
+  (`changed_later`).
+
+### Ajustes
+
+Cinco ferramentas gravam as escolhas da pessoa, com a regra da tela (a mesma
+função da rota, `*_in(…, change)`) e o histórico na mesma transação. Limite,
+regra e valor são escolha dela: as ferramentas não sugerem número, só gravam o
+que ela pede, e o assistente diz o valor de hoje e o novo e confirma antes.
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `set_asset_limit` | `portfolio` (uma carteira; "Todas" é recusada como o `422` da tela), `max_asset_percent` (de 0,01 a 100, até duas casas, ou `null` para desligar; obrigatório) | A regra de `PUT /settings/allocation` (`allocation::save_settings_in`). Devolve `portfolio`, `max_asset_percent` (o de agora), `changed`, `change_id`. Ação `set_asset_limit`, antes e depois `{ max_asset_percent: "15" \| null }`. |
+| `set_analysis_rules` | `portfolio` (uma carteira, ou "Todas"; sem ele e sem `rules`, as referências da pessoa); `rules` `{código: {enabled?, threshold?}}` (os códigos de `get_analysis`); `bazin_yield`, `bazin_yield_us`, `brick_premium` e `paper_premium` | A regra de `PUT /analysis/rules` (`analysis::save_rules_in`; é a mesma tabela `health_rules` do `PUT /health/rules`, então a Saúde também muda). Em "Todas" só as referências da pessoa mudam; `rules` ali volta `refused_invalid`. Só as chaves que diferem de hoje são gravadas. Devolve `portfolio` (ou `"all"`), `rules` (só as citadas, como estão agora), `references`, `changed`, `change_id`. Ação `set_analysis_rules`, antes e depois só das chaves mexidas, como `{ rules: { max_asset: { enabled: false, threshold: "25" } }, bazin_yield: "6" }`. |
+| `set_income_auto` | `enabled` | A regra de `PUT /income/auto` (`income_auto::save_in`). Desligar apaga os proventos automáticos lançados (como a tela) e a resposta traz `deleted` (quantos saíram); ligar refaz os automáticos depois do commit, com o que já está no banco. Devolve `enabled`, `deleted` (ao desligar), `changed`, `change_id`. Ação `set_income_auto`, antes `{ enabled }` e depois `{ enabled, deleted? }`. |
+| `set_alerts` | `send_at` (`HH:MM`, horário de Brasília), `hide_values`, `types` `{tipo: {enabled?, threshold?}}` (`income_tomorrow`, `class_drift`, `price_below_ceiling`, `objective_achieved`, `tax_exemption`, `health_warning`) | A regra de `PUT /alerts` (`alerts::save_in`, os mesmos setters; o `seeded` se refaz como na tela). Só as chaves mandadas mudam. O chat do Telegram (`telegram_chat_id`, `linked_at`, `last_run_on`) nunca entra na entrada, na saída, no antes e no depois, e nunca é regravado: vincular, desvincular e o teste ficam só no app. Devolve `send_at`, `hide_values` e os `types` citados, `changed`, `change_id`. Ação `set_alerts`, antes e depois só das chaves mexidas. |
+| `set_basket_settings` | `basket_size` (3 a 10), `min_liquidity` (em R$, até duas casas, de zero para cima), `max_per_segment` (1 a 10); ao menos um | A regra de `PUT /settings/strategy` (`criteria::save_settings_in`); campo ausente mantém o valor de hoje (a tela exige os três). Devolve `settings` (os três, como o `GET`), `changed`, `change_id`. Ação `set_basket_settings`, antes e depois só das chaves mexidas. |
+
+**Se nada muda, nada grava.** Pedido igual ao de hoje responde `changed: false`
+e `change_id: null`, sem linha no histórico. Argumento fora do esquema (`cpf`,
+`document`, `telegram_chat_id`…) volta `refused_invalid`; valor fora da faixa da
+tela também.
+
+**Desfazer** (o motor de valores, `store/assistant_changes/settings.rs`). A
+ação guarda, só das chaves que mexeu, o valor de antes e o de depois, em texto
+exato (`decimal_text`): `undo_state = {"values": {"before": …, "after": …}}`. O
+Desfazer grava o `before` pelo mesmo setter da tela. Regra sem linha antes volta
+como o padrão, gravado explicitamente (mesmo resultado).
+
+- **Só as chaves mexidas.** Mudar na tela uma chave que a ação não tocou não
+  impede o Desfazer; mudar a mesma chave dá `changed_later` e nada muda. O
+  mesmo `target` (`asset_limit:<carteira>`, `analysis_rules`, `income_auto`,
+  `alerts`, `basket_settings`) segura a mais velha até a mais nova ser
+  desfeita.
+- **Proventos automáticos.** Desligar apaga os automáticos; o Desfazer religa a
+  chave e `regenerate_income_auto` os refaz depois do commit, com ids novos, a
+  partir do que já está no banco (o que a pessoa apagou continua apagado). O
+  Desfazer de um "ligar" desliga e apaga os automáticos, como a tela.
+- **Alertas.** O Desfazer não toca o chat do Telegram.
+
+### Filtros e perguntas
+
+Os filtros guardados do mercado, as perguntas do questionário e o "usar o
+dado" das respostas automáticas, pelas funções das rotas da tela
+(`save_screen_in`; `add_question_in`, `update_question_in` e
+`delete_question_in` de `http::handlers`; `adopt_in` de `http::auto_answers`).
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `manage_saved_screen` | `action: save\|delete`; no `save`, `name` (1 a 60 caracteres) e `criteria` (os campos de critério do `screen_assets`, sem `page`, `page_size` e `saved_screen`); no `delete`, `screen` (o nome, sem diferença de maiúsculas, ou o id) | A regra de `POST /market/screens` e `DELETE /market/screens/{id}` (a mesma função, `save_screen_in`): nome aparado, critérios válidos, até 50 filtros e o nome único (`refused_duplicate`). O mesmo nome com os mesmos critérios: `changed: false`, sem registro; o filtro não se edita (apaga e guarda de novo). Devolve o filtro (`id`, `name`, `criteria`, `created_at`), `changed` e `change_id`. Ação: `save_screen` ou `delete_screen`, com o antes ou o depois `{ name, criteria }`. |
+| `manage_checklist` | `action: add\|update\|delete`; no `add`, `checklist` (`stocks`, `real_estate` ou uma parte do ETF, `etf_*`) e `prompt` (1 a 300 caracteres); no `update`, `question` (o id ou o texto exato) e `prompt` e/ou `auto_rule` (o código de uma regra do mesmo questionário, ou `null` para só a pessoa responder); no `delete`, `question`. `checklist` no `update` e no `delete` escolhe entre perguntas de mesmo texto | A regra de `POST /checklists/{checklist}/questions`, `PATCH /checklist-questions/{id}` e `DELETE /checklist-questions/{id}`: texto aparado, a pergunta nova no fim (o texto de uma pergunta conhecida já nasce com a regra), regra só do questionário dela. Devolve a pergunta (`id`, `checklist`, `position`, `prompt`, `auto_rule`, `auto_rule_label`), `changed` e `change_id`; o `update` traz também o `before`, o `delete` traz `answers_removed`. A mesma pergunta de antes: `changed: false`, sem registro. Ação: `add_question`, `update_question` ou `delete_question`, com o antes e o depois `{ checklist, prompt, auto_rule }` (e `answers` no antes da apagada respondida). |
+| `adopt_auto_answers` | `apply` (obrigatório), `portfolio?` (obrigatório com mais de uma carteira ativa), `symbols?` (só esses ativos da carteira; sem ele, a carteira inteira) | O "Usar o dado" de `POST /auto-answers/adopt`: nas perguntas que a regra responde (Sim ou Não), a resposta da pessoa sai e a automática passa a valer. Com `apply: false`, só a prévia, sem gravar. Devolve `applied`, `handed_over` (respostas que passam ao dado), `answers_changed` (as que mudam de valor), `scores_changed` e, por ativo, a nota de antes e a de depois e cada resposta que passa (`question_id`, `prompt`, `from`, `to`); aplicado, `batch_id`. |
+
+- **A pergunta pelo texto.** `question` aceita o id (o `get_questionnaire`
+  mostra) ou o texto exato; sem o exato, o texto sem diferença de
+  maiúsculas, se só uma pergunta bate. O mesmo texto em mais de um
+  questionário vira `refused_ambiguous` com os questionários, até vir
+  `checklist` ou o id; nenhuma escolha calada.
+- **Apagar a pergunta respondida leva as respostas** (as da carteira e as de
+  estudo) e tira a pergunta do histórico das respostas, como na tela; a
+  mensagem diz quantas saíram. O Desfazer devolve tudo: a pergunta com o
+  mesmo id, a mesma posição e a mesma data, as respostas como estavam e a
+  pergunta de volta nos eventos do histórico. Não volta (`changed_later`)
+  se um ativo que a respondeu saiu da carteira depois.
+- **Criar se desfaz enquanto ninguém responde.** Com uma resposta (da
+  carteira ou de estudo), o desfazer da criação recusa com `has_records`
+  ("a pergunta já tem resposta"); apagar a pergunta é a ação da pessoa.
+- **Editar se desfaz** enquanto o texto e a regra são os que o assistente
+  deixou; a edição da pessoa depois segura (`changed_later`). Duas ações na
+  mesma pergunta se desfazem da mais nova para a mais velha.
+- **Restaurar o padrão do questionário fica no app.** Não há ferramenta.
+- **"Usar o dado" é um lote de respostas,** como o `answer_questions`: as
+  respostas que passam ao dado vão para o histórico das respostas com origem
+  `mcp` e o nome do assistente, num lote só (o `batch_id`), e não para o
+  histórico do assistente. O `undo_last_batch` e o Desfazer da tela de
+  respostas devolvem as respostas da pessoa; a que ela mudou depois fica.
+  Nada a passar: `changed: false`, sem lote. As instruções pedem a prévia e
+  a confirmação da pessoa antes de aplicar: a resposta dela vence a do dado.
+- **Recusas:** questionário ou regra desconhecidos e regra de outro
+  questionário (`refused_invalid`), pergunta que não existe
+  (`refused_not_found`), símbolo fora da carteira (`refused_not_held`), lista
+  de símbolos vazia e campo fora do esquema (`refused_invalid`).
+
+### Renda fixa e Tesouro
+
+O `add_to_portfolio` adiciona também o que não tem código da B3 ou dos EUA,
+pela mesma regra do formulário do app (`create_asset_in` de `http::handlers`
+e `create_in` de `http::us_treasury`). O tipo sai do pedido:
+
+| Pedido | Entrada | O que grava |
+| --- | --- | --- |
+| Renda fixa por valor (CDB, LCI, fundo) | sem `symbol` (nem `market`), `asset_class` (`fixed_income` ou `intl_fixed_income`), `name` (até 120 caracteres), `amount` (o valor de hoje, em reais) e `invested?` (quanto foi aplicado) | O ativo sem cotação e o saldo inicial pelo valor; com `invested`, o custo é ele, sem ele o custo fica desconhecido. Mercado `manual`; nenhum aporte. |
+| Tesouro Direto | `symbol` com a chave do título (`TD-IPCA-20350515`, a que a busca devolve; `TD-…` já diz o mercado, ou `market: treasury`), `quantity?` em centésimos, `average_price?`, `name?`, `ceiling?` | O título em Renda Fixa, com o saldo inicial, como no app. Chave fora da forma: `refused_invalid`. |
+| Treasury americano | `symbol` com o CUSIP (o formato já diz o mercado, ou `market: us_treasury`), `face_value?` em dólares (múltiplo de 100), `purchase_date?` (AAAA-MM-DD, padrão hoje), `purchase_price?` (o preço limpo por US$ 100 de face), `fx_rate?` (reais por dólar no dia; padrão, o dólar guardado), `name?` | O título vem do Tesouro americano (o guardado ou a consulta); com o valor de face, a compra no livro (com o preço, a compra em dólares pelo preço sujo e o câmbio; sem ele, o saldo inicial sem custo). Depois de gravado, a curva, o preço do dia e os cupons na Renda, como na tela; fonte fora do ar nessa hora não desfaz o cadastro (a rodada de hora em hora completa). |
+
+- **A saída** é a de sempre do `add_to_portfolio`: `asset_id`, `name`,
+  `symbol` (nulo na renda fixa por valor), `market`, `asset_class`,
+  `portfolio`, `quantity`, `average_price`, `cost_basis`, `currency`,
+  `ceiling`, `changed`, `change_id` e `message`.
+- **O argumento que não vale para o tipo recusa** com o nome dele
+  (`refused_invalid`): o saldo inicial, o teto e `bring_study_answers` não
+  valem na renda fixa por valor nem no Treasury; `amount` e `invested` só
+  valem nela; `face_value`, `purchase_date`, `purchase_price` e `fx_rate` só
+  no Treasury; o título do Tesouro só cabe na classe dele.
+- **Já na carteira:** `refused_duplicate`, como os outros. A renda fixa por
+  valor não tem código, então pode haver duas com o mesmo nome.
+- **O Tesouro americano fora do ar** na consulta do título: `failed` ("O
+  Tesouro americano não respondeu agora"), sem gravar nada. CUSIP inválido ou
+  que o Tesouro não tem: `refused_invalid`, com o texto da API.
+- **Ação e histórico numa transação só,** com o depois (`quantity`,
+  `average_price`, o teto e, na renda fixa por valor, o `name`) e o retrato
+  do ativo e do livro que o Desfazer confere.
+- **O Desfazer tira o ativo e o que a adição gravou:** o saldo inicial ou a
+  compra do Treasury, e os cupons que o Prumo gerou para ele (sob a trava dos
+  proventos automáticos da carteira, para não cruzar com a rodada que os
+  regrava). A compra da própria adição e os cupons gerados não contam como
+  registro da pessoa; um lançamento, aporte ou provento dela depois segura o
+  desfazer (`has_records`), e a mudança no ativo ou no livro da adição dá
+  `changed_later`.
+
 ## Desfazer
 
 Toda escrita aceita que mudou alguma coisa fica no histórico: as respostas em
 `answer_events` (um lote por chamada) e as ações (seguir, deixar de seguir,
 adicionar, teto; e, desde a migração 0081, criar e editar carteira, metas por
-classe, lançar, editar e apagar lançamento, registrar aporte e transferir; e,
-desde a 0082, importar da B3) em
-`assistant_changes` (migração 0073), com o cliente, a hora, o antes e o
-depois. Nas ações de carteira e de metas, `market` e `symbol` vêm nulos; no
+classe, lançar, editar e apagar lançamento, registrar aporte e transferir;
+desde a 0082, importar da B3; e, desde a 0089, as ações do PR 2: objetivo,
+estratégia, provento lançado à mão, DARF pago, IR retido, saldo de antes do
+Prumo, titular, os ajustes, filtro guardado e pergunta) em
+`assistant_changes` (migração 0073), com o cliente, a hora, o antes, o
+depois e, desde a 0089, o alvo (`target`: o que a ação mudou, como
+`objective:<id>`, `darf:<id do titular>:<aaaa-mm>:<código>` ou `screen:<id>`). Nas ações de carteira e de metas, `market` e `symbol` vêm nulos; no
 aporte, também quando ele tem mais de um ativo. A regra é a mesma das respostas: o desfazer nunca passa por
 cima do que a pessoa mudou depois.
 
@@ -569,7 +794,10 @@ cima do que a pessoa mudou depois.
   alvo — o mesmo papel (seguir e deixar de seguir), o mesmo ativo (adicionar e
   teto; a adição e um teto depois nesse ativo), a mesma pergunta do mesmo
   lugar (respostas), a mesma carteira (a criação e qualquer ação depois nela;
-  duas edições; duas trocas de metas), o mesmo lançamento (no livro) —, mesmo que o estado de hoje bata com o depois da antiga:
+  duas edições; duas trocas de metas), o mesmo lançamento (no livro), o mesmo
+  `target` (nas ações da 0089: o mesmo objetivo e a estratégia dele, o mesmo
+  provento, o mesmo mês do IR, o mesmo ajuste, o mesmo filtro, a mesma
+  pergunta) —, mesmo que o estado de hoje bata com o depois da antiga:
   a pessoa pode ter voltado a esse valor depois da mais nova. A ação pula com
   `changed_later`; nas respostas, a pergunta fica como está e conta em
   `skipped`. Desfeita a mais nova, a antiga volta a se desfazer. Vale para a
@@ -638,6 +866,38 @@ cima do que a pessoa mudou depois.
   refaz na mesma transação; o desempenho fica marcado para refazer desde o
   lançamento mais antigo tocado; o caixa, que é calculado, volta junto.
   Importação gravada pela tela não entra no histórico (não é de assistente).
+- **As ações sobre linhas da 0089** (objetivo, estratégia, provento, DARF
+  pago, IR retido, saldo de antes do Prumo, titular, filtro guardado,
+  pergunta; `store/assistant_changes/rows.rs`) → as linhas da chave voltam ao
+  de antes: a criada sai; a editada volta inteira, com o mesmo id; a apagada
+  volta com o mesmo id e a mesma data, e com o que a cascata levou junto,
+  pelas ligações de cada tabela (o gancho `Links`: a estratégia e a ligação
+  dos aportes do objetivo; as respostas da pergunta e os eventos do histórico
+  delas). A linha do histórico guarda as linhas
+  inteiras de antes, as colunas da tabela naquela hora (uma coluna nova de uma
+  migração futura fica com o padrão dela, nunca nula) e um resumo (SHA-256) só
+  das colunas da pessoa como a ação as deixou; o que o sistema escreve
+  (`created_at`, `updated_at`, a conquista do objetivo) fica fora do resumo,
+  para a tarefa diária não travar o desfazer. Recusa com `changed_later` se o
+  resumo de hoje não bate, se a linha sumiu ou se o que volta esbarra numa
+  regra (o nome de antes já é de outro, o ativo do provento saiu); com
+  `has_records` se o que a ação criou já tem registro da pessoa que depende
+  dele (o objetivo com estratégia escolhida ou aporte ligado, o titular com
+  carteira ou dado do IR, a pergunta com resposta); e com `limit` se recriar
+  o apagado passaria do limite (os 50 filtros guardados). Volta numa escrita
+  só (`insert … on conflict do update`), sem apagar antes: apagar levaria os
+  filhos em cascata.
+- **Os ajustes da 0089** (limite por ativo, regras da análise, proventos
+  automáticos, alertas, cesta; `store/assistant_changes/settings.rs`) → cada
+  chave que a ação mexeu volta ao valor de antes, pelo mesmo setter da tela,
+  só se todas ainda têm o valor que ela deixou (senão, `changed_later`).
+  Desfazer o desligar dos proventos automáticos os religa e refaz os
+  automáticos depois de gravado (o que a pessoa dispensou continua
+  dispensado).
+- **Filtro guardado** → o guardado sai; o apagado volta com o mesmo id, o
+  mesmo nome, os mesmos critérios e a mesma data. Pula com `changed_later` se
+  a pessoa apagou o guardado, ou se outro filtro já tem o nome do apagado; com
+  `limit` se já há 50 guardados.
 - **Já desfeita** → nada (`already_undone`).
 - **Ação de uma versão mais nova do Prumo** (depois de uma volta de versão, o
   histórico pode ter ações que esta versão não conhece, com mercado e símbolo
@@ -649,7 +909,10 @@ O desfazer é uma transação só: trava o que a ação mudou (a pessoa, nos
 seguidos, na lista e na carteira criada ou editada; o ativo, na adição e no
 teto; a carteira, nas metas; os ativos tocados, em ordem, no livro; na
 importação, as carteiras com a trava da importação e as dos proventos
-automáticos, e depois os ativos, os proventos e as corretoras tocados) e a
+automáticos, e depois os ativos, os proventos e as corretoras tocados; nas
+ações sobre linhas da 0089, a pessoa ou a linha pai — o titular, o objetivo —
+e depois as linhas da chave; nos ajustes, a pessoa e, na chave dos proventos
+automáticos, as rodadas deles em cada carteira) e a
 própria ação, confere a
 regra com o estado travado, volta e marca desfeita. Pulada, nada muda e a ação
 segue aberta; dois desfazer ao mesmo tempo desfazem uma vez (o outro diz
@@ -682,8 +945,13 @@ Em toda chamada de ferramenta, nesta ordem:
    `follow_asset`, `unfollow_asset`, `add_to_portfolio`, `set_ceiling`,
    `create_portfolio`, `update_portfolio`, `set_class_targets`,
    `add_transaction`, `update_transaction`, `delete_transaction`,
-   `register_contribution`, `transfer_position` e `commit_b3_import` (uma
-   escrita por gravação, seja qual for o tamanho). Leitura não conta.
+   `register_contribution`, `transfer_position`, `commit_b3_import` (uma
+   escrita por gravação, seja qual for o tamanho) e as do PR 2:
+   `manage_objective`, `set_objective_strategy`, `manage_income`,
+   `update_taxes`, `manage_taxpayer`, `set_asset_limit`,
+   `set_analysis_rules`, `set_income_auto`, `set_alerts`,
+   `set_basket_settings`, `manage_saved_screen`, `manage_checklist` e
+   `adopt_auto_answers`. Leitura não conta.
 
 Antes delas, o tamanho: o corpo do pedido ao `/mcp` vai até 16 MiB (cabem as
 10 planilhas da importação em base64); acima, `413 payload_too_large`, com o
@@ -726,8 +994,9 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as trinta e uma ferramentas na ordem, com a leitura
-marcada e destrutivas só as que trocam uma escolha ou apagam; o interruptor desligado
+recusado; o catálogo tem as cinquenta e nove ferramentas na ordem, com a
+leitura marcada, destrutivas só as que trocam uma escolha ou apagam e, das
+treze do PR 2, idempotentes só as `set_*` e `adopt_auto_answers`; o interruptor desligado
 recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
 o lote do assistente aparece na página com origem, cliente e nota; o desfazer
@@ -799,6 +1068,18 @@ sai com as compras. O limite de escritas conta as novas, e as leituras não.
 Os testes de unidade cobrem as regras puras do desfazer do livro (o retrato
 como a ação deixou, o livro que fecha sem o que o assistente gravou), da
 carteira criada e editada e das metas em pontos-base.
+
+`backend/tests/mcp_lists.rs` cobre o filtro guardado pelo assistente
+(`manage_saved_screen`, o exemplo do motor de linhas do desfazer): guardar, o
+mesmo de novo sem registro; o nome de outro filtro, o nome vazio, o critério
+inválido, a ação desconhecida e o campo fora do esquema (um `cpf`) recusados;
+apagar pelo nome sem diferença de maiúsculas e pelo id, e o que não existe
+recusado com os nomes; o desfazer do guardado pela tela e do apagado pelo
+`undo_last_batch` (que volta com o mesmo id e a mesma data); o guardado que a
+pessoa apagou e o apagado cujo nome a pessoa deu a outro filtro pulam com
+`changed_later` (com o nome livre de novo, volta), o 51º filtro é recusado e,
+com 50 guardados, o apagado pula com `limit`; duas mudanças no mesmo filtro
+desfazem da mais nova, e a mais antiga espera a mais nova sair.
 
 `backend/tests/mcp_b3_import.rs` cobre a importação, com planilhas fictícias
 montadas no teste: a mesma Negociação por arquivo e transcrita dá o mesmo plano

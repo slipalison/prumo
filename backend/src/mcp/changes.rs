@@ -4,6 +4,24 @@
 //! a tela (`POST /assistants/changes/{id}/undo`) e o próprio assistente
 //! (`undo_last_batch`) usam. A regra pura mora em `domain::assistant_changes`;
 //! a transação do desfazer, em `store::assistant_changes`.
+//!
+//! O antes e o depois das ações da 0089, que a tela e as frases daqui leem
+//! (frontend/src/api/assistantsTypes.ts tem os mesmos formatos):
+//! - objetivo: `{name, kind, …}` (o nome como o app mostra; na edição, só os
+//!   campos mudados, com o nome sempre);
+//! - estratégia: `{objective, kind, params}` ou `null` (sem estratégia);
+//! - provento: `{symbol, name, kind, ex_date, pay_date, gross, withholding,
+//!   net}`, valores em texto exato;
+//! - DARF: `{taxpayer, year, month, code, paid, amount}`;
+//! - IR retido: `{taxpayer, year, month, amount}` (`amount` nulo: pela regra);
+//! - saldo de antes do Prumo: `{taxpayer, year, …}` com os números;
+//! - titular: `{name}`;
+//! - limite por ativo: `{max_asset_percent}` (nulo: desligado);
+//! - proventos automáticos: `{enabled}` e, ao desligar, `after.deleted`;
+//! - regras da análise, alertas e ajustes da cesta: só as chaves mexidas;
+//! - filtro guardado: `{name, criteria}`;
+//! - pergunta: `{checklist, prompt, auto_rule}` e, ao apagar a respondida,
+//!   `before.answers` (quantas respostas saíram com ela).
 
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -57,10 +75,20 @@ fn skip_sentence(action: ChangeAction, skip: UndoSkip) -> &'static str {
             ChangeAction::B3Import => {
                 "um lançamento depois da importação depende dela (a posição ficaria negativa)"
             }
+            ChangeAction::CreateObjective => {
+                "o objetivo já tem estratégia escolhida ou aporte ligado"
+            }
+            ChangeAction::CreateTaxpayer => "o titular já tem carteira ou dado de IR",
+            ChangeAction::AddQuestion => "a pergunta já tem resposta",
             _ => "o ativo já tem lançamento, aporte ou provento depois da adição",
         },
         UndoSkip::Blocked(Blocked::ChangedLater) => "a pessoa mudou isso depois",
-        UndoSkip::Blocked(Blocked::Limit) => "voltar a seguir passaria do limite",
+        UndoSkip::Blocked(Blocked::Limit) => match action {
+            ChangeAction::SaveScreen | ChangeAction::DeleteScreen => {
+                "voltar o filtro passaria do limite de 50"
+            }
+            _ => "voltar a seguir passaria do limite",
+        },
         UndoSkip::Blocked(Blocked::NewerVersion) => {
             "foi feita por uma versão mais nova do Prumo e só se desfaz nela"
         }
@@ -78,14 +106,97 @@ fn portfolio_name(change: &AssistantChange) -> Option<&str> {
     today.or_else(|| change.after.as_ref()?.get("name")?.as_str())
 }
 
-/// Do que a ação trata, para a frase: o ativo; sem ele, a carteira. A de uma
-/// versão mais nova sem nenhum dos dois: "sem ativo".
+/// A ação desligou os proventos automáticos (`after.enabled` falso): o
+/// desfazer os religa.
+fn turned_off(change: &AssistantChange) -> bool {
+    change
+        .after
+        .as_ref()
+        .and_then(|after| after.get("enabled")?.as_bool())
+        == Some(false)
+}
+
+/// Um texto do depois ou, sem ele (a ação apagou), do antes.
+fn told<'a>(change: &'a AssistantChange, key: &str) -> Option<&'a str> {
+    [change.after.as_ref(), change.before.as_ref()]
+        .into_iter()
+        .flatten()
+        .find_map(|value| value.get(key)?.as_str())
+}
+
+/// Um texto do antes ou, sem ele (a ação criou), do depois.
+fn told_before<'a>(change: &'a AssistantChange, key: &str) -> Option<&'a str> {
+    [change.before.as_ref(), change.after.as_ref()]
+        .into_iter()
+        .flatten()
+        .find_map(|value| value.get(key)?.as_str())
+}
+
+/// O mês do IR da ação, como a tela escreve: "03/2026".
+fn tax_month(change: &AssistantChange) -> String {
+    let value = change.after.as_ref().or(change.before.as_ref());
+    let number = |key: &str| value.and_then(|v| v.get(key)?.as_u64());
+    match (number("month"), number("year")) {
+        (Some(month), Some(year)) => format!("{month:02}/{year}"),
+        _ => "o mês".to_owned(),
+    }
+}
+
+/// Do que trata uma ação da 0089 fora de um ativo e de uma carteira, para a
+/// frase; `None` nas outras.
+fn own_subject(change: &AssistantChange) -> Option<String> {
+    let name = || told(change, "name").unwrap_or_default();
+    let subject = match change.action {
+        ChangeAction::CreateObjective
+        | ChangeAction::UpdateObjective
+        | ChangeAction::DeleteObjective => format!("objetivo {}", name()),
+        ChangeAction::SetObjectiveStrategy => {
+            format!("objetivo {}", told(change, "objective").unwrap_or_default())
+        }
+        ChangeAction::AddIncome | ChangeAction::UpdateIncome | ChangeAction::DeleteIncome => {
+            "provento".to_owned()
+        }
+        ChangeAction::SetDarfPaid => format!(
+            "DARF {} de {}",
+            told(change, "code").unwrap_or_default(),
+            tax_month(change)
+        ),
+        ChangeAction::SetWithholding => format!("IR retido de {}", tax_month(change)),
+        ChangeAction::SetCarryforward => "saldo de antes do Prumo".to_owned(),
+        ChangeAction::CreateTaxpayer | ChangeAction::RenameTaxpayer => {
+            format!("titular {}", name())
+        }
+        ChangeAction::SetAnalysisRules => "regras da análise".to_owned(),
+        ChangeAction::SetIncomeAuto => "proventos automáticos".to_owned(),
+        ChangeAction::SetAlerts => "alertas".to_owned(),
+        ChangeAction::SetBasketSettings => "ajustes da cesta".to_owned(),
+        ChangeAction::AddAsset => told(change, "name")?.to_owned(),
+        ChangeAction::SaveScreen | ChangeAction::DeleteScreen => format!("filtro {}", name()),
+        ChangeAction::AddQuestion | ChangeAction::UpdateQuestion | ChangeAction::DeleteQuestion => {
+            format!(
+                "pergunta \"{}\"",
+                told(change, "prompt").unwrap_or_default()
+            )
+        }
+        _ => return None,
+    };
+    Some(subject)
+}
+
+/// Do que a ação trata, para a frase: o ativo; sem ele, o que a ação da 0089
+/// mexeu (objetivo, DARF, filtro…) ou a carteira. A de uma versão mais nova
+/// sem nenhum: "sem ativo".
 fn subject(change: &AssistantChange) -> String {
-    match (change.symbol.as_deref(), portfolio_name(change)) {
-        (Some(symbol), _) => symbol.to_owned(),
-        (None, Some(name)) => format!("carteira {name}"),
-        (None, None) if change.action == ChangeAction::Unknown => "sem ativo".to_owned(),
-        (None, None) => "carteira".to_owned(),
+    if let Some(symbol) = change.symbol.as_deref() {
+        return symbol.to_owned();
+    }
+    if let Some(own) = own_subject(change) {
+        return own;
+    }
+    match portfolio_name(change) {
+        Some(name) => format!("carteira {name}"),
+        None if change.action == ChangeAction::Unknown => "sem ativo".to_owned(),
+        None => "carteira".to_owned(),
     }
 }
 
@@ -127,23 +238,7 @@ pub async fn undo(
         return Ok(None);
     };
     if skip.is_none() {
-        match (change.action, change.market()) {
-            // Voltou a seguir: cotação agora (o streamer refaz a assinatura);
-            // falha não é erro.
-            (ChangeAction::Unfollow, Some(Market::B3)) => {
-                if let Some(symbol) = change.symbol.as_deref() {
-                    let _ = quotes.quote_now(Market::B3, symbol).await;
-                }
-            }
-            // Deixou de seguir, ou o ativo saiu (a adição, o que a
-            // transferência criou no destino ou a importação da B3 criou): o
-            // streamer deixa de acompanhar o símbolo, se ninguém mais o tem.
-            (ChangeAction::Follow | ChangeAction::AddAsset, Some(Market::B3))
-            | (ChangeAction::TransferPosition | ChangeAction::B3Import, _) => {
-                quotes.live().resync()
-            }
-            _ => {}
-        }
+        after_undo(store, quotes, user, &change).await;
     }
     Ok(Some(UndoReport {
         undone: skip.is_none(),
@@ -151,6 +246,33 @@ pub async fn undo(
         blocked: skip.and_then(UndoSkip::blocked),
         change,
     }))
+}
+
+/// Depois de gravado o desfazer: o que mora fora da transação. Falha aqui não
+/// é erro (o desfazer já valeu).
+async fn after_undo(store: &Store, quotes: &QuoteService, user: Uuid, change: &AssistantChange) {
+    match (change.action, change.market()) {
+        // Voltou a seguir: cotação agora (o streamer refaz a assinatura);
+        // falha não é erro.
+        (ChangeAction::Unfollow, Some(Market::B3)) => {
+            if let Some(symbol) = change.symbol.as_deref() {
+                let _ = quotes.quote_now(Market::B3, symbol).await;
+            }
+        }
+        // Deixou de seguir, ou o ativo saiu (a adição, o que a
+        // transferência criou no destino ou a importação da B3 criou): o
+        // streamer deixa de acompanhar o símbolo, se ninguém mais o tem.
+        (ChangeAction::Follow | ChangeAction::AddAsset, Some(Market::B3))
+        | (ChangeAction::TransferPosition | ChangeAction::B3Import, _) => quotes.live().resync(),
+        // Os proventos automáticos voltaram a ficar ligados: refaz os
+        // automáticos, como a tela faz ao ligar.
+        (ChangeAction::SetIncomeAuto, _) if turned_off(change) => {
+            if let Err(error) = store.regenerate_income_auto(user).await {
+                tracing::warn!(detail = %error, "os automáticos não se refizeram depois do desfazer");
+            }
+        }
+        _ => {}
+    }
 }
 
 // ------------------------------------------------------ undo_last_batch --
@@ -166,7 +288,12 @@ fn skipped_where(change: &AssistantChange) -> String {
 
 /// A frase de uma ação desfeita.
 fn undone_sentence(change: &AssistantChange) -> String {
-    let symbol = change.symbol.as_deref().unwrap_or("o ativo");
+    // A renda fixa por valor não tem código: o nome dela.
+    let symbol = change
+        .symbol
+        .as_deref()
+        .or_else(|| told(change, "name"))
+        .unwrap_or("o ativo");
     let portfolio = portfolio_name(change).unwrap_or_default();
     match change.action {
         ChangeAction::Follow => format!("Desfeito: o Prumo deixou de seguir {symbol}."),
@@ -210,8 +337,81 @@ fn undone_sentence(change: &AssistantChange) -> String {
                  proventos que ela gravou; o que ela trocou voltou ao que era."
             )
         }
+        action if action.restores_rows() || action.restores_values() => own_undone(change),
         // A regra nunca deixa desfazer a de versão mais nova aqui.
-        ChangeAction::Unknown => "Desfeito.".to_owned(),
+        _ => "Desfeito.".to_owned(),
+    }
+}
+
+/// A frase de uma ação da 0089 desfeita.
+fn own_undone(change: &AssistantChange) -> String {
+    let name = told(change, "name").unwrap_or_default();
+    let symbol = change.symbol.as_deref().unwrap_or("o ativo");
+    let prompt = told_before(change, "prompt").unwrap_or_default();
+    match change.action {
+        ChangeAction::CreateObjective => format!("Desfeito: o objetivo {name} saiu."),
+        ChangeAction::UpdateObjective => {
+            format!("Desfeito: o objetivo {name} voltou ao que era antes.")
+        }
+        ChangeAction::DeleteObjective => format!(
+            "Desfeito: o objetivo {name} voltou, com a estratégia e os aportes ligados a ele."
+        ),
+        ChangeAction::SetObjectiveStrategy => format!(
+            "Desfeito: a estratégia do objetivo {} voltou à de antes.",
+            told(change, "objective").unwrap_or_default()
+        ),
+        ChangeAction::AddIncome => format!("Desfeito: o provento lançado de {symbol} saiu."),
+        ChangeAction::UpdateIncome => {
+            format!("Desfeito: o provento de {symbol} voltou ao que era antes.")
+        }
+        ChangeAction::DeleteIncome => format!("Desfeito: o provento apagado de {symbol} voltou."),
+        ChangeAction::SetDarfPaid => format!(
+            "Desfeito: a marca de pago do DARF {} de {} voltou ao que era antes.",
+            told(change, "code").unwrap_or_default(),
+            tax_month(change)
+        ),
+        ChangeAction::SetWithholding => format!(
+            "Desfeito: o IR retido de {} voltou ao que era antes.",
+            tax_month(change)
+        ),
+        ChangeAction::SetCarryforward => format!(
+            "Desfeito: o saldo de antes do Prumo de {} voltou ao que era antes.",
+            told(change, "taxpayer").unwrap_or("o titular")
+        ),
+        ChangeAction::CreateTaxpayer => format!("Desfeito: o titular {name} saiu."),
+        ChangeAction::RenameTaxpayer => format!(
+            "Desfeito: o titular voltou a se chamar {}.",
+            told_before(change, "name").unwrap_or_default()
+        ),
+        ChangeAction::SetAssetLimit => match portfolio_name(change) {
+            Some(portfolio) => {
+                format!("Desfeito: o limite por ativo da carteira {portfolio} voltou ao de antes.")
+            }
+            None => "Desfeito: o limite por ativo voltou ao de antes.".to_owned(),
+        },
+        ChangeAction::SetAnalysisRules => {
+            "Desfeito: as regras da análise voltaram às de antes.".to_owned()
+        }
+        ChangeAction::SetIncomeAuto if turned_off(change) => {
+            "Desfeito: os proventos automáticos voltaram a ficar ligados.".to_owned()
+        }
+        ChangeAction::SetIncomeAuto => {
+            "Desfeito: os proventos automáticos voltaram a ficar desligados.".to_owned()
+        }
+        ChangeAction::SetAlerts => "Desfeito: os alertas voltaram ao que eram antes.".to_owned(),
+        ChangeAction::SetBasketSettings => {
+            "Desfeito: os ajustes da cesta voltaram aos de antes.".to_owned()
+        }
+        ChangeAction::SaveScreen => format!("Desfeito: o filtro {name} saiu."),
+        ChangeAction::DeleteScreen => format!("Desfeito: o filtro apagado {name} voltou."),
+        ChangeAction::AddQuestion => format!("Desfeito: a pergunta \"{prompt}\" saiu."),
+        ChangeAction::UpdateQuestion => {
+            format!("Desfeito: a pergunta \"{prompt}\" voltou ao que era antes.")
+        }
+        ChangeAction::DeleteQuestion => {
+            format!("Desfeito: a pergunta \"{prompt}\" voltou, com as respostas dela.")
+        }
+        _ => "Desfeito.".to_owned(),
     }
 }
 
@@ -231,6 +431,28 @@ fn action_words(action: ChangeAction) -> &'static str {
         ChangeAction::RegisterContribution => "registrar aporte",
         ChangeAction::TransferPosition => "transferir",
         ChangeAction::B3Import => "importar da B3",
+        ChangeAction::CreateObjective => "a criação do objetivo",
+        ChangeAction::UpdateObjective => "a mudança do objetivo",
+        ChangeAction::DeleteObjective => "a exclusão do objetivo",
+        ChangeAction::SetObjectiveStrategy => "a estratégia do objetivo",
+        ChangeAction::AddIncome => "o provento lançado",
+        ChangeAction::UpdateIncome => "a edição do provento",
+        ChangeAction::DeleteIncome => "a exclusão do provento",
+        ChangeAction::SetDarfPaid => "a marca do DARF",
+        ChangeAction::SetWithholding => "o IR retido",
+        ChangeAction::SetCarryforward => "o saldo de antes do Prumo",
+        ChangeAction::CreateTaxpayer => "a criação do titular",
+        ChangeAction::RenameTaxpayer => "o nome do titular",
+        ChangeAction::SetAssetLimit => "o limite por ativo",
+        ChangeAction::SetAnalysisRules => "as regras da análise",
+        ChangeAction::SetIncomeAuto => "a chave dos proventos automáticos",
+        ChangeAction::SetAlerts => "os alertas",
+        ChangeAction::SetBasketSettings => "os ajustes da cesta",
+        ChangeAction::SaveScreen => "o filtro guardado",
+        ChangeAction::DeleteScreen => "a exclusão do filtro",
+        ChangeAction::AddQuestion => "a pergunta nova",
+        ChangeAction::UpdateQuestion => "a edição da pergunta",
+        ChangeAction::DeleteQuestion => "a exclusão da pergunta",
         ChangeAction::Unknown => "mudança de uma versão mais nova do Prumo",
     }
 }
@@ -559,6 +781,14 @@ mod tests {
             "Desfeito: FORT3 saiu da carteira Renda."
         );
         assert!(undone_sentence(&change(ChangeAction::Unfollow)).contains("voltou a seguir"));
+        let mut by_value = change(ChangeAction::AddAsset);
+        by_value.symbol = None;
+        by_value.after = Some(json!({ "name": "CDB Banco Fictício 2030" }));
+        assert_eq!(
+            undone_sentence(&by_value),
+            "Desfeito: CDB Banco Fictício 2030 saiu da carteira Renda."
+        );
+        assert_eq!(subject(&by_value), "CDB Banco Fictício 2030");
         let mut created = change(ChangeAction::CreatePortfolio);
         created.symbol = None;
         created.market = None;
@@ -581,5 +811,122 @@ mod tests {
             assert!(!action_words(action).is_empty());
             assert!(undone_sentence(&change(action)).starts_with("Desfeito:"));
         }
+    }
+
+    /// Uma ação da 0089, sem ativo nem carteira, com o antes e o depois.
+    fn own(action: ChangeAction, before: Option<Value>, after: Option<Value>) -> AssistantChange {
+        AssistantChange {
+            market: None,
+            symbol: None,
+            portfolio: None,
+            before,
+            after,
+            ..change(action)
+        }
+    }
+
+    #[test]
+    fn the_new_actions_name_what_they_touched() {
+        let screen = own(
+            ChangeAction::DeleteScreen,
+            Some(json!({ "name": "Bancos baratos", "criteria": {} })),
+            None,
+        );
+        assert_eq!(subject(&screen), "filtro Bancos baratos");
+        assert_eq!(
+            undone_sentence(&screen),
+            "Desfeito: o filtro apagado Bancos baratos voltou."
+        );
+        let saved = own(
+            ChangeAction::SaveScreen,
+            None,
+            Some(json!({ "name": "FIIs de papel", "criteria": {} })),
+        );
+        assert_eq!(
+            undone_sentence(&saved),
+            "Desfeito: o filtro FIIs de papel saiu."
+        );
+        let darf = own(
+            ChangeAction::SetDarfPaid,
+            Some(json!({ "year": 2026, "month": 3, "code": "6015", "paid": false })),
+            Some(json!({ "year": 2026, "month": 3, "code": "6015", "paid": true })),
+        );
+        assert_eq!(subject(&darf), "DARF 6015 de 03/2026");
+        let renamed = own(
+            ChangeAction::RenameTaxpayer,
+            Some(json!({ "name": "Ana" })),
+            Some(json!({ "name": "Ana Lima" })),
+        );
+        assert_eq!(subject(&renamed), "titular Ana Lima");
+        assert_eq!(
+            undone_sentence(&renamed),
+            "Desfeito: o titular voltou a se chamar Ana."
+        );
+        let question = own(
+            ChangeAction::UpdateQuestion,
+            Some(json!({ "prompt": "Paga dividendos?" })),
+            Some(json!({ "prompt": "Paga bons dividendos?" })),
+        );
+        assert_eq!(
+            undone_sentence(&question),
+            "Desfeito: a pergunta \"Paga dividendos?\" voltou ao que era antes."
+        );
+        let off = own(
+            ChangeAction::SetIncomeAuto,
+            Some(json!({ "enabled": true })),
+            Some(json!({ "enabled": false, "deleted": 4 })),
+        );
+        assert!(turned_off(&off));
+        assert!(undone_sentence(&off).contains("ligados"));
+        let on = own(
+            ChangeAction::SetIncomeAuto,
+            Some(json!({ "enabled": false })),
+            Some(json!({ "enabled": true })),
+        );
+        assert!(!turned_off(&on));
+        assert!(undone_sentence(&on).contains("desligados"));
+        // O limite por ativo é de uma carteira.
+        let limit = AssistantChange {
+            symbol: None,
+            market: None,
+            ..change(ChangeAction::SetAssetLimit)
+        };
+        assert_eq!(subject(&limit), "carteira Renda");
+        assert!(undone_sentence(&limit).contains("carteira Renda"));
+        // Sem o mês, a frase não quebra.
+        let bare = own(ChangeAction::SetWithholding, None, None);
+        assert_eq!(subject(&bare), "IR retido de o mês");
+    }
+
+    #[test]
+    fn the_new_reasons_say_what_depends_on_it() {
+        let has_records = UndoSkip::Blocked(Blocked::HasRecords);
+        assert!(skip_sentence(ChangeAction::CreateObjective, has_records).contains("estratégia"));
+        assert!(skip_sentence(ChangeAction::CreateTaxpayer, has_records).contains("titular"));
+        assert_eq!(
+            skip_sentence(ChangeAction::AddQuestion, has_records),
+            "a pergunta já tem resposta"
+        );
+        let limit = UndoSkip::Blocked(Blocked::Limit);
+        assert_eq!(
+            skip_sentence(ChangeAction::DeleteScreen, limit),
+            "voltar o filtro passaria do limite de 50"
+        );
+        assert_eq!(
+            skip_sentence(ChangeAction::Follow, limit),
+            "voltar a seguir passaria do limite"
+        );
+        let passed = PassedOver::change(
+            &own(
+                ChangeAction::AddQuestion,
+                None,
+                Some(json!({ "prompt": "Tem dívida baixa?" })),
+            ),
+            has_records,
+        );
+        assert_eq!(
+            passed.sentence,
+            "pergunta \"Tem dívida baixa?\" (a pergunta nova: a pergunta já tem resposta)"
+        );
     }
 }

@@ -7,6 +7,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
@@ -15,11 +16,13 @@ use super::portfolios::WritablePortfolio;
 use super::yoc::{PortfolioYieldDto, YieldDto, YieldReport};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::UnitKind;
+use crate::domain::assistant_changes::decimal_text;
 use crate::domain::entitlement::{quantity_on, record_date};
 use crate::domain::income::estimate::{EstimateSource, LastPayment, UsualEstimate};
 use crate::domain::income::{
-    amounts, monthly_estimate, summarize, today_in_brazil, AmountsError, Entry, GoalProgress,
-    IncomeKind, IncomeSource, IncomeStatus, IncomeSummary, ObjectiveKind, Origin, ProgressBasis,
+    amounts, default_withholding, monthly_estimate, summarize, today_in_brazil, AmountsError,
+    Entry, GoalProgress, IncomeAmounts, IncomeKind, IncomeSource, IncomeStatus, IncomeSummary,
+    ObjectiveKind, Origin, ProgressBasis,
 };
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::projection::goal::IncomeMode;
@@ -30,6 +33,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::income::{IncomeService, PortfolioIncome};
 use crate::objectives::{estimated_income, income_progress, needs_estimate, received_income};
 use crate::service::{self, PortfolioView};
+use crate::store::assistant_changes::NewChange;
 use crate::store::{
     Asset, IncomeEvent, IncomeFields, IncomeFilter, NewIncomeEvent, Objective, ObjectiveOwner,
     Store, StoreError,
@@ -695,7 +699,7 @@ async fn goal_for(
 /// As cotas que davam direito ao provento: a posição do livro na data com. Em
 /// renda fixa por valor não há cota, e o valor recebido é "1 × valor".
 async fn entitled_quantity(
-    state: &AppState,
+    store: &Store,
     portfolio: PortfolioId,
     asset: &Asset,
     ex_date: Option<Date>,
@@ -706,8 +710,7 @@ async fn entitled_quantity(
     let quantity = match asset.market().unit_kind() {
         UnitKind::Value => Decimal::ONE,
         UnitKind::Whole | UnitKind::Fractional | UnitKind::Hundredth => {
-            let entries = state
-                .store
+            let entries = store
                 .asset_entries(&Scope::One(portfolio), asset.id)
                 .await?;
             quantity_on(&entries, on).map_err(StoreError::Ledger)?
@@ -775,35 +778,153 @@ pub async fn create(
     WritablePortfolio(portfolio): WritablePortfolio,
     ApiJson(body): ApiJson<CreateIncomeRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    let asset = state
-        .store
-        .asset(&Scope::One(portfolio), body.asset_id)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    let quantity = match body.quantity {
-        Some(quantity) => quantity,
-        None => {
-            // Sem quantidade, vale a do livro na data com.
-            let entitled =
-                entitled_quantity(&state, portfolio, &asset, body.ex_date, Some(body.pay_date))
-                    .await?;
-            if entitled.quantity <= Decimal::ZERO {
-                return Err(ApiError::validation(format!(
-                    "Voce nao tinha cotas desse ativo na data com ({}). Informe a quantidade se mesmo assim recebeu.",
-                    entitled.record_date
-                )));
-            }
-            entitled.quantity
-        }
+    let event = create_in(&state.store, user.id, portfolio, &body, None).await?;
+    let (today, _) = today_and_now();
+    Ok((
+        StatusCode::CREATED,
+        Json(IncomeEventDto::new(&event, today)),
+    ))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateIncomeRequest>,
+) -> ApiResult<Json<IncomeEventDto>> {
+    let event = update_in(&state.store, portfolio, id, &body, None).await?;
+    let (today, _) = today_and_now();
+    Ok(Json(IncomeEventDto::new(&event, today)))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    WritablePortfolio(portfolio): WritablePortfolio,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    delete_in(&state.store, portfolio, id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------- escritas (e o assistente) --
+//
+// A mesma regra da tela e do assistente pelo MCP (`manage_income`): a rota
+// passa `change: None`; o assistente passa a ação, que entra no histórico na
+// mesma transação, com o antes e o depois como a tela mostra.
+
+/// Um provento como o histórico mostra: o papel, o nome, o tipo, as datas e
+/// os valores em texto exato.
+fn income_value(
+    symbol: Option<&str>,
+    name: &str,
+    kind: IncomeKind,
+    ex_date: Option<Date>,
+    pay_date: Date,
+    amounts: IncomeAmounts,
+) -> Value {
+    json!({
+        "symbol": symbol,
+        "name": name,
+        "kind": kind,
+        "ex_date": ex_date.map(|d| d.to_string()),
+        "pay_date": pay_date.to_string(),
+        "gross": decimal_text(amounts.gross),
+        "withholding": decimal_text(amounts.withholding),
+        "net": decimal_text(amounts.net),
+    })
+}
+
+fn event_value(event: &IncomeEvent) -> Value {
+    let amounts = IncomeAmounts {
+        gross: event.gross,
+        withholding: event.withholding,
+        net: event.net,
     };
-    let origin = Origin::of(
+    income_value(
+        event.symbol.as_deref(),
+        &event.display_name,
+        event.kind,
+        event.ex_date,
+        event.pay_date,
+        amounts,
+    )
+}
+
+/// A origem do ativo para a regra do IR retido.
+fn origin_of(asset: &Asset) -> Origin {
+    Origin::of(
         asset.asset_class,
         asset
             .asset_class
             .market_of(asset.listed_on_b3, asset.treasury),
-    );
+    )
+}
+
+/// A origem de um provento para a regra do IR retido: a do ativo. Evento sem
+/// ativo (o ativo foi apagado) não tem mercado: vale o da B3.
+async fn event_origin(store: &Store, scope: &Scope, event: &IncomeEvent) -> ApiResult<Origin> {
+    Ok(match event.asset_id {
+        Some(asset_id) => store
+            .asset(scope, asset_id)
+            .await?
+            .map_or(Origin::Brazil, |asset| origin_of(&asset)),
+        None => Origin::Brazil,
+    })
+}
+
+/// O provento está pela regra: o IR retido gravado é o que a regra do tipo
+/// (`default_withholding`, a mesma do lançar e do editar) dá para o bruto, o
+/// tipo e a data dele. O provento guarda só o valor; diferente da regra, foi
+/// informado. O assistente usa para manter o modo quando o editar não traz o
+/// IR retido.
+pub(crate) async fn withholding_by_rule(
+    store: &Store,
+    portfolio: PortfolioId,
+    event: &IncomeEvent,
+) -> ApiResult<bool> {
+    let origin = event_origin(store, &Scope::One(portfolio), event).await?;
+    Ok(default_withholding(origin, event.kind, event.gross, event.pay_date) == event.withholding)
+}
+
+/// Sem quantidade, vale a do livro na data com; sem cotas nela, a pessoa
+/// informa a quantidade.
+async fn quantity_or_entitled(
+    store: &Store,
+    portfolio: PortfolioId,
+    asset: &Asset,
+    body: &CreateIncomeRequest,
+) -> ApiResult<Decimal> {
+    if let Some(quantity) = body.quantity {
+        return Ok(quantity);
+    }
+    let entitled =
+        entitled_quantity(store, portfolio, asset, body.ex_date, Some(body.pay_date)).await?;
+    if entitled.quantity <= Decimal::ZERO {
+        return Err(ApiError::validation(format!(
+            "Voce nao tinha cotas desse ativo na data com ({}). Informe a quantidade se mesmo assim recebeu.",
+            entitled.record_date
+        )));
+    }
+    Ok(entitled.quantity)
+}
+
+/// Lançar um provento à mão, a mesma regra da tela e do assistente: um ativo
+/// da carteira, sem quantidade a do livro na data com, as datas e os valores
+/// conferidos e o IR retido pela regra quando não informado.
+pub(crate) async fn create_in(
+    store: &Store,
+    user: Uuid,
+    portfolio: PortfolioId,
+    body: &CreateIncomeRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<IncomeEvent> {
+    let asset = store
+        .asset(&Scope::One(portfolio), body.asset_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let quantity = quantity_or_entitled(store, portfolio, &asset, body).await?;
     let fields = build_fields(
-        origin,
+        origin_of(&asset),
         body.kind,
         body.ex_date,
         body.pay_date,
@@ -824,26 +945,35 @@ pub async fn create(
         source: IncomeSource::Manual,
         external_ref: None,
     };
-    let event = state
-        .store
-        .insert_income_event(user.id, portfolio, &new)
-        .await?;
-    let (today, _) = today_and_now();
-    Ok((
-        StatusCode::CREATED,
-        Json(IncomeEventDto::new(&event, today)),
-    ))
+    let change = change.map(|change| NewChange {
+        before: None,
+        after: Some(income_value(
+            new.symbol.as_deref(),
+            &new.display_name,
+            new.kind,
+            new.ex_date,
+            new.pay_date,
+            new.amounts,
+        )),
+        ..change.clone()
+    });
+    Ok(store
+        .insert_manual_income_event(user, portfolio, &new, change.as_ref())
+        .await?)
 }
 
-pub async fn update(
-    State(state): State<AppState>,
-    WritablePortfolio(portfolio): WritablePortfolio,
-    ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<UpdateIncomeRequest>,
-) -> ApiResult<Json<IncomeEventDto>> {
+/// Editar um provento lançado à mão, a mesma regra da tela e do assistente:
+/// o que veio de extrato não muda; o campo ausente fica como está, menos o IR
+/// retido, que sem valor volta à regra.
+pub(crate) async fn update_in(
+    store: &Store,
+    portfolio: PortfolioId,
+    id: Uuid,
+    body: &UpdateIncomeRequest,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<IncomeEvent> {
     let scope = Scope::One(portfolio);
-    let current = state
-        .store
+    let current = store
         .income_event(&scope, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
@@ -852,24 +982,7 @@ pub async fn update(
             "So se edita provento lancado a mao. O que veio de extrato fica como o extrato diz.",
         ));
     }
-    // Evento sem ativo (o ativo foi apagado) não tem mercado: vale o da B3.
-    let origin = match current.asset_id {
-        Some(asset_id) => {
-            state
-                .store
-                .asset(&scope, asset_id)
-                .await?
-                .map_or(Origin::Brazil, |asset| {
-                    Origin::of(
-                        asset.asset_class,
-                        asset
-                            .asset_class
-                            .market_of(asset.listed_on_b3, asset.treasury),
-                    )
-                })
-        }
-        None => Origin::Brazil,
-    };
+    let origin = event_origin(store, &scope, &current).await?;
     let fields = build_fields(
         origin,
         body.kind.unwrap_or(current.kind),
@@ -879,22 +992,54 @@ pub async fn update(
         body.quantity.unwrap_or(current.quantity),
         body.withholding,
     )?;
-    let event = state
-        .store
-        .update_manual_income_event(portfolio, id, &fields)
+    let change = change.map(|change| NewChange {
+        before: Some(event_value(&current)),
+        after: Some(income_value(
+            current.symbol.as_deref(),
+            &current.display_name,
+            fields.kind,
+            fields.ex_date,
+            fields.pay_date,
+            fields.amounts,
+        )),
+        ..change.clone()
+    });
+    store
+        .update_manual_income_event(portfolio, id, &fields, change.as_ref())
         .await?
-        .ok_or_else(ApiError::not_found)?;
-    let (today, _) = today_and_now();
-    Ok(Json(IncomeEventDto::new(&event, today)))
+        .ok_or_else(ApiError::not_found)
 }
 
-pub async fn delete(
-    State(state): State<AppState>,
-    WritablePortfolio(portfolio): WritablePortfolio,
-    ApiPath(id): ApiPath<Uuid>,
-) -> ApiResult<StatusCode> {
-    if state.store.delete_income_event(portfolio, id).await? {
-        Ok(StatusCode::NO_CONTENT)
+/// Apagar um provento. A tela apaga qualquer um (o automático apagado fica
+/// lembrado para a rodada seguinte não o recriar); o assistente (`change`),
+/// só o lançado à mão, com o antes no histórico: o automático e o importado
+/// se apagam pelo app. Sem o provento: 404.
+pub(crate) async fn delete_in(
+    store: &Store,
+    portfolio: PortfolioId,
+    id: Uuid,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<()> {
+    let deleted = match change {
+        None => store.delete_income_event(portfolio, id).await?,
+        Some(change) => {
+            let current = store
+                .income_event(&Scope::One(portfolio), id)
+                .await?
+                .filter(|event| event.source == IncomeSource::Manual)
+                .ok_or_else(ApiError::not_found)?;
+            let change = NewChange {
+                before: Some(event_value(&current)),
+                after: None,
+                ..change.clone()
+            };
+            store
+                .delete_manual_income_event(portfolio, id, Some(&change))
+                .await?
+        }
+    };
+    if deleted {
+        Ok(())
     } else {
         Err(ApiError::not_found())
     }
@@ -1075,7 +1220,14 @@ pub async fn entitlement(
         .await?
         .ok_or_else(ApiError::not_found)?;
     Ok(Json(
-        entitled_quantity(&state, portfolio, &asset, query.ex_date, query.pay_date).await?,
+        entitled_quantity(
+            &state.store,
+            portfolio,
+            &asset,
+            query.ex_date,
+            query.pay_date,
+        )
+        .await?,
     ))
 }
 

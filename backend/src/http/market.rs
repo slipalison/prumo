@@ -32,6 +32,7 @@ use crate::follows::{self, Follow};
 use crate::fund_indicators;
 use crate::market::probe_asset;
 use crate::period_returns::{self, BenchmarkValue};
+use crate::store::assistant_changes::NewChange;
 use crate::store::market::{Facets, SavedScreen, ScreenLine};
 use crate::store::{Store, StoreError};
 
@@ -788,14 +789,33 @@ pub struct SaveScreenRequest {
     pub criteria: serde_json::Value,
 }
 
-const MAX_SAVED: usize = 50;
-
 /// `POST /market/screens`: guarda os critérios com um nome.
 pub async fn save_screen(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiJson(request): ApiJson<SaveScreenRequest>,
 ) -> ApiResult<(StatusCode, Json<SavedScreenDto>)> {
+    let saved = save_screen_in(
+        &state.store,
+        user.id,
+        &request,
+        OffsetDateTime::now_utc(),
+        None,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(saved.into())))
+}
+
+/// Guardar um filtro, a mesma regra da tela e do assistente (`change`: a
+/// ação do assistente, no histórico na mesma transação): o nome de 1 a 60
+/// caracteres, os critérios válidos, o limite de 50 e o nome único.
+pub(crate) async fn save_screen_in(
+    store: &Store,
+    user: Uuid,
+    request: &SaveScreenRequest,
+    now: OffsetDateTime,
+    change: Option<&NewChange<'_>>,
+) -> ApiResult<SavedScreen> {
     let name = request.name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err(ApiError::validation(
@@ -805,12 +825,8 @@ pub async fn save_screen(
     let criteria: Criteria = serde_json::from_value(request.criteria.clone())
         .map_err(|e| ApiError::validation(e.to_string()))?;
     criteria.validate()?;
-    if state.store.saved_screens(user.id).await?.len() >= MAX_SAVED {
-        return Err(ApiError::validation("Limite de 50 filtros guardados."));
-    }
-    let saved = state
-        .store
-        .save_screen(user.id, name, &request.criteria, OffsetDateTime::now_utc())
+    store
+        .save_screen(user, name, &request.criteria, now, change)
         .await
         .map_err(|e| match e {
             StoreError::Duplicate => ApiError {
@@ -821,8 +837,7 @@ pub async fn save_screen(
                 extensions: Vec::new(),
             },
             other => other.into(),
-        })?;
-    Ok((StatusCode::CREATED, Json(saved.into())))
+        })
 }
 
 pub async fn delete_screen(
@@ -830,7 +845,7 @@ pub async fn delete_screen(
     user: CurrentUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    state.store.delete_screen(user.id, id).await?;
+    state.store.delete_screen(user.id, id, None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

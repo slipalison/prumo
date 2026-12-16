@@ -303,10 +303,10 @@ async fn us_treasuries_end_to_end() {
         "{}",
         invalid.text
     );
-    assert!(invalid.text.contains("digito verificador"));
+    assert!(invalid.text.contains("dígito verificador"));
     let unknown = get(&app.router, "/api/v1/us-treasuries/912810ZZ4").await;
     assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(unknown.text.contains("nao tem titulo"));
+    assert!(unknown.text.contains("não tem título"));
     let frn = get(&app.router, &format!("/api/v1/us-treasuries/{FRN}")).await;
     assert_eq!(frn.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(frn.text.contains("FRN"));
@@ -347,7 +347,7 @@ async fn us_treasuries_end_to_end() {
     for (body, hint) in [
         (
             json!({ "cusip": NOTE, "face_value": 150 }),
-            "multiplos de US$ 100",
+            "múltiplos de US$ 100",
         ),
         (
             json!({ "cusip": NOTE, "face_value": 1000, "purchase_date": (today() + Duration::days(1)).to_string() }),
@@ -359,7 +359,7 @@ async fn us_treasuries_end_to_end() {
         ),
         (
             json!({ "cusip": NOTE, "face_value": 1000, "purchase_price": 99, "purchase_date": "2001-01-02" }),
-            "antes da emissao",
+            "antes da emissão",
         ),
     ] {
         let reply = post(&app.router, "/api/v1/us-treasuries", body).await;

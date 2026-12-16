@@ -64,11 +64,11 @@ export const ADDRESS_HINT = "Cole este endereço no seu assistente. Ele vai pedi
  * toque, e ouvido pelo `aria-describedby`). Sem diálogo de confirmação.
  */
 export const ACCESS_SCOPE_OFF =
-  "Ligue o acesso para o assistente conseguir entrar. Ligado, ele lê a sua carteira com valores (quantidades, preço médio, lançamentos, aportes, caixa, proventos recebidos e impostos) e pode seguir ativos, adicioná-los a uma carteira, escolher o teto e gerir as carteiras: criar e editar carteira, mudar as metas, lançar, editar e apagar lançamentos, registrar aporte e transferir entre carteiras. Cada mudança fica marcada via MCP, com Desfazer aqui. O que ele ler vai para a empresa que oferece o assistente.";
+  "Ligue o acesso para o assistente conseguir entrar. Ligado, ele lê a sua carteira com valores (quantidades, preço médio, lançamentos, aportes, caixa, proventos recebidos e impostos) e pode seguir ativos, adicioná-los a uma carteira, escolher o teto e gerir as carteiras: criar e editar carteira, mudar as metas, lançar, editar e apagar lançamentos, registrar aporte, transferir entre carteiras e importar o extrato da B3. Também mexe nos objetivos, nos proventos lançados à mão, nos dados do IR, nos ajustes, nos filtros guardados e nas perguntas do questionário. Cada mudança fica marcada via MCP, com Desfazer aqui. O que ele ler vai para a empresa que oferece o assistente.";
 
 /** O mesmo, com o acesso ligado: onde ver e desfazer cada mudança. */
 export const ACCESS_SCOPE_ON =
-  "O assistente lê a sua carteira com valores e pode seguir ativos, adicioná-los a uma carteira, escolher o teto e gerir as carteiras e os lançamentos. Cada mudança aparece em Atividade › Mudanças, com Desfazer.";
+  "O assistente lê a sua carteira com valores e pode seguir ativos, adicioná-los a uma carteira, escolher o teto, gerir as carteiras e os lançamentos e mexer nos objetivos, nos proventos lançados à mão, no IR e nos ajustes. Cada mudança aparece em Atividade › Mudanças, com Desfazer.";
 export const NO_CLIENTS = "Nenhum assistente entrou ainda. Escolha o seu em Como conectar e siga os passos.";
 export const CLIENT_NAME_INFO = "O nome é o que o próprio assistente informou ao se conectar.";
 
@@ -98,23 +98,31 @@ export const CAN_CHANGE = [
   "Responder Sim, Não ou limpar perguntas do questionário. Num ativo da carteira, a resposta muda a nota do aporte.",
   "Seguir e deixar de seguir ativos da B3; pôr e tirar ativos dos EUA da lista de estudo.",
   "Adicionar um ativo a uma carteira, com a quantidade e o preço médio que você já tem.",
+  "Adicionar renda fixa por valor, título do Tesouro Direto e Treasury americano.",
   "Escolher o teto de um ativo da carteira: sem teto, um valor seu ou um método (Bazin, Graham, VP, Rendimento).",
   "Criar carteira e mudar nome, ordem, titular do IR ou arquivar. Apagar carteira, nunca: só arquivar.",
   "Mudar as metas por classe de uma carteira.",
   "Lançar, editar e apagar lançamentos (compra, saldo inicial, desdobramento e os outros tipos) de um ativo que já está na carteira, com as regras do formulário.",
   "Registrar um aporte feito, com as compras e o que veio do caixa, e transferir cotas entre as suas carteiras.",
+  "Importar o extrato da Área do Investidor da B3, depois de mostrar a prévia.",
+  "Criar, mudar e apagar objetivos (inclusive os de índice e a meta de renda) e escolher ou tirar a estratégia de cada um.",
+  "Lançar, editar e apagar proventos lançados à mão.",
+  "Marcar DARF como pago, informar o IR retido e o saldo de antes do Prumo; criar e renomear titular do IR, só com o nome.",
+  "Mudar o limite por ativo, as regras da análise, os proventos automáticos, os alertas, os ajustes da cesta e os filtros guardados do Rastreador.",
+  "Criar, editar e apagar perguntas do questionário (apagar uma pergunta respondida leva as respostas, e o Desfazer as devolve), e usar o dado no lugar da sua resposta.",
   "Desfazer a mudança mais nova que um assistente fez, seja resposta ou ação.",
 ] as const;
 
 export const CANNOT = [
-  "Registrar ou mudar proventos, e importar da B3.",
   "Apagar uma carteira.",
   "Tirar um ativo da carteira. A exceção é desfazer um ativo que um assistente adicionou e que ainda não tem lançamento.",
-  "Adicionar renda fixa ou Tesouro: esses entram só pelo app.",
-  "Mudar dados de impostos.",
-  "Criar, mudar ou apagar perguntas do questionário.",
+  "Apagar provento automático ou importado.",
+  "Apagar titular do IR.",
+  "Vincular ou desvincular o Telegram, ou mandar o teste.",
+  "Mudar o próprio acesso (Assistentes de IA).",
+  "Restaurar o padrão do questionário.",
   "Apagar o histórico das respostas e das mudanças.",
-  "Ver CPF, documentos, e-mail ou número de conta da corretora.",
+  "Ver ou informar CPF, documentos, e-mail ou número de conta da corretora.",
 ] as const;
 
 /** O rodapé do "pode e não pode", com o limite que vem do servidor. */
@@ -273,7 +281,7 @@ export function periodChip(period: ActivityPeriod, count: ActivityCount | null, 
 /** O vazio de cada visão: o título já diz "Nenhuma…"; aqui, o que vem. */
 export const EMPTY_ANSWERS = "Quando um assistente responder o questionário, o lote aparece aqui, com Desfazer.";
 export const EMPTY_CHANGES =
-  "Quando um assistente seguir um ativo, adicioná-lo a uma carteira, escolher um teto, mexer numa carteira, nas metas ou nos lançamentos, a mudança aparece aqui, com Desfazer.";
+  "Quando um assistente seguir um ativo, adicioná-lo a uma carteira, escolher um teto, mexer numa carteira, nas metas, nos lançamentos, nos objetivos, nos proventos, no IR, nos ajustes, nos filtros ou nas perguntas, a mudança aparece aqui, com Desfazer.";
 export const EMPTY_ACCESS = "Quando um assistente usar o Prumo, cada pedido aparece aqui, aceito ou recusado.";
 
 type ToolContext = {
@@ -357,6 +365,22 @@ const TOOL_TEXT: Record<string, ToolPhrase> = {
   get_results: fixed("Leu os resultados trimestrais", "Pediu para ler os resultados trimestrais"),
   compare_assets: fixed("Comparou ativos", "Pediu para comparar ativos"),
   get_tax_return: fixed("Leu a declaração anual", "Pediu para ler a declaração anual"),
+  manage_objective: fixed("Mexeu nos objetivos", "Pediu para mexer nos objetivos"),
+  set_objective_strategy: fixed("Mudou a estratégia de um objetivo", "Pediu para mudar a estratégia de um objetivo"),
+  manage_income: { done: (c) => (c.symbol ? `Mexeu nos proventos de ${c.symbol}` : "Mexeu nos proventos"), asked: () => "Pediu para mexer nos proventos" },
+  update_taxes: fixed("Mudou dados do imposto", "Pediu para mudar dados do imposto"),
+  manage_taxpayer: fixed("Mexeu num titular do IR", "Pediu para mexer num titular do IR"),
+  set_asset_limit: fixed("Mudou o limite por ativo", "Pediu para mudar o limite por ativo"),
+  set_analysis_rules: fixed("Mudou as regras da análise", "Pediu para mudar as regras da análise"),
+  set_income_auto: fixed("Mudou os proventos automáticos", "Pediu para mudar os proventos automáticos"),
+  set_alerts: fixed("Mudou os alertas", "Pediu para mudar os alertas"),
+  set_basket_settings: fixed("Mudou os ajustes da cesta", "Pediu para mudar os ajustes da cesta"),
+  manage_saved_screen: fixed("Mexeu nos filtros guardados", "Pediu para mexer nos filtros guardados"),
+  manage_checklist: fixed("Mexeu nas perguntas do questionário", "Pediu para mexer nas perguntas do questionário"),
+  adopt_auto_answers: {
+    done: (c) => `Passou ${c.count ?? 0} ${plural(c.count ?? 0, ["resposta", "respostas"])} ao dado`,
+    asked: () => "Pediu para usar o dado no lugar das respostas",
+  },
 };
 
 /**
