@@ -260,6 +260,84 @@ fn rule(config: &Value, code: &str) -> Value {
         .clone()
 }
 
+/// A carteira que o assistente criou sai no desfazer mesmo depois de ele
+/// mexer e desfazer o limite e as regras dela: o limite desligado e a regra
+/// de fábrica que esses desfazer deixam gravados são o mesmo que nada. A
+/// regra diferente da de fábrica segura a carteira (`has_records`), e o
+/// desfazer pelo id não mexe em mais nada.
+#[tokio::test]
+async fn a_created_portfolio_still_goes_after_its_limit_and_rules_are_undone() {
+    let db = database().await;
+    let f = fixture(&db, 200).await;
+    switch_on(&f).await;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let leftovers = |id: Uuid| {
+        let pool = pool.clone();
+        async move {
+            let (limits, rules): (i64, i64) = sqlx::query_as(
+                "select (select count(*) from allocation_settings where portfolio_id = $1),
+                        (select count(*) from health_rules where portfolio_id = $1)",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            (limits, rules)
+        }
+    };
+
+    let created = ok(&f, "create_portfolio", json!({ "name": "Teste fictícia" })).await;
+    let id: Uuid = created["portfolio"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let limit = json!({ "portfolio": "Teste fictícia", "max_asset_percent": 20 });
+    ok(&f, "set_asset_limit", limit).await;
+    let rules = json!({ "portfolio": "Teste fictícia",
+                        "rules": { "max_asset": { "enabled": false, "threshold": 25 } } });
+    ok(&f, "set_analysis_rules", rules).await;
+    for action in ["set_analysis_rules", "set_asset_limit"] {
+        let undone = ok(&f, "undo_last_batch", json!({})).await;
+        assert_eq!(undone["undone"], 1, "{undone}");
+        assert_eq!(undone["change"]["action"], action);
+    }
+    // As linhas ficam, iguais a nada gravado.
+    let (limits, rules) = leftovers(id).await;
+    assert_eq!(limits, 1);
+    assert!(rules > 0);
+    let gone = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(gone["undone"], 1, "{gone}");
+    assert_eq!(gone["change"]["action"], "create_portfolio");
+    let list = read(&f, "/api/v1/portfolios").await;
+    assert!(
+        list["portfolios"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["name"] != "Teste fictícia"),
+        "{list}"
+    );
+
+    // Com uma regra diferente da de fábrica, a carteira fica; pelo id, nada
+    // mais se desfaz no lugar dela.
+    let created = ok(&f, "create_portfolio", json!({ "name": "Outra fictícia" })).await;
+    let created_id = change_id(&created);
+    let rules = json!({ "portfolio": "Outra fictícia",
+                        "rules": { "top_five": { "threshold": 70 } } });
+    ok(&f, "set_analysis_rules", rules).await;
+    let held = ok(&f, "undo_last_batch", json!({ "change": &created_id })).await;
+    assert_eq!(held["undone"], 0, "{held}");
+    assert_eq!(held["reason"], "has_records");
+    assert!(held["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("Nada foi desfeito em carteira Outra fictícia (criar carteira)"));
+    let history = changes(&f).await;
+    assert_eq!(history[0]["action"], "set_analysis_rules");
+    assert_eq!(history[0]["undone"], Value::Null, "a regra ficou");
+}
+
 #[tokio::test]
 async fn the_analysis_rules_and_references_are_set_and_undone_key_by_key() {
     let db = database().await;

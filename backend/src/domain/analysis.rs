@@ -379,6 +379,15 @@ impl RuleId {
         Some(Decimal::from(value))
     }
 
+    /// A regra de fábrica: ligada, com o limite padrão. Gravada igual a isso, é
+    /// o mesmo que nada gravado.
+    pub fn default_setting(self) -> RuleSetting {
+        RuleSetting {
+            enabled: true,
+            threshold: self.default_threshold(),
+        }
+    }
+
     /// O limite é editável?
     pub fn editable(self) -> bool {
         self.default_threshold().is_some()
@@ -470,15 +479,7 @@ impl Default for AnalysisConfig {
         Self {
             settings: RuleId::ALL
                 .into_iter()
-                .map(|rule| {
-                    (
-                        rule,
-                        RuleSetting {
-                            enabled: true,
-                            threshold: rule.default_threshold(),
-                        },
-                    )
-                })
+                .map(|rule| (rule, rule.default_setting()))
                 .collect(),
         }
     }
@@ -486,10 +487,10 @@ impl Default for AnalysisConfig {
 
 impl AnalysisConfig {
     pub fn get(&self, rule: RuleId) -> RuleSetting {
-        self.settings.get(&rule).copied().unwrap_or(RuleSetting {
-            enabled: true,
-            threshold: rule.default_threshold(),
-        })
+        self.settings
+            .get(&rule)
+            .copied()
+            .unwrap_or_else(|| rule.default_setting())
     }
 
     pub fn set(&mut self, rule: RuleId, setting: RuleSetting) {

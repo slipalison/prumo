@@ -6,23 +6,28 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rust_decimal::Decimal;
 use serde_json::Value;
 use sqlx::{PgConnection, Postgres, Transaction as DbTransaction};
 use uuid::Uuid;
 
 use super::AssistantChange;
 use crate::domain::allocation::Targets;
+use crate::domain::analysis::RuleId;
 use crate::domain::asset_class::AssetClass;
 use crate::domain::assistant_changes::{
     targets_from_code, ChangeAction, FieldsToday, PortfolioToday,
 };
+use crate::domain::health::RuleSetting;
 use crate::domain::portfolio::PortfolioId;
 use crate::store::portfolios::{update_portfolio_in, PortfolioChanges};
 use crate::store::{ledger, write_goals, StoreError};
 
 /// As carteiras criadas pelas ações `ids`, hoje: se têm algum registro da
-/// pessoa (ativo, lançamento, aporte, provento, meta, objetivo, regra,
-/// corretora ligada) e se estão como foram criadas.
+/// pessoa (ativo, lançamento, aporte, provento, meta, objetivo, limite por
+/// ativo, regra, corretora ligada) e se estão como foram criadas. O que é o
+/// mesmo que nada gravado não conta: a meta zero, o limite desligado e a regra
+/// igual à de fábrica (o desfazer do limite e das regras deixa a linha assim).
 pub(super) async fn created_today(
     conn: &mut PgConnection,
     user: Uuid,
@@ -40,8 +45,8 @@ pub(super) async fn created_today(
                 + (select count(*) from income_auto_dismissed x where x.portfolio_id = p.id)
                 + (select count(*) from objectives x where x.portfolio_id = p.id)
                 + (select count(*) from benchmark_objectives x where x.portfolio_id = p.id)
-                + (select count(*) from allocation_settings x where x.portfolio_id = p.id)
-                + (select count(*) from health_rules x where x.portfolio_id = p.id)
+                + (select count(*) from allocation_settings x
+                    where x.portfolio_id = p.id and x.max_asset_bp is not null)
                 + (select count(*) from portfolio_b3_institutions x where x.portfolio_id = p.id)
                 + (select count(*) from goals x where x.portfolio_id = p.id and x.target_bp > 0),
                 p.name = c.after ->> 'name'
@@ -53,17 +58,51 @@ pub(super) async fn created_today(
     )
     .bind(user)
     .bind(ids)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
+    let ruled = with_own_rules(conn, user, ids).await?;
     Ok(rows
         .into_iter()
         .map(|(id, records, as_created)| {
             let today = PortfolioToday {
-                records: records > 0,
+                records: records > 0 || ruled.contains(&id),
                 as_created,
             };
             (id, today)
         })
+        .collect())
+}
+
+/// As ações `ids` cuja carteira tem regra da análise diferente da de fábrica.
+/// A regra que esta versão não conhece conta, por segurança.
+async fn with_own_rules(
+    conn: &mut PgConnection,
+    user: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, StoreError> {
+    let rows: Vec<(Uuid, String, bool, Option<Decimal>)> = sqlx::query_as(
+        "select c.id, h.rule, h.enabled, h.threshold
+           from assistant_changes c
+           join health_rules h on h.portfolio_id = c.portfolio_id and h.user_id = c.user_id
+          where c.user_id = $1 and c.id = any($2)",
+    )
+    .bind(user)
+    .bind(ids)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, rule, enabled, threshold)| {
+            RuleId::parse(rule).is_none_or(|rule| {
+                // Sem limite gravado, vale o de fábrica (como a leitura das regras).
+                let saved = RuleSetting {
+                    enabled: *enabled,
+                    threshold: threshold.or_else(|| rule.default_threshold()),
+                };
+                saved != rule.default_setting()
+            })
+        })
+        .map(|(id, ..)| id)
         .collect())
 }
 

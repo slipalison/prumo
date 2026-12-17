@@ -110,7 +110,7 @@ export const CAN_CHANGE = [
   "Marcar DARF como pago, informar o IR retido e o saldo de antes do Prumo; criar e renomear titular do IR, só com o nome.",
   "Mudar o limite por ativo, as regras da análise, os proventos automáticos, os alertas, os ajustes da cesta e os filtros guardados do Rastreador.",
   "Criar, editar e apagar perguntas do questionário (apagar uma pergunta respondida leva as respostas, e o Desfazer as devolve), e usar o dado no lugar da sua resposta.",
-  "Desfazer a mudança mais nova que um assistente fez, seja resposta ou ação.",
+  "Desfazer uma mudança que um assistente fez, seja resposta ou ação: a mais nova, ou uma que ele escolha pelo id. A que não se desfaz mais fica, e nenhuma outra é desfeita no lugar dela.",
 ] as const;
 
 export const CANNOT = [
@@ -305,6 +305,17 @@ function importedText(c: ToolContext): string {
   return `Importou da B3: ${c.count} ${plural(c.count, ["lançamento ou provento", "lançamentos e proventos"])}`;
 }
 
+/**
+ * O desfazer no registro: a contagem é de respostas desfeitas; a ação desfeita
+ * vem sem contagem; zero é o pedido que nada desfez (a mudança não se desfaz
+ * mais, e nenhuma outra é desfeita no lugar dela).
+ */
+function undoneText(c: ToolContext): string {
+  if (c.count === 0) return `Tentou desfazer uma mudança${c.of}: nada se desfez`;
+  if (c.count !== null && c.count >= 1) return `Desfez ${c.count} ${plural(c.count, ["resposta", "respostas"])}${c.of}`;
+  return `Desfez uma mudança${c.of}`;
+}
+
 /** As ferramentas do MCP (docs/mcp.md § Ferramentas; o nome é código, em inglês). */
 const TOOL_TEXT: Record<string, ToolPhrase> = {
   list_followed_assets: fixed("Listou os seus ativos", "Pediu para listar os seus ativos"),
@@ -314,10 +325,7 @@ const TOOL_TEXT: Record<string, ToolPhrase> = {
     done: (c) => `Respondeu ${c.count ?? 0} ${plural(c.count ?? 0, ["pergunta", "perguntas"])}${c.of}`,
     asked: (c) => `Pediu para responder perguntas${c.of}`,
   },
-  undo_last_batch: {
-    done: (c) => (c.count !== null && c.count >= 1 ? `Desfez ${c.count} ${plural(c.count, ["resposta", "respostas"])}${c.of}` : `Desfez a mudança mais nova${c.of}`),
-    asked: () => "Pediu para desfazer a mudança mais nova",
-  },
+  undo_last_batch: { done: undoneText, asked: () => "Pediu para desfazer uma mudança" },
   get_portfolio: fixed("Leu a carteira", "Pediu para ler a carteira"),
   list_contributions: fixed("Leu os aportes", "Pediu para ler os aportes"),
   get_income: { done: (c) => (c.symbol ? `Leu os proventos de ${c.symbol}` : "Leu os proventos recebidos"), asked: () => "Pediu para ler os proventos" },

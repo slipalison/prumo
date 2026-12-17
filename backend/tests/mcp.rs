@@ -1509,7 +1509,7 @@ async fn undo_respects_what_the_person_did_later() {
     let back = ok(&f, "undo_last_batch", json!({})).await;
     assert_eq!(back["change"]["action"], "set_ceiling", "{back}");
     assert_eq!(back["undone"], 1);
-    assert_eq!(back["passed_over"], json!([]));
+    assert!(back.get("passed_over").is_none(), "{back}");
 
     // Um lote de respostas que a pessoa trocou inteiro depois.
     let q = question(&f, "Pergunta fictícia de teste?").await;
@@ -1544,27 +1544,47 @@ async fn undo_respects_what_the_person_did_later() {
     .await;
     assert_eq!(patched.status, StatusCode::OK, "{}", patched.text);
 
-    // undo_last_batch passa pelas mais novas que não se desfazem, lista cada
-    // uma com o motivo, e desfaz a mais nova que ainda se desfaz.
-    let undone = ok(&f, "undo_last_batch", json!({})).await;
+    // undo_last_batch para na mais nova que não se desfaz: nada desfaz, diz
+    // qual é e por quê, e nunca desfaz uma mais antiga no lugar dela.
+    let held = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(held["undone"], 0, "{held}");
+    assert_eq!(held["kind"], "change");
+    assert_eq!(held["reason"], "changed_later");
+    assert_eq!(held["change"]["id"], change_id(&graham).as_str());
+    let message = held["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Nada foi desfeito em DEMO3 (teto)"),
+        "{message}"
+    );
+    assert!(message.contains("passe change com o id dela"), "{message}");
+    assert!(held.get("passed_over").is_none(), "{held}");
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    find(&follows.body["follows"], "symbol", "OLDF3");
+    let again = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(
+        again["change"]["id"],
+        change_id(&graham).as_str(),
+        "{again}"
+    );
+    assert_eq!(again["undone"], 0);
+
+    // Pelo id: o lote que a pessoa trocou inteiro diz isso e nada desfaz.
+    let answers = ok(&f, "undo_last_batch", json!({ "change": &batch })).await;
+    assert_eq!(answers["kind"], "answers", "{answers}");
+    assert_eq!(answers["undone"], 0);
+    assert_eq!(answers["reason"], "changed_later");
+    assert_eq!(answers["batch"]["batch_id"], batch.as_str());
+    assert!(answers["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("Nada foi desfeito: as respostas de FORT3 mudaram depois"));
+    assert_eq!(my_answer(&f, &q).await, false);
+
+    // Pelo id, a mais antiga, que ainda se desfaz.
+    let undone = ok(&f, "undo_last_batch", json!({ "change": &oldest_id })).await;
     assert_eq!(undone["undone"], 1, "{undone}");
     assert_eq!(undone["change"]["id"], oldest_id.as_str());
     assert_eq!(undone["change"]["action"], "follow");
-    let passed = undone["passed_over"].as_array().unwrap();
-    assert_eq!(passed.len(), 7, "{undone}");
-    assert_eq!(
-        passed[0],
-        json!({ "kind": "change", "id": change_id(&graham), "action": "set_ceiling",
-                "market": "b3", "symbol": "DEMO3", "reason": "changed_later" })
-    );
-    assert_eq!(
-        passed[1],
-        json!({ "kind": "answers", "batch_id": batch, "market": "b3", "symbol": "FORT3",
-                "reason": "changed_later" })
-    );
-    assert!(passed.iter().all(|p| p["reason"] == "changed_later"));
-    let message = undone["message"].as_str().unwrap();
-    assert!(message.contains("DEMO3 (teto"), "{message}");
     let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
     assert!(follows.body["follows"]
         .as_array()
@@ -1572,15 +1592,21 @@ async fn undo_respects_what_the_person_did_later() {
         .iter()
         .all(|s| s["symbol"] != "OLDF3"));
 
-    // Sem nada que se desfaça: diz isso, com a lista.
-    let nothing = ok(&f, "undo_last_batch", json!({})).await;
-    assert_eq!(nothing["undone"], 0, "{nothing}");
-    assert_eq!(nothing["kind"], Value::Null);
-    assert_eq!(nothing["passed_over"].as_array().unwrap().len(), 7);
-    assert!(nothing["message"]
-        .as_str()
-        .unwrap()
-        .starts_with("Nada foi desfeito"));
+    // A mesma de novo: já desfeita, nada muda.
+    let twice = ok(&f, "undo_last_batch", json!({ "change": &oldest_id })).await;
+    assert_eq!(twice["undone"], 0, "{twice}");
+    assert_eq!(twice["reason"], "already_undone");
+
+    // Id que não é de mudança do assistente: recusa.
+    let unknown = refused(
+        &f,
+        "undo_last_batch",
+        json!({ "change": "00000000-0000-0000-0000-00000000abcd" }),
+    )
+    .await;
+    assert!(unknown.contains("change_id"), "{unknown}");
+    let malformed = refused(&f, "undo_last_batch", json!({ "change": "carteira" })).await;
+    assert!(malformed.starts_with("Argumentos inválidos"), "{malformed}");
 
     // Nomes de carteira que só mudam nas maiúsculas: o exato vale; sem
     // exato, recusa com os nomes em vez de escolher uma.
@@ -1699,58 +1725,60 @@ async fn undo_never_jumps_over_a_newer_assistant_change() {
     let kept = undo_by_app(&f, &change_id(&add)).await;
     assert_eq!(kept.body["reason"], "changed_later", "{}", kept.text);
 
-    // O undo_last_batch não acha nada que se desfaça sem passar por cima de
-    // alguém: lista tudo, da mais nova, e nada muda.
+    // O undo_last_batch para na mais nova (o teto de DEMO3, que a pessoa
+    // tirou) e nada muda: nunca passa por cima dela.
     let nothing = ok(&f, "undo_last_batch", json!({})).await;
     assert_eq!(nothing["undone"], 0, "{nothing}");
-    let passed: Vec<(String, String)> = nothing["passed_over"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| {
-            let id = p.get("id").or_else(|| p.get("batch_id")).unwrap();
-            (
-                p["kind"].as_str().unwrap().to_owned(),
-                id.as_str().unwrap().to_owned(),
-            )
-        })
-        .collect();
-    let change = |name: &str, result: &Value| (name.to_owned(), change_id(result));
-    let answers = |batch: &str| ("answers".to_owned(), batch.to_owned());
     assert_eq!(
-        passed,
-        vec![
-            change("change", &demo_ceiling),
-            change("change", &add),
-            answers(&batch_b),
-            answers(&batch_a),
-            change("change", &ceiling_b),
-            change("change", &ceiling_a),
-        ],
+        nothing["change"]["id"],
+        change_id(&demo_ceiling).as_str(),
         "{nothing}"
     );
+    assert_eq!(nothing["reason"], "changed_later");
     assert_eq!(ceiling_of(&f, "LONG3").await, "bazin");
     let portfolio = site(&f, "GET", "/api/v1/portfolio", None).await;
     find(&portfolio.body["assets"], "symbol", "DEMO3");
     assert_eq!(my_answer(&f, &q).await, true);
 
-    // A pessoa volta o teto de LONG3 ao Graham de B: B se desfaz (volta ao
-    // Bazin de A); com B desfeita, A também se desfaz (volta a nenhum).
+    // Pelo id, as mais antigas seguem a mesma regra: o teto A com B aberta não
+    // se desfaz; o lote B (a pessoa voltou ao sim) e o A (com o B aberto)
+    // também não.
+    let held_a = ok(
+        &f,
+        "undo_last_batch",
+        json!({ "change": change_id(&ceiling_a) }),
+    )
+    .await;
+    assert_eq!(held_a["undone"], 0, "{held_a}");
+    assert_eq!(held_a["reason"], "changed_later");
+    for batch in [&batch_b, &batch_a] {
+        let held = ok(&f, "undo_last_batch", json!({ "change": batch })).await;
+        assert_eq!(held["undone"], 0, "{held}");
+        assert_eq!(held["kind"], "answers");
+    }
+    assert_eq!(my_answer(&f, &q).await, true);
+
+    // A pessoa volta o teto de LONG3 ao Graham de B: B se desfaz pelo id
+    // (volta ao Bazin de A); com B desfeita, A também se desfaz (volta a
+    // nenhum).
     patch_ceiling(&f, &long, json!({ "method": "graham" })).await;
-    let undo_b = ok(&f, "undo_last_batch", json!({})).await;
-    assert_eq!(
-        undo_b["change"]["id"],
-        change_id(&ceiling_b).as_str(),
-        "{undo_b}"
-    );
-    assert_eq!(undo_b["passed_over"].as_array().unwrap().len(), 4);
+    let undo_b = ok(
+        &f,
+        "undo_last_batch",
+        json!({ "change": change_id(&ceiling_b) }),
+    )
+    .await;
+    assert_eq!(undo_b["undone"], 1, "{undo_b}");
+    assert_eq!(undo_b["change"]["id"], change_id(&ceiling_b).as_str());
     assert_eq!(ceiling_of(&f, "LONG3").await, "bazin");
-    let undo_a = ok(&f, "undo_last_batch", json!({})).await;
-    assert_eq!(
-        undo_a["change"]["id"],
-        change_id(&ceiling_a).as_str(),
-        "{undo_a}"
-    );
+    let undo_a = ok(
+        &f,
+        "undo_last_batch",
+        json!({ "change": change_id(&ceiling_a) }),
+    )
+    .await;
+    assert_eq!(undo_a["undone"], 1, "{undo_a}");
+    assert_eq!(undo_a["change"]["id"], change_id(&ceiling_a).as_str());
     assert_eq!(ceiling_of(&f, "LONG3").await, "none");
 }
 
@@ -2185,31 +2213,25 @@ async fn changes_of_a_newer_version_are_read_and_never_undone() {
     .unwrap();
     assert_eq!(open, 3);
 
-    // O assistente passa por elas (e pela adição presa) e desfaz o seguir.
-    let undone = ok(&f, "undo_last_batch", json!({})).await;
+    // O assistente para na mais nova (da outra versão): nada desfaz e diz
+    // por quê; nunca passa por cima dela.
+    let held = ok(&f, "undo_last_batch", json!({})).await;
+    assert_eq!(held["undone"], 0, "{held}");
+    assert_eq!(held["change"]["action"], "future_book_action");
+    assert_eq!(held["reason"], "newer_version");
+    let message = held["message"].as_str().unwrap();
+    assert!(message.contains("versão mais nova do Prumo"), "{message}");
+    let follows = site(&f, "GET", "/api/v1/market/follows", None).await;
+    find(&follows.body["follows"], "symbol", "FORT3");
+    // Pelo id: cada uma da outra versão recusa com o motivo; o seguir se
+    // desfaz.
+    for id in &newer {
+        let kept = ok(&f, "undo_last_batch", json!({ "change": id })).await;
+        assert_eq!(kept["reason"], "newer_version", "{kept}");
+    }
+    let undone = ok(&f, "undo_last_batch", json!({ "change": &follow })).await;
     assert_eq!(undone["change"]["id"], follow.as_str(), "{undone}");
     assert_eq!(undone["undone"], 1);
-    let passed: Vec<(&str, &str)> = undone["passed_over"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| (p["action"].as_str().unwrap(), p["reason"].as_str().unwrap()))
-        .collect();
-    assert_eq!(
-        passed,
-        [
-            ("future_book_action", "newer_version"),
-            ("future_wallet_action", "newer_version"),
-            ("future_book_action", "newer_version"),
-            ("add_asset", "changed_later"),
-        ]
-    );
-    let message = undone["message"].as_str().unwrap();
-    assert!(message.contains("versão mais nova do Prumo"), "{message}");
-    // De novo: nada mais se desfaz, e a resposta diz isso com a lista.
-    let nothing = ok(&f, "undo_last_batch", json!({})).await;
-    assert_eq!(nothing["undone"], 0, "{nothing}");
-    assert_eq!(nothing["passed_over"].as_array().unwrap().len(), 4);
 }
 
 /// Os fechamentos do pregão anterior, em memória (a foto diária do painel).
