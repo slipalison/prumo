@@ -469,10 +469,10 @@ a confirmação dela (está nas instruções que ele lê ao conectar).
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
 | `answer_questions` | `symbol`, `market?`, `answers`: 1 a 50 de `{ question_id, answer: yes\|no\|clear, note? }` | `changed`, `batch_id` (o lote), `saved_to` e uma frase com como desfazer. |
-| `undo_last_batch` | nada | Desfaz a mudança de assistente mais nova que ainda se desfaz, de qualquer tipo; as mais novas que não se desfazem mais ficam como estão e vêm em `passed_over` (abaixo). Lote de respostas: `kind: "answers"`, `undone`, `skipped`, `undo_batch_id` e o lote. Ação: `kind: "change"`, `undone` (1), `skipped`, `reason` e `change` (como a tela lê, abaixo). Nada que se desfaça: `kind: null`, `undone: 0` e a lista. |
+| `undo_last_batch` | `change?` (o `change_id` de uma escrita ou o `batch_id` de um lote de respostas) | Desfaz a mudança de assistente mais nova, de qualquer tipo, ou a do id. Se ela não se desfaz mais, nada é desfeito, e nenhuma mais antiga no lugar dela (abaixo). Lote de respostas: `kind: "answers"`, `undone`, `skipped`, `undo_batch_id`, `reason` (quando nada se desfez) e o lote. Ação: `kind: "change"`, `undone` (1 ou 0), `skipped`, `reason` e `change` (como a tela lê, abaixo). Nenhuma aberta: `kind: null`, `undone: 0`. Id que não é de mudança do assistente: `refused_not_found`. |
 | `follow_asset` | `symbol`, `market?`, `asset_class?` (EUA: `intl_stocks`, padrão, ou `us_reits`) | B3: entra nos seguidos (até 200; só ação ou FII do universo). EUA: entra na lista de estudo (até 100). Já seguido: `changed: false`, sem registro (nem troca de classe). `change_id` quando mudou. |
 | `unfollow_asset` | `symbol`, `market?` | Sai dos seguidos ou da lista de estudo. Não seguido: `changed: false`. O que é da carteira fica. |
-| `add_to_portfolio` | `symbol`, `market?`, `asset_class?`, `portfolio?`, `quantity?`, `average_price?`, `ceiling?`, `bring_study_answers?` (padrão: sim) | A validação de `POST /assets` (a mesma função), com as buscas de proventos, logo e fundamentos. Sem compra: só o saldo inicial. Classe: a pedida; sem ela, a do rastreador (B3) ou da lista de estudo (EUA, padrão `intl_stocks`). `portfolio` é obrigatório com mais de uma carteira ativa (recusa com os nomes); já na carteira: `refused_duplicate`. Renda fixa por valor e Tesouro: `refused_out_of_scope` ("adicione pelo app"). Devolve classe, carteira, quantidade, preço médio, teto de hoje e `answers_copied`. |
+| `add_to_portfolio` | `symbol`, `market?`, `asset_class?`, `portfolio?`, `quantity?`, `average_price?`, `ceiling?`, `bring_study_answers?` (padrão: sim) | A validação de `POST /assets` (a mesma função), com as buscas de proventos, logo e fundamentos. Sem compra: só o saldo inicial. Classe: a pedida; sem ela, a do rastreador (B3) ou da lista de estudo (EUA, padrão `intl_stocks`). `portfolio` é obrigatório com mais de uma carteira ativa (recusa com os nomes); já na carteira: `refused_duplicate`. Renda fixa por valor, Tesouro Direto e Treasury: em [Renda fixa e Tesouro](#renda-fixa-e-tesouro). Devolve classe, carteira, quantidade, preço médio, teto de hoje e `answers_copied`. |
 | `set_ceiling` | `symbol`, `market?`, `portfolio?`, `ceiling: { method: none\|manual\|bazin\|graham\|combined\|nav\|fund_yield, value? }` | Num ativo da carteira, com a validação do teto da tela (o valor próprio com as 8 casas que o banco guarda, como na tela). Em mais de uma carteira sem `portfolio`: recusa com os nomes. O mesmo teto: `changed: false`. Devolve `before` (lido com o ativo travado), `after` (o gravado) e o teto de hoje (`today`). |
 | `create_portfolio` | `name`, `taxpayer?` (o nome ou o id de um titular do IR, ou `none`; padrão: o titular "Eu") | A regra de `POST /portfolios` (a mesma função): nome de 1 a 60 caracteres, único na pessoa (`refused_duplicate`), até 20 carteiras, arquivadas inclusive (`refused_invalid`). Devolve a carteira (`id`, `name`, `position`, `archived`, `taxpayer`) e `change_id`. Nasce vazia. |
 | `update_portfolio` | `portfolio` (nome ou id, arquivada inclusive), `name?`, `position?`, `taxpayer?` (nome, id ou `none`), `archived?` | A regra de `PATCH /portfolios/{id}` (a mesma função): a primeira carteira não se arquiva; carteira nunca se apaga pelo MCP. Sem nenhum campo: `refused_invalid`. Devolve a carteira, `before` e `after` (só os campos trocados) e `changed`; igual ao de hoje, `changed: false`, sem registro. |
@@ -746,7 +746,7 @@ e `create_in` de `http::us_treasury`). O tipo sai do pedido:
 | Pedido | Entrada | O que grava |
 | --- | --- | --- |
 | Renda fixa por valor (CDB, LCI, fundo) | sem `symbol` (nem `market`), `asset_class` (`fixed_income` ou `intl_fixed_income`), `name` (até 120 caracteres), `amount` (o valor de hoje, em reais) e `invested?` (quanto foi aplicado) | O ativo sem cotação e o saldo inicial pelo valor; com `invested`, o custo é ele, sem ele o custo fica desconhecido. Mercado `manual`; nenhum aporte. |
-| Tesouro Direto | `symbol` com a chave do título (`TD-IPCA-20350515`, a que a busca devolve; `TD-…` já diz o mercado, ou `market: treasury`), `quantity?` em centésimos, `average_price?`, `name?`, `ceiling?` | O título em Renda Fixa, com o saldo inicial, como no app. Chave fora da forma: `refused_invalid`. |
+| Tesouro Direto | `symbol` com a chave do título (`TD-IPCA-20350515`, a que a busca devolve; `TD-…` já diz o mercado, ou `market: treasury`), `quantity?` em títulos com até duas casas (0,01 é um centésimo; 1, um título), `average_price?`, `name?`, `ceiling?` | O título em Renda Fixa, com o saldo inicial, como no app. Chave fora da forma: `refused_invalid`. |
 | Treasury americano | `symbol` com o CUSIP (o formato já diz o mercado, ou `market: us_treasury`), `face_value?` em dólares (múltiplo de 100), `purchase_date?` (AAAA-MM-DD, padrão hoje), `purchase_price?` (o preço limpo por US$ 100 de face), `fx_rate?` (reais por dólar no dia; padrão, o dólar guardado), `name?` | O título vem do Tesouro americano (o guardado ou a consulta); com o valor de face, a compra no livro (com o preço, a compra em dólares pelo preço sujo e o câmbio; sem ele, o saldo inicial sem custo). Depois de gravado, a curva, o preço do dia e os cupons na Renda, como na tela; fonte fora do ar nessa hora não desfaz o cadastro (a rodada de hora em hora completa). |
 
 - **A saída** é a de sempre do `add_to_portfolio`: `asset_id`, `name`,
@@ -828,8 +828,10 @@ cima do que a pessoa mudou depois.
 - **Teto** → volta ao de antes, só se o teto de hoje ainda é o que o assistente
   escolheu (o valor exato, guardado em texto); senão, `changed_later`.
 - **Criar carteira** → apaga a carteira, só se ela está vazia — nenhum ativo,
-  lançamento, aporte, provento, objetivo, regra, meta acima de zero nem
-  corretora da importação (senão, `has_records`) — e como foi criada: o mesmo
+  lançamento, aporte, provento, objetivo, limite por ativo ligado, regra
+  diferente da de fábrica, meta acima de zero nem corretora da importação
+  (senão, `has_records`; o limite desligado e a regra de fábrica, que o
+  desfazer deles deixa gravados, são o mesmo que nada) — e como foi criada: o mesmo
   nome e titular, não arquivada (senão, `changed_later`). As outras carteiras
   fecham a ordem.
 - **Editar carteira** → cada campo que o assistente trocou volta ao de antes,
@@ -920,15 +922,17 @@ segue aberta; dois desfazer ao mesmo tempo desfazem uma vez (o outro diz
 
 Pela tela, `POST /assistants/changes/{id}/undo` desfaz uma ação qualquer
 ([api.md](api.md#assistentes-de-ia-mcp)). Pelo assistente, `undo_last_batch`
-olha as mudanças abertas da mais nova para a mais antiga (até 100 lotes e 100
-ações) e desfaz a primeira que se desfaz. As mais novas que não se desfazem
-mais — a ação que a regra pula, o lote em que a pessoa mudou todas as
-respostas, a ação de uma versão mais nova — ficam como estão e voltam em
-`passed_over`, cada uma com `kind` (`change` ou `answers`), `id` e `action`
-(ação, o código como está no banco) ou `batch_id` (lote), `market`, `symbol`
-(`null` quando a ação não tem) e `reason`, e a frase do resultado as cita,
-para o assistente contar à pessoa. Uma delas nunca para o lote: o desfazer
-segue para a próxima.
+desfaz a mudança aberta mais nova (até 100 lotes e 100 ações olhados) ou, com
+`change`, a do id: o `change_id` de uma escrita ou o `batch_id` de um lote de
+respostas do assistente. A que não se desfaz mais — a ação que a regra pula,
+o lote em que a pessoa mudou todas as respostas, a ação de uma versão mais
+nova — fica como está e **nada é desfeito**: a resposta traz `reason`, a
+mudança (ou o lote) e a frase com onde, o quê e por quê ("Nada foi desfeito em
+carteira Reserva (criar carteira): …"), para o assistente contar à pessoa.
+Nunca passa por cima dela para desfazer uma mais antiga (decisão da pessoa,
+2026-12-16: no teste em produção, o pular desfez respostas de dias antes no
+lugar da carteira de teste); a mais antiga, só pelo id. A que outro pedido
+acabou de desfazer já não está aberta: o desfazer segue para a próxima.
 
 ## Travas
 
@@ -1027,21 +1031,21 @@ desfazer da adição, e com o nome de volta (e colunas novas somadas ao ativo e
 ao livro, como faria uma migração futura) ela sai junto com o saldo inicial
 (nada no livro nem no IR do ano); o teto de valor próprio com mais casas que o
 banco grava 8, não registra o mesmo valor de novo e se desfaz;
-`undo_last_batch` passa por um teto trocado pela pessoa e por um lote
-de respostas trocado inteiro, lista os dois com o motivo e desfaz a ação mais
-antiga que ainda se desfaz; sem nada que se desfaça, diz isso com a lista;
+`undo_last_batch` para no teto trocado pela pessoa (nada desfeito, com o
+motivo), desfaz pelo id o lote, que diz que a pessoa mudou todas depois, e a
+ação mais antiga; id que não é de mudança do assistente recusa;
 "Caixa" e "caixa" como carteiras: o nome exato vale, o resto recusa com os
 nomes. Nunca por cima de uma mais nova: dois tetos do assistente com a pessoa
 de volta ao primeiro, dois lotes na mesma pergunta com a pessoa de volta à
 primeira resposta e a adição com um teto do assistente depois (e a pessoa
 tirando o teto) não se desfazem pela tela nem pelo `undo_last_batch`, que
-lista os seis na ordem; com a pessoa de volta ao teto da mais nova, ela se
-desfaz, e em seguida a mais antiga. Os testes de unidade cobrem as regras puras do desfazer
+para na mais nova e nada desfaz; com a pessoa de volta ao teto da mais nova,
+ela se desfaz, e em seguida a mais antiga. Os testes de unidade cobrem as regras puras do desfazer
 (`domain::assistant_changes`: o seguir pela data, a ação mais nova aberta no
 mesmo alvo, a adição pelo retrato, o teto exato; `domain::answers`: a pergunta
 com resposta mais nova do assistente), a leitura da carteira pedida
 (nome exato antes, sem palpite entre maiúsculas), o arredondamento do teto de
-valor próprio, a lista do que ficou como está, o mercado pelo símbolo, a
+valor próprio, a frase do que nada desfez, o mercado pelo símbolo, a
 janela dos proventos, os critérios com filtro guardado e a classe pedida para
 cada mercado.
 

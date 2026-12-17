@@ -23,11 +23,13 @@
 //! - pergunta: `{checklist, prompt, auto_rule}` e, ao apagar a respondida,
 //!   `before.answers` (quantas respostas saíram com ela).
 
+use rmcp::model::JsonObject;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::tools::{batch_outcome, Ctx, Outcome, Refusal};
+use super::tools::{args, batch_outcome, rfc3339, Ctx, Outcome, Refusal};
 use crate::domain::answers::Origin;
 use crate::domain::asset_class::Market;
 use crate::domain::assistant_changes::{Blocked, ChangeAction, UndoSkip};
@@ -38,7 +40,7 @@ use crate::store::assistant_changes::{AssistantChange, NewChange};
 use crate::store::{Store, StoreError};
 
 /// Quantas mudanças abertas de cada tipo o `undo_last_batch` olha, da mais
-/// nova, atrás de uma que se desfaça.
+/// nova (a que outro pedido acabou de desfazer fica para trás).
 const OPEN_LOOKED: i64 = 100;
 
 /// Uma ação nova do assistente da chamada num ativo, com id novo e sem
@@ -277,23 +279,27 @@ async fn after_undo(store: &Store, quotes: &QuoteService, user: Uuid, change: &A
 
 // ------------------------------------------------------ undo_last_batch --
 
-/// Onde nada foi desfeito: "em FORT3", "em carteira Renda"; sem ativo nem
-/// carteira (ação de versão mais nova), "nessa mudança".
+/// Onde nada foi desfeito: "em FORT3", "em carteira Renda", "em pergunta
+/// \"…\""; sem ativo, assunto da 0089 nem carteira (ação de versão mais
+/// nova), "nessa mudança".
 fn skipped_where(change: &AssistantChange) -> String {
-    if change.symbol.is_none() && portfolio_name(change).is_none() {
+    let nothing_to_name = change.symbol.is_none()
+        && own_subject(change).is_none()
+        && portfolio_name(change).is_none();
+    if nothing_to_name {
         return "nessa mudança".to_owned();
     }
     format!("em {}", subject(change))
 }
 
+/// O ativo da ação: o código ou, na renda fixa por valor (sem código), o nome.
+fn asset_label(change: &AssistantChange) -> Option<&str> {
+    change.symbol.as_deref().or_else(|| told(change, "name"))
+}
+
 /// A frase de uma ação desfeita.
 fn undone_sentence(change: &AssistantChange) -> String {
-    // A renda fixa por valor não tem código: o nome dela.
-    let symbol = change
-        .symbol
-        .as_deref()
-        .or_else(|| told(change, "name"))
-        .unwrap_or("o ativo");
+    let symbol = asset_label(change).unwrap_or("o ativo");
     let portfolio = portfolio_name(change).unwrap_or_default();
     match change.action {
         ChangeAction::Follow => format!("Desfeito: o Prumo deixou de seguir {symbol}."),
@@ -346,7 +352,10 @@ fn undone_sentence(change: &AssistantChange) -> String {
 /// A frase de uma ação da 0089 desfeita.
 fn own_undone(change: &AssistantChange) -> String {
     let name = told(change, "name").unwrap_or_default();
-    let symbol = change.symbol.as_deref().unwrap_or("o ativo");
+    // " de FORT3", " de CDB Fictício 2030" ou nada, se o provento não diz.
+    let of_asset = asset_label(change)
+        .map(|label| format!(" de {label}"))
+        .unwrap_or_default();
     let prompt = told_before(change, "prompt").unwrap_or_default();
     match change.action {
         ChangeAction::CreateObjective => format!("Desfeito: o objetivo {name} saiu."),
@@ -360,11 +369,11 @@ fn own_undone(change: &AssistantChange) -> String {
             "Desfeito: a estratégia do objetivo {} voltou à de antes.",
             told(change, "objective").unwrap_or_default()
         ),
-        ChangeAction::AddIncome => format!("Desfeito: o provento lançado de {symbol} saiu."),
+        ChangeAction::AddIncome => format!("Desfeito: o provento lançado{of_asset} saiu."),
         ChangeAction::UpdateIncome => {
-            format!("Desfeito: o provento de {symbol} voltou ao que era antes.")
+            format!("Desfeito: o provento{of_asset} voltou ao que era antes.")
         }
-        ChangeAction::DeleteIncome => format!("Desfeito: o provento apagado de {symbol} voltou."),
+        ChangeAction::DeleteIncome => format!("Desfeito: o provento apagado{of_asset} voltou."),
         ChangeAction::SetDarfPaid => format!(
             "Desfeito: a marca de pago do DARF {} de {} voltou ao que era antes.",
             told(change, "code").unwrap_or_default(),
@@ -415,7 +424,22 @@ fn own_undone(change: &AssistantChange) -> String {
     }
 }
 
-/// O nome de uma ação na frase do que ficou como está.
+/// A frase da ação que nada desfez: onde, o quê e por quê — "Nada foi
+/// desfeito em carteira Reserva (criar carteira): a carteira já tem …". A de
+/// uma versão mais nova não tem nome aqui: o motivo já diz o que é.
+fn kept_sentence(change: &AssistantChange, skip: UndoSkip) -> String {
+    let place = skipped_where(change);
+    let why = skip_sentence(change.action, skip);
+    match change.action {
+        ChangeAction::Unknown => format!("Nada foi desfeito {place}: {why}."),
+        action => format!(
+            "Nada foi desfeito {place} ({}): {why}.",
+            action_words(action)
+        ),
+    }
+}
+
+/// O nome de uma ação na frase do que nada desfez.
 fn action_words(action: ChangeAction) -> &'static str {
     match action {
         ChangeAction::Follow => "seguir",
@@ -461,11 +485,7 @@ fn action_words(action: ChangeAction) -> &'static str {
 pub(super) fn report_json(report: &UndoReport) -> Value {
     let message = match report.skip {
         None => undone_sentence(&report.change),
-        Some(skip) => format!(
-            "Nada foi desfeito {}: {}.",
-            skipped_where(&report.change),
-            skip_sentence(report.change.action, skip)
-        ),
+        Some(skip) => kept_sentence(&report.change, skip),
     };
     json!({
         "kind": "change",
@@ -475,40 +495,6 @@ pub(super) fn report_json(report: &UndoReport) -> Value {
         "change": ChangeDto::new(&report.change, report.blocked),
         "message": message,
     })
-}
-
-/// Uma mudança mais nova que o `undo_last_batch` deixou como está.
-#[derive(Debug, Clone, PartialEq)]
-struct PassedOver {
-    json: Value,
-    sentence: String,
-}
-
-impl PassedOver {
-    fn change(change: &AssistantChange, skip: UndoSkip) -> Self {
-        Self {
-            json: json!({
-                "kind": "change", "id": change.id, "action": change.code,
-                "market": change.market, "symbol": change.symbol, "reason": skip.as_str(),
-            }),
-            sentence: format!(
-                "{} ({}: {})",
-                subject(change),
-                action_words(change.action),
-                skip_sentence(change.action, skip)
-            ),
-        }
-    }
-
-    fn batch(batch: &BatchSummary) -> Self {
-        Self {
-            json: json!({
-                "kind": "answers", "batch_id": batch.batch_id, "market": batch.market,
-                "symbol": batch.symbol, "reason": Blocked::ChangedLater.as_str(),
-            }),
-            sentence: format!("{} (respostas: a pessoa mudou todas depois)", batch.symbol),
-        }
-    }
 }
 
 /// Uma mudança de assistente ainda aberta: um lote de respostas ou uma ação
@@ -544,89 +530,149 @@ async fn open_changes(ctx: &Ctx<'_>) -> Result<Vec<Open>, StoreError> {
     Ok(open)
 }
 
-/// Junta ao resultado o que ficou como está, na resposta e na frase.
-fn with_passed_over(mut outcome: Outcome, passed: &[PassedOver]) -> Outcome {
-    let Ok(Value::Object(object)) = &mut outcome.result else {
-        return outcome;
-    };
-    object.insert(
-        "passed_over".to_owned(),
-        Value::Array(passed.iter().map(|p| p.json.clone()).collect()),
-    );
-    if !passed.is_empty() {
-        let sentences: Vec<&str> = passed.iter().map(|p| p.sentence.as_str()).collect();
-        let message = object
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        object.insert(
-            "message".to_owned(),
-            Value::String(format!(
-                "{message} Mudanças mais novas ficaram como estão, porque não se desfazem mais: \
-                 {}.",
-                sentences.join("; ")
-            )),
-        );
-    }
-    outcome
+/// O que o assistente manda ao `undo_last_batch`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoArgs {
+    /// O `change_id` de uma escrita ou o `batch_id` de um lote de respostas.
+    change: Option<Uuid>,
 }
 
-/// `undo_last_batch`: desfaz a mudança de assistente mais nova que ainda se
-/// desfaz — um lote de respostas ou uma ação. As mais novas que não se
-/// desfazem (a regra pula, ou o lote mudou inteiro depois) ficam como estão e
-/// voltam em `passed_over`, para o assistente contar à pessoa.
-pub(super) async fn undo_last(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
-    let open = open_changes(ctx).await?;
-    let mut passed: Vec<PassedOver> = Vec::new();
-    for item in open {
+/// O que a frase de uma mudança que não se desfaz acrescenta quando o
+/// assistente pediu a mais nova: a mais antiga só pelo id, de propósito.
+const OLDER_BY_ID: &str = "Ela fica como está, e nenhuma mais antiga foi desfeita no lugar \
+                           dela; para desfazer outra, passe change com o id dela.";
+
+/// `undo_last_batch`: desfaz a mudança de assistente mais nova — um lote de
+/// respostas ou uma ação — ou, com `change`, a desse id. A que não se desfaz
+/// mais (a pessoa mudou depois, ou a regra não deixa) fica como está e nada
+/// se desfaz: a resposta diz qual é e por quê. Nunca passa por cima dela para
+/// desfazer uma mais antiga (decisão da pessoa, 2026-12-16): a mais antiga, só
+/// pedida pelo id.
+pub(super) async fn undo_last(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
+    let a: UndoArgs = args(arguments)?;
+    match a.change {
+        Some(id) => undo_chosen(ctx, id).await,
+        None => undo_newest(ctx).await,
+    }
+}
+
+/// A mais nova aberta. A que outro pedido acabou de desfazer já não está
+/// aberta: segue para a próxima.
+async fn undo_newest(ctx: &Ctx<'_>) -> Result<Outcome, Refusal> {
+    for item in open_changes(ctx).await? {
         match item {
             Open::Change(change) => {
-                let quotes = &ctx.services.quotes;
-                let now = ctx.now;
-                let Some(report) =
-                    undo(ctx.store, quotes, ctx.user, change.id, Origin::Mcp, now).await?
-                else {
+                let Some(report) = undo_report(ctx, change.id).await? else {
                     continue;
                 };
                 match report.skip {
-                    None => {
-                        let mut outcome = Outcome::ok(report_json(&report));
-                        if let (Some(market), Some(symbol)) = (change.market(), &change.symbol) {
-                            outcome = outcome.about(market, symbol);
-                        }
-                        outcome.count = Some(1);
-                        return Ok(with_passed_over(outcome, &passed));
-                    }
-                    // Outro pedido desfez agora: já não está aberta.
                     Some(UndoSkip::AlreadyUndone) => {}
-                    Some(skip) => passed.push(PassedOver::change(&report.change, skip)),
+                    Some(_) => return Ok(with_hint(change_outcome(&report), OLDER_BY_ID)),
+                    None => return Ok(change_outcome(&report)),
                 }
             }
             Open::Batch(batch) => {
-                let target = UndoTarget::Batch(batch.batch_id);
-                let done = ctx
-                    .store
-                    .undo_answers(ctx.user, target, &ctx.meta())
-                    .await?;
-                if done.undone > 0 {
-                    return Ok(with_passed_over(batch_outcome(ctx, &batch, done), &passed));
-                }
-                passed.push(PassedOver::batch(&batch));
+                let outcome = undo_batch(ctx, &batch).await?;
+                return Ok(if outcome.count == Some(0) {
+                    with_hint(outcome, OLDER_BY_ID)
+                } else {
+                    outcome
+                });
             }
         }
     }
-    let message = if passed.is_empty() {
-        "Não há mudança de assistente para desfazer.".to_owned()
-    } else {
-        "Nada foi desfeito: nenhuma mudança de assistente ainda se desfaz.".to_owned()
-    };
     let mut outcome = Outcome::ok(json!({
-        "kind": null, "undone": 0, "skipped": passed.len(), "undo_batch_id": null,
-        "message": message,
+        "kind": null, "undone": 0, "skipped": 0, "reason": null,
+        "message": "Não há mudança de assistente para desfazer.",
     }));
     outcome.count = Some(0);
-    Ok(with_passed_over(outcome, &passed))
+    Ok(outcome)
+}
+
+/// A mudança do id: uma ação ou, sem ação com ele, um lote de respostas do
+/// assistente. Nenhum dos dois: recusa.
+async fn undo_chosen(ctx: &Ctx<'_>, id: Uuid) -> Result<Outcome, Refusal> {
+    if let Some(report) = undo_report(ctx, id).await? {
+        return Ok(change_outcome(&report));
+    }
+    match ctx.store.mcp_batch(ctx.user, id).await? {
+        Some(batch) if batch.undone => Ok(batch_kept(&batch, UndoSkip::AlreadyUndone)),
+        Some(batch) => undo_batch(ctx, &batch).await,
+        None => Err(Refusal::new(
+            "refused_not_found",
+            "O Prumo não tem mudança de assistente com esse id: mande o change_id de uma \
+             escrita ou o batch_id de um lote de respostas.",
+        )),
+    }
+}
+
+/// Desfaz a ação `id`, se a regra deixa; `None`: não há ação com ele.
+async fn undo_report(ctx: &Ctx<'_>, id: Uuid) -> Result<Option<UndoReport>, StoreError> {
+    let quotes = &ctx.services.quotes;
+    undo(ctx.store, quotes, ctx.user, id, Origin::Mcp, ctx.now).await
+}
+
+/// O resultado de uma ação, desfeita ou não. No registro dos acessos, a
+/// contagem é de respostas: a ação desfeita vai sem ela ("Desfez uma
+/// mudança"), e a que nada desfez, com zero.
+fn change_outcome(report: &UndoReport) -> Outcome {
+    let mut outcome = Outcome::ok(report_json(report));
+    if let (Some(market), Some(symbol)) = (report.change.market(), &report.change.symbol) {
+        outcome = outcome.about(market, symbol);
+    }
+    outcome.count = (!report.undone).then_some(0);
+    outcome
+}
+
+/// Desfaz o lote; nenhuma resposta como ele deixou: nada se desfaz.
+async fn undo_batch(ctx: &Ctx<'_>, batch: &BatchSummary) -> Result<Outcome, Refusal> {
+    let target = UndoTarget::Batch(batch.batch_id);
+    let done = ctx
+        .store
+        .undo_answers(ctx.user, target, &ctx.meta())
+        .await?;
+    if done.undone > 0 {
+        return Ok(batch_outcome(ctx, batch, done));
+    }
+    Ok(batch_kept(batch, UndoSkip::Blocked(Blocked::ChangedLater)))
+}
+
+/// O lote que nada desfez, e por quê.
+fn batch_kept(batch: &BatchSummary, skip: UndoSkip) -> Outcome {
+    let why = match skip {
+        UndoSkip::AlreadyUndone => "já tinham sido desfeitas",
+        // Pela pessoa ou por um lote mais novo do assistente, ainda aberto.
+        _ => "mudaram depois, e as de agora ficam",
+    };
+    let mut outcome = Outcome::ok(json!({
+        "kind": "answers",
+        "undone": 0, "skipped": batch.count,
+        "reason": skip.as_str(),
+        "undo_batch_id": batch.undo_batch_id,
+        "batch": {
+            "batch_id": batch.batch_id, "symbol": batch.symbol, "market": batch.market,
+            "at": rfc3339(batch.at), "count": batch.count,
+        },
+        "message": format!("Nada foi desfeito: as respostas de {} {why}.", batch.symbol),
+    }));
+    outcome.market = Some(batch.market.clone());
+    outcome.symbol = Some(batch.symbol.clone());
+    outcome.count = Some(0);
+    outcome
+}
+
+/// Junta uma frase ao fim da mensagem do resultado.
+fn with_hint(mut outcome: Outcome, hint: &str) -> Outcome {
+    if let Ok(Value::Object(object)) = &mut outcome.result {
+        let message = object
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let message = format!("{message} {hint}");
+        object.insert("message".to_owned(), Value::String(message));
+    }
+    outcome
 }
 
 #[cfg(test)]
@@ -675,56 +721,102 @@ mod tests {
     }
 
     #[test]
-    fn what_was_passed_over_says_what_and_why() {
-        let passed = PassedOver::change(
-            &change(ChangeAction::Unfollow),
-            UndoSkip::Blocked(Blocked::Limit),
-        );
-        assert_eq!(passed.json["kind"], "change");
-        assert_eq!(passed.json["action"], "unfollow");
-        assert_eq!(passed.json["symbol"], "FORT3");
-        assert_eq!(passed.json["reason"], "limit");
-        assert!(passed.sentence.starts_with("FORT3 (deixar de seguir"));
-        let outcome = with_passed_over(
-            Outcome::ok(json!({ "message": "Desfeito." })),
-            std::slice::from_ref(&passed),
+    fn the_hint_goes_at_the_end_of_the_message() {
+        let outcome = with_hint(
+            Outcome::ok(json!({ "message": "Nada foi desfeito." })),
+            OLDER_BY_ID,
         );
         let value = outcome.result.unwrap();
         let text = value["message"].as_str().unwrap();
-        assert!(text.starts_with("Desfeito. Mudanças mais novas"), "{text}");
-        assert_eq!(value["passed_over"][0], passed.json);
-        let none = with_passed_over(Outcome::ok(json!({ "message": "Desfeito." })), &[]);
-        let value = none.result.unwrap();
-        assert_eq!(value["message"], "Desfeito.");
-        assert_eq!(value["passed_over"], json!([]));
+        assert!(
+            text.starts_with("Nada foi desfeito. Ela fica como está"),
+            "{text}"
+        );
+        assert!(text.ends_with("passe change com o id dela."), "{text}");
+    }
+
+    fn batch(undone: bool) -> BatchSummary {
+        BatchSummary {
+            batch_id: Uuid::from_u128(7),
+            at: OffsetDateTime::UNIX_EPOCH,
+            client_name: None,
+            market: "b3".to_owned(),
+            symbol: "FORT3".to_owned(),
+            count: 2,
+            undone,
+            undo_batch_id: undone.then(|| Uuid::from_u128(8)),
+        }
     }
 
     #[test]
-    fn a_change_of_a_newer_version_is_passed_over_with_its_code() {
+    fn a_batch_that_undoes_nothing_says_why() {
+        let changed = batch_kept(&batch(false), UndoSkip::Blocked(Blocked::ChangedLater));
+        assert_eq!(changed.count, Some(0));
+        let value = changed.result.unwrap();
+        assert_eq!(value["kind"], "answers");
+        assert_eq!(value["undone"], 0);
+        assert_eq!(value["skipped"], 2);
+        assert_eq!(value["reason"], "changed_later");
+        assert_eq!(value["batch"]["symbol"], "FORT3");
+        assert_eq!(
+            value["message"],
+            "Nada foi desfeito: as respostas de FORT3 mudaram depois, e as de agora ficam."
+        );
+        let done = batch_kept(&batch(true), UndoSkip::AlreadyUndone)
+            .result
+            .unwrap();
+        assert_eq!(done["reason"], "already_undone");
+        assert_eq!(done["undo_batch_id"], Uuid::from_u128(8).to_string());
+        assert!(done["message"]
+            .as_str()
+            .unwrap()
+            .contains("já tinham sido desfeitas"));
+    }
+
+    #[test]
+    fn the_income_of_a_fixed_income_by_value_is_said_by_its_name() {
+        let mut by_value = change(ChangeAction::AddIncome);
+        by_value.symbol = None;
+        by_value.market = Some("manual".to_owned());
+        by_value.after = Some(json!({ "name": "CDB Fictício 2030", "gross": "10" }));
+        assert_eq!(
+            undone_sentence(&by_value),
+            "Desfeito: o provento lançado de CDB Fictício 2030 saiu."
+        );
+        by_value.action = ChangeAction::UpdateIncome;
+        by_value.before = by_value.after.clone();
+        assert_eq!(
+            undone_sentence(&by_value),
+            "Desfeito: o provento de CDB Fictício 2030 voltou ao que era antes."
+        );
+        by_value.after = None;
+        by_value.before = None;
+        by_value.action = ChangeAction::DeleteIncome;
+        assert_eq!(
+            undone_sentence(&by_value),
+            "Desfeito: o provento apagado voltou."
+        );
+    }
+
+    #[test]
+    fn a_change_of_a_newer_version_is_never_undone_and_says_so() {
         let mut newer = change(ChangeAction::Unknown);
         newer.code = "future_wallet_action".to_owned();
         newer.market = None;
         newer.symbol = None;
         newer.portfolio = None;
         let skip = UndoSkip::Blocked(Blocked::NewerVersion);
-        let passed = PassedOver::change(&newer, skip);
-        assert_eq!(passed.json["action"], "future_wallet_action");
-        assert_eq!(passed.json["market"], Value::Null);
-        assert_eq!(passed.json["symbol"], Value::Null);
-        assert_eq!(passed.json["reason"], "newer_version");
-        assert!(
-            passed.sentence.contains("versão mais nova do Prumo"),
-            "{}",
-            passed.sentence
-        );
         let report = UndoReport {
             undone: false,
             skip: Some(skip),
             change: newer,
             blocked: Some(Blocked::NewerVersion),
         };
-        let json = report_json(&report);
+        let outcome = change_outcome(&report);
+        assert_eq!(outcome.count, Some(0));
+        let json = outcome.result.unwrap();
         assert_eq!(json["reason"], "newer_version");
+        assert_eq!(json["change"]["action"], "future_wallet_action");
         assert!(json["message"]
             .as_str()
             .unwrap()
@@ -741,12 +833,7 @@ mod tests {
         // O depois é de outra versão: o "name" dele não é, por certo, carteira.
         newer.after = Some(json!({ "name": "Reserva" }));
         let skip = UndoSkip::Blocked(Blocked::NewerVersion);
-        let passed = PassedOver::change(&newer, skip);
-        assert!(
-            passed.sentence.starts_with("sem ativo ("),
-            "{}",
-            passed.sentence
-        );
+        assert_eq!(subject(&newer), "sem ativo");
         let report = UndoReport {
             undone: false,
             skip: Some(skip),
@@ -760,11 +847,10 @@ mod tests {
         );
         // Com a carteira de hoje, ela é o assunto.
         newer.portfolio = Some((PortfolioId(Uuid::from_u128(1)), "Renda".to_owned()));
-        let passed = PassedOver::change(&newer, skip);
+        let sentence = kept_sentence(&newer, skip);
         assert!(
-            passed.sentence.starts_with("carteira Renda ("),
-            "{}",
-            passed.sentence
+            sentence.starts_with("Nada foi desfeito em carteira Renda: foi feita"),
+            "{sentence}"
         );
         // Numa ação conhecida, a carteira que saiu vem do depois, como antes.
         let mut created = change(ChangeAction::CreatePortfolio);
@@ -799,13 +885,11 @@ mod tests {
             "Desfeito: a carteira Reserva saiu."
         );
         assert_eq!(subject(&created), "carteira Reserva");
-        let passed = PassedOver::change(&created, UndoSkip::Blocked(Blocked::HasRecords));
+        let sentence = kept_sentence(&created, UndoSkip::Blocked(Blocked::HasRecords));
         assert!(
-            passed
-                .sentence
-                .starts_with("carteira Reserva (criar carteira"),
-            "{}",
-            passed.sentence
+            sentence
+                .starts_with("Nada foi desfeito em carteira Reserva (criar carteira): a carteira"),
+            "{sentence}"
         );
         for action in ChangeAction::ALL {
             assert!(!action_words(action).is_empty());
@@ -916,7 +1000,7 @@ mod tests {
             skip_sentence(ChangeAction::Follow, limit),
             "voltar a seguir passaria do limite"
         );
-        let passed = PassedOver::change(
+        let sentence = kept_sentence(
             &own(
                 ChangeAction::AddQuestion,
                 None,
@@ -925,8 +1009,9 @@ mod tests {
             has_records,
         );
         assert_eq!(
-            passed.sentence,
-            "pergunta \"Tem dívida baixa?\" (a pergunta nova: a pergunta já tem resposta)"
+            sentence,
+            "Nada foi desfeito em pergunta \"Tem dívida baixa?\" (a pergunta nova): a pergunta \
+             já tem resposta."
         );
     }
 }

@@ -429,15 +429,19 @@ fn questionnaire_tools() -> Vec<Tool> {
         ),
         Tool::new(
             ToolName::UndoLastBatch.as_str(),
-            "Desfaz a mudança mais nova feita por assistente nesta conta que ainda se \
-             desfaz, de qualquer tipo: um lote de respostas ou uma ação (seguir, deixar de \
-             seguir, adicionar à carteira, escolher teto, criar ou editar carteira, metas por \
-             classe, lançar, editar ou apagar lançamento, registrar aporte, transferir, \
-             importar da B3). A resposta diz qual foi. O que a \
-             pessoa mudou depois fica como está: mudanças mais novas que por isso não se \
-             desfazem mais são puladas e listadas em passed_over, com o motivo, para contar \
-             à pessoa.",
-            schema(json!({ "type": "object", "properties": {} })),
+            "Desfaz a mudança mais nova feita por assistente nesta conta, de qualquer tipo: \
+             um lote de respostas ou uma ação (qualquer escrita). Com change (o change_id de \
+             uma escrita ou o batch_id de um lote de respostas), desfaz exatamente essa. Se \
+             ela não se desfaz mais (a pessoa mudou depois, ou a regra não deixa), nada é \
+             desfeito: a resposta diz qual é e por quê (reason), e nenhuma mais antiga é \
+             desfeita no lugar dela. A resposta diz o que foi desfeito; conte à pessoa.",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "change": { "type": "string", "format": "uuid",
+                                "description": "Opcional: o change_id de uma escrita ou o batch_id de um lote de respostas, para desfazer essa e não a mais nova." }
+                }
+            })),
         )
         .with_title("Desfazer a última mudança")
         .with_annotations(
@@ -615,7 +619,7 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::GetAssetProfile => profile(arguments, ctx).await,
         ToolName::GetQuestionnaire => questionnaire(arguments, ctx).await,
         ToolName::AnswerQuestions => answer(arguments, ctx).await,
-        ToolName::UndoLastBatch => changes::undo_last(ctx).await,
+        ToolName::UndoLastBatch => changes::undo_last(arguments, ctx).await,
         ToolName::GetPortfolio => portfolio::get_portfolio(arguments, ctx).await,
         ToolName::ListContributions => portfolio::list_contributions(arguments, ctx).await,
         ToolName::GetIncome => portfolio::get_income(arguments, ctx).await,

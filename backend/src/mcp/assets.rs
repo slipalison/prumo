@@ -62,7 +62,8 @@ pub(super) fn tools() -> Vec<Tool> {
              opcional. Renda fixa por valor (CDB, LCI, fundo): sem symbol, com asset_class \
              (fixed_income ou intl_fixed_income), name e amount (o valor de hoje, em reais), \
              e invested opcional (quanto foi aplicado). Tesouro Direto: symbol com a chave do \
-             título (TD-IPCA-20350515), quantity em centésimos e average_price opcional. \
+             título (TD-IPCA-20350515), quantity em títulos com até duas casas (0,01 é um \
+             centésimo; 1 é um título inteiro) e average_price opcional. \
              Treasury americano: symbol com o CUSIP e market us_treasury, face_value em \
              múltiplos de US$ 100, e purchase_date, purchase_price (o preço limpo por US$ 100) \
              e fx_rate opcionais; o Prumo busca o título no Tesouro americano e registra a \
@@ -81,7 +82,7 @@ pub(super) fn tools() -> Vec<Tool> {
                                      "description": "A classe. Na B3, sem ela vale a do rastreador (ação ou FII); BDR e ETF pedem a classe. Nos EUA: intl_stocks (padrão) ou us_reits. Renda fixa por valor: obrigatória." },
                     "portfolio": portfolio_property(),
                     "quantity": { "type": "number", "minimum": 0,
-                                  "description": "Opcional: a quantidade que a pessoa já tem (cota inteira; no Tesouro Direto, centésimos de título)." },
+                                  "description": "Opcional: a quantidade que a pessoa já tem (cota inteira; no Tesouro Direto, títulos com até duas casas: 0,01 é um centésimo, 1 é um título)." },
                     "average_price": { "type": "number", "exclusiveMinimum": 0,
                                        "description": "Opcional: o preço médio dessa quantidade." },
                     "ceiling": ceiling_schema(),
@@ -516,8 +517,8 @@ async fn add_listed(
     Ok(added_outcome(value, market, Some(&symbol), message))
 }
 
-/// Um título do Tesouro Direto: a quantidade em centésimos e o preço médio,
-/// como no formulário do app.
+/// Um título do Tesouro Direto: a quantidade em títulos, com até duas casas
+/// (o centésimo), e o preço médio, como no formulário do app.
 async fn add_treasury(a: AddArgs, ctx: &Ctx<'_>, symbol: String) -> Result<Outcome, Refusal> {
     let what = "título do Tesouro Direto";
     refuse_extra(&a.value_only(), what)?;

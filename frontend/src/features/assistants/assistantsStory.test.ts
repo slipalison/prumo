@@ -220,9 +220,11 @@ describe("a atividade", () => {
     expect(entry("commit_b3_import", "ok", null, "b3", 0)).toBe("Importou da B3");
     expect(entry("commit_b3_import", "refused_invalid", null, "b3")).toBe("Pediu para importar da B3");
     expect(entry("undo_last_batch", "ok", "FORT3", "b3", 3)).toBe("Desfez 3 respostas de FORT3");
-    expect(entry("undo_last_batch", "ok", "NOVA3", "b3", null)).toBe("Desfez a mudança mais nova de NOVA3");
-    expect(entry("undo_last_batch", "ok")).toBe("Desfez a mudança mais nova");
-    expect(entry("undo_last_batch", "refused_rate_limit")).toBe("Pediu para desfazer a mudança mais nova");
+    expect(entry("undo_last_batch", "ok", "NOVA3", "b3", null)).toBe("Desfez uma mudança de NOVA3");
+    expect(entry("undo_last_batch", "ok")).toBe("Desfez uma mudança");
+    expect(entry("undo_last_batch", "ok", "NOVA3", "b3", 0)).toBe("Tentou desfazer uma mudança de NOVA3: nada se desfez");
+    expect(entry("undo_last_batch", "ok", null, null, 0)).toBe("Tentou desfazer uma mudança: nada se desfez");
+    expect(entry("undo_last_batch", "refused_rate_limit")).toBe("Pediu para desfazer uma mudança");
     expect(entry("ferramenta_nova", "refused_invalid", "FORT3")).toBe("Pediu ferramenta_nova de FORT3");
     // Um nome que coincide com propriedade de objeto não vira função.
     expect(entry("constructor", "ok")).toBe("Usou constructor");

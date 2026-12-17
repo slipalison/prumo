@@ -1360,6 +1360,26 @@ impl Store {
         Ok(rows.into_iter().map(BatchSummary::from).collect())
     }
 
+    /// Um lote de respostas do assistente, pelo id; `None`: a pessoa não tem
+    /// lote do assistente com ele.
+    pub async fn mcp_batch(
+        &self,
+        user: Uuid,
+        batch: Uuid,
+    ) -> Result<Option<BatchSummary>, StoreError> {
+        let row: Option<BatchRow> = sqlx::query_as(concat!(
+            batch_select!(),
+            " where e.user_id = $1 and e.origin = 'mcp' and e.action = 'answer'
+                and e.batch_id = $2
+              group by e.batch_id"
+        ))
+        .bind(user)
+        .bind(batch)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(BatchSummary::from))
+    }
+
     /// Quantas respostas o assistente gravou e em quantos ativos, desde
     /// `since` (tudo com `None`).
     pub async fn mcp_answer_counts(
