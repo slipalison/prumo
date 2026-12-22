@@ -17,7 +17,7 @@ use common::*;
 use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
 use prumo::income::IncomeService;
 use prumo::performance::JOB_LOCK_KEY;
-use prumo::seal::{SealService, BATCH};
+use prumo::seal::{seals_of, SealService, BATCH};
 use prumo::store::Store;
 use rust_decimal_macros::dec;
 use sqlx::PgPool;
@@ -100,6 +100,30 @@ async fn peak_while<F: std::future::Future>(monitor: &PgPool, work: F) -> (F::Ou
     (out, peak.load(Ordering::SeqCst))
 }
 
+/// Faz cada consulta das conexões novas levar milissegundos (o Postgres compila
+/// todas), para duas ao mesmo tempo não passarem entre duas medidas. A conexão
+/// que mede é uma de antes: compilando também, ela mediria poucas vezes.
+async fn slow_queries(pool: &PgPool) {
+    let (available,): (bool,) = sqlx::query_as("select pg_jit_available()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(available, "sem o JIT a medida não vê consultas curtas");
+    sqlx::query(
+        "do $$
+         declare setting text;
+         begin
+            foreach setting in array array['jit_above_cost', 'jit_inline_above_cost',
+                                           'jit_optimize_above_cost'] loop
+                execute format('alter database %I set %I = 0', current_database(), setting);
+            end loop;
+         end $$",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn seed_screen(pool: &PgPool, count: usize) {
     for i in 0..count {
         sqlx::query(
@@ -167,35 +191,32 @@ async fn the_yahoo_rounds_hold_no_connection_while_waiting_and_use_one_at_a_time
 
 /// A rodada dos fatos do Selo Prumo, em vários lotes, usa no máximo uma conexão
 /// por vez, e a leitura de muitos selos também: as consultas vão em sequência.
+/// Sem o app: a tarefa dos preços ao vivo que ele liga consulta o mesmo banco a
+/// cada poucos milissegundos, e entraria na medida.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_seal_round_and_the_seal_read_use_one_connection_at_a_time() {
     let db = database().await;
     let pool = PgPool::connect(&db.url).await.unwrap();
     let count = 3 * BATCH;
     seed_screen(&pool, count).await;
+    slow_queries(&pool).await;
     let store = Store::connect_with(&db.url, 8).await.unwrap();
-    let app = app(
-        &store,
-        "selo-folga@prumo.test",
-        Arc::new(FakeQuotes::default()),
-        "static",
-    );
-    // O primeiro pedido cria a pessoa.
-    let settings = get(&app.router, "/api/v1/seal/settings").await;
-    assert_eq!(settings.status, StatusCode::OK, "{}", settings.text);
+    let user = store.ensure_user("selo-folga@prumo.test").await.unwrap();
 
-    let monitor = PgPool::connect(&db.url).await.unwrap();
     let service = SealService::new(store.clone()).with_pause(StdDuration::ZERO);
     let now = OffsetDateTime::now_utc();
-    let (report, peak) = peak_while(&monitor, service.refresh(now)).await;
+    let (report, peak) = peak_while(&pool, service.refresh(now)).await;
     assert_eq!(report.unwrap().symbols, count);
     assert!(peak <= 1, "a rodada do selo usou {peak} conexões");
 
-    let symbols: Vec<String> = (0..count).map(|i| format!("P{i:03}11")).collect();
-    let body = serde_json::json!({ "symbols": symbols });
-    let (read, peak) = peak_while(&monitor, post(&app.router, "/api/v1/seals", body)).await;
-    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-    assert_eq!(read.body["seals"].as_object().unwrap().len(), count);
+    // Um código que a tarefa não calculou, para a leitura fazer também as
+    // consultas do motivo.
+    let symbols: Vec<String> = (0..count)
+        .map(|i| format!("P{i:03}11"))
+        .chain(["FORT3".to_owned()])
+        .collect();
+    let (read, peak) = peak_while(&pool, seals_of(&store, user, &symbols, now.date())).await;
+    assert_eq!(read.unwrap().seals.len(), count + 1);
     assert!(peak <= 1, "a leitura dos selos usou {peak} conexões");
 }
 
