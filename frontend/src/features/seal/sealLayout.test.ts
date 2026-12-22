@@ -63,6 +63,15 @@ describe("nada do selo empurra a página para o lado", () => {
     }
   });
 
+  it("a faixa da marca parte de fora, à esquerda: não sobra para a direita em lugar nenhum da régua", () => {
+    expect(block(seal, ".band-scale__marker")).toContain("inset: 0 100% auto -100%;");
+  });
+
+  it("o aviso da Carteira fica em linha, seja qual for a folha lida por último", () => {
+    // `.auto-notice` empilha: sem as duas classes, a ordem das folhas decidia, e o aviso virava um bloco alto.
+    expect(block(seal, ".auto-notice.seal-notice")).toContain("flex-flow: row wrap;");
+  });
+
   it("as colunas fixas da linha de nota cabem no ponto em que ela fica lado a lado", () => {
     // Nome (o que sobrar), pílulas de 284 px no mínimo, 7 rem de "9 segmentos" e dois vãos de 12 px, a partir de 560 px.
     expect(settings).toContain("grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7rem;");

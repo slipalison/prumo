@@ -27,7 +27,7 @@ export function SealGradeRow({ row, index, flow, onGrade, open, onToggle }: Read
   const segments = counted(row.segments.length, ["segmento", "segmentos"]);
   return (
     <li className={cx("grade-row", isOpen && "is-open")}>
-      <div className="grade-row__main">
+      <div className={cx("grade-row__main", row.segments.length === 0 && "grade-row__main--single")}>
         <p className="grade-row__name">{row.name}</p>
         <p className="grade-row__detail">{[rowDetail(row), exceptions].filter(Boolean).join(" · ")}</p>
         {row.segments.length > 0 && onToggle && (

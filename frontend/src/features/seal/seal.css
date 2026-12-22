@@ -111,6 +111,12 @@
   font-size: var(--text-sm);
 }
 
+/* De onde vem a nota, antes do caminho para todas: separados pelo vão, sem um
+   ponto solto no fim da linha quando o caminho cai para a de baixo. */
+.seal-section__origin {
+  margin-inline-end: var(--space-2);
+}
+
 .seal-section__footer {
   margin: 0;
   color: var(--text-subtle);
@@ -326,11 +332,13 @@
   color: var(--text-subtle);
 }
 
-/* A marca mora numa faixa da largura da régua: andar "x%" dela é andar x% do
-   eixo, só com `translate` (nada de animar `left`). */
+/* A marca mora no fim de uma faixa da largura da régua, que parte inteira de
+   fora, à esquerda: andar "x%" dela é andar x% do eixo, só com `translate` (nada
+   de animar `left`), e a faixa nunca passa do fim da régua. Se partisse de cima
+   dela, sobraria para a direita, e a folha do ativo ganharia rolagem de lado. */
 .band-scale__marker {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0 100% auto -100%;
   height: 8px;
   translate: var(--at) 0;
   pointer-events: none;
@@ -339,7 +347,7 @@
 
 .band-scale__pin {
   position: absolute;
-  left: -5px;
+  right: -5px;
   width: 10px;
   height: 7px;
   background: var(--text);
@@ -348,7 +356,7 @@
 
 /* O número passou do fim do eixo: a ponta vira seta, para fora. */
 .band-scale__marker[data-beyond] .band-scale__pin {
-  left: -8px;
+  right: 0;
   width: 8px;
   height: 8px;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
@@ -523,8 +531,10 @@
 
 /* ---------- O aviso da Carteira ---------- */
 
-/* Uma linha no desktop, duas no celular: a frase e, no fim, as duas saídas. */
-.seal-notice {
+/* Uma linha no desktop, duas no celular: a frase e, no fim, as duas saídas. As
+   duas classes: a direção não pode depender de que folha o navegador lê por
+   último (`.auto-notice` empilha). */
+.auto-notice.seal-notice {
   flex-flow: row wrap;
   align-items: center;
   justify-content: space-between;

@@ -210,7 +210,7 @@ function GradeOrigin({ symbol, seal, criterion }: Readonly<{ symbol: string; sea
   const valid = settings.data ? effectiveGrade(scopesOf(symbol, criterion, seal.kind), gradeIndex(settings.data.grades)) : null;
   return (
     <>
-      {valid && <span>{gradeOriginText(valid)} · </span>}
+      {valid && <span className="seal-section__origin">{gradeOriginText(valid)}</span>}
       <a className="link-btn seal-section__link" href={SEAL_GRADES_HREF}>
         Ver todas as notas
       </a>

@@ -226,6 +226,14 @@
     align-items: start;
   }
 
+  /* Sem segmentos para abrir (FIIs), o nome fica com o lugar do botão. */
+  .grade-row__main--single {
+    grid-template-areas:
+      "name picker"
+      "detail picker";
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem);
+  }
+
   .grade-row__toggle {
     justify-self: end;
     min-height: 44px;
@@ -325,11 +333,16 @@
   font-size: var(--text-sm);
 }
 
+/* A base da linha é a da palavra, não a do ícone: "Atende" fica na altura do campo. */
 .limit-line__state {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   font-weight: 600;
+}
+
+.limit-line__state > svg {
+  align-self: center;
 }
 
 /* Texto corrido: o campo entra no meio da frase, como nas Regras da análise. */
