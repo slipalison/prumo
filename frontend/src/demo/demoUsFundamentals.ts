@@ -5,7 +5,9 @@ import { sampleUs, sampleUsReit, usAsset, usCompanyEntry, usHistory } from "../t
 /**
  * Os fundamentos dos EUA na demonstração: qualquer ticker dos EUA abre a
  * página com uma empresa fictícia (XREIT, um REIT fictício). Números
- * inventados. Para ver: `#/mercado/ativo/XMPL` e `#/mercado/ativo/XREIT`.
+ * inventados. Para ver: `#/mercado/ativo/XMPL` e `#/mercado/ativo/XREIT`; o
+ * cadastro sem a SEC, `#/mercado/ativo/XOFF` (desligada) e
+ * `#/mercado/ativo/XPEND` (ainda não lida).
  */
 const US_CLASSES = new Set(["intl_stocks", "us_reits"]);
 

@@ -1,26 +1,37 @@
 import { describe, expect, it } from "vitest";
-import type { ProfileSource } from "../../api/assetProfileTypes";
+import type { ProfileSource, SourceStatus } from "../../api/assetProfileTypes";
 import {
-  b3MissingText,
   classificationLevels,
   controlText,
+  descriptionSourceText,
   durationText,
+  emptyFactText,
   filerText,
   fiscalYearText,
   formerNameText,
+  fundSource,
   fundTypeText,
   incorporationText,
   listingSentence,
   locationText,
+  noDescriptionText,
+  noOtherCodesText,
+  noticeText,
+  type ProfileKind,
   registrarText,
+  searchingText,
   sentenceCase,
   siteLabel,
   situationText,
   sourcesText,
+  unavailableText,
   usSourcesText,
 } from "./profileText";
 
-const found = (name: ProfileSource["name"], as_of: string): ProfileSource => ({ name, status: "found", as_of });
+type SourceName = ProfileSource["name"];
+
+const found = (name: SourceName, as_of: string): ProfileSource => ({ name, status: "found", as_of });
+const inState = (name: SourceName, status: SourceStatus): ProfileSource => ({ name, status, as_of: null });
 
 describe("A empresa: textos dos fatos", () => {
   it("controle acionário com e sem holding", () => {
@@ -63,14 +74,186 @@ describe("A empresa: textos dos fatos", () => {
     expect(siteLabel("https://ri.exemplo.example/investidores/")).toBe("ri.exemplo.example/investidores");
   });
 
-  it("o rodapé das fontes: B3 lida, CVM publicada; sem cadastro na B3, a CVM diz", () => {
+  it("o rodapé das fontes: B3 lida, CVM publicada; só o que foi lido", () => {
     const sources = [found("b3", "2026-12-09T12:00:00Z"), found("cvm", "2026-12-08T06:00:00Z")];
     expect(sourcesText(sources)).toBe(
       "Fontes: cadastro de companhias da B3 (lido em 09/12/2026) e cadastro de companhias abertas da CVM (de 08/12/2026).",
     );
     expect(sourcesText([{ name: "b3", status: "missing", as_of: null }])).toBeNull();
-    expect(b3MissingText("FORT3", [{ name: "b3", status: "missing", as_of: null }, found("cvm", "2026-12-08")])).toBe(
-      "A B3 não tem o cadastro de FORT3; os dados abaixo vêm da CVM.",
+    expect(sourcesText([inState("b3", "failed"), found("cvm", "2026-12-08T06:00:00Z")])).toBe("Fontes: cadastro de companhias abertas da CVM (de 08/12/2026).");
+  });
+});
+
+const STATES: SourceStatus[] = ["found", "missing", "pending", "failed", "disabled"];
+
+describe("O fato vazio: o que a fonte não diz e o que não foi lido", () => {
+  it.each([
+    ["b3", "pela B3", "na B3"],
+    ["cvm", "pela CVM", "na CVM"],
+    ["cvm_fund", "pela CVM", "na CVM"],
+    ["sec", "pela SEC", "na SEC"],
+    ["yahoo", "pelo Yahoo Finance", "no Yahoo Finance"],
+  ] as const)("%s: cada estado com o seu texto", (name, by, at) => {
+    expect(STATES.map((status) => emptyFactText([inState(name, status)], name))).toEqual([
+      `Não informado ${by}`,
+      `Não informado ${by}`,
+      `Ainda não lido ${at}`,
+      `Não lido ${at}`,
+      `Não lido ${at}`,
+    ]);
+  });
+
+  it("fonte que não veio ou estado desconhecido: na dúvida, não afirma", () => {
+    expect(emptyFactText([], "b3")).toBe("Não lido na B3");
+    expect(emptyFactText([inState("b3", "throttled" as SourceStatus)], "b3")).toBe("Não lido na B3");
+    expect(noOtherCodesText([])).toBe("Não lido na B3");
+  });
+
+  it("duas fontes: vale a primeira sem leitura; com as duas lidas, nenhuma informa", () => {
+    const us = (sec: SourceStatus, yahoo: SourceStatus) => emptyFactText([inState("sec", sec), inState("yahoo", yahoo)], "sec", "yahoo");
+    expect(us("found", "failed")).toBe("Não lido no Yahoo Finance");
+    expect(us("pending", "found")).toBe("Ainda não lido na SEC");
+    expect(us("disabled", "failed")).toBe("Não lido na SEC");
+    expect(us("found", "missing")).toBe("Não informado pela SEC nem pelo Yahoo Finance");
+  });
+
+  it("os textos próprios só valem com a fonte lida", () => {
+    expect(STATES.map((status) => noOtherCodesText([inState("b3", status)]))).toEqual([
+      "Nenhum outro código na B3",
+      "Não informado pela B3",
+      "Ainda não lido na B3",
+      "Não lido na B3",
+      "Não lido na B3",
+    ]);
+    expect(noDescriptionText([inState("sec", "found"), inState("yahoo", "missing")])).toBe("Sem descrição na SEC nem no Yahoo Finance");
+    expect(noDescriptionText([inState("sec", "found"), inState("yahoo", "failed")])).toBe("Não lido no Yahoo Finance");
+    expect(noDescriptionText([inState("sec", "pending"), inState("yahoo", "pending")])).toBe("Ainda não lido na SEC");
+  });
+
+  it("FII: sem o informe achado, quem responde é o informe; com ele, a parte cadastral", () => {
+    const text = (cvm: SourceStatus, cvmFund: SourceStatus) => {
+      const sources = [inState("cvm", cvm), inState("cvm_fund", cvmFund)];
+      return emptyFactText(sources, fundSource(sources));
+    };
+    expect(text("missing", "pending")).toBe("Não informado pela CVM");
+    expect(text("pending", "pending")).toBe("Ainda não lido na CVM");
+    expect(text("found", "pending")).toBe("Ainda não lido na CVM");
+    expect(text("found", "failed")).toBe("Não lido na CVM");
+  });
+
+  it("a linha da descrição do Yahoo só fala da SEC com a SEC lida", () => {
+    const description = { text: "x", source: "yahoo", language: "en", as_of: null } as const;
+    expect(descriptionSourceText(description, true)).toBe("Descrição do Yahoo Finance, em inglês (a SEC não traz descrição).");
+    expect(descriptionSourceText(description, false)).toBe("Descrição do Yahoo Finance, em inglês.");
+    expect(descriptionSourceText({ ...description, language: "pt" }, true)).toBe("Descrição do Yahoo Finance (a SEC não traz descrição).");
+    expect(descriptionSourceText({ ...description, language: "pt" }, false)).toBe("Descrição do Yahoo Finance.");
+    expect(descriptionSourceText({ ...description, source: "sec" }, true)).toBeNull();
+  });
+});
+
+describe("O aviso no topo: o porquê, uma vez", () => {
+  /** As outras fontes da página, já lidas: só a do caso fala. */
+  const READ: Record<ProfileKind, SourceName[]> = { company: ["b3", "cvm"], fund: ["b3", "cvm", "cvm_fund"], us: ["sec", "yahoo"] };
+  const notice = (kind: ProfileKind, name: SourceName, status: SourceStatus, waiting = false) =>
+    noticeText({ symbol: "FORT3", kind, waiting, sources: READ[kind].map((other) => inState(other, other === name ? status : "found")) });
+
+  it.each<[ProfileKind, SourceName, string, string, string]>([
+    [
+      "company",
+      "b3",
+      "A leitura do cadastro de FORT3 na B3 falhou. O Prumo tenta de novo sozinho, de hora em hora.",
+      "O cadastro de FORT3 na B3 ainda não foi lido.",
+      "A leitura da B3 está desligada neste servidor.",
+    ],
+    [
+      "company",
+      "cvm",
+      "A leitura do cadastro de FORT3 na CVM falhou. O Prumo tenta de novo sozinho.",
+      "O cadastro de FORT3 na CVM ainda não foi lido.",
+      "A leitura da CVM está desligada neste servidor.",
+    ],
+    [
+      "fund",
+      "cvm",
+      "A leitura do informe mensal da CVM de FORT3 falhou. O Prumo tenta de novo sozinho.",
+      "O informe mensal da CVM de FORT3 ainda não foi lido.",
+      "A leitura do informe mensal da CVM está desligada neste servidor.",
+    ],
+    [
+      "fund",
+      "cvm_fund",
+      "A leitura da parte cadastral do informe mensal da CVM falhou. O Prumo tenta de novo sozinho.",
+      "A parte cadastral do informe mensal da CVM ainda não foi lida.",
+      "A leitura da parte cadastral do informe mensal da CVM está desligada neste servidor.",
+    ],
+    [
+      "us",
+      "sec",
+      "A leitura do cadastro de FORT3 na SEC falhou. O Prumo tenta de novo sozinho.",
+      "O cadastro de FORT3 na SEC ainda não foi lido.",
+      "A leitura da SEC está desligada neste servidor.",
+    ],
+    [
+      "us",
+      "yahoo",
+      "A leitura do cadastro de FORT3 no Yahoo Finance falhou. O Prumo tenta de novo sozinho, de hora em hora.",
+      "O cadastro de FORT3 no Yahoo Finance ainda não foi lido.",
+      "A leitura do Yahoo Finance está desligada neste servidor.",
+    ],
+  ])("%s, %s: falhou, ainda não lido e desligada; lida, nada", (kind, name, failed, pending, disabled) => {
+    expect(notice(kind, name, "failed")).toBe(failed);
+    expect(notice(kind, name, "pending")).toBe(pending);
+    expect(notice(kind, name, "disabled")).toBe(disabled);
+    expect(notice(kind, name, "found")).toBeNull();
+  });
+
+  it("enquanto a página espera, só as leituras que ela pediu estão sendo buscadas", () => {
+    expect(notice("company", "b3", "pending", true)).toBe("Buscando o cadastro de FORT3 na B3; costuma aparecer em até dois minutos.");
+    expect(notice("us", "sec", "pending", true)).toBe("Buscando o cadastro de FORT3 na SEC; costuma aparecer em até dois minutos.");
+    // A CVM chega pela rodada diária, e o FII não pede nada ao abrir.
+    expect(notice("company", "cvm", "pending", true)).toBe("O cadastro de FORT3 na CVM ainda não foi lido.");
+    expect(notice("fund", "cvm_fund", "pending", true)).toBe("A parte cadastral do informe mensal da CVM ainda não foi lida.");
+    const both = [inState("sec", "pending"), inState("yahoo", "pending")];
+    const text = "Buscando o cadastro de XMPL na SEC e no Yahoo Finance; costuma aparecer em até dois minutos.";
+    expect(searchingText({ symbol: "XMPL", kind: "us", sources: both })).toBe(text);
+    expect(noticeText({ symbol: "XMPL", kind: "us", sources: both, waiting: true })).toBe(text);
+  });
+
+  it("mais de uma fonte sem leitura: uma frase por fonte, na ordem B3, CVM; no FII, o informe conta uma vez", () => {
+    expect(
+      noticeText({ symbol: "NOVO11", kind: "fund", waiting: false, sources: [inState("cvm_fund", "pending"), inState("cvm", "pending"), inState("b3", "pending")] }),
+    ).toBe("O cadastro de NOVO11 na B3 ainda não foi lido. O informe mensal da CVM de NOVO11 ainda não foi lido.");
+    expect(noticeText({ symbol: "XMPL", kind: "us", waiting: true, sources: [inState("sec", "pending"), inState("yahoo", "failed")] })).toBe(
+      "Buscando o cadastro de XMPL na SEC; costuma aparecer em até dois minutos. A leitura do cadastro de XMPL no Yahoo Finance falhou. O Prumo tenta de novo sozinho, de hora em hora.",
+    );
+  });
+
+  it("fonte que respondeu sem o papel: só a B3 com a CVM lida tem aviso", () => {
+    expect(notice("company", "b3", "missing")).toBe("A B3 não tem o cadastro de FORT3; os dados abaixo vêm da CVM.");
+    expect(notice("company", "cvm", "missing")).toBeNull();
+    expect(notice("us", "sec", "missing")).toBeNull();
+    expect(notice("us", "yahoo", "missing")).toBeNull();
+  });
+
+  it("SEC desligada: com o cadastro guardado, diz que é o da última leitura; sem ele, só que está desligada", () => {
+    const us = (sec: SourceStatus) => noticeText({ symbol: "XMPL", kind: "us", waiting: false, secDisabled: true, sources: [inState("sec", sec), inState("yahoo", "found")] });
+    expect(us("found")).toBe("A leitura da SEC está desligada neste servidor: o cadastro abaixo é o da última leitura.");
+    expect(us("disabled")).toBe("A leitura da SEC está desligada neste servidor.");
+  });
+
+  it("nenhuma fonte achada: 'Sem cadastro' só com todas lidas", () => {
+    const none = (kind: ProfileKind, sources: ProfileSource[]) => unavailableText({ symbol: "BETA3", kind, sources });
+    expect(none("company", [inState("b3", "missing"), inState("cvm", "missing")])).toBe("Sem cadastro de BETA3 na B3 nem na CVM.");
+    expect(none("fund", [inState("b3", "missing"), inState("cvm", "missing"), inState("cvm_fund", "pending")])).toBe("Sem cadastro de BETA3 na B3 nem na CVM.");
+    expect(none("us", [inState("sec", "missing"), inState("yahoo", "missing")])).toBe("Sem cadastro de BETA3 na SEC nem no Yahoo Finance.");
+    expect(none("company", [inState("b3", "failed"), inState("cvm", "missing")])).toBe(
+      "A CVM não tem o cadastro de BETA3. A leitura do cadastro de BETA3 na B3 falhou. O Prumo tenta de novo sozinho, de hora em hora.",
+    );
+    expect(none("us", [inState("sec", "disabled"), inState("yahoo", "missing")])).toBe(
+      "O Yahoo Finance não tem o cadastro de BETA3. A leitura da SEC está desligada neste servidor.",
+    );
+    expect(none("fund", [inState("b3", "pending"), inState("cvm", "pending"), inState("cvm_fund", "pending")])).toBe(
+      "O cadastro de BETA3 na B3 ainda não foi lido. O informe mensal da CVM de BETA3 ainda não foi lido.",
     );
   });
 });

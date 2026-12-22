@@ -16,6 +16,10 @@ use crate::income_auto::{detail_query, encoded};
 const LISTED_BASE: &str = "https://sistemaswebb3-listados.b3.com.br";
 /// Teto do corpo da resposta (a página tem poucos KB).
 const MAX_BODY: usize = 256 * 1024;
+/// Em dia lento a B3 leva de 23 a 46 s para responder (medido em 2026-12-22),
+/// e cada falha custa uma hora de espera ([`super::RETRY_AFTER`]). Quem espera
+/// é a tarefa, não a página.
+const TIMEOUT: Duration = Duration::from_secs(90);
 
 /// O cadastro de uma companhia como a B3 descreve, já limpo. Guardado como
 /// JSON em `profile_fetches` (fonte `b3`).
@@ -129,7 +133,7 @@ impl CompanyDetailSource for B3Details {
         let mut response = self
             .http
             .get(url)
-            .timeout(Duration::from_secs(20))
+            .timeout(TIMEOUT)
             .send()
             .await
             .map_err(|e| e.without_url().to_string())?;

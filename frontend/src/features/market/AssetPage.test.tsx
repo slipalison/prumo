@@ -1,9 +1,20 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assetProfileKeys, PROFILE_POLL_MS, PROFILE_POLLS } from "../../api/assetProfile";
+import type { MarketProfile, SourceStatus, UsProfile } from "../../api/assetProfileTypes";
 import { formatBRL } from "../../lib/format";
 import { analysisState } from "../../test/analysisHandlers";
-import { assetPageRequests, sampleMarketProfile, sampleUsProfile, setMarketProfile, setMarketReferences, setUsProfile } from "../../test/assetPageHandlers";
+import {
+  assetPageRequests,
+  sampleMarketProfile,
+  sampleUsProfile,
+  setMarketProfile,
+  setMarketReferences,
+  setUsProfile,
+  withoutB3,
+} from "../../test/assetPageHandlers";
 import { offending, pageTexts } from "../../test/bannedWords";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
@@ -15,6 +26,13 @@ function orderOf(ids: readonly string[]): string[] {
     .filter((node): node is HTMLElement => node !== null)
     .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
     .map((node) => node.id);
+}
+
+/** Uma seção que já montou. */
+function sectionOf(id: string): HTMLElement {
+  const section = document.getElementById(id);
+  if (!section) throw new Error(`A seção ${id} ainda não montou`);
+  return section;
 }
 
 const B3_ORDER = ["a-empresa", "o-fundo", "referencias-de-preco", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "imoveis", "rentabilidade"];
@@ -98,6 +116,29 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
     scroll.mockRestore();
   });
 
+  it.each(["FORT3", "TIJO11", "XMPL"])("%s: nenhum aviso de chave repetida com a página inteira montada", async (symbol) => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderApp(`mercado/ativo/${symbol}`);
+    await screen.findByRole("region", { name: new RegExp(`^${symbol} está`) });
+    await waitFor(() => expect(document.getElementById("rentabilidade")).not.toBeNull());
+    const printed = errors.mock.calls.flat().join(" ");
+    errors.mockRestore();
+    expect(printed).not.toMatch(/same key/);
+  });
+
+  it("de um ativo para outro já lido, a página remonta: nada do que se abriu num passa para o outro", async () => {
+    renderApp("mercado/ativo/BETA3");
+    await screen.findByRole("heading", { name: /^BETA3/, level: 1 });
+    window.location.hash = "#/mercado/ativo/FORT3";
+    await screen.findByRole("heading", { name: /^FORT3/, level: 1 });
+    const seal = await waitFor(() => sectionOf("selo-prumo"));
+    // BETA3 já está guardado: sem remontar, a mesma seção só trocaria de texto.
+    window.location.hash = "#/mercado/ativo/BETA3";
+    await screen.findByRole("heading", { name: /^BETA3/, level: 1 });
+    expect(seal).not.toBeInTheDocument();
+    expect(sectionOf("selo-prumo")).toBeInTheDocument();
+  });
+
   it("o cadastro e as referências saem na abertura, um pedido de cada", async () => {
     renderApp("mercado/ativo/FORT3");
     await screen.findByRole("region", { name: /^FORT3 está/ });
@@ -132,28 +173,12 @@ describe("A empresa e O fundo", () => {
     expect(await within(company).findByText("CNPJ copiado.")).toBeInTheDocument();
   });
 
-  it("fato que a fonte não traz fica com o rótulo; sem a B3, a CVM diz", async () => {
-    const profile = sampleMarketProfile("FORT3");
-    if (!profile?.company) throw new Error("FORT3 sem cadastro falso");
-    setMarketProfile("FORT3", {
-      ...profile,
-      company: { ...profile.company, website: null, registrar: null },
-      sources: [
-        { name: "b3", status: "missing", as_of: null },
-        { name: "cvm", status: "found", as_of: "2026-12-08T06:00:00Z" },
-      ],
-    });
-    renderApp("mercado/ativo/FORT3");
-    const company = await screen.findByRole("region", { name: "A empresa" });
-    expect(await within(company).findByText("A B3 não tem o cadastro de FORT3; os dados abaixo vêm da CVM.")).toBeInTheDocument();
-    expect(within(company).getAllByText("Não informado pela B3").length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("buscando pela primeira vez, e erro com Tentar de novo", async () => {
+  it("buscando pela primeira vez, sem nada lido: a frase no lugar dos fatos", async () => {
     renderApp("mercado/ativo/NOVA3");
     // `<output>`: o leitor de tela ouve o aviso pelo papel implícito de status.
-    const pending = await screen.findByText("Buscando o cadastro de NOVA3 na B3 e na CVM; aparece em alguns segundos.");
+    const pending = await screen.findByText("Buscando o cadastro de NOVA3 na B3; costuma aparecer em até dois minutos.");
     expect(screen.getAllByRole("status")).toContain(pending);
+    expect(labelsOf(await screen.findByRole("region", { name: "A empresa" }))).toEqual([]);
   });
 
   it("erro do cadastro: a frase e Tentar de novo, que pede de novo", async () => {
@@ -191,12 +216,337 @@ describe("A empresa e O fundo", () => {
     expect(within(company).getByText("Grande emissor (large accelerated filer)")).toBeInTheDocument();
   });
 
-  it("EUA com a SEC desligada no servidor", async () => {
+  it("EUA com a SEC desligada depois de lida: o cadastro é o da última leitura", async () => {
     setUsProfile("XMPL", { ...sampleUsProfile("XMPL"), sec_disabled: true });
     renderApp("mercado/ativo/XMPL");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findByText("A leitura da SEC está desligada neste servidor: o cadastro abaixo é o da última leitura.")).toBeInTheDocument();
+    expect(within(company).getByText("3571 · Electronic Computers")).toBeInTheDocument();
+  });
+
+  it("consulta que falha com o cadastro já na tela: os fatos ficam", async () => {
+    const { client } = renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    await within(company).findByText("Forte Indústria S.A.");
+    setMarketProfile("FORT3", () => HttpResponse.json({ title: "falha", status: 500 }, { status: 500 }));
+    await act(() => client.refetchQueries({ queryKey: assetProfileKeys.b3("FORT3") }));
+    expect(client.getQueryState(assetProfileKeys.b3("FORT3"))?.status).toBe("error");
+    expect(within(company).getByText("Forte Indústria S.A.")).toBeInTheDocument();
+    expect(within(company).queryByRole("alert")).toBeNull();
+  });
+});
+
+/** Os rótulos dos fatos, na ordem da tela. */
+const labelsOf = (panel: HTMLElement) => [...panel.querySelectorAll("dt")].map((dt) => dt.textContent);
+
+/** A região do aviso: a primeira do painel (as outras são as dos balões de ajuda dos rótulos). */
+const noticeOf = (panel: HTMLElement) => within(panel).getAllByRole("status")[0];
+
+/** O que a tela diz de um fato. */
+function factOf(panel: HTMLElement, label: string): string | null | undefined {
+  const term = [...panel.querySelectorAll("dt")].find((dt) => dt.textContent?.startsWith(label));
+  return term?.nextElementSibling?.textContent;
+}
+
+/** FORT3 com a CVM no estado dado e a B3 sem o cadastro (fora `found`, em que ela tem tudo). */
+function profileWith(b3: SourceStatus, cvm: SourceStatus): MarketProfile {
+  const profile = sampleMarketProfile("FORT3");
+  if (!profile?.company) throw new Error("FORT3 sem cadastro falso");
+  const known = cvm === "found" || b3 === "found";
+  const ready = known ? "ready" : "unavailable";
+  return {
+    ...profile,
+    status: b3 === "pending" ? "pending" : ready,
+    company: known ? withoutB3(profile.company) : null,
+    sources: [
+      { name: "b3", status: b3, as_of: null },
+      { name: "cvm", status: cvm, as_of: cvm === "found" ? "2026-12-08T06:00:00Z" : null },
+    ],
+  };
+}
+
+const NO_FORT3_FROM_B3 = "A leitura do cadastro de FORT3 na B3 falhou. O Prumo tenta de novo sozinho, de hora em hora.";
+
+describe("O cadastro que não foi lido: a tela fala da leitura, não da empresa", () => {
+  it("B3 que falhou com a CVM lida: o porquê uma vez, cada fato com o seu estado e nada dito da empresa", async () => {
+    renderApp("mercado/ativo/BETA3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findAllByText("A leitura do cadastro de BETA3 na B3 falhou. O Prumo tenta de novo sozinho, de hora em hora.")).toHaveLength(1);
+    expect(within(company).getAllByText("Não lido na B3")).toHaveLength(6);
+    expect(company.textContent).not.toContain("Não informado pela B3");
+    expect(company.textContent).not.toContain("Nenhum outro código na B3");
+    expect(factOf(company, "Razão social")).toBe("Beta varejo S.A.");
+    expect(factOf(company, "Controle acionário")).toBe("Privado");
+    expect(factOf(company, "Constituição")).toBe("11/02/1998");
+    expect(within(company).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+    expect(within(company).getByText(/^Fontes:/).textContent).toBe("Fontes: cadastro de companhias abertas da CVM (de 08/12/2026).");
+    // O aviso fala da leitura sem virar juízo sobre o papel.
+    await screen.findByRole("region", { name: /^BETA3 está/ });
+    expect(offending(pageTexts())).toEqual([]);
+  });
+
+  it("a estrutura é a mesma com e sem a leitura: os rótulos, na mesma ordem", async () => {
+    const { unmount } = renderApp("mercado/ativo/FORT3");
+    const full = await screen.findByRole("region", { name: "A empresa" });
+    await within(full).findByText("Forte Indústria S.A.");
+    const labels = labelsOf(full);
+    expect(labels).toHaveLength(13);
+    unmount();
+    renderApp("mercado/ativo/BETA3");
+    const failed = await screen.findByRole("region", { name: "A empresa" });
+    await within(failed).findByText("Beta varejo S.A.");
+    expect(labelsOf(failed)).toEqual(labels);
+  });
+
+  it("a região do aviso existe desde o carregamento e é a mesma até o fim", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get("/api/v1/market/assets/:symbol/profile", async () => {
+        await answered;
+        return HttpResponse.json(profileWith("failed", "found"));
+      }),
+    );
+    renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    const region = noticeOf(company);
+    // Quem vê tem o esqueleto; quem ouve, a frase.
+    expect(region).toHaveTextContent("Carregando o cadastro de FORT3");
+    expect(region?.parentElement).toHaveClass("sr-only");
+    answer();
+    await waitFor(() => expect(region).toHaveTextContent(NO_FORT3_FROM_B3));
+    expect(region?.parentElement).not.toHaveClass("sr-only");
+    expect(noticeOf(company)).toBe(region);
+  });
+
+  it("B3 lida sem site nem outros códigos: aí, sim, é a B3 que não informa", async () => {
+    setMarketProfile("FORT3", profileWith("found", "found"));
+    renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    await within(company).findByText("Forte Indústria S.A.");
+    expect(factOf(company, "Site")).toBe("Não informado pela B3");
+    expect(factOf(company, "Outros códigos")).toBe("Nenhum outro código na B3");
+    expect(noticeOf(company)).toBeEmptyDOMElement();
+  });
+
+  it("B3 que respondeu sem o papel: o aviso de sempre, e ela não informa os outros códigos", async () => {
+    setMarketProfile("FORT3", profileWith("missing", "found"));
+    renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findByText("A B3 não tem o cadastro de FORT3; os dados abaixo vêm da CVM.")).toBeInTheDocument();
+    expect(factOf(company, "Outros códigos")).toBe("Não informado pela B3");
+    expect(within(company).getAllByText("Não informado pela B3")).toHaveLength(6);
+  });
+
+  it("B3 que falhou e CVM sem o papel: o que se sabe e o que falta ler, nunca 'Sem cadastro'", async () => {
+    setMarketProfile("FORT3", profileWith("failed", "missing"));
+    renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findByText(`A CVM não tem o cadastro de FORT3. ${NO_FORT3_FROM_B3}`)).toBeInTheDocument();
+    expect(company.textContent).not.toContain("Sem cadastro de");
+    expect(within(company).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+  });
+
+  it("FII com a parte cadastral por ler: o aviso, os fatos dela e o gestor, que o informe nunca traz", async () => {
+    const profile = sampleMarketProfile("TIJO11");
+    if (!profile?.fund) throw new Error("TIJO11 sem cadastro falso");
+    setMarketProfile("TIJO11", {
+      ...profile,
+      fund: { ...profile.fund, administrator: null, audience: null },
+      sources: profile.sources.map((source) => (source.name === "cvm_fund" ? { ...source, status: "pending", as_of: null } : source)),
+    });
+    renderApp("mercado/ativo/TIJO11");
+    const fund = await screen.findByRole("region", { name: "O fundo" });
+    expect(await within(fund).findByText("A parte cadastral do informe mensal da CVM ainda não foi lida.")).toBeInTheDocument();
+    expect(factOf(fund, "Administrador")).toBe("Ainda não lido na CVM");
+    expect(factOf(fund, "Público-alvo")).toBe("Ainda não lido na CVM");
+    expect(factOf(fund, "Gestor")).toBe("O informe mensal da CVM não traz o gestor");
+    expect(within(fund).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+  });
+
+  it("FII sem o informe lido: o aviso fala do informe e o nome de pregão, da B3, continua", async () => {
+    renderApp("mercado/ativo/NOVO11");
+    const fund = await screen.findByRole("region", { name: "O fundo" });
+    expect(await within(fund).findByText("O informe mensal da CVM de NOVO11 ainda não foi lido.")).toBeInTheDocument();
+    expect(factOf(fund, "Nome de pregão")).toBe("NOVO");
+    expect(factOf(fund, "Tipo e segmento")).toBe("Ainda não lido na CVM");
+    expect(fund.textContent).toContain("Fontes: cadastro de fundos da B3 (lido em 09/12/2026).");
+  });
+
+  it("EUA, Yahoo que falhou: os funcionários não foram lidos, e o aviso diz o ritmo", async () => {
+    setUsProfile("XMPL", usWith("found", "failed"));
+    renderApp("mercado/ativo/XMPL");
+    const company = await screen.findByRole("region", { name: "A empresa" });
     expect(
-      await screen.findByText("A leitura da SEC está desligada neste servidor: sem o cadastro oficial. A descrição abaixo é do Yahoo."),
+      await within(company).findByText("A leitura do cadastro de XMPL no Yahoo Finance falhou. O Prumo tenta de novo sozinho, de hora em hora."),
     ).toBeInTheDocument();
+    for (const label of ["Funcionários", "O que faz", "Site"]) expect(factOf(company, label)).toBe("Não lido no Yahoo Finance");
+  });
+
+  it("EUA com a SEC desligada e nunca lida: o Yahoo na tela e o resto não lido", async () => {
+    setUsProfile("XMPL", usWith("disabled", "found"));
+    renderApp("mercado/ativo/XMPL");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findByText("A leitura da SEC está desligada neste servidor.")).toBeInTheDocument();
+    expect(within(company).getByText("Descrição do Yahoo Finance, em inglês.")).toBeInTheDocument();
+    expect(factOf(company, "Nome na SEC")).toBe("Não lido na SEC");
+    expect(within(company).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+  });
+});
+
+/** XMPL com cada fonte no estado dado, e só os fatos das que foram lidas. */
+function usWith(sec: SourceStatus, yahoo: SourceStatus): UsProfile {
+  // XPEND é a mesma empresa só com o que o Yahoo traz.
+  const base = sampleUsProfile(sec === "found" ? "XMPL" : "XPEND");
+  if (!base.company) throw new Error("XMPL sem cadastro falso");
+  return {
+    ...base,
+    symbol: "XMPL",
+    sec_disabled: sec === "disabled",
+    company: yahoo === "found" ? base.company : { ...base.company, description: null, employees: null, website: null },
+    sources: [
+      { name: "sec", status: sec, as_of: sec === "found" ? "2026-12-09T11:00:00Z" : null },
+      { name: "yahoo", status: yahoo, as_of: yahoo === "found" ? "2026-12-09T12:00:00Z" : null },
+    ],
+  };
+}
+
+describe("A espera da leitura que a página pediu", () => {
+  // Só os temporizadores são falsos, e andam junto com o relógio: a rede falsa responde no tempo dela.
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const asked = (request: string) => assetPageRequests().filter((one) => one === request).length;
+
+  /** Passa os 5 s até a próxima consulta e espera a resposta dela. */
+  async function nextPoll(request: string) {
+    const before = asked(request);
+    await act(() => vi.advanceTimersByTimeAsync(PROFILE_POLL_MS));
+    await waitFor(() => expect(asked(request)).toBe(before + 1));
+  }
+
+  /** Passa o tempo de algumas consultas sem esperar nenhuma. */
+  const quietFor = (polls: number) => act(() => vi.advanceTimersByTimeAsync(polls * PROFILE_POLL_MS));
+
+  /**
+   * O fim da espera: vai direto à última consulta e a deixa voltar. As 36, uma
+   * a uma, são conferidas no hook (`api/assetProfile.test.tsx`), sem a página.
+   */
+  async function waitItOut(client: QueryClient, key: readonly unknown[], request: string) {
+    client.getQueryCache().find({ queryKey: key, exact: true })?.setState({ dataUpdateCount: PROFILE_POLLS });
+    await nextPoll(request);
+  }
+
+  it("com a CVM lida, os fatos ficam à vista durante a espera e depois dela; Tentar de novo pede outra vez", async () => {
+    setMarketProfile("FORT3", profileWith("pending", "found"));
+    const { user, client } = renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findByText("Buscando o cadastro de FORT3 na B3; costuma aparecer em até dois minutos.")).toBeInTheDocument();
+    expect(factOf(company, "Razão social")).toBe("Forte Indústria S.A.");
+    expect(factOf(company, "Segmento de listagem")).toBe("Ainda não lido na B3");
+    expect(within(company).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+
+    await waitItOut(client, assetProfileKeys.b3("FORT3"), "profile FORT3");
+    expect(await within(company).findByText("O cadastro de FORT3 na B3 ainda não foi lido.")).toBeInTheDocument();
+    expect(factOf(company, "Razão social")).toBe("Forte Indústria S.A.");
+    expect(within(company).queryByRole("alert")).toBeNull();
+    // A espera acabou: ninguém pergunta mais sozinho.
+    const before = asked("profile FORT3");
+    await quietFor(3);
+    expect(asked("profile FORT3")).toBe(before);
+
+    await user.click(within(company).getByRole("button", { name: "Tentar de novo" }));
+    expect(document.activeElement).toBe(company);
+    expect(await within(company).findByText("Buscando o cadastro de FORT3 na B3; costuma aparecer em até dois minutos.")).toBeInTheDocument();
+    expect(factOf(company, "Razão social")).toBe("Forte Indústria S.A.");
+    await waitFor(() => expect(asked("profile FORT3")).toBe(before + 1));
+    // A espera recomeça.
+    await nextPoll("profile FORT3");
+    await waitItOut(client, assetProfileKeys.b3("FORT3"), "profile FORT3");
+    expect(await within(company).findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+
+  it("sem nada lido, a espera acaba no erro com Tentar de novo, que também devolve o foco ao painel", async () => {
+    const { user, client } = renderApp("mercado/ativo/NOVA3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    await within(company).findByText(/^Buscando o cadastro de NOVA3/);
+    await waitItOut(client, assetProfileKeys.b3("NOVA3"), "profile NOVA3");
+    expect(await within(company).findByRole("alert")).toHaveTextContent("Não consegui ler o cadastro de NOVA3 agora.");
+    await user.click(within(company).getByRole("button", { name: "Tentar de novo" }));
+    expect(document.activeElement).toBe(company);
+    expect(await within(company).findByText(/^Buscando o cadastro de NOVA3/)).toBeInTheDocument();
+  });
+
+  it("de ainda não lido para falhou, o leitor de tela ouve a troca na mesma região", async () => {
+    setMarketProfile("FORT3", profileWith("pending", "found"));
+    renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    const waiting = await within(company).findByText(/^Buscando o cadastro de FORT3/);
+    const region = noticeOf(company);
+    expect(region).toBe(waiting);
+
+    setMarketProfile("FORT3", profileWith("failed", "found"));
+    await nextPoll("profile FORT3");
+    await waitFor(() => expect(region).toHaveTextContent(NO_FORT3_FROM_B3));
+    expect(noticeOf(company)).toBe(region);
+    expect(within(company).queryByRole("alert")).toBeNull();
+    // Falhou agora: pedir de novo em menos de uma hora devolveria o mesmo.
+    expect(within(company).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
+  });
+
+  it("o botão fica fora da região anunciada", async () => {
+    setMarketProfile("FORT3", profileWith("pending", "found"));
+    const { client } = renderApp("mercado/ativo/FORT3");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    await within(company).findByText(/^Buscando o cadastro de FORT3/);
+    await waitItOut(client, assetProfileKeys.b3("FORT3"), "profile FORT3");
+    const button = await within(company).findByRole("button", { name: "Tentar de novo" });
+    expect(noticeOf(company)).toHaveTextContent("O cadastro de FORT3 na B3 ainda não foi lido.");
+    expect(noticeOf(company)).not.toContainElement(button);
+    expect(noticeOf(company)?.nextElementSibling).toBe(button);
+  });
+
+  it("FII não pergunta de novo: ninguém pediu a leitura ao abrir", async () => {
+    renderApp("mercado/ativo/NOVO11");
+    await screen.findByText("O informe mensal da CVM de NOVO11 ainda não foi lido.", { selector: "output" });
+    await quietFor(3);
+    expect(asked("profile NOVO11")).toBe(1);
+  });
+
+  it("EUA com o Yahoo já lido: a página pergunta até a SEC chegar, e aí o aviso some", async () => {
+    setUsProfile("XMPL", usWith("pending", "found"));
+    renderApp("mercado/ativo/XMPL");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    expect(await within(company).findByText("Buscando o cadastro de XMPL na SEC; costuma aparecer em até dois minutos.")).toBeInTheDocument();
+    expect(factOf(company, "Nome na SEC")).toBe("Ainda não lido na SEC");
+    await nextPoll("us-profile XMPL");
+
+    setUsProfile("XMPL", usWith("found", "found"));
+    await nextPoll("us-profile XMPL");
+    await waitFor(() => expect(factOf(company, "Nome na SEC")).toBe("Exemplo Corp"));
+    expect(noticeOf(company)).toBeEmptyDOMElement();
+    const before = asked("us-profile XMPL");
+    await quietFor(3);
+    expect(asked("us-profile XMPL")).toBe(before);
+  });
+
+  it("EUA: a espera da SEC também acaba, com os fatos à vista e o botão", async () => {
+    setUsProfile("XMPL", usWith("pending", "found"));
+    const { client } = renderApp("mercado/ativo/XMPL");
+    const company = await screen.findByRole("region", { name: "A empresa" });
+    await within(company).findByText(/^Buscando o cadastro de XMPL/);
+    await waitItOut(client, assetProfileKeys.us("XMPL"), "us-profile XMPL");
+    expect(await within(company).findByText("O cadastro de XMPL na SEC ainda não foi lido.")).toBeInTheDocument();
+    expect(within(company).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    const before = asked("us-profile XMPL");
+    await quietFor(3);
+    expect(asked("us-profile XMPL")).toBe(before);
   });
 });
 

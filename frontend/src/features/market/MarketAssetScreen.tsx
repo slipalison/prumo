@@ -335,7 +335,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
         </p>
       )}
       {/* O que o assistente mudou aqui, colado aos botões do cabeçalho que a faixa explica. */}
-      <AssistantChangesNotice key={asset.symbol} market="b3" symbol={asset.symbol} />
+      <AssistantChangesNotice market="b3" symbol={asset.symbol} />
       {asset.judicial_recovery && <p className="inline-notice">Em recuperação judicial, segundo o cadastro da CVM.</p>}
       <StatStrip items={stats(asset)} />
       <PageIndex items={indexItems(fund)} />
@@ -343,7 +343,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
         <MarketProfilePanel symbol={asset.symbol} fund={fund} />
         <MarketReferencesPanel symbol={asset.symbol} livePrice={asset.now.price} />
       </Grid>
-      <SealSection key={asset.symbol} symbol={asset.symbol} />
+      <SealSection symbol={asset.symbol} />
       <CriteriaSection symbol={asset.symbol} market="b3" onAdd={() => setAdding(true)} />
       <AssetSections asset={asset} assetClass={assetClass} fund={fund} ready={firstScreen} />
       <AddAssetSheet

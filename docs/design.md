@@ -1698,10 +1698,20 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   lista de definição em duas colunas (`.asset-facts`); CNPJ e site ocupam a
   linha. O CNPJ em mono com "Copiar CNPJ" (a confirmação aparece no botão e no
   leitor de tela, sem toast). O segmento de listagem é selo neutro com a frase
-  das regras à vista, sem juízo. Fato que a fonte não traz fica com o rótulo e
-  "Não informado pela B3/CVM/SEC". O rodapé diz a fonte e a data. Primeira
-  busca: frase em `role="status"`; erro: frase e "Tentar de novo". Nos EUA, a
-  descrição do Yahoo vem rotulada e com `lang="en"`.
+  das regras à vista, sem juízo. O painel só fala da empresa quando a fonte foi
+  lida; sem leitura, ele fala da leitura. Fato vazio fica com o rótulo, no
+  mesmo lugar e na mesma tinta atenuada, e diz o estado: "Não informado pela
+  B3" (`found` ou `missing`), "Ainda não lido na B3" (`pending`) ou "Não lido na
+  B3" (`failed`, `disabled` ou estado desconhecido); o mesmo para a CVM, a SEC e
+  o Yahoo. O porquê e o que acontece em seguida aparecem uma vez, no aviso do
+  topo, em texto neutro: "A leitura do cadastro de FORT3 na B3 falhou. O Prumo
+  tenta de novo sozinho, de hora em hora." Se há fatos, a tela mostra os fatos:
+  o esqueleto e o erro só aparecem sem nada para mostrar. "Tentar de novo" só
+  onde pedir faz algo: no erro da consulta e quando a espera de três minutos
+  acaba sem a leitura; ao tocar, o foco vai para o painel. O aviso mora num
+  `<output>` só, montado do carregamento ao fim, para o leitor de tela ouvir a
+  troca; vazio, não ocupa espaço. O rodapé diz a fonte e a data do que foi lido.
+  Nos EUA, a descrição do Yahoo vem rotulada e com `lang="en"`.
 - **Referências de preço** (`ReferencesPanel.tsx`, textos em
   `referencesText.ts`): o título é a conclusão com o preço como sujeito
   ("FORT3 está 18,3% acima do Bazin e 6,1% abaixo do Graham"; uma casa;
@@ -4462,3 +4472,13 @@ Revisão do designer com dado real, no mesmo dia:
 | Depois do Desfazer, a linha diz "Desfeito." e volta a dizer o que dizia em repouso. | Se só dissesse "Desfeito.", o título contaria uma falta que nenhuma linha mostra. |
 | O primeiro uso e o meio do caminho começam pela mesma frase, no título dos Ajustes e no aviso da Carteira. | Quem toca em "Dar as notas" reconhece onde chegou. O número pode ser outro: o aviso conta só a carteira; os Ajustes somam os seguidos. |
 | "Ver todas as notas" e "Dar as notas" do Rastreador ficam do tamanho da frase em que estão, com 44 px no toque. | Um link maior que a própria frase puxava o olho para a nota de rodapé. |
+
+### 2026-12-22 — Cadastro não lido na Página do ativo (frente cadastro-b3)
+
+Estrutura e texto do designer. Medido por teste e conferido no navegador, nos
+dois temas, a 1440 e a 390 px.
+
+| Decisão | Motivo |
+|---|---|
+| Fato vazio do cadastro diz "Não informado pela B3" só com a B3 lida; sem leitura, "Não lido na B3" (ou "Ainda não lido"). O porquê aparece uma vez, no topo do painel, e a falha não tem "Tentar de novo". | A tela afirmava sobre a empresa o que era um problema da leitura. O servidor só tenta de novo depois de 1 hora: o botão não faria nada, e o aviso diz o ritmo. |
+| Na primeira leitura, a página espera 3 minutos e diz "costuma aparecer em até dois minutos", igual para a B3, a SEC e o Yahoo. | São até 60 s para a tarefa pegar o pedido e até 90 s de limite da B3, com folga para a fila: a página vê o fim da leitura sozinha, e o botão não aparece com ela em andamento. "Um minuto" era falso no dia lento da B3. |

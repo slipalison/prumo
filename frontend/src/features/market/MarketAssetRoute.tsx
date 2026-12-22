@@ -25,6 +25,9 @@ function useTopOnSymbolChange(symbol: string): void {
  * Mercado › Página do ativo (`#/mercado/ativo/<SÍMBOLO>`). Sem símbolo no
  * endereço (quem chega pela navegação), a página pede o ticker: a mesma busca
  * que já existia no rastreador, agora com nome e lugar próprios.
+ *
+ * A `key` pelo símbolo remonta a página inteira na troca de ativo: nenhuma
+ * seção precisa da sua.
  */
 export function MarketAssetRoute() {
   const symbol = hashSegments(useHash())[2] ?? "";

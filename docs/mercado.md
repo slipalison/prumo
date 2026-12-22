@@ -592,7 +592,7 @@ leitura com a data (`profile_fetches`, migração 0067).
 
 | Fonte | Endereço | Quando | O que dá |
 |---|---|---|---|
-| Cadastro da companhia na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetDetail/<base64>` (código CVM do emissor; host que os proventos já usam) | quando a página pede, depois renovado a cada 30 dias, 10 por volta | razão social, nome de pregão, CNPJ, atividade, classificação, segmento de listagem, escriturador, início de negociação, site, outros códigos |
+| Cadastro da companhia na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetDetail/<base64>` (código CVM do emissor; host que os proventos já usam) | quando a página pede, depois renovado a cada 30 dias, 10 por volta; até 90 s por leitura (em dia lento a B3 leva de 23 a 46 s) e nova tentativa 1 hora depois de uma falha | razão social, nome de pregão, CNPJ, atividade, classificação, segmento de listagem, escriturador, início de negociação, site, outros códigos |
 | Cadastro de companhias abertas da CVM | o `cad_cia_aberta` de [fundamentos.md](fundamentos.md) | o mesmo | constituição, controle acionário, situação |
 | Informe mensal de FII da CVM | o `inf_mensal_fii_AAAA.zip` de [saude.md](saude.md), a parte cadastral (`_geral_`) | uma vez por mês, o arquivo inteiro | administrador, público-alvo, gestão, prazo, início de funcionamento, segmento declarado, cotas, site |
 
