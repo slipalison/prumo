@@ -5996,7 +5996,7 @@ requisição espera a B3 ou a CVM.
 balanço em `sector` e o segmento declarado em `segment`), `price` (fechamento do
 lote padrão, por unidade), `price_date`, `liquidity` (média diária de
 `sessions` pregões), `sessions`, `values` e `gaps`, `judicial_recovery`,
-`followed`, `in_portfolio`, `return_dates`, `is_benchmark` e `stale_price`. `values` traz o
+`followed`, `in_portfolio`, `seal`, `return_dates`, `is_benchmark` e `stale_price`. `values` traz o
 número de cada indicador que existe para o papel; `gaps`, o motivo de cada um
 que não existe — nunca os dois, nunca zero no lugar. Indicadores: `price`,
 `liquidity`, `price_to_earnings`, `price_to_book`, `dividend_yield`, `roe`,
@@ -6018,6 +6018,8 @@ só no `excess_return`,
 `benchmark_unavailable` (o benchmark da classe sem número); papel sem retorno
 total leva o motivo dele também no `excess_return`.
 
+- `seal`: o Selo Prumo da linha, `{ level, reason, counts, states }`
+  ([Selo Prumo](#selo-prumo)); `null` fora do Rastreador.
 - `return_dates`: `{ base, end }`, os pregões efetivos da conta (o
   fechamento-base e o do fim), para dizer quando a linha foge da janela comum
   (`period.base_session` e `period.end_date`); `null` sem a base ou o fim (o
@@ -6089,6 +6091,10 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
 - Sem número, o papel **sai** de uma faixa, a menos que o indicador esteja em
   `include_missing`. Sem faixa, nada é cortado (não há liquidez mínima
   escondida).
+- `seals`: os níveis do Selo Prumo que passam (`all_met`, `caveat`, `attention`,
+  `not_met`, `incomplete`, `none`); vazia ou ausente, sem filtro. O filtro vale
+  antes da contagem (`total`) e da página. Não há ordem por selo: `sort: "seal"`
+  é `422`.
 - `sort`: um indicador, ou `symbol`, `name`, `sector`, `segment`; padrão
   `symbol`. Sem número vai para o fim nas duas direções; empate, pelo ticker.
 - `direction`: `asc` ou `desc`. Sem ela, neste pedido, a primeira direção do
@@ -6099,12 +6105,13 @@ Corpo: `{ "criteria": Criteria, "page": 1, "page_size": 500 }` (página de 1 a
 
 Resposta: `{ as_of, computed_at, total, page, page_size, rows: MarketRow[],
 facets: { sectors: [{name, count}], segments: [...], universe,
-returns_pending }, period, benchmarks }`. `as_of` é o pregão mais novo da
+returns_pending, seals }, period, benchmarks }`. `as_of` é o pregão mais novo da
 tabela (`null` antes da primeira montagem); `facets` são as opções da tabela
 inteira do tipo (para a pessoa escolher), `universe`, quantos papéis ela tem
 sem filtro, e `returns_pending`, quantos desses ainda esperam o histórico para
 o `price_return` do período (`history_pending`; o aviso "N papéis ainda sem
-número", antes dos critérios).
+número", antes dos critérios). `seals` conta os papéis de cada nível do Selo
+Prumo da pessoa, também sem filtro ([Selo Prumo](#selo-prumo)).
 
 ```json
 {
@@ -6113,7 +6120,9 @@ número", antes dos critérios).
              "excess_return": 0.1 }, "gaps": {},
              "return_dates": { "base": "2025-12-30", "end": "2026-11-30" },
              "is_benchmark": false, "...": "..." }],
-  "facets": { "sectors": [], "segments": [], "universe": 361, "returns_pending": 0 },
+  "facets": { "sectors": [], "segments": [], "universe": 361, "returns_pending": 0,
+              "seals": { "all_met": 41, "caveat": 63, "attention": 88, "not_met": 97,
+                         "incomplete": 60, "none": 12 } },
   "period": { "code": "ytd", "base_date": "2025-12-31", "base_session": "2025-12-30",
               "end_date": "2026-11-30" },
   "benchmarks": [{ "code": "IBOV", "label": "Ibovespa", "kind": "index",
@@ -6268,6 +6277,30 @@ papel num aporte; tirar da lista não toca no que é de carteira.
   `period`, `benchmark` e `beat`; o filtro de antes deles abre em 12 meses e
   no padrão da classe.
 - `DELETE /market/screens/{id}` → `204`; de outra pessoa ou inexistente: `404`.
+
+## Selo Prumo
+
+O sinal de quatro critérios de uma ação ou de um FII da B3, com os limites e as
+notas de segmento da pessoa. A regra, os campos e as listas fechadas de códigos
+estão em [`selo.md`](selo.md#api): é lá que fica o contrato inteiro. Percentual
+vai em percentual (`5` = 5%) em todo o selo, ao contrário do resto da API. Não é
+por carteira: os limites e as notas valem para a pessoa. Tudo sai do banco.
+
+- `GET /api/v1/seal/settings` → `{ limits, grades, catalog, coverage }`: os 14
+  limites com o padrão e a faixa, as notas da pessoa, os setores e segmentos que
+  recebem nota (com até três exemplos) e quantos papéis já têm uma.
+- `PATCH /api/v1/seal/settings` com `{ limits?: { chave: número | null },
+  grades?: [{ scope, key, grade | null }] }` → o mesmo corpo do `GET`. Só o que
+  vier muda; `null` volta ao padrão ou tira a nota. Vale inteiro ou não vale:
+  `422 validation_failed`.
+- `POST /api/v1/seals` com `{ "symbols": [...] }` (1 a 200) → `{ computed_at,
+  seals: { SÍMBOLO: Selo } }`. No corpo, não na URL.
+- `GET /api/v1/seals/{symbol}` → o Selo de um ativo. O ativo sem selo também
+  responde `200`, com `level: "none"` e o motivo; `404` só para o texto que não
+  pode ser um código (mais de 60 caracteres).
+
+No Rastreador, a linha traz `seal`, os critérios aceitam `seals` e `facets.seals`
+conta cada nível ([`POST /market/screen`](#post-apiv1marketscreen)).
 
 ## Página do ativo: cadastro e referências de preço
 
@@ -7466,7 +7499,7 @@ ser recusado. Cliente que nunca entrou: `404`.
   | `changes` | `at` | `at` | `desc` |
   | | `client` | `client_name` (texto) | `asc` |
   | | `symbol` | `symbol` (texto; sem ativo no fim) | `asc` |
-  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position, b3_import, create_objective, update_objective, delete_objective, set_objective_strategy, add_income, update_income, delete_income, set_darf_paid, set_withholding, set_carryforward, create_taxpayer, rename_taxpayer, set_asset_limit, set_analysis_rules, set_income_auto, set_alerts, set_basket_settings, save_screen, delete_screen, add_question, update_question, delete_question` (código desconhecido no fim) | `asc` |
+  | | `action` | posição em `add_asset, follow, unfollow, set_ceiling, create_portfolio, update_portfolio, set_class_targets, add_transaction, update_transaction, delete_transaction, register_contribution, transfer_position, b3_import, create_objective, update_objective, delete_objective, set_objective_strategy, add_income, update_income, delete_income, set_darf_paid, set_withholding, set_carryforward, create_taxpayer, rename_taxpayer, set_asset_limit, set_analysis_rules, set_income_auto, set_alerts, set_basket_settings, set_seal, save_screen, delete_screen, add_question, update_question, delete_question` (código desconhecido no fim) | `asc` |
 
 ### `ChangeDto`: uma ação de assistente
 
@@ -7490,7 +7523,8 @@ ser recusado. Cliente que nunca entrou: `404`.
   `set_objective_strategy`, `add_income`, `update_income`, `delete_income`,
   `set_darf_paid`, `set_withholding`, `set_carryforward`, `create_taxpayer`,
   `rename_taxpayer`, `set_asset_limit`, `set_analysis_rules`,
-  `set_income_auto`, `set_alerts`, `set_basket_settings`, `save_screen`,
+  `set_income_auto`, `set_alerts`, `set_basket_settings`, `set_seal` (da
+  migração 0090), `save_screen`,
   `delete_screen`, `add_question`, `update_question` ou `delete_question` (a
   ordem de `sort=action`).
 - `market` e `symbol`: o ativo da ação. `market` é `b3` ou `us`; nas ações do
@@ -7561,6 +7595,10 @@ ser recusado. Cliente que nunca entrou: `404`.
     `{ "name", "criteria" }`; pergunta `{ "checklist", "prompt", "auto_rule" }`
     e, ao apagar a respondida, `before.answers` (quantas respostas saíram com
     ela). O titular do IR vai só pelo nome, nunca com documento.
+  - `set_seal` (0090): `before` e `after` só com as chaves mexidas,
+    `limit:<chave>` (o valor em texto) e `grade:<escopo>:<chave>`
+    (`perennial`, `intermediate` ou `unstable`); `null`: sem linha, o limite no
+    padrão ou o segmento sem nota.
 - `undone`: `{ "at", "origin": "app" | "mcp" }` quando desfeita (pela tela ou
   pelo próprio assistente).
 - `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia

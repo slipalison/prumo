@@ -432,9 +432,8 @@ const WHOLE_TABLE: i64 = 5000;
 
 /// `POST /market/screen`: as linhas que passam nos critérios da pessoa. A
 /// ordem padrão é o ticker; "Seus critérios" só ordena quando ela pede, e o
-/// Selo Prumo só filtra. O
-/// retorno no período vem no período e contra o benchmark do pedido
-/// (`period_returns`).
+/// Selo Prumo só filtra. O retorno no período vem no período e contra o
+/// benchmark do pedido (`period_returns`).
 pub async fn screen(
     State(state): State<AppState>,
     user: CurrentUser,
