@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp, renderWithProviders } from "../../test/render";
-import { fakeSeal, gradeEverything, setSealGrade, setSealScenario } from "../../test/sealFake";
+import { fakeSeal, gradeEverything, setSealGrade, setSealScenario, setTagAlong, TAG_ALONG_CASES } from "../../test/sealFake";
 import { failSeal, sealRequests } from "../../test/sealHandlers";
 import { server } from "../../test/server";
 import { ADVICE } from "../../test/riskPages";
@@ -129,6 +129,60 @@ describe("Selo Prumo na página do ativo: a conta aberta", () => {
     await waitFor(() => expect(criterion("leverage")).toHaveTextContent("Sem eles, a alavancagem é 12,0%; com eles, 19,0%"));
     expect(section().textContent).toContain("R$ ••••");
     expect(section().textContent).not.toMatch(/R\$\s\d/);
+  });
+});
+
+describe("Selo Prumo na página do ativo: o tag along declarado", () => {
+  const readings = () => criterion("tag_along").querySelector("dl") as HTMLElement;
+
+  it("a data colada no número, as leituras em pares de fonte e resposta, o limite e a fonte", async () => {
+    setTagAlong("HOLD4", TAG_ALONG_CASES["1"]);
+    await open("HOLD4");
+    const column = criterion("tag_along");
+    expect(column.querySelector(".seal-criterion__value")?.nextElementSibling).toHaveTextContent(/^declarado em 2022 e conferido em 2026$/);
+    expect(readings()).toHaveAccessibleName("O que as outras fontes dizem");
+    expect(within(readings()).getAllByRole("term").map((term) => term.textContent)).toEqual(["Informe de governança · 29/07/2026", "Lista da B3 (ITAG) · 22/12/2026"]);
+    expect(within(readings()).getAllByRole("definition").map((answer) => answer.textContent)).toEqual([
+      "Sim: a oferta vai a todas as ações, pelo mesmo preço",
+      "Está na lista: tem mais tag along do que a lei obriga; a lista não diz quanto",
+    ]);
+    // O único ícone de estado da coluna é o do alto.
+    expect(readings().querySelector("svg")).toBeNull();
+    expect(column.querySelectorAll(".seal-mark")).toHaveLength(1);
+    expect(column.querySelector(".seal-criterion__body")?.lastElementChild).toHaveTextContent("10/11/2022 · Formulário de Referência de 2022, na CVM");
+  });
+
+  it("no conflito, o motivo no lugar do número e o estatuto embaixo da lista", async () => {
+    await open("HOLD4");
+    const column = criterion("tag_along");
+    expect(column).toHaveTextContent("Sem dado");
+    expect(column.querySelector(".seal-criterion__figure")).toHaveTextContent("O percentual de 2022 (80%) não combina com a resposta da empresa em 2026: “Sim” seria 100%.");
+    expect(readings()).toHaveAccessibleName("O que cada fonte diz");
+    const body = [...(column.querySelector(".seal-criterion__body")?.children ?? [])].map((child) => child.className);
+    expect(body).toEqual(["seal-readings", "seal-criterion__note", "seal-criterion__limit", "seal-criterion__source"]);
+    expect(column.querySelector(".seal-criterion__note")).toHaveTextContent("Vale o que está no estatuto da empresa, que o Prumo não lê.");
+  });
+
+  it("cada termo com a marca uma vez, e os três novos abrem no toque", async () => {
+    const { user } = await open("HOLD4");
+    const column = criterion("tag_along");
+    const terms = [...column.querySelectorAll(".term")].map((term) => term.textContent);
+    expect(terms).toEqual(["Tag along", "Formulário de Referência", "Informe de governança", "ITAG"]);
+    for (const [term, what] of [
+      ["Formulário de Referência", "os direitos de cada tipo de ação"],
+      ["Informe de governança", "quais práticas de governança segue"],
+      ["ITAG", "dão mais tag along do que a lei obriga"],
+    ] as const) {
+      await user.click(within(column).getByRole("button", { name: new RegExp(term) }));
+      expect(await screen.findByText(new RegExp(what))).toBeInTheDocument();
+    }
+  });
+
+  it("quem não depende do declarado fica como era: sem lista e sem termo novo", async () => {
+    await open("DELT3");
+    expect(readings()).toBeNull();
+    expect(criterion("tag_along")).toHaveTextContent("Pelo menos 80%, o mínimo da lei para ação ON.");
+    expect(criterion("tag_along").querySelectorAll(".term")).toHaveLength(1);
   });
 });
 
