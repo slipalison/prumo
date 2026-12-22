@@ -13,9 +13,9 @@ Três telas da Análise que olham além da carteira:
 recomenda: o rastreador não tem lista pronta ("as mais baratas", "as melhores")
 nem ranking; a ordem é a que a pessoa escolhe, e o padrão é o ticker. O
 [Selo Prumo](selo.md) é um filtro, com os limites e as notas da pessoa, e não
-ordena nada. A
-página do ativo não tem teto, referências de preço nem "comprar": tem "Seguir" e
-"Adicionar à carteira" (o cadastro de sempre, com o ticker já escrito).
+ordena nada. A página do ativo não tem teto, referências de preço nem
+"comprar": tem "Seguir" e "Adicionar à carteira" (o cadastro de sempre, com o
+ticker já escrito).
 
 O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 `backend/src/market/` (`b3.rs` são as fontes), o banco em
