@@ -144,11 +144,11 @@ comprar para a carteira ficar o mais perto possível das suas metas.
   líquida/EBITDA, tag along e segmento; nos FIIs, vacância, número de imóveis,
   alavancagem e segmento. Cada critério diz se atende, pede atenção ou não atende,
   com o número, a data e a fonte, e o que falta fica escrito em vez de virar
-  "sim". Os limites são seus, e a nota do segmento (perene, intermediário ou
-  instável) é a sua opinião: o Prumo não sugere nenhuma. Aparece na página do
-  ativo, na Carteira, em Seguidos e em Comparar, e filtra o Rastreador sem ordenar
-  a lista. Não olha o preço nem entra na nota, no aporte ou na cesta
-  ([`docs/selo.md`](docs/selo.md)).
+  "sim". Os limites são seus, e a nota do segmento (Estável, Intermediário ou
+  Instável), com três perguntas para ajudar, é a sua opinião: o Prumo não sugere
+  nenhuma. Aparece na página do ativo, na Carteira, em Seguidos e em Comparar, e
+  filtra o Rastreador sem ordenar a lista. Não olha o preço nem entra na nota, no
+  aporte ou na cesta ([`docs/selo.md`](docs/selo.md)).
 - **Resultados trimestrais** — em Análise, o último trimestre que cada empresa
   da carteira entregou à CVM (receita, lucro, margem e a data de entrega)
   contra o mesmo trimestre do ano anterior e contra o anterior, com prejuízo

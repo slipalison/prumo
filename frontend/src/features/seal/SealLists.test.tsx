@@ -139,7 +139,9 @@ describe("Comparar", () => {
     ]);
     expect(within(company).getByRole("rowheader", { name: /Dívida líquida\/EBITDA/ })).toHaveTextContent("atende até 2×; atenção até 3×");
     expect(cells(company, /Dívida líquida/)).toEqual(["Atenção2,40×", "Não se aplicabanco ou seguradora", "não é empresa"]);
-    expect(cells(company, /^Segmento/)).toEqual(["AtendePerene", "Falta a sua notaDar a nota de segmento de DELT3", "não é empresa"]);
+    expect(cells(company, /^Segmento/)).toEqual(["AtendeEstável", "Falta a sua notaDar a nota de segmento de DELT3", "não é empresa"]);
+    expect(within(company).getByRole("rowheader", { name: /^Segmento/ })).toHaveTextContent("estável atende; intermediário, atenção; instável, não atende");
+    expect(seal.innerHTML).not.toMatch(/perene/i);
     expect(within(company).getByRole("link", { name: "Dar a nota de segmento de DELT3" })).toHaveAttribute("href", "#/mercado/ativo/DELT3?secao=selo");
     const funds = within(seal).getByRole("region", { name: "Selo Prumo: Fundos imobiliários" });
     expect(cells(funds, /Vacância/)).toEqual(["não é fundo imobiliário", "não é fundo imobiliário", "Atende4,2%"]);

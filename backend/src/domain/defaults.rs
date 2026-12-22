@@ -14,7 +14,7 @@ const STOCKS: &[&str] = &[
     "Paga dividendos há mais de 5 anos sem interromper?",
     "Está entre as líderes do setor em que atua?",
     "Tem governança sólida, sem escândalos recentes?",
-    "O setor é perene, sem risco claro de ficar obsoleto?",
+    "O setor vai continuar existindo, sem risco claro de ficar obsoleto?",
     "É livre de controle estatal e de dependência de um único cliente?",
     "O preço está abaixo da média histórica do próprio P/L?",
 ];

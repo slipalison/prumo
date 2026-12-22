@@ -36,7 +36,7 @@ A cor nunca vai sozinha: todo estado tem ícone e texto.
 | `profit` Lucro | lucro em pelo menos `profit_met_years` (10) dos últimos 10 exercícios **e** em bolsa há `listed_met_years` (10) anos ou mais | lucro em pelo menos `profit_caution_years` (8) dos 10; **ou** em bolsa há pelo menos `listed_caution_years` (5) anos e lucro em todos os exercícios que a CVM tem na janela | o resto; em bolsa há menos de `listed_caution_years` anos | — | menos exercícios que o preciso para decidir; companhia que parou de entregar |
 | `debt` Dívida líquida/EBITDA | o maior dos últimos 5 exercícios ≤ `debt_met_max` (2) | ≤ `debt_caution_max` (3) | acima | banco, seguradora e holding | falta o número de algum dos 5 anos e os outros não decidem |
 | `tag_along` Tag along | ≥ `tag_along_met_min` (100%) | ≥ `tag_along_caution_min` (80%) | abaixo | — | PN e unit fora do Novo Mercado e do Nível 2, quando as leituras públicas faltam ou se contradizem |
-| `segment` Segmento | nota **Perene** (`perennial`) | nota **Intermediário** (`intermediate`) | nota **Instável** (`unstable`) | — | sem nota da pessoa (`segment_not_graded`) |
+| `segment` Segmento | nota **Estável** (`perennial`) | nota **Intermediário** (`intermediate`) | nota **Instável** (`unstable`) | — | sem nota da pessoa (`segment_not_graded`) |
 
 **Lucro.** Lucro dos controladores > 0 na DFP. A janela é a dos 10 exercícios que
 terminam no mais novo que a CVM tem. "Há quantos anos em bolsa" é a data mais
@@ -113,7 +113,7 @@ Só o fundo **de tijolo** e o **híbrido** (o tipo pelo balanço, `docs/mercado.
 | `vacancy` Vacância física | ≤ `vacancy_met_max` (5%) | ≤ `vacancy_caution_max` (10%) | acima | sem informe trimestral recente, preenchimento implausível ou nenhum imóvel para renda no informe |
 | `properties` Imóveis | ≥ `properties_met_min` (10) | ≥ `properties_caution_min` (5) | abaixo | sem informe trimestral recente, ou informe sem imóvel nenhum |
 | `leverage` Alavancagem | ≤ `leverage_met_max` (15%) | ≤ `leverage_caution_max` (25%) | acima | sem o balanço do mês, sem patrimônio, ou dívida que não dá para separar |
-| `segment` Segmento | Perene | Intermediário | Instável | sem nota |
+| `segment` Segmento | Estável | Intermediário | Instável | sem nota |
 
 **Imóveis.** O informe trimestral lista só o que é do fundo direto. O de tijolo
 pode ter os imóveis dentro de empresas (SPE), que entram no tipo pelo balanço e
@@ -189,6 +189,24 @@ setor. O Prumo não traz nota pronta nem sugere uma: é opinião.
 | `asset` | o código (`HGLG11`) |
 
 A resposta diz de onde veio a nota (`grade_scope`).
+
+O que cada nota quer dizer, com os textos que a tela e o assistente mostram:
+
+| Código | Nome | Respostas | Significado |
+|---|---|---|---|
+| `perennial` | Estável | sim nas três | a receita se mantém em qualquer fase da economia |
+| `intermediate` | Intermediário | sim em uma ou duas | a receita varia com a economia |
+| `unstable` | Instável | não nas três | a receita muda muito de uma fase da economia para outra |
+
+As três perguntas ficam à vista onde a pessoa dá a nota:
+
+1. Na crise, os clientes continuam comprando ou alugando?
+2. A receita vem de contrato longo ou de conta de todo mês?
+3. Juros, dólar e matéria-prima pesam pouco no resultado?
+
+As perguntas só orientam: o Prumo não guarda resposta e não marca nota por elas.
+Os textos moram em três lugares (`sealText.ts`, `domain/seal/grades.rs` e esta
+tabela), e um teste do servidor confere que são os mesmos.
 
 ## A tarefa
 

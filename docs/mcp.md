@@ -436,11 +436,11 @@ Sem `portfolio`, o alcance é o do app, que abre a carteira quando a pessoa tem 
 
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
-| `get_seal` | `symbols?` (1 a 20 códigos) | Com `symbols`, o corpo de `POST /seals`: `computed_at` e, por símbolo, o nível (ou `none` com o motivo), as contagens e cada critério com o estado, o número, os limites da pessoa, os `facts`, o período e a fonte ([selo.md](selo.md#api)). No tag along de PN e unit fora do Novo Mercado e do Nível 2, o percentual é o declarado em 2022: a descrição manda dizer o ano e o que as outras leituras (`governance_report`, `itag`) dizem. Sem `symbols`, o corpo de `GET /seal/settings`: os limites, as notas da pessoa e o catálogo de setores e segmentos com as chaves que o `set_seal` aceita. Nos dois, `note`: percentual em percentual, o selo não olha o preço e não é recomendação. |
+| `get_seal` | `symbols?` (1 a 20 códigos) | Com `symbols`, o corpo de `POST /seals`: `computed_at` e, por símbolo, o nível (ou `none` com o motivo), as contagens e cada critério com o estado, o número, os limites da pessoa, os `facts`, o período e a fonte ([selo.md](selo.md#api)). No tag along de PN e unit fora do Novo Mercado e do Nível 2, o percentual é o declarado em 2022: a descrição manda dizer o ano e o que as outras leituras (`governance_report`, `itag`) dizem. Sem `symbols`, o corpo de `GET /seal/settings`: os limites, as notas da pessoa e o catálogo de setores e segmentos com as chaves que o `set_seal` aceita; e `grade_guide`: o nome, as respostas e o significado de cada nota, e as três perguntas da tela ([selo.md](selo.md#as-escolhas-da-pessoa)). Nos dois, `note`: percentual em percentual, o selo não olha o preço e não é recomendação. |
 
 Os limites e as notas mudam por `set_seal` ([Ajustes](#ajustes)). A nota de
 segmento é opinião da pessoa: as instruções dizem ao assistente para não propor
-nenhuma.
+nenhuma, fazer as perguntas a ela e usar os nomes (`perennial` é Estável).
 
 ### Declaração anual
 

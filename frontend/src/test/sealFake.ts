@@ -6,6 +6,7 @@ import {
   type SealCoverage,
   type SealCriterion,
   type SealCriterionCode,
+  type SealFact,
   type SealFacets,
   type SealFundSegment,
   type SealGrade,
@@ -34,6 +35,39 @@ const YEARS = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
 /** `"cash"`: EBITDA zero ou negativo com caixa líquido; `"burn"`: com dívida líquida. */
 type DebtYear = number | null | "cash" | "burn";
 
+/** As três leituras do tag along declarado (PN e unit fora do Novo Mercado e do Nível 2). */
+export type TagAlongSeed = {
+  /** O percentual do Formulário de Referência de 2022; `null`: sem linha para o papel; `"not_read"`: formulário ainda não lido. */
+  declared: number | null | "not_read";
+  /** A resposta do informe de governança; `"silent"`: entregue sem ela; `null`: sem informe recente. */
+  report: "yes" | "partially" | "no" | "silent" | "not_read" | null;
+  /** A lista da B3; `"stale"`: a última lida tem mais de uma semana; `"not_read"`: nenhuma lida. */
+  itag: "listed" | "not_listed" | "stale" | "not_read";
+};
+
+/**
+ * Os treze casos do tag along declarado, com o número da demonstração
+ * (`?selo=tag-along-<n>`). Os que têm letra são a outra frase do mesmo caso.
+ */
+export const TAG_ALONG_CASES = {
+  "1": { declared: 100, report: "yes", itag: "listed" },
+  "2": { declared: 100, report: "yes", itag: "not_listed" },
+  "3": { declared: 100, report: "partially", itag: "not_listed" },
+  "4": { declared: 300, report: "yes", itag: "listed" },
+  "5": { declared: 80, report: "no", itag: "not_listed" },
+  "5b": { declared: 80, report: "partially", itag: "not_listed" },
+  "6": { declared: 0, report: "no", itag: "not_listed" },
+  "7": { declared: 80, report: "yes", itag: "not_listed" },
+  "8": { declared: 0, report: "partially", itag: "not_listed" },
+  "9": { declared: 0, report: "no", itag: "listed" },
+  "10": { declared: 100, report: null, itag: "not_listed" },
+  "10b": { declared: 100, report: "silent", itag: "not_listed" },
+  "11": { declared: 100, report: "yes", itag: "stale" },
+  "12": { declared: null, report: "no", itag: "not_listed" },
+  "13": { declared: "not_read", report: "not_read", itag: "not_listed" },
+  "13b": { declared: 100, report: "not_read", itag: "not_read" },
+} as const satisfies Record<string, TagAlongSeed>;
+
 export type CompanySeed = {
   kind: "company";
   /** Lucro dos controladores por exercício (R$ mi), do mais velho ao mais novo; `null` sem o número. */
@@ -43,6 +77,8 @@ export type CompanySeed = {
   stale?: boolean;
   governance: "novo_mercado" | "level_2" | "level_1" | "basic" | null;
   share: "common" | "preferred" | "unit";
+  /** Sem elas, o selo é de antes de o Prumo ler o declarado: os três fatos não vêm. */
+  tagAlong?: TagAlongSeed;
   place: { sector: string; subsector: string; segment: string } | null;
 };
 
@@ -115,6 +151,7 @@ const SEEDS: Record<string, Seed> = {
     share: "unit",
     place: place("Utilidade Pública", "Energia Elétrica", "Energia Elétrica"),
   },
+  // PN do Nível 1: o tag along depende do declarado, e as fontes não combinam.
   HOLD4: {
     kind: "company",
     profits: steady(4_200),
@@ -122,6 +159,7 @@ const SEEDS: Record<string, Seed> = {
     debt: "holding",
     governance: "level_1",
     share: "preferred",
+    tagAlong: TAG_ALONG_CASES["7"],
     place: place("Financeiro", "Holdings Diversificadas", "Holdings Diversificadas"),
   },
   // Parou de entregar balanço.
@@ -308,6 +346,12 @@ export function setSealSeed(symbol: string, seed: Seed) {
   state.seeds[symbol] = seed;
 }
 
+/** Troca só as leituras do tag along declarado de uma empresa. */
+export function setTagAlong(symbol: string, tagAlong: TagAlongSeed) {
+  const seed = state.seeds[symbol];
+  if (seed?.kind === "company") state.seeds[symbol] = { ...seed, tagAlong };
+}
+
 export function companySeed(over: Partial<CompanySeed> = {}): CompanySeed {
   return { ...(SEEDS.FORT3 as CompanySeed), ...over };
 }
@@ -390,6 +434,48 @@ function debtOf(seed: CompanySeed): SealCriterion {
   return { ...found, state: between(top, limits.met, limits.caution, "max"), value: top, facts: facts(key), period };
 }
 
+const FORM_DAY = "2022-11-10";
+const REPORT_DAY = "2026-07-29";
+const INDEX_DAYS: Record<TagAlongSeed["itag"], string | undefined> = { listed: "2026-12-22", not_listed: "2026-12-22", stale: "2026-12-09", not_read: undefined };
+
+/** Um fato com o dia da leitura; sem a leitura, o campo não vem. */
+const dated = (fact: Omit<SealFact, "key">, date: string | undefined): SealFact => ({ ...fact, key: fact.label === "declared", ...(date ? { date } : {}) });
+
+function reportFact(report: TagAlongSeed["report"]): SealFact {
+  const read = report !== null && report !== "not_read";
+  return dated({ label: "governance_report", value: report === "silent" ? null : report, unit: "text" }, read ? REPORT_DAY : undefined);
+}
+
+/** O que falta para o percentual declarado valer, pela tabela de docs/selo.md; `null` quando tudo combina. */
+function declaredGap(declared: number, { report, itag }: TagAlongSeed): string | null {
+  if (report === "not_read") return "tag_along_not_read";
+  if (report === null || report === "silent") return "no_governance_report";
+  if (declared >= 100) return report === "no" ? "tag_along_conflict" : null;
+  if (declared > 0) return report === "yes" ? "tag_along_conflict" : null;
+  return report === "no" && itag !== "listed" ? null : "tag_along_conflict";
+}
+
+/** O papel que depende do estatuto: as três leituras à vista e o que elas dizem juntas. */
+function declaredOf(found: SealCriterion, seed: TagAlongSeed): SealCriterion {
+  const { declared, report, itag } = seed;
+  const number = typeof declared === "number" ? declared : null;
+  const readings = [
+    dated({ label: "declared", value: number === null ? null : String(number), unit: "percent" }, number === null ? undefined : FORM_DAY),
+    reportFact(report),
+    dated({ label: "itag", value: itag === "stale" ? "not_read" : itag, unit: "text" }, INDEX_DAYS[itag]),
+  ];
+  if (number === null) {
+    const facts = [...found.facts, ...readings.map((fact) => ({ ...fact, key: false }))];
+    return { ...found, facts, reason: declared === null ? "no_tag_along_data" : "tag_along_not_read" };
+  }
+  const facts = [...found.facts.map((fact) => ({ ...fact, key: false })), ...readings];
+  const read: SealCriterion = { ...found, facts, source: "cvm_reference_form", period: { from: FORM_DAY, to: FORM_DAY } };
+  const reason = declaredGap(number, seed);
+  if (reason) return { ...read, reason };
+  const value = Math.min(number, 100);
+  return { ...read, value, state: between(value, found.limits?.met ?? 0, found.limits?.caution ?? 0, "min") };
+}
+
 function tagAlongOf(seed: CompanySeed): SealCriterion {
   const limits = { met: valueOf("tag_along_met_min"), caution: valueOf("tag_along_caution_min") };
   const found: SealCriterion = { ...base("tag_along", "b3_governance"), unit: "percent", limits };
@@ -399,7 +485,7 @@ function tagAlongOf(seed: CompanySeed): SealCriterion {
     { label: "share_type", value: seed.share, unit: "text", key: false },
   ];
   const full = seed.governance === "novo_mercado" || seed.governance === "level_2";
-  if (!full && seed.share !== "common") return { ...found, facts, reason: "no_tag_along_data" };
+  if (!full && seed.share !== "common") return seed.tagAlong ? declaredOf({ ...found, facts }, seed.tagAlong) : { ...found, facts, reason: "no_tag_along_data" };
   const value = full ? 100 : 80;
   return { ...found, facts, value, state: between(value, limits.met, limits.caution, "min"), note: full ? null : "legal_minimum" };
 }

@@ -75,7 +75,7 @@ de entregar), fica sem resposta (`stale_data`).
 | lucro em 4 de 5 anos (padrão do Prumo) | `profit_4_of_5_years` | lucro dos controladores > 0 em **4 ou 5** dos 5 exercícios | em 3 ou menos | menos de 5 exercícios; ano sem lucro informado |
 | ROE médio acima de 10% (padrão do Prumo) | `roe_average_5y_above_10` | média **> 10%** | média ≤ 10% | como a de ROE acima |
 | dívida líquida abaixo de 2× o EBITDA (padrão do Prumo) | `net_debt_ebitda_below_2` | **< 2** no exercício mais novo | ≥ 2 | banco, seguradora, holding; EBITDA ≤ 0 |
-| liderança, inovação, porte, gestão, setor centenário, governança, setor perene, P/L histórico, crescer acima da inflação, dividendos sem interromper | — | — | — | sempre: só a pessoa responde |
+| liderança, inovação, porte, gestão, setor centenário, governança, setor que vai continuar existindo, P/L histórico, crescer acima da inflação, dividendos sem interromper | — | — | — | sempre: só a pessoa responde |
 
 ### FIIs
 

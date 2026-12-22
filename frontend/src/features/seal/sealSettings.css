@@ -30,8 +30,7 @@
   gap: var(--space-3) var(--space-8);
 }
 
-.seal-task__left,
-.seal-task__right {
+.seal-task__status {
   display: grid;
   align-content: start;
   gap: var(--space-2);
@@ -48,8 +47,7 @@
   color: var(--text-muted);
 }
 
-.seal-task__coverage,
-.seal-task__opinion {
+.seal-task__coverage {
   color: var(--text-subtle);
 }
 
@@ -87,27 +85,9 @@
   white-space: nowrap;
 }
 
-.grade-meanings {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-}
-
-.grade-meanings__item {
-  display: grid;
-  grid-template-columns: 6.75rem minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
-.grade-meanings dt {
-  font-weight: 650;
-}
-
-.grade-meanings dd {
-  margin: 0;
-  color: var(--text-muted);
+/* A ajuda para dar a nota é outra faixa do painel: o espaço separa da tarefa. */
+.seal-task .grade-guide {
+  margin-top: var(--space-3);
 }
 
 @container (min-width: 760px) {

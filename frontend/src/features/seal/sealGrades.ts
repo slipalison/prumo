@@ -83,7 +83,7 @@ export function winningOver(options: readonly ScopeOption[], scope: SealScope, i
 
 const SCOPE_WORD: Record<SealScope, string> = { sector: "setor", segment: "segmento", fund_segment: "segmento", asset: "ativo" };
 
-/** "Igual ao setor: Perene". */
+/** "Igual ao setor: Estável". */
 export function inheritedText(from: ScopeGrade): string {
   return `Igual ao ${SCOPE_WORD[from.scope]}: ${GRADE_TEXT[from.grade]}`;
 }

@@ -9,6 +9,7 @@ use super::facts::{
     exercises, governance, listed_since, Classification, CompanyFacts, DebtExemption, Exercise,
     FundFacts, Governance, GovernanceLevel, Listed, ShareType, VacancyGap,
 };
+use super::grades::GRADE_QUESTIONS;
 use super::limits::{definitions, LimitError, LimitKey};
 use super::tag_along::{
     Declared, DeclaredLine, FilesRead, GovernanceReport, IndexPresence, PracticeAnswer,
@@ -1477,4 +1478,36 @@ fn the_codes_go_both_ways() {
     }
     assert_eq!(Grade::parse("ruim"), None);
     assert_eq!(GradeScope::parse("pais"), None);
+}
+
+/// O nome, as respostas, o significado e as perguntas são os mesmos no
+/// assistente, na tela e no documento.
+#[test]
+fn the_grade_texts_are_the_ones_of_the_screen_and_of_the_docs() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let screen = root.join("frontend/src/features/seal/sealText.ts");
+    let screen = std::fs::read_to_string(screen).unwrap();
+    let docs = std::fs::read_to_string(root.join("docs/selo.md")).unwrap();
+    for grade in Grade::ALL {
+        let (name, answers, meaning) = (grade.name(), grade.answers(), grade.meaning());
+        let row = format!("| `{}` | {name} | {answers} | {meaning} |", grade.as_str());
+        assert!(docs.contains(&row), "docs/selo.md: {row}");
+        for text in [name, answers, meaning] {
+            assert!(
+                screen.contains(&format!("\"{text}\"")),
+                "sealText.ts: {text}"
+            );
+        }
+    }
+    for (i, question) in GRADE_QUESTIONS.into_iter().enumerate() {
+        let line = format!("{}. {question}\n", i + 1);
+        assert!(
+            docs.replace('\r', "").contains(&line),
+            "docs/selo.md: {line}"
+        );
+        assert!(
+            screen.contains(&format!("\"{question}\"")),
+            "sealText.ts: {question}"
+        );
+    }
 }

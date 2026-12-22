@@ -1,13 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp, renderWithProviders } from "../../test/render";
-import { fakeSeal, gradeEverything, setSealGrade, setSealScenario } from "../../test/sealFake";
+import { fakeSeal, gradeEverything, setSealGrade, setSealScenario, setTagAlong, TAG_ALONG_CASES } from "../../test/sealFake";
 import { failSeal, sealRequests } from "../../test/sealHandlers";
 import { server } from "../../test/server";
 import { ADVICE } from "../../test/riskPages";
 import { SealSection } from "./SealSection";
+import { GRADE_QUESTIONS, GRADE_QUESTIONS_TITLE } from "./sealText";
 
 const section = () => screen.getByRole("region", { name: "Selo Prumo" });
 const criterion = (code: string) => section().querySelector(`[data-criterion='${code}']`) as HTMLElement;
@@ -22,6 +23,8 @@ async function open(symbol: string) {
   await waitFor(() => expect(section().querySelector(".seal-criterion .skeleton")).toBeNull());
   return rendered;
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("Selo Prumo na página do ativo: a conta aberta", () => {
   it("os quatro critérios da empresa: estado, número, limite, período e fonte", async () => {
@@ -78,8 +81,8 @@ describe("Selo Prumo na página do ativo: a conta aberta", () => {
     for (const [symbol, level] of [["FORT3", "Atende a tudo"], ["KNRI11", "Atende com ressalva"], ["ALFA4", "Pede atenção"], ["TIJO11", "Não atende"], ["HOLD4", "Incompleto"]] as const) {
       const { unmount } = await open(symbol);
       expect(section().querySelector(".seal-summary .seal-level")).toHaveTextContent(level);
-      // Fora da busca: o estado "atenção", as negações do Prumo e o nome do segmento da B3 ("Compressores").
-      const text = (section().textContent ?? "").replace(/atenção|não sugere|não é recomendação|compressores/gi, "");
+      // Fora da busca: o estado "atenção", as negações do Prumo, a pergunta sobre os clientes da empresa e o nome do segmento da B3 ("Compressores").
+      const text = (section().textContent ?? "").replace(/atenção|não sugere|não é recomendação|clientes continuam comprando|compressores/gi, "");
       expect(ADVICE.exec(text)?.[0] ?? null, symbol).toBeNull();
       unmount();
     }
@@ -90,6 +93,8 @@ describe("Selo Prumo na página do ativo: a conta aberta", () => {
     expect(section()).toHaveTextContent("Sem selo");
     expect(section()).toHaveTextContent("Este é de papel");
     expect(section().querySelector(".seal-criteria")).toBeNull();
+    // Sem critério, não há nota a dar nem pergunta a fazer.
+    expect(section().querySelector(".grade-guide")).toBeNull();
   });
 
   it("em cálculo tem nome próprio", async () => {
@@ -127,12 +132,66 @@ describe("Selo Prumo na página do ativo: a conta aberta", () => {
   });
 });
 
+describe("Selo Prumo na página do ativo: o tag along declarado", () => {
+  const readings = () => criterion("tag_along").querySelector("dl") as HTMLElement;
+
+  it("a data colada no número, as leituras em pares de fonte e resposta, o limite e a fonte", async () => {
+    setTagAlong("HOLD4", TAG_ALONG_CASES["1"]);
+    await open("HOLD4");
+    const column = criterion("tag_along");
+    expect(column.querySelector(".seal-criterion__value")?.nextElementSibling).toHaveTextContent(/^declarado em 2022 e conferido em 2026$/);
+    expect(readings()).toHaveAccessibleName("O que as outras fontes dizem");
+    expect(within(readings()).getAllByRole("term").map((term) => term.textContent)).toEqual(["Informe de governança · 29/07/2026", "Lista da B3 (ITAG) · 22/12/2026"]);
+    expect(within(readings()).getAllByRole("definition").map((answer) => answer.textContent)).toEqual([
+      "Sim: a oferta vai a todas as ações, pelo mesmo preço",
+      "Está na lista: tem mais tag along do que a lei obriga; a lista não diz quanto",
+    ]);
+    // O único ícone de estado da coluna é o do alto.
+    expect(readings().querySelector("svg")).toBeNull();
+    expect(column.querySelectorAll(".seal-mark")).toHaveLength(1);
+    expect(column.querySelector(".seal-criterion__body")?.lastElementChild).toHaveTextContent("10/11/2022 · Formulário de Referência de 2022, na CVM");
+  });
+
+  it("no conflito, o motivo no lugar do número e o estatuto embaixo da lista", async () => {
+    await open("HOLD4");
+    const column = criterion("tag_along");
+    expect(column).toHaveTextContent("Sem dado");
+    expect(column.querySelector(".seal-criterion__figure")).toHaveTextContent("O percentual de 2022 (80%) não combina com a resposta da empresa em 2026: “Sim” seria 100%.");
+    expect(readings()).toHaveAccessibleName("O que cada fonte diz");
+    const body = [...(column.querySelector(".seal-criterion__body")?.children ?? [])].map((child) => child.className);
+    expect(body).toEqual(["seal-readings", "seal-criterion__note", "seal-criterion__limit", "seal-criterion__source"]);
+    expect(column.querySelector(".seal-criterion__note")).toHaveTextContent("Vale o que está no estatuto da empresa, que o Prumo não lê.");
+  });
+
+  it("cada termo com a marca uma vez, e os três novos abrem no toque", async () => {
+    const { user } = await open("HOLD4");
+    const column = criterion("tag_along");
+    const terms = [...column.querySelectorAll(".term")].map((term) => term.textContent);
+    expect(terms).toEqual(["Tag along", "Formulário de Referência", "Informe de governança", "ITAG"]);
+    for (const [term, what] of [
+      ["Formulário de Referência", "os direitos de cada tipo de ação"],
+      ["Informe de governança", "quais práticas de governança segue"],
+      ["ITAG", "dão mais tag along do que a lei obriga"],
+    ] as const) {
+      await user.click(within(column).getByRole("button", { name: new RegExp(term) }));
+      expect(await screen.findByText(new RegExp(what))).toBeInTheDocument();
+    }
+  });
+
+  it("quem não depende do declarado fica como era: sem lista e sem termo novo", async () => {
+    await open("DELT3");
+    expect(readings()).toBeNull();
+    expect(criterion("tag_along")).toHaveTextContent("Pelo menos 80%, o mínimo da lei para ação ON.");
+    expect(criterion("tag_along").querySelectorAll(".term")).toHaveLength(1);
+  });
+});
+
 describe("Selo Prumo na página do ativo: a nota de segmento", () => {
   it("abre no setor, diz quantas ações alcança, grava no toque e o nível muda na mesma tela", async () => {
     const { user } = await open("FORT3");
     expect(within(section()).getByRole("button", { name: "Setor" })).toHaveAttribute("aria-pressed", "true");
     expect(section()).toHaveTextContent(/Bens Industriais: vale para \d+ ações do setor\./);
-    await user.click(pill("Bens Industriais", "Perene"));
+    await user.click(pill("Bens Industriais", "Estável"));
     await waitFor(() => expect(section().querySelector(".seal-summary .seal-level")).toHaveTextContent("Atende a tudo"));
     expect(section()).toHaveTextContent("Gravado · antes: sem nota ·");
     expect(section()).toHaveTextContent("Sua nota, pelo setor Bens Industriais");
@@ -150,8 +209,8 @@ describe("Selo Prumo na página do ativo: a nota de segmento", () => {
     await user.click(within(section()).getByRole("button", { name: "Só DELT3" }));
     expect(section()).toHaveTextContent("Vale só para DELT3.");
     expect(sealRequests.patches).toEqual([]);
-    expect(pill("só DELT3", "Perene")).toHaveAttribute("aria-pressed", "false");
-    expect(pill("só DELT3", "Perene")).toHaveAccessibleDescription("Igual ao setor: Perene");
+    expect(pill("só DELT3", "Estável")).toHaveAttribute("aria-pressed", "false");
+    expect(pill("só DELT3", "Estável")).toHaveAccessibleDescription("Igual ao setor: Estável sim nas três: a receita se mantém em qualquer fase da economia");
     await user.click(pill("só DELT3", "Instável"));
     await waitFor(() => expect(section()).toHaveTextContent("Sua nota, só para DELT3"));
     // O escopo escolhido fica onde estava depois de gravar.
@@ -180,16 +239,62 @@ describe("Selo Prumo na página do ativo: a nota de segmento", () => {
     expect(picker("só FORT3")).toBeInTheDocument();
   });
 
-  it("“Dar a nota de segmento” leva o foco à primeira pílula", async () => {
+  it("as três perguntas vêm antes das pílulas, depois do caminho do segmento, e ficam depois de dar a nota", async () => {
+    const { user } = await open("FORT3");
+    const questions = within(criterion("segment")).getByRole("list", { name: GRADE_QUESTIONS_TITLE });
+    expect(within(questions).getAllByRole("listitem").map((item) => item.textContent)).toEqual(GRADE_QUESTIONS);
+    const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(before(within(criterion("segment")).getByText(/Bens Industriais ›/), questions)).toBe(true);
+    expect(before(questions, picker("Bens Industriais"))).toBe(true);
+    // Só no segmento: os outros três são dado público.
+    expect(section().querySelectorAll(".grade-guide")).toHaveLength(1);
+    await user.click(pill("Bens Industriais", "Instável"));
+    await waitFor(() => expect(section()).toHaveTextContent("Sua nota, pelo setor Bens Industriais"));
+    expect(questions).toBeInTheDocument();
+    // Uma região viva só na seção, e o nome antigo em lugar nenhum dela (texto, rótulo ou descrição).
+    expect(section().querySelectorAll("[aria-live]")).toHaveLength(1);
+    expect(section().innerHTML).not.toMatch(/perene/i);
+  });
+
+  /*
+   * O happy-dom não tem layout: aqui a tela é uma janela que anda sobre a página,
+   * com as duas regras do navegador que o salto usa (`start` e `nearest`) e o que
+   * as barras cobrem no celular (os `scroll-margin` de seal.css, conferidos em
+   * sealLayout.test.ts). As perguntas começam em 1.000 px e as pílulas terminam
+   * 400 px abaixo, a medida de 390 px de largura.
+   */
+  it.each([
+    ["cabem juntas: o título das perguntas para logo abaixo da barra", 844, { guideTop: 80, pillsBottom: 480 }],
+    ["não cabem: as pílulas vencem, inteiras acima da navegação", 520, { guideTop: 24, pillsBottom: 424 }],
+  ])("“Dar a nota de segmento” põe o foco na primeira pílula; %s", async (_, height, expected) => {
+    const COVERED = { top: 80, bottom: 96 };
+    const GUIDE = { top: 1000, bottom: 1240 };
+    const PILLS = { top: 1356, bottom: 1400 };
+    let scrollY = 0;
+    const asked: ScrollIntoViewOptions[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function scroll(this: Element, options) {
+      if (typeof options !== "object") return;
+      asked.push(options);
+      const box = this.matches(".grade-guide") ? GUIDE : PILLS;
+      const start = box.top - COVERED.top;
+      const end = box.bottom + COVERED.bottom - height;
+      if (options.block === "start" || scrollY > start) scrollY = start;
+      else if (scrollY < end) scrollY = end;
+    });
     const { user } = await open("FORT3");
     await user.click(within(section()).getByRole("button", { name: "Dar a nota de segmento" }));
-    expect(pill("Bens Industriais", "Perene")).toHaveFocus();
+    expect({ guideTop: GUIDE.top - scrollY, pillsBottom: PILLS.bottom - scrollY }).toEqual(expected);
+    // Salto seco: não há rolagem animada para quem pede menos movimento.
+    expect(asked.map((options) => options.behavior)).toEqual(["instant", "instant"]);
+    expect(pill("Bens Industriais", "Estável")).toHaveFocus();
   });
 
   it("as notas não chegaram: o critério continua à vista e a linha tenta de novo", async () => {
     failSeal({ settings: true });
     const { user } = await open("FORT3");
     await waitFor(() => expect(criterion("segment")).toHaveTextContent("Não consegui ler as suas notas agora."));
+    // As perguntas são texto fixo: não dependem dessa leitura.
+    expect(within(criterion("segment")).getByRole("list", { name: GRADE_QUESTIONS_TITLE })).toBeInTheDocument();
     failSeal({ settings: false });
     await user.click(within(criterion("segment")).getByRole("button", { name: "Tentar de novo" }));
     await waitFor(() => expect(picker("Bens Industriais")).toBeInTheDocument());
@@ -220,7 +325,7 @@ describe("Selo Prumo: onde ele mora", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("tab", { name: "Selo" })).toHaveAttribute("aria-selected", "true");
     const group = await within(dialog).findByRole("group", { name: "Nota de segmento: Multicategoria" });
-    await user.click(within(group).getByRole("button", { name: "Perene" }));
+    await user.click(within(group).getByRole("button", { name: "Estável" }));
     await waitFor(() => expect(dialog.querySelector(".seal-summary .seal-level")).toHaveTextContent("Atende a tudo"));
   });
 
