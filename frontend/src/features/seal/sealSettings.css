@@ -1,0 +1,428 @@
+/*
+ * Ajustes › Selo Prumo: o tamanho da tarefa, as notas em linhas e os limites.
+ * Densa e regular: uma linha por setor, as três pílulas sempre na mesma vertical.
+ */
+
+.seal-settings .panel__title {
+  text-wrap: balance;
+}
+
+.seal-settings__note,
+.seal-settings__error p {
+  margin: 0;
+}
+
+.seal-settings__note {
+  max-width: 75ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---------- O topo ---------- */
+
+.seal-task .panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+}
+
+.seal-task__cols {
+  display: grid;
+  gap: var(--space-3) var(--space-8);
+}
+
+.seal-task__left,
+.seal-task__right {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.seal-task p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.seal-task__subtitle {
+  color: var(--text-muted);
+}
+
+.seal-task__coverage,
+.seal-task__opinion {
+  color: var(--text-subtle);
+}
+
+.seal-task__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Neutra: é quanto falta, não uma conquista. */
+.seal-task__track {
+  flex: 1;
+  max-width: 22rem;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-raised);
+}
+
+.seal-task__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-muted);
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.seal-task__count {
+  position: relative;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.grade-meanings {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.grade-meanings__item {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.grade-meanings dt {
+  font-weight: 650;
+}
+
+.grade-meanings dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+@container (min-width: 760px) {
+  .seal-task__cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- As linhas de nota ---------- */
+
+.seal-settings__grades .panel__body {
+  gap: var(--space-2);
+}
+
+.grade-rows__group {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.grade-rows__group:not(:first-child) {
+  margin-top: var(--space-3);
+}
+
+.grade-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grade-row {
+  border-top: 1px solid var(--border);
+}
+
+/* Estreita: nome e "9 segmentos" em cima, o apoio, as pílulas na largura toda
+   e a linha do resultado. */
+.grade-row__main {
+  display: grid;
+  grid-template-areas:
+    "name toggle"
+    "detail detail"
+    "picker picker";
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--space-3);
+  padding-block: var(--space-2) var(--space-1);
+}
+
+.grade-row p {
+  margin: 0;
+}
+
+.grade-row__name {
+  grid-area: name;
+  min-height: 24px;
+  font-size: var(--text-md);
+  font-weight: 650;
+  line-height: 24px;
+}
+
+.grade-row__name--asset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.grade-row__symbol {
+  position: relative;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.grade-row__symbol:hover {
+  text-decoration: underline;
+}
+
+.grade-row__detail {
+  grid-area: detail;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.grade-row__toggle {
+  grid-area: toggle;
+  min-height: 24px;
+  padding-right: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.grade-row__chevron {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.is-open > .grade-row__main .grade-row__chevron {
+  transform: rotate(180deg);
+}
+
+.grade-row__picker {
+  grid-area: picker;
+  min-width: 0;
+  padding-top: var(--space-1);
+}
+
+/* Larga: tudo numa linha, com as pílulas na mesma vertical em todos os setores. */
+@container (min-width: 572px) {
+  .grade-row__main {
+    grid-template-areas:
+      "name picker toggle"
+      "detail picker toggle";
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7.75rem;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+
+  /* Sem segmentos para abrir (FIIs e um ativo só), o nome fica com o lugar do
+     botão. O segmento dentro do setor guarda a coluna vazia: as pílulas dele
+     ficam na vertical das do setor. */
+  .grade-row__main--single {
+    grid-template-areas:
+      "name picker"
+      "detail picker";
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem);
+  }
+
+  .grade-row__toggle {
+    justify-self: end;
+    min-height: 44px;
+  }
+
+  .grade-row__picker {
+    padding-top: 0;
+  }
+}
+
+/* Os segmentos de um setor aberto: recuo e um fio ao lado, sem caixa. */
+.grade-row__segments {
+  margin: 0 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
+  border-left: 1px solid var(--border-strong);
+  list-style: none;
+  animation: grade-segments-in var(--dur-base) var(--ease-out) backwards;
+}
+
+@keyframes grade-segments-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+.grade-row__main--segment .grade-row__name {
+  font-size: var(--text-sm);
+}
+
+.asset-grades__search {
+  max-width: 28rem;
+}
+
+/* O painel vai de ponta a ponta da página; a linha, não: as pílulas ficam perto
+   do ativo que recebe a nota. */
+.asset-grades__list {
+  max-width: 52rem;
+}
+
+@media (pointer: coarse) {
+  .grade-row__toggle::after {
+    inset: -10px -4px;
+  }
+
+  .grade-row__symbol::after {
+    content: "";
+    position: absolute;
+    inset: -10px -4px;
+  }
+}
+
+/* ---------- Limites ---------- */
+
+.limit-blocks,
+.limit-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.limit-block {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-3) var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+.limit-block:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.limit-block__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+}
+
+.limit-block__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 650;
+}
+
+.limit-block__default {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* O estado numa coluna fixa e a regra ao lado: os campos dos três critérios
+   ficam na mesma vertical. */
+.limit-line {
+  display: grid;
+  grid-template-columns: 7.25rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  padding-block: 2px;
+  font-size: var(--text-sm);
+}
+
+/* A base da linha é a da palavra, não a do ícone: "Atende" fica na altura do campo. */
+.limit-line__state {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.limit-line__state > svg {
+  align-self: center;
+}
+
+/* Texto corrido: o campo entra no meio da frase, como nas Regras da análise. */
+.limit-line__rule {
+  color: var(--text-muted);
+  line-height: 1.9;
+}
+
+.limit-line__input {
+  width: 64px;
+  padding-inline: var(--space-2);
+}
+
+.limit-line__error {
+  display: block;
+  line-height: 1.45;
+}
+
+.limit-line__note {
+  color: var(--text-subtle);
+}
+
+.limit-block__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+}
+
+.seal-settings__all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
+/* ---------- Como sai o nível ---------- */
+
+.level-rules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.level-rules__item {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.level-rules dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 650;
+}
+
+.level-rules dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+@container (max-width: 480px) {
+  .level-rules__item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .level-rules dd {
+    padding-left: 28px;
+  }
+}

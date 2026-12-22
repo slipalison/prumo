@@ -16,6 +16,8 @@ export type Choice = {
   includeMissing: Indicator[];
   sectors: string[];
   segments: string[];
+  /** Os níveis do Selo Prumo marcados (vazio não filtra). */
+  seals: string[];
   excludeRecovery: boolean;
   /** Seus critérios: aderência mínima e cobertura mínima, em % (texto, como nos campos). */
   adherenceMin: string;
@@ -29,6 +31,7 @@ export const EMPTY: Choice = {
   includeMissing: [],
   sectors: [],
   segments: [],
+  seals: [],
   excludeRecovery: false,
   adherenceMin: "",
   coverageMin: "",
@@ -70,6 +73,7 @@ export function criteriaOf(universe: Universe, choice: Choice): Criteria {
     include_missing: choice.includeMissing.filter(applies),
     sectors: choice.sectors,
     segments: choice.segments,
+    ...(choice.seals.length > 0 ? { seals: choice.seals } : {}),
     exclude_judicial_recovery: universe === "stocks" && choice.excludeRecovery,
     adherence_min: percentOf(choice.adherenceMin),
     coverage_min: percentOf(choice.coverageMin),
@@ -94,6 +98,7 @@ export function choiceOf(criteria: Criteria): Choice {
     includeMissing: criteria.include_missing ?? [],
     sectors: criteria.sectors ?? [],
     segments: criteria.segments ?? [],
+    seals: criteria.seals ?? [],
     excludeRecovery: Boolean(criteria.exclude_judicial_recovery),
     adherenceMin: criteria.adherence_min === undefined || criteria.adherence_min === null ? "" : typed(criteria.adherence_min),
     coverageMin: criteria.coverage_min === undefined || criteria.coverage_min === null ? "" : typed(criteria.coverage_min),

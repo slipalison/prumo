@@ -45,6 +45,7 @@ mod questionnaire;
 pub(crate) mod references;
 pub(crate) mod results;
 pub(crate) mod risk;
+pub(crate) mod seal;
 mod sorting;
 pub(crate) mod strategy;
 mod study_list;
@@ -396,6 +397,12 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/settings/strategy",
             get(criteria::settings).put(criteria::save_settings),
         )
+        .route(
+            "/seal/settings",
+            get(seal::settings).patch(seal::change_settings),
+        )
+        .route("/seals", post(seal::seals))
+        .route("/seals/{symbol}", get(seal::one))
         .route(
             "/contributions",
             get(contributions::list).post(handlers::record_contribution),

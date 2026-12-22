@@ -8,6 +8,7 @@ import type {
   ChangeObjective,
   ChangeQuestion,
   ChangeScreen,
+  ChangeSeal,
   ChangeStrategy,
   ChangeTaxpayer,
   ChangeValue,
@@ -50,6 +51,7 @@ export const OWN_WITHOUT_PORTFOLIO: readonly ChangeAction[] = [
   "set_income_auto",
   "set_alerts",
   "set_basket_settings",
+  "set_seal",
   ...SCREENS,
   ...QUESTIONS,
 ];
@@ -73,6 +75,7 @@ const withholdingOf = (change: AssistantChange, which: "before" | "after") => si
 const taxpayerOf = (change: AssistantChange, which: "before" | "after") => side<ChangeTaxpayer>(change, which, TAXPAYERS);
 const limitOf = (change: AssistantChange, which: "before" | "after") => side<ChangeAssetLimit>(change, which, ["set_asset_limit"]);
 const autoOf = (change: AssistantChange, which: "before" | "after") => side<ChangeIncomeAuto>(change, which, ["set_income_auto"]);
+const sealOf = (change: AssistantChange, which: "before" | "after") => side<ChangeSeal>(change, which, ["set_seal"]);
 const screenOf = (change: AssistantChange) => either<ChangeScreen>(change, SCREENS);
 const questionOf = (change: AssistantChange, which: "before" | "after") => side<ChangeQuestion>(change, which, QUESTIONS);
 const questionEither = (change: AssistantChange) => questionOf(change, "after") ?? questionOf(change, "before");
@@ -94,6 +97,7 @@ const FIXED_SUBJECT: Partial<Record<ChangeAction, string>> = {
   set_income_auto: "Proventos automáticos",
   set_alerts: "Alertas",
   set_basket_settings: "Ajustes da cesta",
+  set_seal: "Selo Prumo",
 };
 
 /** O assunto de uma ação daqui que tem nome: o objetivo, o DARF, o titular, o filtro, a pergunta. */
@@ -194,6 +198,21 @@ function incomeAutoLine(change: AssistantChange): Phrase {
   return plainPhrase(`Desligou os proventos automáticos: ${deleted} ${plural(deleted, ["automático saiu", "automáticos saíram"])}.`);
 }
 
+/** "Mudou os limites do selo. Deu 3 notas de segmento.": só as partes que a mudança tem. */
+function sealLine(change: AssistantChange): Phrase {
+  const moved = Object.entries(sealOf(change, "after") ?? {});
+  const grades = moved.filter(([key]) => key.startsWith("grade:"));
+  const given = grades.filter(([, grade]) => grade !== null).length;
+  const taken = grades.length - given;
+  const count = (n: number) => `${n} ${plural(n, ["nota", "notas"])} de segmento.`;
+  const parts = [
+    moved.some(([key]) => key.startsWith("limit:")) ? "Mudou os limites do selo." : "",
+    given > 0 ? `Deu ${count(given)}` : "",
+    taken > 0 ? `Tirou ${count(taken)}` : "",
+  ].filter(Boolean);
+  return plainPhrase(parts.length > 0 ? parts.join(" ") : "Mudou o Selo Prumo.");
+}
+
 function questionLine(change: AssistantChange, verb: string): Phrase {
   const question = questionEither(change);
   const answers = questionOf(change, "before")?.answers ?? 0;
@@ -223,6 +242,7 @@ export const OWN_LINE: Partial<Record<ChangeAction, LineText>> = {
   set_income_auto: incomeAutoLine,
   set_alerts: () => plainPhrase("Mudou os alertas."),
   set_basket_settings: () => plainPhrase("Mudou os ajustes da cesta."),
+  set_seal: sealLine,
   save_screen: (change) => plainPhrase(`Guardou o filtro ${screenOf(change)?.name ?? ""}.`),
   delete_screen: (change) => plainPhrase(`Apagou o filtro ${screenOf(change)?.name ?? ""}.`),
   add_question: (change) => questionLine(change, "Criou"),
@@ -256,6 +276,7 @@ export const OWN_CHANGED_LATER: Partial<Record<ChangeAction, (s: string) => stri
   set_income_auto: () => "a chave dos proventos automáticos já mudou depois, e a de agora fica.",
   set_alerts: () => "os alertas já mudaram depois, e os de agora ficam.",
   set_basket_settings: () => "os ajustes da cesta já mudaram depois, e os de agora ficam.",
+  set_seal: () => "os limites ou as notas do selo já mudaram depois, e os de agora ficam.",
   save_screen: (s) => `o filtro ${s} já saiu depois.`,
   delete_screen: (s) => `já existe outro filtro ${s}, e o apagado não volta sem passar por cima.`,
   add_question: () => "a pergunta já mudou depois, e a de agora fica.",
@@ -283,6 +304,7 @@ export const OWN_UNDONE: Partial<Record<ChangeAction, (change: AssistantChange, 
     `Desfeito: os proventos automáticos voltaram a ficar ${autoOf(change, "before")?.enabled === false ? "desligados" : "ligados"}.`,
   set_alerts: () => "Desfeito: os alertas voltaram a como estavam.",
   set_basket_settings: () => "Desfeito: os ajustes da cesta voltaram aos de antes.",
+  set_seal: () => "Desfeito: o Selo Prumo voltou ao de antes.",
   save_screen: (_, s) => `Desfeito: o filtro ${s} saiu.`,
   delete_screen: (_, s) => `Desfeito: o filtro ${s} voltou.`,
   add_question: (_, s) => `Desfeito: a pergunta “${s}” saiu.`,
@@ -325,6 +347,7 @@ export const OWN_HREF: Partial<Record<ChangeAction, string>> = {
   set_income_auto: "#/ajustes/proventos-automaticos",
   set_alerts: "#/ajustes/alertas",
   set_basket_settings: "#/planejar/cesta",
+  set_seal: "#/ajustes/selo",
   save_screen: SCREENER_HREF,
   delete_screen: SCREENER_HREF,
   add_question: CRITERIA_HREF,

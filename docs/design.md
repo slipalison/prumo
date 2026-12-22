@@ -835,7 +835,7 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
 | **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
 | **Impostos** — quanto devo de imposto, e o que declaro? | Imposto do mês · Declaração anual | `#/impostos` · `#/impostos/declaracao` |
-| **Ajustes** — como o Prumo trabalha para mim? | Metas por classe · Critérios · Regras da análise · Alertas · Proventos automáticos | `#/ajustes/metas` · `…/criterios` · `…/analise` · `…/alertas` · `…/proventos-automaticos` |
+| **Ajustes** — como o Prumo trabalha para mim? | Metas por classe · Critérios · Regras da análise · Selo Prumo · Alertas · Assistentes de IA · Proventos automáticos | `#/ajustes/metas` · `…/criterios` · `…/analise` · `…/selo` · `…/alertas` · `…/assistentes` · `…/proventos-automaticos` |
 | **Tudo** — o que o Prumo faz, e o que cada termo quer dizer? | Todas as funções · Glossário | `#/tudo` · `#/tudo/glossario` |
 
 #### Nada escondido
@@ -1277,7 +1277,8 @@ nenhuma, o resumo diz isso e leva às Metas.
   checklist de qualquer aba) e a linha de abas — **Posição** (quantidade, "Negociado na B3", imposto; ao
   lado, preço manual e teto), **Nota** (checklist em linhas, pergunta e sim/não
   na mesma linha, ou a nota manual 0–10 em cripto e renda fixa), **Lançamentos**
-  (com "Transferir para outra carteira"), e, onde há fonte, **Fundamentos**
+  (com "Transferir para outra carteira"), e, onde há fonte, **Selo** (o Selo
+  Prumo do ativo, § 15; ações e FIIs da B3), **Fundamentos**
   (indicadores, histórico anual, desconto de holding), **Proventos** (meses em
   que costuma pagar; no FII, o número mágico), **Notícias** e **Imóveis** (FII).
   As abas valem pela classe e pelo cadastro (`assetTabs`), nunca pelo dado que
@@ -1589,6 +1590,8 @@ bloco das empresas diz por quê, por ativo. Método em `docs/comparador.md`.
   os blocos ficam alinhados uns com os outros. Os nomes dos ativos aparecem só
   no cabeçalho do primeiro bloco; os outros levam o nome do bloco, e o
   cabeçalho deles fica para o leitor de tela.
+- **Selo Prumo lado a lado**, entre a tabela e a rentabilidade: o nível e cada
+  critério com o estado e o número (§ 15).
 - **Rentabilidade comparada**: o título é a conclusão sem ranking ("Em 12
   meses, os 3 ativos ficaram entre +7,50% e +17,50%; o CDI, +4,50%";
   `features/compare/compareStory.ts`) e o subtítulo diz as datas e o que entra
@@ -1677,17 +1680,18 @@ pela busca de ticker, pelo rastreador e pelos seguidos
 - **Página do ativo**: logo de 56 px no cabeçalho, eyebrow com tipo, setor e
   segmento; resumo "FORT3 está a R$ 42,00 (…), +5,00% sobre o fechamento de
   …"; ações Seguir/Seguindo (`aria-pressed`), Adicionar à carteira (ou "Na sua
-  carteira"), Comparar; faixa de números (preço, DY, P/L, P/VP, liquidez).
+  carteira"), Comparar; faixa de números (preço, DY, P/L, P/VP, liquidez e, por
+  último, o nível do Selo Prumo com o caminho para a seção dele, § 15).
   Nunca "comprar".
 - **A ordem, do resumo para o detalhe** (`ativo/designer.md` §1): faixa de
   números, o índice **Nesta página** (`PageIndex`, botões que levam à seção e
   põem o foco nela), **A empresa** (ou **O fundo**) ao lado de **Referências
-  de preço** (empilham abaixo de ~60rem), Seus critérios, Indicadores,
-  Histórico anual, Proventos, Notícias, Imóveis (FII) e Rentabilidade. Nos EUA:
+  de preço** (empilham abaixo de ~60rem), **Selo Prumo** (§ 15), Seus
+  critérios, Indicadores, Histórico anual, Proventos, Notícias, Imóveis (FII) e Rentabilidade. Nos EUA:
   A empresa, Referências, Seus critérios, Fundamentos, Proventos, Histórico e
   Rentabilidade. Setor e segmento saíram dos indicadores: estão na
-  classificação de A empresa. A primeira dobra faz até quatro pedidos (ativo,
-  cadastro, referências e o índice de logos); as seções de baixo montam perto
+  classificação de A empresa. A primeira dobra faz até cinco pedidos (ativo,
+  cadastro, referências, selo e o índice de logos); as seções de baixo montam perto
   da tela (`NearViewport`, com a altura reservada) e o índice monta a que falta
   antes de saltar.
 - **A empresa / O fundo** (`ProfilePanel.tsx`, textos em `profileText.ts`):
@@ -3973,6 +3977,105 @@ independente e "Todas" é a soma, só de leitura.
   "Reserva", com o mesmo KNRI11 nas duas) e o stream da demonstração lê o `pid`
   do caminho.
 
+### 15. Selo Prumo (Ajustes, página do ativo, folha e listas)
+
+Regra e contrato em [selo.md](selo.md). O selo é o resumo de quatro critérios de
+uma ação ou de um FII da B3: três de dado público e a **nota de segmento** da
+pessoa. O código mora em `features/seal/`.
+
+**O que vale em todas as telas**
+
+1. **O selo mora sob o nome do ativo**, nunca numa coluna (`SealLevel`, no menor
+   tamanho de texto): Carteira, Seguidos e Rastreador ganham uma linha, e nenhuma
+   coluna muda de largura. O cabeçalho diz "Ativo · Selo" (`AssetSealHead`).
+2. **Nenhuma lista ordena por ele**: não está em "Ordenar por", não tem seta nem
+   `aria-sort`. O nível junta falta de dado com opinião da pessoa; ordenar por
+   ele viraria um ranking.
+3. **"Nota" no selo é sempre "nota de segmento"**: a nota do Prumo é outra, a do
+   checklist, que reparte o aporte. O selo não aparece no Aportar, na Cesta nem
+   na aba Nota.
+4. **A cor fica só no ícone**; a palavra é tinta do texto, e cada nível e estado
+   tem forma própria (`SealIcons`: o selo de gomos para os níveis; círculo,
+   triângulo e traço para os estados). Sem dourado (é dinheiro), sem fundo de
+   alerta, sem animação de chegada.
+5. **Grava no toque**, sem botão de salvar (`useSealFlow`): o controle muda na
+   hora, a linha embaixo dele diz "Gravado · antes: X · Desfazer" (e "Gravando…"
+   só depois de 300 ms); na falha o controle volta e a linha oferece tentar de
+   novo. A altura dessa linha está sempre guardada: nada desce, e quem dá várias
+   notas em seguida não erra o alvo. O leitor de tela ouve o resultado uma vez.
+6. **O Prumo não sugere nota nem limite.** As três pílulas (`GradePicker`) são
+   neutras, na ordem fixa, e nenhuma tela diz que nível sairia com cada uma.
+7. Sem número, o motivo no lugar dele (`sealText.ts`), nunca "—" sozinho; código
+   que a tela não conhece tem frase de reserva. O número à vista nunca contradiz
+   o estado por arredondamento (2,004× com limite 2× sai "2,004×").
+8. **A contagem é de ações e de FIIs, não de empresas**: o servidor conta papéis,
+   e a ON e a PN da mesma empresa valem dois. "Empresa" fica só no que é da
+   empresa: o nome dos painéis ("Empresas, por setor") e "setores de empresa".
+9. **Nenhuma frase promete o selo completo**: com todas as notas dadas ainda há
+   ativo Incompleto por falta de dado público. O que falta é sempre "nota de
+   segmento", nunca só "nota".
+10. O limite mínimo é "a partir de", na seção, em Comparar e em Ajustes ("com 10"
+    pode ser lido como exatamente 10). No lucro, "com 10 de 10" fica: é o máximo.
+
+**Ajustes › Selo Prumo** (`#/ajustes/selo`)
+
+- O título do primeiro painel é o tamanho da tarefa ("Faltam 7 notas de segmento
+  para os seus 14 ativos"), muda a cada nota e, no fim, é só a frase "Os seus 14
+  ativos têm nota de segmento". A barra de progresso é neutra.
+- A linha que falta diz qual é: com ativo da pessoa ainda sem nota nenhuma, ela
+  diz "Falta a sua nota" embaixo das pílulas, na altura já guardada para o
+  resultado, com o mesmo círculo aberto do critério sem nota na página do ativo.
+  Título e linhas saem da mesma conta (`segmentTask`, `missingRows`); a ação sem
+  classificação na B3 conta no título e não tem linha de setor (a dela é a de "só
+  para um ativo"). O ativo com nota só dele sai marcado: "seus: ITSA4 (nota
+  própria)".
+- Duas listas lado a lado, empresas por setor e FIIs por segmento. Os que têm
+  ativo da carteira ou dos seguidos vêm primeiro, com os códigos na linha; os
+  grupos se decidem ao abrir e nenhuma linha muda de lugar enquanto a pessoa
+  toca. Os segmentos de um setor abrem a pedido: a nota herdada do setor fica
+  tracejada, e a própria vence.
+- "Nota só para um ativo", para quem foge do segmento dele. A lista tem 52 rem no
+  máximo e não guarda a coluna do botão dos segmentos: as pílulas ficam perto do
+  ativo. Nos segmentos dentro de um setor essa coluna fica, vazia: é ela que põe
+  as pílulas deles na vertical das do setor.
+- Os limites em três linhas por critério (atende, atenção, não atende), com o
+  padrão sempre escrito. O par é a unidade de gravação: invertido, espera o
+  outro número e diz qual falta ajustar.
+- `?secao=notas`, `?secao=limites` e `?setor=<nome>` levam ao lugar, com o foco.
+
+**Página do ativo e folha** (`SealSection`; `?secao=selo` e `?aba=selo`)
+
+- O nível e a frase que diz por quê; embaixo, os quatro critérios lado a lado,
+  cada um com nome, estado, número, desenho, limite e, logo embaixo dele, o
+  período e a fonte. Nome, estado, número e o começo do desenho ficam na mesma
+  altura dos vizinhos (subgrid de quatro faixas); a sobra de quem diz menos fica
+  no fim da coluna. Entre um critério e outro, espaço e um fio no topo.
+- O desenho: as barras do lucro (as mesmas do histórico, sem o dourado do
+  destaque) e a **régua de faixas** (`BandScale`) nos critérios com dois
+  limites: só a faixa em que o ativo está ganha cor, no ícone.
+- A nota de segmento se dá ali mesmo: para onde vale (Setor, Segmento, Só o
+  ativo), quantas ações ou FIIs alcança e as três pílulas.
+- Na faixa de números, o nível é a última caixa, em tamanho de texto (é palavra,
+  não número), com o caminho para a seção.
+
+**Listas**
+
+- Carteira: um pedido por tela (`POST /seals`), só para as duas classes da B3; a
+  linha guarda a altura enquanto ele não chega, e a falha é uma frase só, junto
+  do "Ordenar por". Enquanto falta nota de segmento, um aviso diz quantas e onde
+  (com uma só, qual: "a do setor Financeiro") e leva a elas; "Agora não" o tira
+  deste aparelho de vez.
+- Seguidos: o selo é um link para a seção na página do ativo e diz o que falta.
+- Comparar: "Selo Prumo lado a lado", com o nível e um bloco por tipo de ativo;
+  o limite vai no nome da linha, e não há "maior" nem "menor".
+- Rastreador: "Pelo Selo Prumo", uma ficha por nível com a contagem, várias ao
+  mesmo tempo. A linha embaixo explica o Incompleto enquanto faltar nota de
+  segmento, não só no começo: com zero, por que quase tudo está ali; com parte,
+  quantos dos papéis que podem ter selo ainda estão sem; com todas, só o que as
+  contagens contam.
+
+Na demonstração, `?selo=` no fim do endereço troca o estado (`demo/demoSeal.ts`).
+
 ### Histórico
 
 Carteira › Aportes (§ 2.1): o livro dos aportes, um por dia × carteira, com os
@@ -4331,3 +4434,31 @@ Página nova pelo `aportes-design.md` do designer, com as decisões da pessoa
 | O ativo sem símbolo (CDB, renda fixa por valor) filtra a página pelo id (`asset_id`, `ativo_id` no endereço): clicável em Para onde foi, escolhível no campo Ativo pelo nome e alcançável pelo "Ver nos aportes" da folha. Com símbolo, o filtro continua `symbol` (em "Todas" junta as carteiras). | A linha sem símbolo era a única de Para onde foi que não filtrava, e a folha desses ativos não tinha o caminho para os aportes. |
 | O nome do objetivo em "Comparar com" vem pronto do servidor (`references[].label`, o da tela de Objetivos); a tela só junta a meta entre objetivos de mesmo nome. | Uma regra só para o nome: antes a tela montava o nome pela lista de objetivos ou, sem ela, pelo tipo com a meta, e o mesmo objetivo podia sair com dois nomes. |
 | Objetivo sem valor por mês (sem conta para o prazo, ou que chega sem aporte novo) aparece em "Comparar com", com o motivo no nome da opção ("sem conta para o prazo", "chega sem aporte novo") e um aviso em texto no lugar da linha. Com o aporte de hoje já bastando (`already_enough` com valor), a linha fica e o aviso diz que o aporte de hoje já basta. Nenhum desses vira "atingido". | O objetivo que sumia da lista contava como funcionalidade tirada, e o motivo de não haver linha é informação. `already_enough` quer dizer que a premissa cobre o que a conta pede, não que a meta chegou: atingido é só pelo recebido, e o valor que a conta pede continua sendo uma linha que dá para desenhar. |
+
+### 2026-12-22 — Selo Prumo (frente selo-tela)
+
+Estrutura e texto do designer. Medido por conta de CSS e por teste; a
+conferência na tela fica com quem integra.
+
+| Decisão | Motivo |
+|---|---|
+| O ícone do nível é um selo de oito gomos: cheio com recorte em "Atende a tudo", contorno nos outros, com um traço por gomo em "Incompleto". | Uma família de forma para o nível e outra (círculo, triângulo, traço) para o critério: em tons de cinza dá para saber de qual se fala. O contorno aberto é o "falta fechar". |
+| A cor fica só no ícone, também na seção e na régua; só a faixa em que o ativo está ganha cor. | Três faixas verde, âmbar e vermelha pareceriam um semáforo sobre o ativo; a cor num ponto só diz onde ele está. |
+| As barras do lucro perdem o dourado do destaque dentro da seção (`--series-focus` em tinta atenuada). | Dourado é dinheiro e ação principal; ali o lucro é evidência de um critério. |
+| Os quatro critérios sem caixa: colunas em subgrid, espaço e um fio no topo; o segmento é um quarto mais largo. | Caixa dentro do painel seria caixa dentro de caixa; as três pílulas cabem lado a lado na coluna do controle. |
+| A nota herdada é um contorno tracejado neutro, sem `aria-pressed`. | Diz qual nota vale sem parecer uma escolha feita ali. |
+| A linha do resultado tem a altura guardada desde o começo. | Dar sete notas em seguida é o uso principal: se a lista descesse a cada toque, o próximo alvo sairia do lugar. |
+| Na faixa de números, o nível em `--text-base` com o ícone de 20 px. | No tamanho do preço, "Atende com ressalva" quebraria em três linhas na caixa de 150 px. |
+| A frase do nível usa ponto e vírgula quando um grupo com nomes não é o último ("2 critérios ficam em atenção: tag along e segmento; 2 não atendem: …"). | Só com "e", os nomes de um grupo correm para o outro. |
+| O botão dos segmentos se chama "9 segmentos: Dar nota por segmento de Financeiro" para quem ouve. | O nome começa pelo texto à vista: quem comanda por voz diz o que lê. |
+| No Comparar, cada bloco do selo se chama "Selo Prumo: Empresas" para quem ouve. | O painel de Indicadores já tem regiões "Empresas" e "Fundos imobiliários": duas com o mesmo nome confundem a lista de regiões. |
+
+Revisão do designer com dado real, no mesmo dia:
+
+| Decisão | Motivo |
+|---|---|
+| A fonte sai do pé da coluna e fecha o corpo do critério, logo abaixo do limite. | A coluna do segmento é a mais alta: as fontes das outras três ficavam alinhadas entre si e longe do número que explicam. |
+| "Falta a sua nota" na linha que falta, em tinta atenuada com o círculo aberto, sem cor. | O título dizia quantas e nenhuma linha dizia qual. É o mesmo sinal do critério sem nota na página do ativo: a mesma coisa, a mesma forma. |
+| Depois do Desfazer, a linha diz "Desfeito." e volta a dizer o que dizia em repouso. | Se só dissesse "Desfeito.", o título contaria uma falta que nenhuma linha mostra. |
+| O primeiro uso e o meio do caminho começam pela mesma frase, no título dos Ajustes e no aviso da Carteira. | Quem toca em "Dar as notas" reconhece onde chegou. O número pode ser outro: o aviso conta só a carteira; os Ajustes somam os seguidos. |
+| "Ver todas as notas" e "Dar as notas" do Rastreador ficam do tamanho da frase em que estão, com 44 px no toque. | Um link maior que a própria frase puxava o olho para a nota de rodapé. |

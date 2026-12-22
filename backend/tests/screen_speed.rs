@@ -6,7 +6,9 @@
 //! ações do universo) e a régua de FIIs tem de abrir em menos de 2 s (aqui
 //! em build de depuração, mais lenta que a de produção). O retorno no
 //! período entra na consulta (junção com `market_returns` e o excesso sobre
-//! o benchmark), com e sem a régua. Papéis e números inventados.
+//! o benchmark), com e sem a régua. O Selo Prumo de todo o universo se calcula
+//! em cada pedido (as contagens por nível), com e sem o filtro. Papéis e
+//! números inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
@@ -16,9 +18,10 @@ use std::time::{Duration, Instant};
 use axum::http::StatusCode;
 use common::*;
 use prumo::domain::returns::ReturnPeriod;
+use prumo::store::Store;
 use serde_json::json;
 use time::macros::date;
-use time::Date;
+use time::{Date, OffsetDateTime};
 
 const STOCKS: i32 = 420;
 const FUNDS: i32 = 280;
@@ -72,6 +75,24 @@ async fn seed(pool: &sqlx::PgPool) {
     .await
     .unwrap();
     seed_returns(pool).await;
+}
+
+/// Os fatos do selo de todo papel, com os dez exercícios nas ações: metade das
+/// ações não atende, e metade dos FIIs tem o segmento que a pessoa avalia.
+async fn seed_seals(store: &Store) {
+    let known = common::seal::papers();
+    let stocks = (1..=STOCKS).map(|n| {
+        let like = if n % 2 == 0 { "GAMA4" } else { "FORT3" };
+        (format!("S{n:04}3"), known[like].clone())
+    });
+    let funds = (1..=FUNDS).map(|n| {
+        let like = if n % 2 == 0 { "AAAA11" } else { "FAKE11" };
+        (format!("F{n:03}11"), known[like].clone())
+    });
+    store
+        .save_seal_facts(&stocks.chain(funds).collect(), OffsetDateTime::now_utc())
+        .await
+        .unwrap();
 }
 
 /// O retorno no período dos dois períodos para todo papel (um em cada dez
@@ -132,6 +153,7 @@ async fn the_screener_with_your_criteria_opens_the_funds_in_under_two_seconds() 
     let db = database().await;
     let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
     seed(&pool).await;
+    seed_seals(&db.store).await;
     let dir = tempfile_dir::Dir::new();
     let app = app(
         &db.store,
@@ -153,6 +175,14 @@ async fn the_screener_with_your_criteria_opens_the_funds_in_under_two_seconds() 
         .await;
         assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text);
     }
+
+    let graded = patch(
+        &app.router,
+        "/api/v1/seal/settings",
+        json!({ "grades": [{ "scope": "fund_segment", "key": "Logística", "grade": "perennial" }] }),
+    )
+    .await;
+    assert_eq!(graded.status, StatusCode::OK, "{}", graded.text);
 
     let ask = |body: serde_json::Value| {
         let router = app.router.clone();
@@ -176,6 +206,9 @@ async fn the_screener_with_your_criteria_opens_the_funds_in_under_two_seconds() 
                               "ranges": { "total_return": { "min": 0 } } } }),
         json!({ "criteria": { "universe": "stocks", "benchmark": "S00023", "sort": "excess_return",
                               "ranges": { "excess_return": { "min": 0 } } } }),
+        // O Selo Prumo: sozinho e junto da régua.
+        json!({ "criteria": { "universe": "stocks", "seals": ["not_met"] } }),
+        json!({ "criteria": { "universe": "funds", "seals": ["all_met"], "adherence_min": 40 } }),
     ];
     let mut slowest = Duration::ZERO;
     for body in cases {
@@ -201,6 +234,12 @@ async fn the_screener_with_your_criteria_opens_the_funds_in_under_two_seconds() 
             slowest = slowest.max(took);
         }
     }
+    // Duzentos selos de uma vez (a carteira inteira de uma pessoa).
+    let symbols: Vec<String> = (1..=200).map(|n| format!("S{n:04}3")).collect();
+    let started = Instant::now();
+    let read = post(&app.router, "/api/v1/seals", json!({ "symbols": symbols })).await;
+    slowest = slowest.max(started.elapsed());
+    assert_eq!(read.body["seals"].as_object().unwrap().len(), 200);
     println!("o mais lento: {slowest:?}");
     assert!(
         slowest < Duration::from_secs(2),

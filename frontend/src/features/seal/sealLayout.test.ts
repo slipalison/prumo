@@ -1,0 +1,121 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/*
+ * O que o CSS do selo promete às telas que o recebem (o teste roda sem
+ * navegador): nenhuma coluna muda de largura, a linha cresce pouco e nada
+ * empurra a página para o lado. O resto se confere na tela.
+ */
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const seal = read("./seal.css");
+const settings = read("./sealSettings.css");
+const market = read("../market/market.css");
+const portfolio = read("../../styles/portfolio.css");
+const tokens = read("../../styles/tokens.css");
+
+/** O corpo da primeira regra que começa em `selector {`. */
+function block(css: string, selector: string): string {
+  const start = css.indexOf(`\n${selector} {`);
+  expect(start, selector).toBeGreaterThanOrEqual(0);
+  return css.slice(start, css.indexOf("}", start));
+}
+
+const px = (rem: string | undefined) => Number(rem) * 16;
+
+describe("o selo nas listas não mexe na tabela", () => {
+  it("a linha do selo cabe em 18 px, com ou sem o dado", () => {
+    const list = block(seal, ".seal-level--list");
+    const size = px(/--text-2xs:\s*([\d.]+)rem/.exec(tokens)?.[1]);
+    const line = Number(/line-height:\s*([\d.]+)/.exec(list)?.[1]);
+    expect(list).toContain("font-size: var(--text-2xs)");
+    expect(size * line).toBeLessThanOrEqual(18);
+    // O lugar guardado é o da linha de texto: a lista não pula quando o selo chega.
+    expect(Number(/min-height:\s*([\d.]+)em/.exec(list)?.[1])).toBe(line);
+  });
+
+  it("Carteira: as colunas são as de antes, nas três larguras", () => {
+    const grids = [...portfolio.matchAll(/\.asset-list__head,\s*\.asset-row \{\s*grid-template-columns: ([^;]+);/g)].map((m) => m[1]);
+    expect(grids).toEqual([
+      "minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(176px, 1.3fr) 40px",
+      "minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 72px 88px minmax(180px, 1.3fr) 40px",
+    ]);
+  });
+
+  it("Rastreador: a coluna do nome tem a largura mínima de antes, e o selo quebra de linha dentro dela", () => {
+    expect(/\.market-table--stocks \.market-asset \{\s*min-width: ([^;]+);/.exec(market)?.[1]).toBe("13rem");
+    expect(block(seal, ".seal-level")).toContain("min-width: 0");
+    expect(block(seal, ".seal-level__text")).toContain("min-width: 0");
+    expect(seal).not.toContain("white-space: nowrap;\n  text-overflow");
+  });
+});
+
+describe("os critérios lado a lado", () => {
+  it("nome, estado, número e corpo se alinham; a fonte vai dentro do corpo, e a sobra fica no fim da coluna", () => {
+    expect(seal).toContain("grid-template-rows: subgrid;\n    grid-row: span 4;");
+  });
+});
+
+describe("nada do selo empurra a página para o lado", () => {
+  // 360 px de tela, menos a margem da página e a do painel dos dois lados.
+  const ROOM = 360 - 2 * 16 - 2 * 16;
+
+  it("nenhuma largura fixa passa do que cabe em 360 px", () => {
+    for (const css of [seal, settings]) {
+      const fixed = [...css.matchAll(/(?:^|[\s;{])(?:min-)?width:\s*([\d.]+)(px|rem)/g)].map((m) => (m[2] === "rem" ? px(m[1]) : Number(m[1])));
+      // Sem os pontos de quebra (`min-width` de `@container`), que não são largura de caixa.
+      const boxes = fixed.filter((width) => !css.includes(`(min-width: ${width}px)`));
+      expect(Math.max(0, ...boxes)).toBeLessThanOrEqual(ROOM);
+    }
+  });
+
+  it("a faixa da marca parte de fora, à esquerda: não sobra para a direita em lugar nenhum da régua", () => {
+    expect(block(seal, ".band-scale__marker")).toContain("inset: 0 100% auto -100%;");
+  });
+
+  it("o aviso da Carteira fica em linha, seja qual for a folha lida por último", () => {
+    // `.auto-notice` empilha: sem as duas classes, a ordem das folhas decidia, e o aviso virava um bloco alto.
+    expect(block(seal, ".auto-notice.seal-notice")).toContain("flex-flow: row wrap;");
+  });
+
+  it("as colunas fixas da linha de nota cabem no ponto em que ela fica lado a lado", () => {
+    // Nome (o que sobrar), pílulas de até 20 rem, 7,75 rem de "22 segmentos" (o setor maior da B3) numa linha só e dois vãos de 12 px, a partir de 572 px.
+    expect(settings).toContain("@container (min-width: 572px) {");
+    expect(settings).toContain("grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7.75rem;");
+    expect(block(settings, ".grade-row__toggle")).toContain("white-space: nowrap;");
+    expect(572 - 320 - 124 - 2 * 12).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe("as três pílulas perto do que recebe a nota", () => {
+  it("a lista de um ativo só tem largura máxima, e nela as pílulas não vão para o fim do painel inteiro", () => {
+    expect(block(settings, ".asset-grades__list")).toContain("max-width: 52rem;");
+  });
+});
+
+describe("alvos de toque de 44 px", () => {
+  const touch = (css: string) => [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+
+  it("as pílulas crescem para o alvo do toque", () => {
+    expect(touch(seal)).toMatch(/\.grade-picker__pill \{\s*min-height: var\(--touch\);/);
+  });
+
+  it.each([
+    [seal, ".seal-line__action", 24],
+    [seal, ".seal-section__link", 32],
+    [seal, ".seal-compare__grade", 24],
+    [settings, ".grade-row__toggle", 24],
+  ] as const)("%#: o link baixo ganha a diferença em volta", (css, selector, height) => {
+    const inset = new RegExp(`\\${selector}::after \\{\\s*inset: -(\\d+)px`).exec(touch(css));
+    expect(inset, selector).not.toBeNull();
+    expect(height + 2 * Number(inset?.[1])).toBeGreaterThanOrEqual(44);
+  });
+
+  it("“Dar as notas”, no meio da frase do Rastreador, cresce mais para baixo: em cima estão as fichas", () => {
+    const [, above, below] = /\.seal-filter__link::after \{\s*inset: -(\d+)px -\d+px -(\d+)px/.exec(touch(seal)) ?? [];
+    const line = px(/--text-sm:\s*([\d.]+)rem/.exec(tokens)?.[1]) * 1.45;
+    expect(Number(above) + line + Number(below)).toBeGreaterThanOrEqual(44);
+    // O vão entre as fichas e a linha é de 8 px: a área não passa por cima de uma ficha.
+    expect(Number(above)).toBeLessThanOrEqual(8);
+  });
+});

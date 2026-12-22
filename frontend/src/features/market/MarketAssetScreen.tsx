@@ -5,6 +5,7 @@ import { errorMessage } from "../../api/client";
 import { useIconIndex } from "../../api/iconsQueries";
 import { useFollowToggle, useMarketAsset } from "../../api/market";
 import { useMarketReferences } from "../../api/priceReferences";
+import { useSeal } from "../../api/sealQueries";
 import type { Indicator, MarketAsset } from "../../api/marketTypes";
 import type { AssetClass } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
@@ -18,6 +19,7 @@ import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { TermById } from "../../components/TermText";
 import { isoDay } from "../../lib/dates";
+import { jumpToSection } from "../../lib/jumpTo";
 import { formatDateTime, formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { navigate } from "../../lib/route";
@@ -30,6 +32,9 @@ import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
 import { AssistantChangesNotice } from "../assistants/AssistantChangesNotice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
+import { SEAL_SECTION_ID } from "../seal/sealLinks";
+import { SealLevel } from "../seal/SealLevel";
+import { SealSection } from "../seal/SealSection";
 import { IndicatorValue, MarketSearch } from "./MarketParts";
 import { assetSummary } from "./marketStory";
 import { gapText, INDICATOR, INDICATORS, KIND_LABEL, marked } from "./marketText";
@@ -75,7 +80,27 @@ function stats(asset: MarketAsset): Stat[] {
       detail: indicator === "liquidity" ? `média de ${asset.sessions} pregões` : undefined,
     });
   }
+  // O nível do selo na primeira dobra, por último: é palavra, não número.
+  items.push({ id: "seal", label: "Selo Prumo", value: <SealStat symbol={asset.symbol} />, detail: <SealStatDetail symbol={asset.symbol} /> });
   return items;
+}
+
+/** O nível do Selo Prumo na faixa de números. */
+function SealStat({ symbol }: Readonly<{ symbol: string }>) {
+  const seal = useSeal(symbol);
+  if (seal.isPending) return <Skeleton width={96} height={22} />;
+  return seal.data ? <SealLevel seal={seal.data} size="title" /> : <>—</>;
+}
+
+/** O caminho para a conta aberta, na mesma página; na falha, o porquê do "—". */
+function SealStatDetail({ symbol }: Readonly<{ symbol: string }>) {
+  const seal = useSeal(symbol);
+  if (seal.isError && !seal.data) return <>não consegui ler agora</>;
+  return (
+    <button type="button" className="link-btn seal-stat__jump" onClick={() => jumpToSection(SEAL_SECTION_ID)}>
+      ver os critérios
+    </button>
+  );
 }
 
 /**
@@ -130,6 +155,7 @@ function indexItems(fund: boolean): IndexItem[] {
   return [
     { id: fund ? FUND_SECTION_ID : COMPANY_SECTION_ID, label: fund ? "O fundo" : "A empresa" },
     { id: REFERENCES_SECTION_ID, label: "Referências de preço" },
+    { id: SEAL_SECTION_ID, label: "Selo Prumo" },
     { id: SECTION.criteria, label: "Seus critérios" },
     { id: SECTION.indicators, label: "Indicadores" },
     { id: SECTION.yearly, label: "Histórico anual" },
@@ -248,8 +274,8 @@ function AssetSections({ asset, assetClass, fund, ready }: Readonly<AssetSection
 /**
  * A página de qualquer ação ou FII da B3 (`#/mercado/ativo/<SÍMBOLO>`), na
  * ordem do resumo para o detalhe (ativo/designer.md § 1.1): o preço de agora,
- * o que a empresa ou o fundo é e as referências de preço lado a lado, os seus
- * critérios, os indicadores e fundamentos, o histórico anual, os proventos, as
+ * o que a empresa ou o fundo é e as referências de preço lado a lado, o Selo
+ * Prumo, os seus critérios, os indicadores e fundamentos, o histórico anual, os proventos, as
  * notícias (e os imóveis do FII) e a rentabilidade. Referência é pública (vale
  * dentro e fora da carteira); o teto continua só da carteira; "comprar", nunca.
  *
@@ -317,6 +343,7 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
         <MarketProfilePanel symbol={asset.symbol} fund={fund} />
         <MarketReferencesPanel symbol={asset.symbol} livePrice={asset.now.price} />
       </Grid>
+      <SealSection key={asset.symbol} symbol={asset.symbol} />
       <CriteriaSection symbol={asset.symbol} market="b3" onAdd={() => setAdding(true)} />
       <AssetSections asset={asset} assetClass={assetClass} fund={fund} ready={firstScreen} />
       <AddAssetSheet

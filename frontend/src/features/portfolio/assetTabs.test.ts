@@ -9,11 +9,12 @@ const asset = (over: Partial<Target>): Target => ({ asset_class: "br_stocks", sy
 
 describe("abas da folha do ativo", () => {
   it("cada ativo tem Posição, Nota e Lançamentos; o resto, onde a parte tem fonte", () => {
-    expect(assetTabs(asset({}))).toEqual(["posicao", "nota", "lancamentos", "fundamentos", "proventos", "noticias"]);
+    expect(assetTabs(asset({}))).toEqual(["posicao", "nota", "lancamentos", "selo", "fundamentos", "proventos", "noticias"]);
     expect(assetTabs(asset({ asset_class: "br_reits", symbol: "KNRI11" }))).toEqual([
       "posicao",
       "nota",
       "lancamentos",
+      "selo",
       "fundamentos",
       "proventos",
       "noticias",
@@ -33,6 +34,7 @@ describe("abas da folha do ativo", () => {
 
   it("o endereço só aceita aba que existe; a que abre é a pedida, ou Nota para dar nota, ou Posição", () => {
     expect(parseAssetTab("imoveis")).toBe("imoveis");
+    expect(parseAssetTab("selo")).toBe("selo");
     expect(parseAssetTab("Imóveis")).toBeNull();
     expect(parseAssetTab(null)).toBeNull();
     const stock = assetTabs(asset({}));

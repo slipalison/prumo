@@ -135,6 +135,7 @@ async fn the_volume_rides_on_the_price_sync_and_the_fund_shows_its_indicators() 
                 shares: Some(dec!(100000)),
                 total_assets: Some(dec!(1250000)),
                 liquid_assets: Some(dec!(125000)),
+                debts: Default::default(),
             }],
             &Validators::default(),
             now,

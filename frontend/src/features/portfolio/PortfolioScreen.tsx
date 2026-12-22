@@ -1,6 +1,8 @@
 import { motion } from "motion/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useDayReferences } from "../../api/panel";
+import { useSeals } from "../../api/sealQueries";
+import type { Seal } from "../../api/sealTypes";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
 import { ClassBar } from "../../components/ClassBar";
@@ -35,6 +37,11 @@ import { EtfOfferNotice } from "../etf/EtfOfferNotice";
 import { countingAutomatics } from "../autoAnswers/autoAnswersStory";
 import { AllScopeNote } from "../portfolios/AllScope";
 import { HoldingsSheet } from "../portfolios/HoldingsSheet";
+import { AssetSealHead } from "../seal/AssetSealHead";
+import { SealLevel } from "../seal/SealLevel";
+import { SealNotice } from "../seal/SealNotice";
+import { SealReadError } from "../seal/SealReadError";
+import { sealable } from "../seal/useOwnSeals";
 import { AddAssetSheet } from "./AddAssetSheet";
 import { assetSortSpec, dayReadings, type DayReading } from "./assetSort";
 import { ASSET_TAB_LABEL, parseAssetTab, type AssetTab } from "./assetTabs";
@@ -91,6 +98,9 @@ function AllAnswer({ assets }: Readonly<{ assets: Asset[] }>) {
   );
 }
 
+/** Sem selo lido ainda: a mesma lista vazia a cada desenho. */
+const NO_SEALS: Readonly<Record<string, Seal>> = {};
+
 export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const all = useIsAllScope();
   const [adding, setAdding] = useState<{ open: boolean; initialClass?: AssetClass }>({ open: false });
@@ -108,6 +118,9 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const movers = useMemo(() => dayMovers(portfolio.assets, references.data?.assets ?? []), [portfolio.assets, references.data]);
   const days = useMemo(() => (references.isSuccess ? dayReadings(portfolio.assets, movers) : undefined), [references.isSuccess, portfolio.assets, movers]);
   const dayState = dayStateOf(references);
+  // O selo de todos os ativos da B3 num pedido só; a linha guarda o lugar enquanto ele não chega.
+  const sealsQuery = useSeals(portfolio.assets.filter(sealable).map((a) => a.symbol));
+  const seals = sealsQuery.data?.seals ?? NO_SEALS;
   // Uma ordem para todas as classes: o "Ordenar por" fica acima da primeira, e o cabeçalho de qualquer uma muda a mesma.
   const sort = useSort(assetSortSpec({ assets: portfolio.assets, withIdeal: !all, days }), { count: portfolio.assets.length });
 
@@ -134,7 +147,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         title={all ? "Como está a soma das carteiras?" : "A carteira está na meta?"}
         summary={all ? <AllAnswer assets={portfolio.assets} /> : goalAnswer(portfolio.classes)}
         infoLabel="Sobre a Carteira"
-        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
+        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Selo, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
         actions={
           <>
             {portfolio.total_value > 0 && <ShareCardAction portfolio={portfolio} />}
@@ -148,6 +161,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
       />
       {all && <AllScopeNote action="adicionar, editar ou lançar num ativo" />}
       <AutoChangesNotice assets={portfolio.assets} />
+      <SealNotice seals={seals} />
       {!all && (
         <EtfOfferNotice
           assets={portfolio.assets}
@@ -177,6 +191,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 
         <div className="portfolio__classes">
           <SortBar sort={sort} className="portfolio__sort" />
+          {sealsQuery.isError && !sealsQuery.data && <SealReadError onRetry={() => void sealsQuery.refetch()} />}
           {shown.map((summary, index) => (
             <ClassSection
               key={summary.asset_class}
@@ -186,6 +201,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
               sort={sort}
               days={days}
               dayState={dayState}
+              seals={seals}
               onEdit={(asset) => (all ? setHoldingsOf(asset) : openAsset(asset))}
               onAdd={all ? undefined : () => openAdd(summary.asset_class)}
             />
@@ -267,12 +283,13 @@ type ClassSectionProps = {
   sort: SortControl<Asset>;
   days: ReadonlyMap<string, DayReading> | undefined;
   dayState: DayState;
+  seals: Readonly<Record<string, Seal>>;
   onEdit: (asset: Asset) => void;
   /** Sem ele ("Todas"), a classe não tem meta nem botão de adicionar. */
   onAdd?: () => void;
 };
 
-function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, onAdd }: Readonly<ClassSectionProps>) {
+function ClassSection({ index, summary, assets, sort, days, dayState, seals, onEdit, onAdd }: Readonly<ClassSectionProps>) {
   const meta = CLASS_META[summary.asset_class];
   const headingId = `class-${summary.asset_class}`;
   const gap = summary.current_percent - summary.target_percent;
@@ -323,7 +340,7 @@ function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, on
           </div>
         ) : (
           <>
-            <AssetListHead withIdeal={onAdd !== undefined} sort={sort} />
+            <AssetListHead withIdeal={onAdd !== undefined} withSeal={assets.some(sealable)} sort={sort} />
             <ul className="asset-list" ref={list}>
               {ordered.map((asset) => (
                 <li key={asset.id} data-key={asset.id}>
@@ -332,6 +349,7 @@ function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, on
                     classAssets={assets}
                     withIdeal={onAdd !== undefined}
                     day={dayState === "ready" ? days?.get(asset.id) : dayState}
+                    seal={sealable(asset) ? (seals[asset.symbol?.toUpperCase() ?? ""] ?? null) : undefined}
                     onClick={() => onEdit(asset)}
                   />
                 </li>
@@ -350,12 +368,26 @@ function ClassSection({ index, summary, assets, sort, days, dayState, onEdit, on
  * marca em cada linha, e onde se ordena (a mesma ordem em todas as classes).
  * Não é tabela, então sem `aria-sort`: a ordem está escrita no "Ordenar por".
  * No painel estreito as colunas empilham e o cabeçalho vira uma linha só de
- * rótulos (portfolio.css).
+ * rótulos (portfolio.css). O Selo Prumo fica sob o nome do ativo, então o
+ * cabeçalho o cita ali; no estreito, em que o rótulo do nome some, ele entra
+ * sozinho na linha de rótulos. Não ordena.
  */
-function AssetListHead({ withIdeal, sort }: Readonly<{ withIdeal: boolean; sort: SortControl<Asset> }>) {
+function AssetListHead({ withIdeal, withSeal, sort }: Readonly<{ withIdeal: boolean; withSeal: boolean; sort: SortControl<Asset> }>) {
   return (
     <div className="asset-list__head">
-      <SortHeader sort={sort} by="name" label="Ativo" markTerms={false} className="asset-list__label asset-list__label--id" />
+      <SortHeader
+        sort={sort}
+        by="name"
+        label="Ativo"
+        markTerms={false}
+        info={withSeal ? <AssetSealHead /> : undefined}
+        className="asset-list__label asset-list__label--id"
+      />
+      {withSeal && (
+        <span className="asset-list__label--seal">
+          <Term id="selo-prumo">Selo</Term>
+        </span>
+      )}
       <SortHeader
         sort={sort}
         by="quantity"
@@ -455,9 +487,9 @@ function subtitleOf(asset: Asset, quantityLine: string): string {
 }
 
 /**
- * Uma linha por ativo, no desenho de uma tabela: ativo, quantidade · preço ·
- * PM, valor, no dia, rentabilidade, fatia da classe × ideal e nota. A linha inteira é
- * um botão que abre a folha; no celular as mesmas peças empilham em duas ou
+ * Uma linha por ativo, no desenho de uma tabela: ativo (com o Selo Prumo sob o
+ * nome), quantidade · preço · PM, valor, no dia, rentabilidade, fatia da classe
+ * × ideal e nota. A linha inteira é um botão que abre a folha; no celular as mesmas peças empilham em duas ou
  * três linhas (container query do painel, ver `portfolio.css`).
  */
 type AssetRowProps = {
@@ -467,10 +499,12 @@ type AssetRowProps = {
   withIdeal: boolean;
   /** A variação do dia (coluna "No dia"), ou o estado das referências do dia. */
   day: DayCellState;
+  /** O Selo Prumo: `null` guarda o lugar (lendo, ou a leitura falhou); `undefined`, classe que não tem selo. */
+  seal: Seal | null | undefined;
   onClick: () => void;
 };
 
-function AssetRow({ asset, classAssets, withIdeal, day, onClick }: Readonly<AssetRowProps>) {
+function AssetRow({ asset, classAssets, withIdeal, day, seal, onClick }: Readonly<AssetRowProps>) {
   const money = useMoney();
   const ideal = readIdeal(asset, classAssets);
   const unit = unitOf(asset.asset_class, asset.listed_on_b3, asset.treasury);
@@ -516,6 +550,7 @@ function AssetRow({ asset, classAssets, withIdeal, day, onClick }: Readonly<Asse
           <span className="asset-row__name">
             {subtitleOf(asset, quantityLine)}
           </span>
+          {seal !== undefined && <SealLevel seal={seal} />}
         </span>
       </span>
       <span className="asset-row__qty">{asset.symbol ? quantityLine : ""}</span>

@@ -1206,6 +1206,7 @@ async fn two_funds_on_one_isin(store: &Store) {
             shares: Some(shares),
             total_assets: None,
             liquid_assets: None,
+            debts: Default::default(),
         };
     let mut series = months(
         OLD_FUND,
@@ -1531,6 +1532,26 @@ async fn a_fund_report_without_the_balance_is_read_again_in_full() {
         .round(later + time::Duration::minutes(5))
         .await;
     assert_eq!(cvm.hits(route).await, (2, 0));
+
+    // O mesmo com as dívidas (migração 0090): sem elas, e com as de outro
+    // informe (o pod antigo regrava a linha no lugar, com o mês novo).
+    for (hits, stale) in [
+        (3, "debt_reference_date = null, debt_version = null"),
+        (4, "debt_version = version + 1"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("update cvm_funds set {stale}")))
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            db.store.fund_balance_missing(2026).await.unwrap(),
+            "{stale}"
+        );
+        let at = later + time::Duration::hours(i64::try_from(hits).unwrap());
+        service(&db.store, &cvm, Arc::clone(&codes)).round(at).await;
+        assert_eq!(cvm.hits(route).await, (hits, 0), "{stale}");
+        assert!(!db.store.fund_balance_missing(2026).await.unwrap());
+    }
 }
 
 /// O universo do mercado (docs/mercado.md): as companhias com código CVM em

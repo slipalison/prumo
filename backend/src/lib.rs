@@ -48,6 +48,7 @@ pub mod projection;
 pub mod questionnaire;
 pub mod quotes;
 pub mod risk;
+pub mod seal;
 pub mod sec;
 pub mod sectors;
 pub mod service;
@@ -536,6 +537,9 @@ fn spawn_cvm_and_b3(
         background.clone(),
     ))
     .spawn(universe_answers::CHECK_EVERY);
+    // Os fatos do Selo Prumo (todos os papéis do Rastreador e os das
+    // carteiras), no mesmo ritmo.
+    Arc::new(seal::SealService::new(background.clone())).spawn(seal::CHECK_EVERY);
 }
 
 /// As rodadas na chave das cotações (`QUOTES_ENABLED`).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantChange, ChangeAction } from "../../api/assistantsTypes";
+import type { AssistantChange, ChangeAction, ChangeSeal } from "../../api/assistantsTypes";
 import { KNOWN_CHANGE_ACTIONS } from "../../api/assistantsTypes";
 import { createMoney } from "../../lib/money";
 import { offending } from "../../test/bannedWords";
@@ -60,6 +60,10 @@ const SAMPLES: Record<string, AssistantChange> = {
   set_income_auto: own("set_income_auto", { before: { enabled: true }, after: { enabled: false, deleted: 3 } }),
   set_alerts: own("set_alerts", { before: { send_at: "08:00" }, after: { send_at: "09:00" } }),
   set_basket_settings: own("set_basket_settings", { before: { basket_size: 5 }, after: { basket_size: 7 } }),
+  set_seal: own("set_seal", {
+    before: { "limit:debt_met_max": null, "grade:sector:Financeiro": null },
+    after: { "limit:debt_met_max": "1.5", "grade:sector:Financeiro": "perennial" },
+  }),
   save_screen: own("save_screen", { after: { name: "Pagadoras", criteria: { universe: "stocks" } } }),
   delete_screen: own("delete_screen", { before: { name: "Tijolo", criteria: { universe: "funds" } } }),
   add_question: own("add_question", { after: { checklist: "stocks", prompt: "Tem dívida baixa?", auto_rule: null } }),
@@ -79,7 +83,7 @@ const sample = (action: string): AssistantChange => {
 
 describe("as mudanças da 0089", () => {
   it("cada ação nova tem exemplo, frase, link e retorno, sem palavra proibida", () => {
-    expect(NEW_ACTIONS).toHaveLength(22);
+    expect(NEW_ACTIONS).toHaveLength(23);
     const texts: string[] = [];
     for (const action of NEW_ACTIONS) {
       const change = sample(action);
@@ -96,6 +100,17 @@ describe("as mudanças da 0089", () => {
       texts.push(line.text, line.strong ?? "", undone, later?.text ?? "", undoContext(change));
     }
     expect(offending(texts)).toEqual([]);
+  });
+
+  it("o selo diz o que mudou: os limites, as notas de segmento ou os dois", () => {
+    const line = (after: ChangeSeal) => changeLine(own("set_seal", { before: {}, after }), money).text;
+    expect(changeLine(sample("set_seal"), money).text).toBe("Mudou os limites do selo. Deu 1 nota de segmento.");
+    expect(line({ "limit:debt_met_max": null })).toBe("Mudou os limites do selo.");
+    expect(line({ "grade:sector:Saúde": "perennial", "grade:asset:FORT3": "unstable", "grade:fund_segment:none": "perennial" })).toBe("Deu 3 notas de segmento.");
+    expect(line({ "grade:sector:Saúde": "perennial", "grade:sector:Outros": null })).toBe("Deu 1 nota de segmento. Tirou 1 nota de segmento.");
+    expect(line({})).toBe("Mudou o Selo Prumo.");
+    expect(changeSubject(sample("set_seal"))).toBe("Selo Prumo");
+    expect(undoResultText({ undone: true, reason: null, change: sample("set_seal") }, money)).toBe("Desfeito: o Selo Prumo voltou ao de antes.");
   });
 
   it("o assunto é o que a ação mexeu", () => {

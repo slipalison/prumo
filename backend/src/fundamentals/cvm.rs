@@ -24,7 +24,7 @@ use time::Date;
 
 use super::download::{FetchError, Limited, ZipEntries};
 use crate::domain::fundamentals::{
-    keeps_line, Column, Filing, FilingKind, FundMonth, FundReport, Line, Registration,
+    keeps_line, Column, Filing, FilingKind, FundDebts, FundMonth, FundReport, Line, Registration,
     RentalProperty, Scope, Statement,
 };
 use crate::sectors::cvm::{isin_root, latin1};
@@ -509,21 +509,58 @@ const LIQUID_PARTS: [&str; 4] = [
     "Fundos_Renda_Fixa",
 ];
 
+/// As colunas das dívidas do fundo no `ativo_passivo`.
+struct DebtColumns {
+    total: Option<usize>,
+    property_acquisition: Option<usize>,
+    securitized_receivables: Option<usize>,
+    other_payables: Option<usize>,
+}
+
+impl DebtColumns {
+    fn read(columns: &Columns) -> Self {
+        Self {
+            total: columns.optional("Total_Passivo"),
+            property_acquisition: columns.optional("Obrigacoes_Aquisicao_Imoveis"),
+            securitized_receivables: columns.optional("Obrigacoes_Securitizacao_Recebiveis"),
+            other_payables: columns.optional("Outros_Valores_Pagar"),
+        }
+    }
+
+    /// As dívidas de uma linha. Coluna que o arquivo não tem: sem número.
+    /// Célula vazia: zero quando a linha traz o passivo total (o fundo preencheu
+    /// o balanço e não tem aquela conta); sem ele, sem número.
+    fn of(&self, record: &csv::ByteRecord) -> FundDebts {
+        let cell = |index: Option<usize>| index.and_then(|i| number(&text(record, i)));
+        let filled = cell(self.total).is_some();
+        let debt = |index: Option<usize>| {
+            index?;
+            cell(index).or(filled.then_some(Decimal::ZERO))
+        };
+        FundDebts {
+            property_acquisition: debt(self.property_acquisition),
+            securitized_receivables: debt(self.securitized_receivables),
+            other_payables: debt(self.other_payables),
+        }
+    }
+}
+
 /// O que o `complemento` dá do mês mais novo: patrimônio, cotas e ativo total.
 type ComplementRow = (Option<Decimal>, Option<Decimal>, Option<Decimal>);
 
 /// Lê o informe mensal de `year`: o cadastro (`geral`: ISIN e nome), o
 /// `complemento` (patrimônio líquido, cotas emitidas, ativo total e o
 /// rendimento do mês sobre o valor patrimonial) e, do `ativo_passivo`, o caixa
-/// (o grupo de liquidez), de cada fundo com ISIN de cota: o informe mais novo e
-/// a série de meses. Sem o `ativo_passivo` no arquivo, o caixa fica sem número.
+/// (o grupo de liquidez) e as dívidas, de cada fundo com ISIN de cota: o
+/// informe mais novo e a série de meses. Sem o `ativo_passivo` no arquivo, o
+/// caixa e as dívidas ficam sem número.
 pub fn parse_fund_monthly<R: Read + Seek>(reader: R, year: i32) -> Result<FundMonthly, FetchError> {
     let general_name = format!("inf_mensal_fii_geral_{year}.csv");
     let complement_name = format!("inf_mensal_fii_complemento_{year}.csv");
     let balance_name = format!("inf_mensal_fii_ativo_passivo_{year}.csv");
     let mut general: Latest<(String, String)> = Latest::new();
     let mut complement: Latest<ComplementRow> = Latest::new();
-    let mut balance: Latest<Option<Decimal>> = Latest::new();
+    let mut balance: Latest<(Option<Decimal>, FundDebts)> = Latest::new();
     let mut months: Vec<FundMonth> = Vec::new();
     let (mut saw_general, mut saw_complement) = (false, false);
     let mut entries = ZipEntries::new(reader).map_err(format_error)?;
@@ -577,6 +614,7 @@ pub fn parse_fund_monthly<R: Read + Seek>(reader: R, year: i32) -> Result<FundMo
                 .iter()
                 .filter_map(|name| columns.optional(name))
                 .collect();
+            let debts = DebtColumns::read(&columns);
             let mut record = csv::ByteRecord::new();
             while csv.read_byte_record(&mut record).map_err(format_error)? {
                 if let Some((cnpj, key)) = keys.of(&record) {
@@ -587,7 +625,7 @@ pub fn parse_fund_monthly<R: Read + Seek>(reader: R, year: i32) -> Result<FundMo
                         .fold(None, |acc: Option<Decimal>, v| {
                             Some(acc.unwrap_or_default() + v)
                         });
-                    balance.offer(cnpj, key, declared.or(summed));
+                    balance.offer(cnpj, key, (declared.or(summed), debts.of(&record)));
                 }
             }
         }
@@ -602,12 +640,14 @@ pub fn parse_fund_monthly<R: Read + Seek>(reader: R, year: i32) -> Result<FundMo
             |(cnpj, ((reference_date, version), (net_assets, shares, total_assets)))| {
                 let (_, (isin, name)) = general.rows.get(&cnpj)?;
                 let issuer = isin_root(isin)?;
-                // O caixa só vale do mesmo informe (mês e versão) do patrimônio.
-                let liquid_assets = balance
+                // O caixa e as dívidas só valem do mesmo informe (mês e versão)
+                // do patrimônio.
+                let (liquid_assets, debts) = balance
                     .rows
                     .get(&cnpj)
                     .filter(|(key, _)| *key == (reference_date, version))
-                    .and_then(|(_, liquid)| *liquid);
+                    .map(|(_, sheet)| *sheet)
+                    .unwrap_or_default();
                 Some(FundReport {
                     cnpj: cnpj.chars().take(20).collect(),
                     issuer,
@@ -619,6 +659,7 @@ pub fn parse_fund_monthly<R: Read + Seek>(reader: R, year: i32) -> Result<FundMo
                     shares,
                     total_assets,
                     liquid_assets,
+                    debts,
                 })
             },
         )
@@ -1333,6 +1374,72 @@ mod tests {
     const GENERAL_HEADER: &str = "Tipo_Fundo_Classe;CNPJ_Fundo_Classe;Data_Referencia;Versao;Data_Entrega;Nome_Fundo_Classe;Data_Funcionamento;Publico_Alvo;Codigo_ISIN;Quantidade_Cotas_Emitidas";
     const COMPLEMENT_HEADER: &str = "CNPJ_Fundo_Classe;Data_Referencia;Versao;Data_Informacao_Numero_Cotistas;Total_Numero_Cotistas;Valor_Ativo;Patrimonio_Liquido;Cotas_Emitidas;Valor_Patrimonial_Cotas";
     const FUND_BALANCE_HEADER: &str = "CNPJ_Fundo_Classe;Data_Referencia;Versao;Total_Necessidades_Liquidez;Disponibilidades;Titulos_Publicos;Titulos_Privados;Fundos_Renda_Fixa";
+
+    /// O informe de um fundo só, com o `ativo_passivo` dado.
+    fn debts_of(balance: &[&str]) -> FundDebts {
+        let general = [
+            GENERAL_HEADER,
+            "FII;00.000.000/0001-91;2026-10-01;2;2026-11-10;FUNDO FICTICIO FII;2010-01-01;Geral;BRFICTCTF000;100",
+        ]
+        .join("\r\n");
+        let complement = [
+            COMPLEMENT_HEADER,
+            "00.000.000/0001-91;2026-10-01;2;2026-10-01;10;1200000;1000000;10000;100",
+        ]
+        .join("\r\n");
+        let bytes = zip(&[
+            (
+                "inf_mensal_fii_ativo_passivo_2026.csv",
+                balance.join("\r\n"),
+            ),
+            ("inf_mensal_fii_complemento_2026.csv", complement),
+            ("inf_mensal_fii_geral_2026.csv", general),
+        ]);
+        let monthly = parse_fund_monthly(Cursor::new(&bytes), 2026).unwrap();
+        monthly.reports[0].debts
+    }
+
+    #[test]
+    fn the_monthly_report_gives_the_debts_of_the_same_report() {
+        const HEADER: &str = "CNPJ_Fundo_Classe;Data_Referencia;Versao;Obrigacoes_Aquisicao_Imoveis;Obrigacoes_Securitizacao_Recebiveis;Outros_Valores_Pagar;Total_Passivo";
+        let debts = |property, receivables, other| FundDebts {
+            property_acquisition: property,
+            securitized_receivables: receivables,
+            other_payables: other,
+        };
+        // As três contas, da versão do patrimônio (a 1 e o mês velho ficam fora).
+        assert_eq!(
+            debts_of(&[
+                HEADER,
+                "00.000.000/0001-91;2026-09-01;2;9;9;9;27",
+                "00.000.000/0001-91;2026-10-01;1;8;8;8;24",
+                "00.000.000/0001-91;2026-10-01;2;150000.50;20000;300;170300.50",
+            ]),
+            debts(Some(dec!(150000.50)), Some(dec!(20000)), Some(dec!(300)))
+        );
+        // Célula vazia é zero só quando a linha traz o passivo total.
+        assert_eq!(
+            debts_of(&[HEADER, "00.000.000/0001-91;2026-10-01;2;;20000;;20000"]),
+            debts(Some(dec!(0)), Some(dec!(20000)), Some(dec!(0)))
+        );
+        assert_eq!(
+            debts_of(&[HEADER, "00.000.000/0001-91;2026-10-01;2;;20000;;"]),
+            debts(None, Some(dec!(20000)), None)
+        );
+        // Só há o balanço de outra versão: sem número, não zero.
+        assert_eq!(
+            debts_of(&[HEADER, "00.000.000/0001-91;2026-10-01;1;1;1;1;3"]),
+            FundDebts::default()
+        );
+        // Uma coluna que o arquivo não tem: sem número, mesmo com o total.
+        assert_eq!(
+            debts_of(&[
+                "CNPJ_Fundo_Classe;Data_Referencia;Versao;Obrigacoes_Aquisicao_Imoveis;Total_Passivo",
+                "00.000.000/0001-91;2026-10-01;2;5;5",
+            ]),
+            debts(Some(dec!(5)), None, None)
+        );
+    }
 
     #[test]
     fn the_monthly_report_gives_equity_and_shares_of_the_newest_month() {

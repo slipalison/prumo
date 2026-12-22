@@ -174,11 +174,13 @@ async fn options_cut_the_answer_and_change_the_view() {
     let db = database().await;
     let f = fixture(&db, 30).await;
     seed(&db, &f).await;
-    // Uma parcela que cai daqui a quase dois anos (provento pago em parcelas):
-    // não pode empurrar a janela para o futuro nem trazer os meses vazios até lá.
+    // Uma parcela que cai daqui a mais de dois anos (provento pago em
+    // parcelas): não pode empurrar a janela para o futuro nem trazer os meses
+    // vazios até lá. Mais de dois, para sobrar um ano inteiro sem nada no meio
+    // também em dezembro, quando o provento de daqui a 12 dias é do ano novo.
     let positions = site(&f, "GET", "/api/v1/portfolio", None).await;
     let knri = find(&positions.body["assets"], "symbol", "KNRI11")["id"].clone();
-    let far = day(600);
+    let far = day(800);
     let parcel = site(
         &f,
         "POST",
@@ -230,8 +232,8 @@ async fn options_cut_the_answer_and_change_the_view() {
     .await;
     assert_eq!(yearly["history"]["interval"], "year");
     assert_eq!(yearly["history"]["value"], "gross");
-    // Os anos da tela, menos os futuros sem nada a receber (2027 entre hoje e
-    // a parcela distante).
+    // Os anos da tela, menos os futuros sem nada a receber (entre hoje e a
+    // parcela distante).
     let screen_years: Vec<String> = screen.body["buckets"]
         .as_array()
         .unwrap()

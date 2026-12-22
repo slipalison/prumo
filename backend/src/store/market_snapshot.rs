@@ -22,10 +22,12 @@ use super::market::{
     ScreenRun,
 };
 use super::market_returns::{benchmark_returns, returns, MarketBenchmarkReturn, MarketReturn};
+use super::seal::universe_facts;
 use super::{Store, StoreError};
 use crate::domain::market::{Criteria, ScreenRow, Universe};
 use crate::domain::questionnaire::B3EtfListing;
 use crate::domain::returns::{ReturnPeriod, Sessions, Window};
+use crate::domain::seal::facts::PaperFacts;
 
 /// As leituras do mercado numa transação só (`Store::market_snapshot`).
 pub struct MarketSnapshot {
@@ -118,6 +120,15 @@ impl MarketSnapshot {
         window: Option<Window>,
     ) -> Result<Facets, StoreError> {
         screen_facets(&mut self.tx, universe, period, window).await
+    }
+
+    /// Os fatos do Selo Prumo dos papéis do universo, sem nada da pessoa; quem
+    /// a tarefa ainda não calculou fica de fora.
+    pub async fn seal_facts(
+        &mut self,
+        universe: Universe,
+    ) -> Result<HashMap<String, PaperFacts>, StoreError> {
+        universe_facts(&mut *self.tx, universe).await
     }
 
     /// Fecha a leitura e solta a conexão.

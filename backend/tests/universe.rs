@@ -477,6 +477,7 @@ async fn seed_funds(store: &Store) {
         shares: Some(dec!(10000)),
         total_assets: Some(dec!(1300000)),
         liquid_assets: Some(dec!(50000)),
+        debts: Default::default(),
     };
     store
         .save_fund_reports(

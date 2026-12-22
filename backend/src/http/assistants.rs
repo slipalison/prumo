@@ -333,7 +333,7 @@ fn outcome_rank(outcome: &str) -> usize {
 /// "Importação da B3"; por fim, as da 0089, na ordem do menu: objetivos,
 /// proventos, IR, titulares, ajustes, filtros e perguntas. A ação de uma
 /// versão mais nova (fora da lista) vai para o fim.
-const ACTION_ORDER: [ChangeAction; 35] = [
+const ACTION_ORDER: [ChangeAction; 36] = [
     ChangeAction::AddAsset,
     ChangeAction::Follow,
     ChangeAction::Unfollow,
@@ -364,6 +364,7 @@ const ACTION_ORDER: [ChangeAction; 35] = [
     ChangeAction::SetIncomeAuto,
     ChangeAction::SetAlerts,
     ChangeAction::SetBasketSettings,
+    ChangeAction::SetSeal,
     ChangeAction::SaveScreen,
     ChangeAction::DeleteScreen,
     ChangeAction::AddQuestion,

@@ -453,14 +453,14 @@ pub struct Period {
 }
 
 impl Period {
-    fn years(from: i32, to: i32) -> Option<Self> {
+    pub(super) fn years(from: i32, to: i32) -> Option<Self> {
         Some(Self {
             from: from.to_string(),
             to: to.to_string(),
         })
     }
 
-    fn day(day: Date) -> Option<Self> {
+    pub(super) fn day(day: Date) -> Option<Self> {
         Some(Self {
             from: iso(day),
             to: iso(day),
@@ -1214,7 +1214,7 @@ fn control_rule(c: &CompanyData) -> Outcome {
 // ---------------------------------------------------------------------------
 // FIIs.
 
-fn too_old(reference: Date, today: Date, max_days: i64) -> bool {
+pub(super) fn too_old(reference: Date, today: Date, max_days: i64) -> bool {
     (today - reference).whole_days() > max_days
 }
 

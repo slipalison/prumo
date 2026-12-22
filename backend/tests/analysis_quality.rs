@@ -274,6 +274,7 @@ async fn seed_fundamentals(store: &Store) {
         shares: Some(Decimal::from(shares)),
         total_assets: None,
         liquid_assets: None,
+        debts: Default::default(),
     };
     store
         .save_fund_reports(

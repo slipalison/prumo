@@ -3,19 +3,20 @@ import { useCompareTable } from "../../api/compare";
 import { usePortfolio } from "../../api/queries";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { useHash } from "../../lib/route";
+import { SealCompare } from "../seal/SealCompare";
 import { AssetPicker } from "./AssetPicker";
 import { CompareTable } from "./CompareTable";
 import { compareSummary } from "./compareStory";
 import { ReturnsPanel } from "./ReturnsPanel";
-import { readSelection, selectionHash } from "./selection";
+import { readSelection, selectionHash, symbolOf } from "./selection";
 import "./compare.css";
 
 /**
  * Comparar ativos (`#/mercado/comparar?ativos=PETR4,VALE3`): até cinco, da
  * carteira ou da busca, lado a lado nos indicadores que o Prumo já calcula e
- * numa rentabilidade comparada (ativo × ativo × carteira × índices). A escolha
- * mora no endereço. Nada aqui manda comprar ou vender: o destaque é só o maior
- * ou o menor valor da linha.
+ * no Selo Prumo e numa rentabilidade comparada (ativo × ativo × carteira ×
+ * índices). A escolha mora no endereço. Nada aqui manda comprar ou vender: o
+ * destaque é só o maior ou o menor valor da linha.
  */
 export function CompareScreen() {
   const hash = useHash();
@@ -27,6 +28,8 @@ export function CompareScreen() {
     () => new Map((table.data?.assets ?? []).map((asset) => [asset.key, { name: asset.name, assetClass: asset.asset_class }])),
     [table.data],
   );
+  // O selo é do código: a mesma escolha, sem a classe que a chave às vezes leva.
+  const symbols = useMemo(() => [...new Set(keys.map(symbolOf))], [keys]);
   const change = (next: string[]) => {
     window.location.hash = selectionHash(next);
   };
@@ -64,6 +67,7 @@ export function CompareScreen() {
           >
             <CompareTable table={table.data} pending={table.isFetching} error={table.error} onRetry={() => void table.refetch()} />
           </Panel>
+          <SealCompare symbols={symbols} />
           <ReturnsPanel keys={keys} />
         </>
       )}

@@ -114,6 +114,10 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     expect(labelsOf(query).slice(0, 3)).toContain(expected);
   });
 
+  it.each(["selo", "perene", "alavancagem", "nota de segmento"])("“%s” acha a página do Selo Prumo", (query) => {
+    expect(labelsOf(query)).toContain("Selo Prumo");
+  });
+
   // As palavras do pedido do dono e as páginas que as frentes criaram.
   it.each([
     ["reserva de emergência", "Reserva de emergência"],

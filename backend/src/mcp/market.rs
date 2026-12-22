@@ -33,7 +33,7 @@ const SCREEN_PAGE_MAX: u32 = 50;
 /// O tamanho do texto de fora numa resposta.
 const OUTSIDE_TEXT_MAX: usize = 120;
 /// Os campos do rastreador que viram critério (os outros são da página).
-const CRITERIA_FIELDS: [&str; 13] = [
+const CRITERIA_FIELDS: [&str; 14] = [
     "universe",
     "period",
     "benchmark",
@@ -45,6 +45,7 @@ const CRITERIA_FIELDS: [&str; 13] = [
     "exclude_judicial_recovery",
     "adherence_min",
     "coverage_min",
+    "seals",
     "sort",
     "direction",
 ];
@@ -92,6 +93,10 @@ fn screen_schema() -> Value {
                                "description": "Aderência mínima aos critérios da pessoa, em %." },
             "coverage_min": { "type": "number", "minimum": 0, "maximum": 100,
                               "description": "Cobertura mínima dos critérios da pessoa, em %." },
+            "seals": { "type": "array",
+                       "items": { "type": "string",
+                                  "enum": ["all_met", "caveat", "attention", "not_met", "incomplete", "none"] },
+                       "description": "Níveis do Selo Prumo que passam (get_seal explica cada critério). Só filtra: não há ordem por selo." },
             "sort": { "type": "string",
                       "description": "symbol, name, sector, segment, criteria ou um indicador (sem direction, asc). Sem número vai para o fim nos dois sentidos." },
             "direction": { "type": "string", "enum": ["asc", "desc"] },
@@ -133,8 +138,8 @@ pub(super) fn tools() -> Vec<Tool> {
             ToolName::ScreenAssets.as_str(),
             "O Rastreador do Prumo: ações ou FIIs da B3 que passam nos critérios (faixas de \
              indicadores, setores, segmentos, recuperação judicial, aderência e cobertura aos \
-             critérios da pessoa), em páginas de até 50 linhas, com preço, indicadores e se a \
-             pessoa segue ou tem. Inclui o retorno no período (no ano ou em 12 meses) e quanto \
+             critérios da pessoa, nível do Selo Prumo), em páginas de até 50 linhas, com \
+             preço, indicadores e se a pessoa segue ou tem. Inclui o retorno no período (no ano ou em 12 meses) e quanto \
              ficou acima ou abaixo de um benchmark (índice, CDI ou papel). Exemplo, os bancos \
              que no ano ficaram acima do Itaú: {universe:\"stocks\", period:\"ytd\", \
              sectors:[\"Financeiro\"], benchmark:\"ITUB4\", ranges:{excess_return:{min:0}}}. \
@@ -353,6 +358,7 @@ pub(super) async fn screen(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
                 "followed": r.followed,
                 "in_portfolio": r.in_portfolio,
                 "adherence_percent": r.criteria.as_ref().and_then(|c| c.adherence_percent).map(number),
+                "seal": r.seal.as_ref().map(|s| json!({ "level": s.level, "reason": s.reason })),
                 "coverage_percent": r.criteria.as_ref().and_then(|c| c.coverage_percent).map(number),
             })
         })
@@ -375,6 +381,7 @@ pub(super) async fn screen(arguments: &JsonObject, ctx: &Ctx<'_>) -> Result<Outc
             "segments": facet(&page_dto.facets.segments),
             "universe": page_dto.facets.universe,
             "returns_pending": page_dto.facets.returns_pending,
+            "seals": page_dto.facets.seals,
         },
         "period": page_dto.period,
         "benchmarks": page_dto.benchmarks.iter().map(|b| json!({

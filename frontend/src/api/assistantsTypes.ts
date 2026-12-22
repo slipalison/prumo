@@ -119,6 +119,7 @@ export const KNOWN_CHANGE_ACTIONS = [
   "set_income_auto",
   "set_alerts",
   "set_basket_settings",
+  "set_seal",
   "save_screen",
   "delete_screen",
   "add_question",
@@ -259,6 +260,12 @@ export type ChangeIncomeAuto = { enabled: boolean; deleted?: number };
 /** As regras da análise, os alertas ou os ajustes da cesta: só as chaves mexidas. */
 export type ChangeSettings = Record<string, unknown>;
 
+/**
+ * O Selo Prumo, só com o que mudou: `limit:<chave>` (o valor em texto) e
+ * `grade:<escopo>:<chave>` (a nota). `null`: o limite no padrão, ou sem nota.
+ */
+export type ChangeSeal = Record<string, string | null>;
+
 /** Um filtro guardado do Rastreador. */
 export type ChangeScreen = { name: string; criteria: Record<string, unknown> };
 
@@ -285,6 +292,7 @@ export type ChangeValue =
   | ChangeAssetLimit
   | ChangeIncomeAuto
   | ChangeSettings
+  | ChangeSeal
   | ChangeScreen
   | ChangeQuestion;
 

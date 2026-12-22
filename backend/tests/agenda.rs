@@ -258,6 +258,7 @@ async fn reference_data(db: &Database) {
                 shares: Some(dec!(10)),
                 total_assets: None,
                 liquid_assets: None,
+                debts: Default::default(),
             }],
             &Validators::default(),
             OffsetDateTime::now_utc(),

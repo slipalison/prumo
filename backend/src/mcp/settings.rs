@@ -130,7 +130,12 @@ pub(super) fn tools() -> Vec<Tool> {
 /// A resposta de um ajuste: o que a ferramenta devolve, mais `changed`,
 /// `change_id` e a frase com o aviso do Desfazer. Nada mudou: sem
 /// `change_id`.
-fn done(mut object: Value, changed: bool, change: &NewChange<'_>, said: String) -> Outcome {
+pub(super) fn done(
+    mut object: Value,
+    changed: bool,
+    change: &NewChange<'_>,
+    said: String,
+) -> Outcome {
     object["changed"] = json!(changed);
     object["change_id"] = if changed {
         json!(change.id)

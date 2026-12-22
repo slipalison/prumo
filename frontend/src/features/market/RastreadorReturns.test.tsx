@@ -90,7 +90,7 @@ describe("Rastreador: o período e a referência", () => {
     expect(first).not.toHaveProperty("benchmark");
     expect(first).not.toHaveProperty("beat");
     const stocks = await headers();
-    expect(stocks.slice(0, 6)).toEqual(["Ativo", "Preço", "Valorização", "Retorno total", "Contra o Ibovespa", "Liquidez"]);
+    expect(stocks.slice(0, 6)).toEqual(["Ativo · Selo", "Preço", "Valorização", "Retorno total", "Contra o Ibovespa", "Liquidez"]);
     expect(stocks[6]).toMatch(/^P\/L/);
     expect(stocks.at(-1)).toMatch(/^Seus critérios/);
 
@@ -99,7 +99,7 @@ describe("Rastreador: o período e a referência", () => {
     expect(chip("IFIX · padrão")).toHaveAttribute("aria-pressed", "true");
     expect(lastCriteria()).not.toHaveProperty("benchmark");
     const funds = await headers();
-    expect(funds.slice(0, 7)).toEqual(["Ativo", "Tipo", "Segmento", "Preço", "Valorização", "Retorno total", "Contra o IFIX"]);
+    expect(funds.slice(0, 7)).toEqual(["Ativo · Selo", "Tipo", "Segmento", "Preço", "Valorização", "Retorno total", "Contra o IFIX"]);
   });
 
   it("escreve % e p.p. com sinal e o menos tipográfico, sem cor de bom ou ruim (3)", async () => {
