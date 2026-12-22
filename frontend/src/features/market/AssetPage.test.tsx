@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -433,21 +434,25 @@ describe("A espera da leitura que a página pediu", () => {
   /** Passa o tempo de algumas consultas sem esperar nenhuma. */
   const quietFor = (polls: number) => act(() => vi.advanceTimersByTimeAsync(polls * PROFILE_POLL_MS));
 
-  /** A espera inteira: três minutos. */
-  async function waitItOut(request: string) {
-    for (let poll = 0; poll < PROFILE_POLLS; poll += 1) await nextPoll(request);
+  /**
+   * O fim da espera: vai direto à última consulta e a deixa voltar. As 36, uma
+   * a uma, são conferidas no hook (`api/assetProfile.test.tsx`), sem a página.
+   */
+  async function waitItOut(client: QueryClient, key: readonly unknown[], request: string) {
+    client.getQueryCache().find({ queryKey: key, exact: true })?.setState({ dataUpdateCount: PROFILE_POLLS });
+    await nextPoll(request);
   }
 
   it("com a CVM lida, os fatos ficam à vista durante a espera e depois dela; Tentar de novo pede outra vez", async () => {
     setMarketProfile("FORT3", profileWith("pending", "found"));
-    const { user } = renderApp("mercado/ativo/FORT3");
+    const { user, client } = renderApp("mercado/ativo/FORT3");
     const company = await screen.findByRole("region", { name: "A empresa" });
     expect(await within(company).findByText("Buscando o cadastro de FORT3 na B3; costuma aparecer em até dois minutos.")).toBeInTheDocument();
     expect(factOf(company, "Razão social")).toBe("Forte Indústria S.A.");
     expect(factOf(company, "Segmento de listagem")).toBe("Ainda não lido na B3");
     expect(within(company).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
 
-    await waitItOut("profile FORT3");
+    await waitItOut(client, assetProfileKeys.b3("FORT3"), "profile FORT3");
     expect(await within(company).findByText("O cadastro de FORT3 na B3 ainda não foi lido.")).toBeInTheDocument();
     expect(factOf(company, "Razão social")).toBe("Forte Indústria S.A.");
     expect(within(company).queryByRole("alert")).toBeNull();
@@ -461,16 +466,17 @@ describe("A espera da leitura que a página pediu", () => {
     expect(await within(company).findByText("Buscando o cadastro de FORT3 na B3; costuma aparecer em até dois minutos.")).toBeInTheDocument();
     expect(factOf(company, "Razão social")).toBe("Forte Indústria S.A.");
     await waitFor(() => expect(asked("profile FORT3")).toBe(before + 1));
-    // A espera recomeça inteira.
-    await waitItOut("profile FORT3");
+    // A espera recomeça.
+    await nextPoll("profile FORT3");
+    await waitItOut(client, assetProfileKeys.b3("FORT3"), "profile FORT3");
     expect(await within(company).findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
   });
 
   it("sem nada lido, a espera acaba no erro com Tentar de novo, que também devolve o foco ao painel", async () => {
-    const { user } = renderApp("mercado/ativo/NOVA3");
+    const { user, client } = renderApp("mercado/ativo/NOVA3");
     const company = await screen.findByRole("region", { name: "A empresa" });
     await within(company).findByText(/^Buscando o cadastro de NOVA3/);
-    await waitItOut("profile NOVA3");
+    await waitItOut(client, assetProfileKeys.b3("NOVA3"), "profile NOVA3");
     expect(await within(company).findByRole("alert")).toHaveTextContent("Não consegui ler o cadastro de NOVA3 agora.");
     await user.click(within(company).getByRole("button", { name: "Tentar de novo" }));
     expect(document.activeElement).toBe(company);
@@ -496,10 +502,10 @@ describe("A espera da leitura que a página pediu", () => {
 
   it("o botão fica fora da região anunciada", async () => {
     setMarketProfile("FORT3", profileWith("pending", "found"));
-    renderApp("mercado/ativo/FORT3");
+    const { client } = renderApp("mercado/ativo/FORT3");
     const company = await screen.findByRole("region", { name: "A empresa" });
     await within(company).findByText(/^Buscando o cadastro de FORT3/);
-    await waitItOut("profile FORT3");
+    await waitItOut(client, assetProfileKeys.b3("FORT3"), "profile FORT3");
     const button = await within(company).findByRole("button", { name: "Tentar de novo" });
     expect(noticeOf(company)).toHaveTextContent("O cadastro de FORT3 na B3 ainda não foi lido.");
     expect(noticeOf(company)).not.toContainElement(button);
@@ -530,17 +536,17 @@ describe("A espera da leitura que a página pediu", () => {
     expect(asked("us-profile XMPL")).toBe(before);
   });
 
-  it("EUA: a espera da SEC também para em três minutos", async () => {
-    expect(PROFILE_POLLS * PROFILE_POLL_MS).toBe(3 * 60_000);
+  it("EUA: a espera da SEC também acaba, com os fatos à vista e o botão", async () => {
     setUsProfile("XMPL", usWith("pending", "found"));
-    renderApp("mercado/ativo/XMPL");
+    const { client } = renderApp("mercado/ativo/XMPL");
     const company = await screen.findByRole("region", { name: "A empresa" });
     await within(company).findByText(/^Buscando o cadastro de XMPL/);
-    await waitItOut("us-profile XMPL");
+    await waitItOut(client, assetProfileKeys.us("XMPL"), "us-profile XMPL");
     expect(await within(company).findByText("O cadastro de XMPL na SEC ainda não foi lido.")).toBeInTheDocument();
     expect(within(company).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    const before = asked("us-profile XMPL");
     await quietFor(3);
-    expect(asked("us-profile XMPL")).toBe(PROFILE_POLLS + 1);
+    expect(asked("us-profile XMPL")).toBe(before);
   });
 });
 
