@@ -206,9 +206,11 @@ também para a chave que saiu dele.
               { "scope": "asset", "key": "FORT3", "grade": null } ] }
 ```
 
-Erro: 422 `validation`, com a mensagem do que não vale (limite que não existe,
-fora da faixa, os dois limites do critério invertidos; escopo, chave ou nota que
-não existe). O pedido vale inteiro ou não vale. Até 200 notas por pedido.
+Erro: 422 `validation_failed`, com a mensagem do que não vale (limite que não
+existe, fora da faixa, os dois limites do critério invertidos; escopo, chave ou
+nota que não existe; a mesma chave em duas notas do pedido). `grade` é
+obrigatório: sem o campo, o pedido não diz se é para pôr ou tirar. O pedido vale
+inteiro ou não vale. Até 200 notas por pedido.
 
 `POST /api/v1/seals` com `{ "symbols": ["FORT3", "FAKE11"] }` (1 a 200) — no
 corpo, não na URL, para a carteira não ir para log de endereço.
