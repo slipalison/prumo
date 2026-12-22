@@ -73,9 +73,11 @@ describe("nada do selo empurra a página para o lado", () => {
   });
 
   it("as colunas fixas da linha de nota cabem no ponto em que ela fica lado a lado", () => {
-    // Nome (o que sobrar), pílulas de 284 px no mínimo, 7 rem de "9 segmentos" e dois vãos de 12 px, a partir de 560 px.
-    expect(settings).toContain("grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7rem;");
-    expect(560 - 320 - 112 - 2 * 12).toBeGreaterThanOrEqual(100);
+    // Nome (o que sobrar), pílulas de até 20 rem, 7,75 rem de "22 segmentos" (o setor maior da B3) numa linha só e dois vãos de 12 px, a partir de 572 px.
+    expect(settings).toContain("@container (min-width: 572px) {");
+    expect(settings).toContain("grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7.75rem;");
+    expect(block(settings, ".grade-row__toggle")).toContain("white-space: nowrap;");
+    expect(572 - 320 - 124 - 2 * 12).toBeGreaterThanOrEqual(100);
   });
 });
 

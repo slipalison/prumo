@@ -199,6 +199,7 @@
   padding-right: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 .grade-row__chevron {
@@ -216,12 +217,12 @@
 }
 
 /* Larga: tudo numa linha, com as pílulas na mesma vertical em todos os setores. */
-@container (min-width: 560px) {
+@container (min-width: 572px) {
   .grade-row__main {
     grid-template-areas:
       "name picker toggle"
       "detail picker toggle";
-    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7rem;
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7.75rem;
     grid-template-rows: auto 1fr;
     align-items: start;
   }
