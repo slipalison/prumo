@@ -38,6 +38,20 @@ describe("o Selo Prumo na demonstração", () => {
     expect(fakeSeal("FORT3").criteria.at(-1)).toMatchObject({ state: "missing", reason: "segment_not_graded" });
   });
 
+  it("um caso do tag along por endereço, e só ele muda", () => {
+    const states = () => fakeSeal("HOLD4").criteria.map(({ criterion, state, reason }) => [criterion, state, reason]);
+    syncSealScenario("#/mercado/ativo/HOLD4?secao=selo&selo=tag-along-4");
+    const tagAlong = fakeSeal("HOLD4").criteria[2];
+    expect(tagAlong).toMatchObject({ criterion: "tag_along", state: "met", value: 100 });
+    expect(tagAlong?.facts.find((fact) => fact.label === "declared")?.value).toBe("300");
+    const others = states().filter(([criterion]) => criterion !== "tag_along");
+    syncSealScenario("#/mercado/ativo/HOLD4?secao=selo&selo=tag-along-13");
+    expect(states()[2]).toEqual(["tag_along", "missing", "tag_along_not_read"]);
+    expect(states().filter(([criterion]) => criterion !== "tag_along")).toEqual(others);
+    for (let n = 1; n <= 13; n += 1) expect(sealScenarioOf(`#/x?selo=tag-along-${n}`)).toBe(`tag-along-${n}`);
+    expect(sealScenarioOf("#/x?selo=tag-along-14")).toBeNull();
+  });
+
   it("as rotas trocam o estado antes de responder", async () => {
     server.use(...demoSealHandlers);
     window.location.hash = "#/ajustes/selo?selo=erro";
