@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import type { SealGradeEntry } from "../../api/sealTypes";
+import { fakeSeal, fakeSealSettings, setSealGrade } from "../../test/sealFake";
+import { bare, criterionOf } from "../../test/sealSamples";
+import {
+  coverageText,
+  effectiveGrade,
+  exceptionsText,
+  fundRows,
+  gradeAt,
+  gradeIndex,
+  gradeOriginText,
+  gradesLeft,
+  gradeStep,
+  inheritedGrade,
+  inheritedText,
+  leftText,
+  noticeText,
+  ownAssets,
+  rowDetail,
+  scopeReach,
+  scopesOf,
+  sectorRows,
+  splitRows,
+  taskFromGrades,
+  taskFromSeals,
+  taskSubtitle,
+  taskTitle,
+  winnerText,
+  winningOver,
+} from "./sealGrades";
+
+const BANKS = "Financeiro|Intermediários Financeiros|Bancos";
+const grades = (...list: SealGradeEntry[]) => gradeIndex(list);
+const bank = () => scopesOf("DELT3", criterionOf("DELT3", "segment"), "company");
+const sealsOf = (...symbols: string[]) => Object.fromEntries(symbols.map((symbol) => [symbol, fakeSeal(symbol)]));
+
+describe("onde a nota vale", () => {
+  it("empresa: setor, segmento e só ela; FII: segmento e só ele; sem lugar, só ele", () => {
+    expect(bank().map((o) => [o.scope, o.key])).toEqual([["sector", "Financeiro"], ["segment", BANKS], ["asset", "DELT3"]]);
+    expect(scopesOf("KNRI11", criterionOf("KNRI11", "segment"), "fund").map((o) => o.scope)).toEqual(["fund_segment", "asset"]);
+    expect(scopesOf("ZZZZ3", bare("segment", "missing"), "company").map((o) => o.label)).toEqual(["Só ZZZZ3"]);
+    expect(scopesOf("ZZZZ11", bare("segment", "missing"), "fund").map((o) => o.scope)).toEqual(["asset"]);
+  });
+
+  it("vale a mais específica: ativo, segmento, setor", () => {
+    const all = grades(
+      { scope: "sector", key: "Financeiro", grade: "perennial" },
+      { scope: "segment", key: BANKS, grade: "intermediate" },
+      { scope: "asset", key: "DELT3", grade: "unstable" },
+    );
+    expect(effectiveGrade(bank(), all)).toEqual({ scope: "asset", key: "DELT3", grade: "unstable" });
+    expect(inheritedGrade(bank(), "asset", all)?.grade).toBe("intermediate");
+    expect(inheritedGrade(bank(), "sector", all)).toBeNull();
+    expect(winningOver(bank(), "sector", all)?.scope).toBe("asset");
+    expect(winningOver(bank(), "asset", all)).toBeNull();
+    expect(effectiveGrade(bank(), grades())).toBeNull();
+    expect(gradeAt(all, "asset", "OUTR3")).toBeNull();
+  });
+
+  it("de onde a nota vem, em palavras", () => {
+    expect(inheritedText({ scope: "sector", key: "Financeiro", grade: "perennial" })).toBe("Igual ao setor: Perene");
+    expect(gradeOriginText({ scope: "sector", key: "Financeiro", grade: "perennial" })).toBe("Sua nota, pelo setor Financeiro");
+    expect(gradeOriginText({ scope: "segment", key: BANKS, grade: "perennial" })).toBe("Sua nota, pelo segmento Bancos");
+    expect(gradeOriginText({ scope: "asset", key: "DELT3", grade: "perennial" })).toBe("Sua nota, só para DELT3");
+    expect(gradeOriginText({ scope: "fund_segment", key: "none", grade: "perennial" })).toBe("Sua nota, para os FIIs sem segmento declarado");
+    expect(winnerText({ scope: "asset", key: "DELT3", grade: "unstable" })).toBe("Vale agora: Instável, a nota só de DELT3.");
+    expect(winnerText({ scope: "segment", key: BANKS, grade: "perennial" })).toBe("Vale agora: Perene, a nota do segmento Bancos.");
+  });
+
+  it("quantos papéis a nota alcança, antes do toque", () => {
+    const settings = fakeSealSettings();
+    expect(scopeReach(settings, { scope: "sector", key: "Financeiro" })).toMatch(/^Financeiro: vale para \d+ empresas do setor\.$/);
+    expect(scopeReach(settings, { scope: "segment", key: BANKS })).toBe("Bancos: vale para 20 empresas do segmento.");
+    expect(scopeReach(settings, { scope: "asset", key: "DELT3" })).toBe("Vale só para DELT3.");
+    expect(scopeReach(settings, { scope: "fund_segment", key: "Logística" })).toMatch(/^Logística: vale para \d+ FIIs do segmento\.$/);
+    expect(scopeReach(settings, { scope: "fund_segment", key: "none" })).toMatch(/^Sem segmento declarado: vale para os \d+ FIIs nesse caso\.$/);
+    // Um lugar que saiu do catálogo não inventa contagem.
+    expect(scopeReach(settings, { scope: "sector", key: "Extinto" })).toBe("Extinto: vale para as empresas do setor.");
+    expect(scopeReach(settings, { scope: "fund_segment", key: "Extinto" })).toBe("Extinto: vale para os FIIs do segmento.");
+    const bare = { ...settings, catalog: { sectors: [], fund_segments: [{ key: "none", name: null, count: 1 }] } };
+    expect(scopeReach(bare, { scope: "fund_segment", key: "none" })).toContain("vale para o FII nesse caso.");
+    expect(scopeReach({ ...bare, catalog: { sectors: [], fund_segments: [] } }, { scope: "fund_segment", key: "none" })).toContain("vale para os FIIs nesse caso.");
+  });
+});
+
+describe("quanto falta", () => {
+  const mine = ["FORT3", "ALFA4", "GAMA11", "DELT3", "FAKE11", "HGLG11", "TIJO11", "PAPL11", "FICB11"];
+
+  it("uma nota por setor e uma por segmento de FII; quem não tem selo fica fora", () => {
+    const seals = sealsOf(...mine);
+    expect(ownAssets(seals).map((a) => a.symbol)).toEqual(["ALFA4", "DELT3", "FAKE11", "FORT3", "GAMA11", "HGLG11", "TIJO11"]);
+    const task = taskFromSeals(seals);
+    expect(task).toEqual({ assets: 7, graded: 0, sectors: 3, fundSegments: 2, unclassified: 0 });
+    expect(gradesLeft(task)).toBe(5);
+    expect(taskTitle(task)).toBe("5 notas completam o segmento dos seus 7 ativos");
+    expect(taskSubtitle(task, 58)).toBe("3 setores de empresa e 2 segmentos de FII, da sua carteira e dos seguidos. Sem a nota, o selo fica incompleto.");
+    expect(noticeText(task)).toBe("Falta a sua nota de segmento em 3 setores e 2 segmentos de FII para completar o Selo Prumo dos seus ativos.");
+  });
+
+  it("pelas notas da tela, o título responde no toque", () => {
+    const own = ownAssets(sealsOf("ALFA4", "FORT3"));
+    const one = taskFromGrades(own, grades({ scope: "sector", key: "Utilidade Pública", grade: "perennial" }));
+    expect(taskTitle(one)).toBe("Falta 1 nota para os seus 2 ativos");
+    const done = taskFromGrades(own, grades({ scope: "sector", key: "Utilidade Pública", grade: "perennial" }, { scope: "asset", key: "FORT3", grade: "unstable" }));
+    expect(taskTitle(done)).toBe("Os seus 2 ativos têm nota de segmento");
+    expect(taskSubtitle(done, 58)).toBe("O que falta abaixo é de empresas e FIIs que você não tem nem segue.");
+  });
+
+  it("um ativo só, nenhum ativo e a empresa sem classificação", () => {
+    const task = { assets: 1, graded: 0, sectors: 1, fundSegments: 0, unclassified: 0 };
+    expect(taskTitle(task)).toBe("1 nota completa o segmento do seu ativo");
+    expect(taskTitle({ ...task, graded: 1, sectors: 0 })).toBe("O seu ativo tem nota de segmento");
+    const none = { ...task, assets: 0, sectors: 0 };
+    expect(taskTitle(none)).toBe("Dê a nota de cada setor e de cada segmento");
+    expect(taskSubtitle(none, 58)).toMatch(/^58 notas cobrem a B3 inteira/);
+    expect(leftText({ ...task, sectors: 0, unclassified: 1 })).toBe("1 empresa sem classificação na B3");
+    const loose = [{ symbol: "ZZZZ3", kind: "company" as const, criterion: bare("segment", "missing") }];
+    expect(taskFromGrades(loose, grades())).toMatchObject({ sectors: 0, unclassified: 1 });
+  });
+
+  it("a cobertura da B3 inteira", () => {
+    setSealGrade("sector", "Outros", "unstable");
+    expect(coverageText(fakeSealSettings())).toMatch(/^Na B3 inteira: 12 de \d+ empresas e 0 de \d+ FIIs com nota\.$/);
+  });
+});
+
+describe("as linhas de nota", () => {
+  const { catalog } = fakeSealSettings();
+  const own = ownAssets(sealsOf("FORT3", "ALFA4", "GAMA11", "FAKE11", "HGLG11", "BTLG11", "TRXF11"));
+
+  it("os setores da pessoa primeiro, com os códigos na linha", () => {
+    const { mine, others } = splitRows(sectorRows(catalog.sectors, own));
+    expect(mine.map((r) => r.name)).toEqual(["Bens Industriais", "Utilidade Pública"]);
+    expect(rowDetail(mine[1] as never)).toMatch(/^\d+ empresas · seus: ALFA4, GAMA11$/);
+    expect(others.length).toBe(catalog.sectors.length - 2);
+    const finance = others.find((r) => r.name === "Financeiro");
+    expect(finance && rowDetail(finance)).toMatch(/^\d+ empresas$/);
+    expect(finance?.segments[0] && rowDetail(finance.segments[0])).toBe("Intermediários Financeiros · 20 empresas, como DELT3 e BANF4");
+  });
+
+  it("os FIIs: o que não declara é o último, com a explicação", () => {
+    const rows = fundRows(catalog.fund_segments, own);
+    const last = rows.at(-1);
+    expect(last?.key).toBe("none");
+    expect(last && rowDetail(last)).toMatch(/FIIs em que o administrador não diz o segmento\. A nota vale para todos eles\. Seus: TRXF11\.$/);
+    const unowned = fundRows(catalog.fund_segments, []).at(-1);
+    expect(unowned && rowDetail(unowned)).toMatch(/A nota vale para todos eles\.$/);
+  });
+
+  it("mais de quatro ativos na linha viram “e mais N”", () => {
+    const row = sectorRows(catalog.sectors, [])[0];
+    expect(row && rowDetail({ ...row, own: ["A3", "B3", "C3", "D3", "E3", "F3"] })).toContain("seus: A3, B3, C3, D3 e mais 2");
+  });
+
+  it("segmentos com nota própria", () => {
+    const row = sectorRows(catalog.sectors, []).find((r) => r.key === "Financeiro");
+    if (!row) throw new Error("sem o setor");
+    const segment = { scope: "segment", key: BANKS, grade: "unstable" } as const;
+    expect(exceptionsText(row, grades())).toBe("");
+    expect(exceptionsText(row, grades(segment))).toBe("1 de 6 segmentos com nota própria");
+    expect(exceptionsText(row, grades(segment, { scope: "sector", key: "Financeiro", grade: "perennial" }))).toBe("1 segmento com nota própria");
+  });
+});
+
+describe("a mudança e a volta", () => {
+  it("o Desfazer devolve a nota de antes, ou tira a que não havia", () => {
+    const index = grades({ scope: "sector", key: "Financeiro", grade: "perennial" });
+    expect(gradeStep(index, "sector", "Financeiro", "unstable")).toEqual({
+      patch: { scope: "sector", key: "Financeiro", grade: "unstable" },
+      undo: { scope: "sector", key: "Financeiro", grade: "perennial" },
+      before: "Perene",
+    });
+    expect(gradeStep(index, "asset", "DELT3", "unstable").undo.grade).toBeNull();
+    expect(gradeStep(index, "asset", "DELT3", "unstable").before).toBe("sem nota");
+  });
+});
