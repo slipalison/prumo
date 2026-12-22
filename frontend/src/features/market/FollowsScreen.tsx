@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 import type { AssetClass } from "../../api/types";
+import type { Seal } from "../../api/sealTypes";
+import { useSeals } from "../../api/sealQueries";
 import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useFollows, useFollowToggle } from "../../api/market";
@@ -19,6 +21,10 @@ import { useSort, useStableOrder } from "../../lib/useSort";
 import { QuestionnaireCell, QuestionnaireScoreCell } from "../answers/QuestionnaireCell";
 import { answeredShare, listScoreValue, SCORE_COLUMN_INFO } from "../answers/answersStory";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
+import { AssetSealHead } from "../seal/AssetSealHead";
+import { sealHref } from "../seal/sealLinks";
+import { SealLevel } from "../seal/SealLevel";
+import { SealReadError } from "../seal/SealReadError";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
 import { StudyListPanel } from "./StudyListPanel";
@@ -111,12 +117,35 @@ const FOLLOW_SORT: SortSpec<Follow> = {
   ],
 };
 
-/** As colunas da tabela de seguidos; `onUnfollow` deixa de seguir o ativo da linha. */
-function followColumns(money: Money, onUnfollow: (symbol: string) => void): DataColumn<Follow>[] {
+/** O selo sob o nome, com o que falta; tocar leva à seção do selo na página do ativo. */
+function FollowSeal({ symbol, seal }: Readonly<{ symbol: string; seal: Seal | undefined }>) {
+  if (!seal) return <SealLevel seal={null} />;
+  return (
+    <a className="seal-link" href={sealHref(symbol)}>
+      <span className="sr-only">{symbol}: ver o Selo Prumo. </span>
+      <SealLevel seal={seal} withReason />
+    </a>
+  );
+}
+
+/** Sem selo lido ainda: a mesma lista vazia a cada desenho. */
+const NO_SEALS: Readonly<Record<string, Seal>> = {};
+
+type FollowColumnsProps = {
+  money: Money;
+  /** Os selos lidos; vazio enquanto não chegam (a linha guarda o lugar) e na falha. */
+  seals: Readonly<Record<string, Seal>>;
+  /** Deixa de seguir o ativo da linha. */
+  onUnfollow: (symbol: string) => void;
+};
+
+/** As colunas da tabela de seguidos. */
+function followColumns({ money, seals, onUnfollow }: FollowColumnsProps): DataColumn<Follow>[] {
   return [
     {
       key: "asset",
       label: "Ativo",
+      header: <AssetSealHead />,
       rowHeader: true,
       sortBy: "symbol",
       cell: (f) => (
@@ -129,6 +158,7 @@ function followColumns(money: Money, onUnfollow: (symbol: string) => void): Data
             {f.asset ? `${f.asset.name} · ${KIND_LABEL[f.asset.kind]}` : "fora da tabela do mercado agora"}
             {f.asset?.in_portfolio && " · na carteira"}
           </span>
+          <FollowSeal symbol={f.symbol} seal={seals[f.symbol]} />
         </span>
       ),
     },
@@ -218,6 +248,7 @@ export function FollowsScreen() {
   const money = useMoney();
   const list = follows.data?.follows ?? [];
   const sort = useSort(FOLLOW_SORT, { count: list.length });
+  const seals = useSeals(list.map((f) => f.symbol));
   const rows = useStableOrder(list, (f) => f.symbol, FOLLOW_SORT, sort.state);
 
   return (
@@ -233,7 +264,7 @@ export function FollowsScreen() {
       </Panel>
       <Panel
         title={followedTitle(list.length)}
-        subtitle="Preço de agora, variação sobre o fechamento anterior, DY de 12 meses e P/L (ações) ou P/VP (FIIs)."
+        subtitle="Preço de agora, variação sobre o fechamento anterior, DY de 12 meses, P/L (ações) ou P/VP (FIIs) e o Selo Prumo."
       >
         {follows.isPending && <Skeleton height={120} />}
         {follows.isError && (
@@ -244,7 +275,7 @@ export function FollowsScreen() {
         {follows.data && (
           <DataTable
             caption="Ativos seguidos"
-            columns={followColumns(money, (symbol) => toggle.mutate({ symbol, follow: false }))}
+            columns={followColumns({ money, seals: seals.data?.seals ?? NO_SEALS, onUnfollow: (symbol) => toggle.mutate({ symbol, follow: false }) })}
             rows={rows}
             rowKey={(f) => f.symbol}
             sorting={sort}
@@ -252,6 +283,7 @@ export function FollowsScreen() {
             empty="Nenhum ativo seguido. Busque acima, ou siga pela página de um ativo ou pelo rastreador."
           />
         )}
+        {seals.isError && !seals.data && <SealReadError onRetry={() => void seals.refetch()} />}
         {toggle.isError && (
           <p className="form-error" role="alert">
             {errorMessage(toggle.error)}

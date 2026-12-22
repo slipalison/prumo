@@ -592,7 +592,17 @@
    Rentabilidade. Abaixo de 740 px a linha empilha, em vez de passar da
    moldura ou cortar coluna. O vão é de 8 px: as colunas de número são mais
    largas que o número, e o respiro entre eles fica maior que o vão. */
+/* No estreito o rótulo do nome some: "Selo" entra sozinho na linha de rótulos. */
+.asset-list__label--seal {
+  display: inline-flex;
+  align-items: center;
+}
+
 @container (min-width: 740px) {
+  .asset-list__label--seal {
+    display: none;
+  }
+
   .asset-list__head,
   .asset-row {
     grid-template-columns: minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(176px, 1.3fr) 40px;
