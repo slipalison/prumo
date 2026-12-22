@@ -56,6 +56,7 @@ pub mod retro;
 pub mod returns;
 pub mod risk;
 pub mod scoring;
+pub mod seal;
 pub mod sector;
 pub mod simulation;
 pub mod sorting;
