@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import type { CompanyProfile, FundProfile, MarketProfile, UsProfile } from "../api/assetProfileTypes";
+import type { CompanyProfile, FundProfile, MarketProfile, ProfileSource, SourceStatus, UsCompanyProfile, UsProfile } from "../api/assetProfileTypes";
 import type { Ceiling, CeilingMethod, FundComposition, FundType, TargetYield } from "../api/ceilingTypes";
 import type { MarketRow } from "../api/marketTypes";
 import type {
@@ -22,14 +22,19 @@ import { portfolioOf } from "./scope";
  * A Página do ativo falsa (docs/api.md § Página do ativo: cadastro e
  * referências de preço): o cadastro ("A empresa", "O fundo") e as referências
  * de preço de cada papel do universo fictício do mercado (test/marketHandlers.ts)
- * e de XMPL e XREIT nos EUA. Serve os testes e o modo de demonstração. Tickers,
- * empresas, CNPJs, sites e números são inventados.
+ * e de XMPL, XREIT, XOFF e XPEND nos EUA. Serve os testes e o modo de
+ * demonstração. Tickers, empresas, CNPJs, sites e números são inventados.
  *
  * Os casos: FORT3 com tudo; ALFA4 nas duas abaixo do preço; BETA3 com prejuízo
  * (sem Graham); DELT3 listada há 3 anos (duas janelas sem histórico); GAMA11
  * unit (Graham não vale); RECU3 em recuperação judicial, sem dividendos e com
  * patrimônio negativo; NOVA3 com tudo em leitura. FIIs de cada tipo; NOVO11 sem
  * informe lido.
+ *
+ * O cadastro sem leitura: BETA3 com a B3 que falhou e a CVM lida; HOLD4 com a B3
+ * ainda não lida e a CVM lida; NOVA3 com as duas por ler; NOVO11 com o informe
+ * da CVM por ler. Nos EUA, com o Yahoo lido: XOFF com a SEC desligada e XPEND
+ * com a SEC por ler.
  */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -315,6 +320,40 @@ function companyOf(row: MarketRow): CompanyProfile {
   };
 }
 
+/** O que sobra sem o cadastro da B3: a CVM e as outras leituras da B3 (o nome de pregão e a classificação). */
+export function withoutB3(company: CompanyProfile): CompanyProfile {
+  return {
+    ...company,
+    activity: null,
+    listing_segment: null,
+    // O servidor manda o bloco mesmo sem nenhum escriturador.
+    registrar: { common: null, preferred: null, same: false },
+    trading_since: null,
+    website: null,
+    other_codes: [],
+  };
+}
+
+/** O que sobra sem o informe mensal da CVM: só o nome de pregão, da lista de fundos da B3. */
+function withoutReport(fund: FundProfile): FundProfile {
+  return {
+    name: null,
+    trading_name: fund.trading_name,
+    cnpj: null,
+    type_by_balance: null,
+    declared_segment: null,
+    mandate: null,
+    management: null,
+    administrator: null,
+    manager: null,
+    shares: null,
+    audience: null,
+    operating_since: null,
+    duration: null,
+    website: null,
+  };
+}
+
 function fundOf(row: MarketRow): FundProfile {
   const type = row.sector ? (TYPE_BY_SECTOR[row.sector] ?? null) : null;
   const vp = row.values.price_to_book ? row.price / row.values.price_to_book : null;
@@ -331,47 +370,91 @@ function fundOf(row: MarketRow): FundProfile {
     manager: null,
     shares: shares ? { count: shares, as_of: "2026-10-31" } : null,
     audience: { code: "general", source_text: "INVESTIDORES EM GERAL" },
-    operating_since: row.symbol === "NOVO11" ? null : "2012-03-15",
+    operating_since: "2012-03-15",
     duration: { indefinite: true, until: null },
     website: row.symbol === "TIJO11" ? "https://tijolo-lajes.example" : null,
   };
 }
 
-/** O cadastro de um papel do universo falso; NOVA3 ainda em leitura na B3. */
-export function sampleMarketProfile(symbol: string): MarketProfile | null {
-  const row = marketRowOf(symbol);
-  if (!row) return null;
-  const read = { as_of: "2026-12-09T12:00:00Z" };
-  if (row.kind === "fund") {
-    return {
-      symbol: row.symbol,
-      kind: "fund",
-      status: "ready",
-      company: null,
-      fund: fundOf(row),
-      sources: [
-        { name: "b3", status: "found", ...read },
-        { name: "cvm", status: "found", as_of: "2026-11-30T06:00:00Z" },
-        { name: "cvm_fund", status: "found", as_of: "2026-11-30T06:00:00Z" },
-      ],
-    };
-  }
-  const pending = row.symbol === "NOVA3";
+/** Uma fonte no estado dado: só a que achou o papel tem data. */
+const sourceIn = (name: ProfileSource["name"], status: SourceStatus, asOf: string): ProfileSource => ({ name, status, as_of: status === "found" ? asOf : null });
+
+const B3_READ = "2026-12-09T12:00:00Z";
+const REGISTRY_READ = "2026-12-08T06:00:00Z";
+const REPORT_READ = "2026-11-30T06:00:00Z";
+
+/** A leitura da B3 das companhias que não têm o cadastro lido. */
+const B3_UNREAD: Partial<Record<string, SourceStatus>> = { BETA3: "failed", HOLD4: "pending", NOVA3: "pending" };
+
+function companyProfile(row: MarketRow): MarketProfile {
+  const b3 = B3_UNREAD[row.symbol] ?? "found";
+  // NOVA3 acabou de chegar à bolsa: a rodada diária da CVM também ainda não passou.
+  const cvm = row.symbol === "NOVA3" ? "pending" : "found";
+  const company = b3 === "found" ? companyOf(row) : withoutB3(companyOf(row));
   return {
     symbol: row.symbol,
     kind: "company",
-    status: pending ? "pending" : "ready",
-    company: pending ? null : companyOf(row),
+    status: b3 === "pending" ? "pending" : "ready",
+    company: cvm === "found" ? company : null,
     fund: null,
-    sources: [
-      { name: "b3", status: pending ? "pending" : "found", as_of: pending ? null : read.as_of },
-      { name: "cvm", status: pending ? "pending" : "found", as_of: pending ? null : "2026-12-08T06:00:00Z" },
-    ],
+    sources: [sourceIn("b3", b3, B3_READ), sourceIn("cvm", cvm, REGISTRY_READ)],
   };
 }
 
-/** XMPL e XREIT: o cadastro da SEC, com a descrição e os funcionários do Yahoo (em inglês). */
+function fundProfile(row: MarketRow): MarketProfile {
+  const report = row.symbol === "NOVO11" ? "pending" : "found";
+  return {
+    symbol: row.symbol,
+    kind: "fund",
+    status: "ready",
+    company: null,
+    fund: report === "found" ? fundOf(row) : withoutReport(fundOf(row)),
+    sources: [sourceIn("b3", "found", B3_READ), sourceIn("cvm", report, REPORT_READ), sourceIn("cvm_fund", report, REPORT_READ)],
+  };
+}
+
+/** O cadastro de um papel do universo falso. */
+export function sampleMarketProfile(symbol: string): MarketProfile | null {
+  const row = marketRowOf(symbol);
+  if (!row) return null;
+  return row.kind === "fund" ? fundProfile(row) : companyProfile(row);
+}
+
+/** A leitura da SEC de quem não tem o cadastro dela. */
+const SEC_UNREAD: Partial<Record<string, SourceStatus>> = { XOFF: "disabled", XPEND: "pending" };
+
+/** O que sobra sem a SEC: a descrição, os funcionários e o site, do Yahoo. */
+function withoutSec(company: UsCompanyProfile): UsCompanyProfile {
+  return {
+    ...company,
+    cik: null,
+    legal_name: null,
+    sic: null,
+    sic_description: null,
+    exchanges: [],
+    state_of_incorporation: null,
+    business_location: null,
+    fiscal_year_end: null,
+    filer_category: null,
+    former_names: [],
+    latest_annual: null,
+  };
+}
+
+/** O cadastro da SEC, com a descrição e os funcionários do Yahoo (em inglês); em XOFF e XPEND, só o do Yahoo. */
 export function sampleUsProfile(symbol: string): UsProfile {
+  const profile = readUsProfile(symbol);
+  const sec = SEC_UNREAD[symbol];
+  if (sec === undefined || profile.company === null) return profile;
+  return {
+    ...profile,
+    sec_disabled: sec === "disabled",
+    company: withoutSec(profile.company),
+    sources: profile.sources.map((source) => (source.name === "sec" ? { name: "sec", status: sec, as_of: null } : source)),
+  };
+}
+
+function readUsProfile(symbol: string): UsProfile {
   const reit = symbol === "XREIT";
   return {
     symbol,
@@ -457,7 +540,7 @@ function reply<T>(override: Override<T> | undefined, symbol: string, sample: () 
   return body === null ? notFound() : HttpResponse.json(body);
 }
 
-const US = new Set(["XMPL", "XREIT"]);
+const US = new Set(["XMPL", "XREIT", "XOFF", "XPEND"]);
 
 export const assetPageHandlers = [
   http.get("/api/v1/market/assets/:symbol/profile", ({ params }) => {

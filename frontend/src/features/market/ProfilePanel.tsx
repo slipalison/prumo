@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { useMarketProfile, useUsProfile } from "../../api/assetProfile";
-import type { CompanyProfile, FundProfile, MarketProfile, UsCompanyProfile, UsProfile } from "../../api/assetProfileTypes";
+import type { CompanyProfile, FundProfile, ProfileSource, ProfileStatus, UsCompanyProfile } from "../../api/assetProfileTypes";
 import { CopyButton } from "../../components/CopyButton";
 import { ExternalLink } from "../../components/ExternalLink";
 import { InfoTip } from "../../components/InfoTip";
@@ -13,40 +13,45 @@ import { formatQuantity } from "../../lib/format";
 import { assetPath } from "./marketText";
 import {
   audienceText,
-  b3MissingText,
   classificationLevels,
   controlText,
   dayText,
   descriptionSourceText,
   durationText,
+  emptyFactText,
   errorText,
   filerText,
   fiscalYearText,
   formerNameText,
+  fundSource,
   fundTypeText,
   listingSentence,
   incorporationText,
+  loadingText,
   locationText,
   managementText,
-  missingText,
-  pendingText,
+  NO_MANAGER_TEXT,
+  noDescriptionText,
+  noOtherCodesText,
+  noticeText,
+  type ProfileKind,
   registrarText,
-  SEC_DISABLED_TEXT,
+  searchingText,
   siteLabel,
   situationText,
+  sourceRead,
   sourcesText,
   unavailableText,
-  usPendingText,
   usSourcesText,
-  usUnavailableText,
 } from "./profileText";
 
 /*
  * "A empresa" e "O fundo" da Página do ativo (ativo/designer.md § 1.3, 1.4 e
  * 1.6; o acabamento em ativo/design-engineer.md § 4): um `dl` sobre o painel,
- * sem caixa por fato, separação por espaço. Fato que a fonte não traz fica com
- * o rótulo e "Não informado pela B3": a estrutura não muda de um ativo para
- * outro. Nada recolhido.
+ * sem caixa por fato, separação por espaço. Fato vazio fica com o rótulo e o
+ * estado dele: "Não informado pela B3" só com a B3 lida; sem leitura, "Não lido
+ * na B3". O porquê aparece uma vez, no aviso do topo. A estrutura não muda de um
+ * ativo para outro, nem com a fonte fora do ar. Nada recolhido.
  */
 
 export const COMPANY_SECTION_ID = "a-empresa";
@@ -56,7 +61,7 @@ type FactProps = {
   label: ReactNode;
   /** Na linha inteira: valor longo ou com ação (D1.5). */
   wide?: boolean;
-  /** O valor; `null` (ou o `false` de um `x && …`) mostra quem não informou. */
+  /** O valor; `null` (ou o `false` de um `x && …`) mostra o texto de `missing`. */
   value: ReactNode;
   missing: string;
   className?: string;
@@ -126,12 +131,15 @@ function Sources({ text }: Readonly<{ text: string | null }>) {
   return text ? <p className="asset-facts__sources">{text}</p> : null;
 }
 
+/** Os fatos e o estado de cada fonte: é ele que diz por que um fato está vazio. */
+type SourcedFacts<T> = Readonly<T & { sources: readonly ProfileSource[] }>;
+
 /** Os fatos de uma companhia da B3, na ordem da pergunta de quem estuda (D1.10). */
-export function CompanyFacts({ company }: Readonly<{ company: CompanyProfile }>) {
+function CompanyFacts({ company, sources }: SourcedFacts<{ company: CompanyProfile }>) {
   // "Tag along" leva a marca do glossário na primeira vez em que aparece no bloco.
   const seen = useMemo(() => new Set<string>(), []);
-  const b3 = missingText("B3");
-  const cvm = missingText("CVM");
+  const b3 = emptyFactText(sources, "b3");
+  const cvm = emptyFactText(sources, "cvm");
   const levels = classificationLevels(company.classification);
   return (
     <dl className="asset-facts">
@@ -172,16 +180,16 @@ export function CompanyFacts({ company }: Readonly<{ company: CompanyProfile }>)
       />
       <Fact label="Na B3 desde" value={company.trading_since && dayText(company.trading_since)} missing={b3} className="asset-facts__number" />
       <Fact label={<Term id="escriturador">Escriturador</Term>} wide value={registrarText(company.registrar)} missing={b3} />
-      <Fact label="Outros códigos" wide value={company.other_codes.length > 0 && <OtherCodes codes={company.other_codes} />} missing="Nenhum outro código na B3" />
+      <Fact label="Outros códigos" wide value={company.other_codes.length > 0 && <OtherCodes codes={company.other_codes} />} missing={noOtherCodesText(sources)} />
       <Fact label="Site" wide value={company.website && <Site url={company.website} />} missing={b3} />
     </dl>
   );
 }
 
 /** Os fatos de um FII (D1.4): tipo, gestão, quem administra, cotas e prazo. */
-export function FundFacts({ fund }: Readonly<{ fund: FundProfile }>) {
-  const cvm = missingText("CVM");
-  const b3 = missingText("B3");
+function FundFacts({ fund, sources }: SourcedFacts<{ fund: FundProfile }>) {
+  const cvm = emptyFactText(sources, fundSource(sources));
+  const b3 = emptyFactText(sources, "b3");
   return (
     <dl className="asset-facts">
       <Fact label="Tipo e segmento" wide value={fundTypeText(fund)} missing={cvm} />
@@ -191,7 +199,7 @@ export function FundFacts({ fund }: Readonly<{ fund: FundProfile }>) {
       <Fact label="Nome de pregão" value={fund.trading_name} missing={b3} />
       <Fact label="CNPJ" wide value={fund.cnpj && <Cnpj cnpj={fund.cnpj} />} missing={cvm} />
       <Fact label="Administrador" wide value={fund.administrator?.name} missing={cvm} />
-      <Fact label="Gestor" wide value={fund.manager?.name} missing={cvm} />
+      <Fact label="Gestor" wide value={fund.manager?.name} missing={NO_MANAGER_TEXT} />
       <Fact
         label="Cotas emitidas"
         wide
@@ -208,10 +216,10 @@ export function FundFacts({ fund }: Readonly<{ fund: FundProfile }>) {
 }
 
 /** Os fatos de uma empresa dos EUA (D1.6): SEC primeiro, o Yahoo de reserva e sempre rotulado. */
-export function UsCompanyFacts({ company }: Readonly<{ company: UsCompanyProfile }>) {
-  const sec = missingText("SEC");
+function UsCompanyFacts({ company, sources }: SourcedFacts<{ company: UsCompanyProfile }>) {
+  const sec = emptyFactText(sources, "sec");
   const description = company.description;
-  const descriptionSource = description && descriptionSourceText(description);
+  const descriptionSource = description && descriptionSourceText(description, sourceRead(sources, "sec"));
   return (
     <dl className="asset-facts">
       <Fact
@@ -227,7 +235,7 @@ export function UsCompanyFacts({ company }: Readonly<{ company: UsCompanyProfile
             </>
           )
         }
-        missing="Sem descrição na SEC nem no Yahoo Finance"
+        missing={noDescriptionText(sources)}
       />
       <Fact label="Nome na SEC" wide value={company.legal_name} missing={sec} />
       <Fact
@@ -253,7 +261,7 @@ export function UsCompanyFacts({ company }: Readonly<{ company: UsCompanyProfile
       <Fact
         label="Funcionários"
         value={company.employees && `${formatQuantity(company.employees.count, false)}${company.employees.source === "yahoo" ? " (Yahoo)" : ""}`}
-        missing="Não informado"
+        missing={emptyFactText(sources, "yahoo")}
         className="asset-facts__number"
       />
       <Fact label="CIK" value={company.cik} missing={sec} className="asset-facts__number" />
@@ -268,16 +276,16 @@ export function UsCompanyFacts({ company }: Readonly<{ company: UsCompanyProfile
             </>
           )
         }
-        missing={sec}
+        missing={emptyFactText(sources, "sec", "yahoo")}
       />
     </dl>
   );
 }
 
 /** O esqueleto no formato do bloco pronto: a atividade em quatro linhas e oito pares (a altura fica perto da final). */
-function FactsSkeleton({ label }: Readonly<{ label: string }>) {
+function FactsSkeleton() {
   return (
-    <output className="asset-facts asset-facts--skeleton" aria-label={label}>
+    <div className="asset-facts" aria-hidden="true">
       <span className="is-wide asset-facts__skeleton-prose">
         <Skeleton height={12} width="22%" radius={6} />
         {[100, 96, 98, 62].map((width) => (
@@ -290,104 +298,142 @@ function FactsSkeleton({ label }: Readonly<{ label: string }>) {
           <Skeleton height={18} width={`${78 - (index % 3) * 12}%`} radius={6} />
         </span>
       ))}
-    </output>
-  );
-}
-
-function Retry({ text, onRetry }: Readonly<{ text: string; onRetry: () => void }>) {
-  return (
-    <div className="asset-facts__error">
-      <p className="form-error" role="alert">
-        {text}
-      </p>
-      <button type="button" className="link-btn" onClick={onRetry}>
-        Tentar de novo
-      </button>
     </div>
   );
 }
 
-type ProfileState<T> = { data: T | undefined; isPending: boolean; isError: boolean; gaveUp: boolean };
-
-/** O estado comum dos três painéis: carregando, buscando pela primeira vez, erro ou nenhum cadastro. */
-function profileStage<T extends { status: string }>(state: ProfileState<T>): "loading" | "pending" | "error" | "unavailable" | "ready" {
-  if (state.isError || state.gaveUp) return "error";
-  if (state.isPending || !state.data) return "loading";
-  if (state.data.status === "unavailable") return "unavailable";
-  return state.data.status === "pending" ? "pending" : "ready";
-}
-
-/** O cadastro lido da B3: o aviso de quando ela não tem, os fatos e as fontes. */
-function MarketReady({ symbol, profile }: Readonly<{ symbol: string; profile: MarketProfile }>) {
-  const missingB3 = b3MissingText(symbol, profile.sources);
+function RetryButton({ onRetry }: Readonly<{ onRetry: () => void }>) {
   return (
-    <>
-      {missingB3 && <p className="asset-facts__status">{missingB3}</p>}
-      {profile.fund && <FundFacts fund={profile.fund} />}
-      {profile.company && <CompanyFacts company={profile.company} />}
-      <Sources text={sourcesText(profile.sources, profile.fund !== null)} />
-    </>
+    <button type="button" className="link-btn" onClick={onRetry}>
+      Tentar de novo
+    </button>
   );
 }
 
-/** Buscando pela primeira vez: a frase e, se já veio parte do cadastro, os fatos. */
-function MarketPending({ symbol, company }: Readonly<{ symbol: string; company: CompanyProfile | null }>) {
+type NoticeProps = {
+  text: string | null;
+  /** Só para quem ouve: o esqueleto já diz "carregando" para quem vê. */
+  spokenOnly: boolean;
+  /** Só quando pedir de novo faz alguma coisa. */
+  onRetry: (() => void) | null;
+};
+
+/**
+ * A região viva do painel, uma só, montada do carregamento ao fim: o leitor de
+ * tela ouve a troca porque o texto muda dentro do mesmo elemento. Sem texto,
+ * não ocupa espaço (`sr-only`; `display: none` a tiraria da árvore de
+ * acessibilidade). O botão fica fora dela, para não entrar na frase.
+ */
+function Notice({ text, spokenOnly, onRetry }: Readonly<NoticeProps>) {
+  const seen = text !== null && !spokenOnly;
   return (
-    <>
-      <output className="asset-facts__status">
-        {pendingText(symbol)}
-      </output>
-      {company ? <CompanyFacts company={company} /> : <FactsSkeleton label={`Buscando o cadastro de ${symbol}`} />}
-    </>
+    <div className={seen ? "asset-facts__error" : "sr-only"}>
+      <output className="asset-facts__status">{text}</output>
+      {onRetry && <RetryButton onRetry={onRetry} />}
+    </div>
+  );
+}
+
+type Stage = "loading" | "error" | "unavailable" | "searching" | "facts";
+
+type ProfileRead = {
+  data: { status: ProfileStatus; sources: ProfileSource[] } | undefined;
+  isError: boolean;
+  gaveUp: boolean;
+  retry: () => void;
+};
+
+/** Se há fatos, a tela mostra os fatos: erro e espera só tomam o painel quando não há nada para mostrar. */
+function profileStage({ data, isError, gaveUp }: ProfileRead, hasFacts: boolean): Stage {
+  if (!data) return isError ? "error" : "loading";
+  if (data.status === "unavailable") return "unavailable";
+  if (data.status !== "pending" || hasFacts) return "facts";
+  return gaveUp ? "error" : "searching";
+}
+
+type ProfileFrameProps = {
+  id: string;
+  title: string;
+  symbol: string;
+  kind: ProfileKind;
+  read: ProfileRead;
+  hasFacts: boolean;
+  /** Os EUA com a leitura da SEC desligada, mesmo com um cadastro guardado. */
+  secDisabled?: boolean;
+  /** Os fatos e o rodapé das fontes. */
+  children: ReactNode;
+};
+
+/** O que é comum aos três painéis: o aviso no topo, o esqueleto, o erro e, com dado, os fatos. */
+function ProfileFrame({ id, title, symbol, kind, read, hasFacts, secDisabled, children }: Readonly<ProfileFrameProps>) {
+  const stage = profileStage(read, hasFacts);
+  const input = { symbol, kind, sources: read.data?.sources ?? [] };
+  const notice: Record<Stage, () => string | null> = {
+    loading: () => loadingText(symbol),
+    error: () => null,
+    unavailable: () => unavailableText(input),
+    searching: () => searchingText(input),
+    facts: () => noticeText({ ...input, waiting: !read.gaveUp, secDisabled }),
+  };
+  // O botão some ao ser tocado: o foco vai para o painel antes, para não cair no nada.
+  const retry = () => {
+    document.getElementById(id)?.focus({ preventScroll: true });
+    read.retry();
+  };
+  return (
+    <Panel id={id} tabIndex={-1} title={title} className="asset-profile">
+      <Notice text={notice[stage]()} spokenOnly={stage === "loading"} onRetry={stage === "facts" && read.gaveUp ? retry : null} />
+      {stage === "error" && (
+        <div className="asset-facts__error">
+          <p className="form-error" role="alert">
+            {errorText(symbol)}
+          </p>
+          <RetryButton onRetry={retry} />
+        </div>
+      )}
+      {(stage === "loading" || stage === "searching") && <FactsSkeleton />}
+      {stage === "facts" && children}
+    </Panel>
   );
 }
 
 /** "A empresa" (ação e unit) ou "O fundo" (FII) de um papel da B3. */
 export function MarketProfilePanel({ symbol, fund }: Readonly<{ symbol: string; fund: boolean }>) {
   const { query, gaveUp, retry } = useMarketProfile(symbol);
-  const profile: MarketProfile | undefined = query.data;
-  const stage = profileStage({ data: profile, isPending: query.isPending, isError: query.isError, gaveUp });
+  const profile = query.data;
+  const sources = profile?.sources ?? [];
   return (
-    <Panel id={fund ? FUND_SECTION_ID : COMPANY_SECTION_ID} tabIndex={-1} title={fund ? "O fundo" : "A empresa"} className="asset-profile">
-      {stage === "loading" && <FactsSkeleton label={`Carregando o cadastro de ${symbol}`} />}
-      {stage === "pending" && <MarketPending symbol={symbol} company={profile?.company ?? null} />}
-      {stage === "error" && <Retry text={errorText(symbol)} onRetry={retry} />}
-      {stage === "unavailable" && <p className="asset-facts__status">{unavailableText(symbol)}</p>}
-      {stage === "ready" && profile && <MarketReady symbol={symbol} profile={profile} />}
-    </Panel>
+    <ProfileFrame
+      id={fund ? FUND_SECTION_ID : COMPANY_SECTION_ID}
+      title={fund ? "O fundo" : "A empresa"}
+      symbol={symbol}
+      kind={fund ? "fund" : "company"}
+      read={{ data: profile, isError: query.isError, gaveUp, retry }}
+      hasFacts={Boolean(profile?.company ?? profile?.fund)}
+    >
+      {profile?.fund && <FundFacts fund={profile.fund} sources={sources} />}
+      {profile?.company && <CompanyFacts company={profile.company} sources={sources} />}
+      <Sources text={sourcesText(sources, fund)} />
+    </ProfileFrame>
   );
 }
 
 /** "A empresa" de um papel dos EUA. */
 export function UsProfilePanel({ symbol }: Readonly<{ symbol: string }>) {
   const { query, gaveUp, retry } = useUsProfile(symbol);
-  const profile: UsProfile | undefined = query.data;
-  const stage = profileStage({ data: profile, isPending: query.isPending, isError: query.isError, gaveUp });
-  const company = profile?.company ?? null;
+  const profile = query.data;
   return (
-    <Panel id={COMPANY_SECTION_ID} tabIndex={-1} title="A empresa" className="asset-profile">
-      {stage === "loading" && <FactsSkeleton label={`Carregando o cadastro de ${symbol}`} />}
-      {stage === "pending" && (
-        <>
-          <output className="asset-facts__status">
-            {usPendingText(symbol)}
-          </output>
-          <FactsSkeleton label={`Buscando o cadastro de ${symbol}`} />
-        </>
-      )}
-      {stage === "error" && <Retry text={errorText(symbol)} onRetry={retry} />}
-      {stage === "unavailable" && <p className="asset-facts__status">{usUnavailableText(symbol)}</p>}
-      {stage === "ready" && profile && (
-        <>
-          {profile.sec_disabled && (
-            <output className="asset-facts__status">
-              {SEC_DISABLED_TEXT}
-            </output>
-          )}
-          {company && <UsCompanyFacts company={company} />}
-          <Sources text={usSourcesText(profile)} />
-        </>
-      )}
-    </Panel>
+    <ProfileFrame
+      id={COMPANY_SECTION_ID}
+      title="A empresa"
+      symbol={symbol}
+      kind="us"
+      read={{ data: profile, isError: query.isError, gaveUp, retry }}
+      hasFacts={Boolean(profile?.company)}
+      secDisabled={profile?.sec_disabled}
+    >
+      {profile?.company && <UsCompanyFacts company={profile.company} sources={profile.sources} />}
+      <Sources text={profile ? usSourcesText(profile) : null} />
+    </ProfileFrame>
   );
 }

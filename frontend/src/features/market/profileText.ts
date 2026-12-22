@@ -5,6 +5,7 @@ import type {
   ListingSegmentCode,
   ProfileSource,
   ProfileSourceName,
+  SourceStatus,
   UsCompanyProfile,
 } from "../../api/assetProfileTypes";
 import { FUND_TYPE_LABEL } from "../../lib/ceilingText";
@@ -14,7 +15,8 @@ import { joinNames } from "../../lib/format";
 /*
  * Os textos de "A empresa" e "O fundo" (o desenho do designer, ativo/designer.md
  * § 1.3, 1.4 e 1.6): funções puras, testadas. Nenhuma frase julga a empresa:
- * dizem que regras valem e de onde veio cada fato.
+ * dizem que regras valem e de onde veio cada fato. O painel só fala da empresa
+ * quando a fonte foi lida; sem leitura, ele fala da leitura.
  */
 
 /** `2026-12-09` ou `2026-12-09T12:00:00Z` → `09/12/2026`, sem fuso (o dia como o servidor manda). */
@@ -101,10 +103,169 @@ export function siteLabel(url: string): string {
   }
 }
 
-/** Quem diz que o fato falta: "Não informado pela B3". */
-export function missingText(source: "B3" | "CVM" | "SEC"): string {
-  return `Não informado pela ${source}`;
+/* ---------- O que a fonte não diz e o que ainda não foi lido ---------- */
+
+/** De quem é a página: a companhia da B3, o FII ou a empresa dos EUA. */
+export type ProfileKind = "company" | "fund" | "us";
+
+type NoticeInput = { symbol: string; kind: ProfileKind; sources: readonly ProfileSource[] };
+
+type SourceWords = { subject: string; at: string; by: string; of: string };
+
+const CVM_WORDS: SourceWords = { subject: "A CVM", at: "na CVM", by: "pela CVM", of: "da CVM" };
+
+/** Como cada fonte entra nas frases. */
+const SOURCE_WORDS: Record<ProfileSourceName, SourceWords> = {
+  b3: { subject: "A B3", at: "na B3", by: "pela B3", of: "da B3" },
+  cvm: CVM_WORDS,
+  cvm_fund: CVM_WORDS,
+  sec: { subject: "A SEC", at: "na SEC", by: "pela SEC", of: "da SEC" },
+  yahoo: { subject: "O Yahoo Finance", at: "no Yahoo Finance", by: "pelo Yahoo Finance", of: "do Yahoo Finance" },
+};
+
+/** O estado de uma fonte; `undefined` se ela não veio na resposta. */
+function statusOf(sources: readonly ProfileSource[], name: ProfileSourceName): SourceStatus | undefined {
+  return sources.find((source) => source.name === name)?.status;
 }
+
+/** Só a fonte que respondeu autoriza falar da empresa; estado desconhecido ou fonte que não veio, não. */
+export function sourceRead(sources: readonly ProfileSource[], name: ProfileSourceName): boolean {
+  const status = statusOf(sources, name);
+  return status === "found" || status === "missing";
+}
+
+/**
+ * O texto do fato vazio, completo sozinho: "Não informado pela B3" só com a
+ * fonte lida; sem leitura, "Não lido na B3" ou "Ainda não lido na B3". Com duas
+ * fontes, vale a primeira que não foi lida. O porquê é do aviso (`noticeText`).
+ */
+export function emptyFactText(sources: readonly ProfileSource[], ...names: ProfileSourceName[]): string {
+  const unread = names.find((name) => !sourceRead(sources, name));
+  if (unread === undefined) return `Não informado ${names.map((name) => SOURCE_WORDS[name].by).join(" nem ")}`;
+  const verb = statusOf(sources, unread) === "pending" ? "Ainda não lido" : "Não lido";
+  return `${verb} ${SOURCE_WORDS[unread].at}`;
+}
+
+/** Sem outro código: só a B3 lida diz que não há nenhum. */
+export function noOtherCodesText(sources: readonly ProfileSource[]): string {
+  return statusOf(sources, "b3") === "found" ? "Nenhum outro código na B3" : emptyFactText(sources, "b3");
+}
+
+/** Sem descrição nos EUA: o Yahoo é a reserva da SEC, então só vale com as duas lidas. */
+export function noDescriptionText(sources: readonly ProfileSource[]): string {
+  return sourceRead(sources, "sec") && sourceRead(sources, "yahoo")
+    ? "Sem descrição na SEC nem no Yahoo Finance"
+    : emptyFactText(sources, "sec", "yahoo");
+}
+
+/** O informe não tem a coluna do gestor (a CVM o publica em outro cadastro, que o Prumo não lê). */
+export const NO_MANAGER_TEXT = "O informe mensal da CVM não traz o gestor";
+
+/**
+ * A fonte da CVM que responde pelos fatos do FII. As duas são o mesmo
+ * documento, e sem o informe achado o servidor não tem o CNPJ para procurar a
+ * parte cadastral, que fica `pending` para sempre: aí quem diz é o informe.
+ */
+export function fundSource(sources: readonly ProfileSource[]): "cvm" | "cvm_fund" {
+  return statusOf(sources, "cvm") === "found" ? "cvm_fund" : "cvm";
+}
+
+/** As fontes de cada página, na ordem do aviso. */
+function noticeSources(kind: ProfileKind, sources: readonly ProfileSource[]): ProfileSourceName[] {
+  if (kind === "us") return ["sec", "yahoo"];
+  return ["b3", kind === "fund" ? fundSource(sources) : "cvm"];
+}
+
+/** As leituras que a própria página pede ao abrir; a CVM chega pela rodada diária. */
+const ASKED: Record<ProfileKind, readonly ProfileSourceName[]> = { company: ["b3"], fund: [], us: ["sec", "yahoo"] };
+
+/**
+ * O ritmo da nova tentativa depois de uma falha: 1 hora na B3 e no Yahoo
+ * (`RETRY_AFTER` em `backend/src/profiles/mod.rs`). A SEC e o informe da CVM
+ * esperam outro tempo: sem ritmo no texto.
+ */
+const RETRY_RHYTHM: Partial<Record<ProfileSourceName, string>> = { b3: ", de hora em hora", yahoo: ", de hora em hora" };
+
+/** O que se lê de cada fonte ("o cadastro de FORT3 na B3") e o nome da leitura ("da B3"). */
+type Reading = { article: "o" | "a"; what: string; of: string };
+
+function readingOf(name: ProfileSourceName, symbol: string, kind: ProfileKind): Reading {
+  if (name === "cvm_fund") {
+    return { article: "a", what: "parte cadastral do informe mensal da CVM", of: "da parte cadastral do informe mensal da CVM" };
+  }
+  if (name === "cvm" && kind === "fund") {
+    return { article: "o", what: `informe mensal da CVM de ${symbol}`, of: "do informe mensal da CVM" };
+  }
+  const { at, of } = SOURCE_WORDS[name];
+  return { article: "o", what: `cadastro de ${symbol} ${at}`, of };
+}
+
+/** O porquê de uma fonte sem leitura e o que acontece em seguida. */
+function unreadText(name: ProfileSourceName, { symbol, kind, sources }: NoticeInput): string {
+  const { article, what, of } = readingOf(name, symbol, kind);
+  switch (statusOf(sources, name)) {
+    case "disabled":
+      return `A leitura ${of} está desligada neste servidor.`;
+    case "failed":
+      return `A leitura d${article} ${what} falhou. O Prumo tenta de novo sozinho${RETRY_RHYTHM[name] ?? ""}.`;
+    default:
+      return `${article.toUpperCase()} ${what} ainda não foi lid${article}.`;
+  }
+}
+
+const isSearching = (name: ProfileSourceName, { kind, sources }: NoticeInput) => ASKED[kind].includes(name) && statusOf(sources, name) === "pending";
+
+/** A espera das leituras que a página pediu, só com as fontes que faltam. */
+export function searchingText(input: NoticeInput): string {
+  const places = ASKED[input.kind].filter((name) => isSearching(name, input)).map((name) => SOURCE_WORDS[name].at);
+  return `Buscando o cadastro de ${input.symbol} ${joinNames(places)}; costuma aparecer em até um minuto.`;
+}
+
+/** O aviso de uma fonte que respondeu; `null` quando o texto dos fatos basta. */
+function readText(name: ProfileSourceName, { symbol, sources }: NoticeInput, secDisabled: boolean): string | null {
+  const status = statusOf(sources, name);
+  if (name === "b3" && status === "missing" && statusOf(sources, "cvm") === "found") {
+    return `A B3 não tem o cadastro de ${symbol}; os dados abaixo vêm da CVM.`;
+  }
+  if (name === "sec" && status === "found" && secDisabled) {
+    return "A leitura da SEC está desligada neste servidor: o cadastro abaixo é o da última leitura.";
+  }
+  return null;
+}
+
+/**
+ * O aviso do topo do painel com os fatos à vista: uma frase por fonte sem
+ * leitura, o porquê dito uma vez. `waiting` enquanto a página espera a leitura
+ * que pediu. `null` sem nada a dizer.
+ */
+export function noticeText(input: NoticeInput & { waiting: boolean; secDisabled?: boolean }): string | null {
+  const phrases = noticeSources(input.kind, input.sources).map((name) => {
+    if (sourceRead(input.sources, name)) return readText(name, input, input.secDisabled ?? false);
+    return input.waiting && isSearching(name, input) ? searchingText(input) : unreadText(name, input);
+  });
+  // A SEC e o Yahoo pendentes dão a mesma frase, que já cita as duas: uma vez só.
+  const once = new Set(phrases.filter((phrase): phrase is string => phrase !== null));
+  return once.size > 0 ? [...once].join(" ") : null;
+}
+
+/** Nenhuma fonte achada: "Sem cadastro" só se todas responderam; senão, o que se sabe e o que falta ler. */
+export function unavailableText(input: NoticeInput): string {
+  const names = noticeSources(input.kind, input.sources);
+  const missing = names.filter((name) => statusOf(input.sources, name) === "missing");
+  if (missing.length === names.length) {
+    return `Sem cadastro de ${input.symbol} ${names.map((name) => SOURCE_WORDS[name].at).join(" nem ")}.`;
+  }
+  const unread = names.filter((name) => !sourceRead(input.sources, name));
+  return [
+    ...missing.map((name) => `${SOURCE_WORDS[name].subject} não tem o cadastro de ${input.symbol}.`),
+    ...unread.map((name) => unreadText(name, input)),
+  ].join(" ");
+}
+
+export const loadingText = (symbol: string) => `Carregando o cadastro de ${symbol}`;
+export const errorText = (symbol: string) => `Não consegui ler o cadastro de ${symbol} agora.`;
+
+/* ---------- As fontes, no rodapé ---------- */
 
 const SOURCE_LABEL: Record<ProfileSourceName, string> = {
   b3: "cadastro de companhias da B3",
@@ -158,21 +319,6 @@ export function usSourcesText(profile: { sources: readonly ProfileSource[]; comp
   }
   return pieces.length > 0 ? `Fontes: ${pieces.join("; ")}.` : null;
 }
-
-/** O estado da página do cadastro na B3 ou na CVM, quando falta alguma fonte. */
-export function b3MissingText(symbol: string, sources: readonly ProfileSource[]): string | null {
-  const b3 = sources.find((source) => source.name === "b3");
-  const cvm = sources.find((source) => source.name === "cvm");
-  if (b3?.status === "missing" && cvm?.status === "found") return `A B3 não tem o cadastro de ${symbol}; os dados abaixo vêm da CVM.`;
-  return null;
-}
-
-export const pendingText = (symbol: string) => `Buscando o cadastro de ${symbol} na B3 e na CVM; aparece em alguns segundos.`;
-export const usPendingText = (symbol: string) => `Buscando o cadastro de ${symbol} na SEC; aparece em até um minuto.`;
-export const unavailableText = (symbol: string) => `Sem cadastro de ${symbol} na B3 nem na CVM.`;
-export const usUnavailableText = (symbol: string) => `Sem cadastro de ${symbol} na SEC nem no Yahoo Finance.`;
-export const errorText = (symbol: string) => `Não consegui ler o cadastro de ${symbol} agora.`;
-export const SEC_DISABLED_TEXT = "A leitura da SEC está desligada neste servidor: sem o cadastro oficial. A descrição abaixo é do Yahoo.";
 
 /* ---------- O fundo ---------- */
 
@@ -270,10 +416,10 @@ export function locationText(location: UsCompanyProfile["business_location"]): s
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
-/** A linha acima da descrição: de onde ela veio e em que língua. */
-export function descriptionSourceText(description: NonNullable<UsCompanyProfile["description"]>): string | null {
+/** A linha acima da descrição: de onde ela veio e em que língua; da SEC, só o que uma leitura dela mostrou. */
+export function descriptionSourceText(description: NonNullable<UsCompanyProfile["description"]>, secRead: boolean): string | null {
   if (description.source === "sec") return null;
-  return description.language === "en"
-    ? "Descrição do Yahoo Finance, em inglês (a SEC não traz descrição)."
-    : "Descrição do Yahoo Finance (a SEC não traz descrição).";
+  const language = description.language === "en" ? ", em inglês" : "";
+  const absent = secRead ? " (a SEC não traz descrição)" : "";
+  return `Descrição do Yahoo Finance${language}${absent}.`;
 }
