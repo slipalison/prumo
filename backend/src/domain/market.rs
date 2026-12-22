@@ -11,7 +11,9 @@
 //!   volume, nunca o preço.
 //! - **O rastreador** é uma tabela pronta ([`ScreenRow`]): cada indicador é
 //!   número ou motivo, como nos fundamentos. Os filtros ([`Criteria`]) são
-//!   critérios da pessoa; o Prumo não ordena por "melhor" nem dá nota.
+//!   critérios da pessoa; o Prumo não ordena por "melhor" nem traz lista
+//!   pronta. O Selo Prumo ([`super::seal`]) é só um filtro, com os limites e
+//!   as notas dela.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +25,7 @@ use super::fundamentals::{AssetFundamentals, Figure};
 use super::income::estimate::shares_after;
 use super::income_auto::{parse_ticker, trading_session, StockAnnouncement};
 use super::returns::{AssetReturn, Benchmark, Gap, Measure, ReturnPeriod, BENCHMARK_UNAVAILABLE};
+use super::seal::Level;
 use super::sorting::OrderError;
 
 /// O tamanho de uma linha da COTAHIST (sem a quebra).
@@ -1114,6 +1117,10 @@ pub struct Criteria {
     /// maior deles (`min: 0` é acima de todos).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beat: Vec<String>,
+    /// Os níveis do Selo Prumo que passam (vazia: sem filtro). Os limites e as
+    /// notas são da pessoa: a API filtra depois de ler, não o SQL.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub seals: BTreeSet<Level>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -1191,10 +1198,11 @@ impl Criteria {
             .is_some_and(|r| r.min.is_some() || r.max.is_some())
     }
 
-    /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem): a API mede a
-    /// tabela inteira antes de paginar.
+    /// Se o pedido usa "Seus critérios" (os mínimos ou a ordem) ou filtra pelo
+    /// Selo Prumo: a API lê a tabela inteira antes de paginar.
     pub fn personal(&self) -> bool {
-        self.adherence_min.is_some()
+        !self.seals.is_empty()
+            || self.adherence_min.is_some()
             || self.coverage_min.is_some()
             || self.sort == Some(SortKey::Field(SortField::Criteria))
     }
@@ -1243,8 +1251,8 @@ impl Criteria {
     }
 
     /// Se a linha passa (a mesma regra do SQL, para a demonstração e os
-    /// testes). Os mínimos de "Seus critérios" ficam de fora: dependem da
-    /// régua da pessoa, que a API aplica depois de medir
+    /// testes). Os mínimos de "Seus critérios" e o selo ficam de fora: dependem
+    /// das escolhas da pessoa, que a API aplica depois de medir
     /// ([`Criteria::personal`]).
     pub fn accepts(&self, row: &ScreenRow) -> bool {
         if row.kind.universe() != self.universe {
@@ -1953,6 +1961,7 @@ mod tests {
             period: None,
             benchmark: None,
             beat: Vec::new(),
+            seals: BTreeSet::new(),
         }
     }
 

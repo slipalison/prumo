@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::criteria::CriteriaDto;
 use super::fundamentals::{AssetFundamentalsDto, FundMarketDto, RatesDto};
 use super::references::{CdiDto, RealRateDto};
+use super::seal::{RowSealDto, UniverseSeals};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::criteria::{self, percent, Measured};
 use crate::domain::asset_class::{AssetClass, Market};
@@ -27,6 +28,7 @@ use crate::domain::market::{
     SortKey,
 };
 use crate::domain::returns::{AssetReturn, Window};
+use crate::domain::seal::Level;
 use crate::error::{ApiError, ApiResult};
 use crate::follows::{self, Follow};
 use crate::fund_indicators;
@@ -165,6 +167,9 @@ pub struct MarketRowDto {
     /// "Seus critérios": a parte calculável da nota pela régua da pessoa
     /// (`null` só fora do rastreador).
     pub criteria: Option<CriteriaDto>,
+    /// O Selo Prumo, com os limites e as notas da pessoa (`null` fora do
+    /// rastreador: lá vale o `/seals`).
+    pub seal: Option<RowSealDto>,
     /// Os pregões efetivos do retorno no período do pedido (`null` fora do
     /// rastreador, ou sem a base ou o fim: o motivo vai em `gaps`).
     pub return_dates: Option<ReturnDatesDto>,
@@ -204,6 +209,7 @@ impl MarketRowDto {
             followed,
             in_portfolio,
             criteria: None,
+            seal: None,
             return_dates: None,
             is_benchmark: false,
             stale_price: false,
@@ -226,10 +232,13 @@ pub struct FacetsDto {
     /// Desses, quantos ainda esperam o histórico para a valorização no
     /// período do pedido (`history_pending`).
     pub returns_pending: i64,
+    /// Quantos papéis da tabela do tipo, sem filtro, há em cada nível do Selo
+    /// Prumo da pessoa: os seis níveis sempre, somando `universe`.
+    pub seals: BTreeMap<Level, i64>,
 }
 
-impl From<Facets> for FacetsDto {
-    fn from(facets: Facets) -> Self {
+impl FacetsDto {
+    fn new(facets: Facets, seals: &UniverseSeals) -> Self {
         let list = |items: Vec<(String, i64)>| {
             items
                 .into_iter()
@@ -241,6 +250,7 @@ impl From<Facets> for FacetsDto {
             segments: list(facets.segments),
             universe: facets.total,
             returns_pending: facets.returns_pending,
+            seals: seals.facets(facets.total),
         }
     }
 }
@@ -405,11 +415,24 @@ fn personal_page(
     (total, lines)
 }
 
+/// As linhas cujo selo está entre os níveis pedidos (sem nível, todas).
+fn with_seal(
+    criteria: &Criteria,
+    mut lines: Vec<ScreenLine>,
+    seals: &UniverseSeals,
+) -> Vec<ScreenLine> {
+    if !criteria.seals.is_empty() {
+        lines.retain(|l| criteria.seals.contains(&seals.of(&l.row.symbol).level));
+    }
+    lines
+}
+
 /// A tabela inteira de um tipo cabe aqui (o rastreador tem centenas).
 const WHOLE_TABLE: i64 = 5000;
 
 /// `POST /market/screen`: as linhas que passam nos critérios da pessoa. A
-/// ordem padrão é o ticker; "Seus critérios" só ordena quando ela pede. O
+/// ordem padrão é o ticker; "Seus critérios" só ordena quando ela pede, e o
+/// Selo Prumo só filtra. O
 /// retorno no período vem no período e contra o benchmark do pedido
 /// (`period_returns`).
 pub async fn screen(
@@ -433,8 +456,8 @@ pub async fn screen(
 ///
 /// A rodada, os benchmarks, a página e as contagens vêm de uma leitura só
 /// (`Store::market_snapshot`): uma troca da tabela no meio não mistura dois
-/// pregões. A leitura fecha antes das marcas e das notas da pessoa (outra
-/// conexão do pool).
+/// pregões. A leitura fecha antes das marcas, das notas e das escolhas do selo
+/// da pessoa (outra conexão do pool).
 pub(crate) async fn screen_page(
     store: &Store,
     user: Uuid,
@@ -471,7 +494,12 @@ pub(crate) async fn screen_page(
     let facets = market
         .screen_facets(criteria_in.universe, returns.period, returns.window)
         .await?;
+    let facts = market.seal_facts(criteria_in.universe).await?;
     market.finish().await?;
+    let choices = store.seal_choices(user).await?;
+    let seals = UniverseSeals::new(facts, &choices, today_in_brazil(OffsetDateTime::now_utc()));
+    // O selo filtra antes da régua: só o que passa é medido.
+    let read = with_seal(criteria_in, read, &seals);
     let (followed, held) = marks(store, user).await?;
     let measured = measured_rows(store, user, &read, &held).await?;
     let (total, lines) = if personal {
@@ -492,6 +520,7 @@ pub(crate) async fn screen_page(
                 let mut dto =
                     MarketRowDto::new(&l.row, followed.contains(symbol), held.contains_key(symbol));
                 dto.criteria = measured.get(symbol).map(CriteriaDto::of);
+                dto.seal = Some(seals.of(symbol).into());
                 dto.return_dates = l.returns.as_ref().and_then(ReturnDatesDto::of);
                 dto.is_benchmark = returns.is_benchmark(symbol);
                 dto.stale_price = run
@@ -500,7 +529,7 @@ pub(crate) async fn screen_page(
                 dto
             })
             .collect(),
-        facets: facets.into(),
+        facets: FacetsDto::new(facets, &seals),
         period: PeriodDto::of(returns.window, returns.base_session),
         benchmarks: returns.benchmarks.iter().map(BenchmarkDto::from).collect(),
     })
