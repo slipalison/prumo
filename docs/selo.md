@@ -102,7 +102,7 @@ A mesma regra vale para ação e FII.
 ## As escolhas da pessoa
 
 **Limites** (`seal_limits`): uma linha por limite mudado; sem linha, o padrão. Os
-dois limites de um critério não se invertem (400 `seal_limits_inverted`).
+dois limites de um critério não se invertem (422).
 
 | Chave | Padrão | Faixa aceita |
 |---|---|---|
@@ -184,9 +184,9 @@ tira a nota. Responde o mesmo corpo do `GET`.
               { "scope": "asset", "key": "FORT3", "grade": null } ] }
 ```
 
-Erros 400: `seal_limit_unknown`, `seal_limit_out_of_range`,
-`seal_limits_inverted`, `seal_grade_invalid` (escopo, chave ou nota que não
-existe). Até 200 notas por pedido.
+Erro: 422 `validation`, com a mensagem do que não vale (limite que não existe,
+fora da faixa, os dois limites do critério invertidos; escopo, chave ou nota que
+não existe). O pedido vale inteiro ou não vale. Até 200 notas por pedido.
 
 `POST /api/v1/seals` com `{ "symbols": ["FORT3", "FAKE11"] }` (1 a 200) — no
 corpo, não na URL, para a carteira não ir para log de endereço.
