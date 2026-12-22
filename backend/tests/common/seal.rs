@@ -9,6 +9,7 @@ use prumo::domain::seal::facts::{
     Classification, CompanyFacts, DebtExemption, Exercise, Figures, FundFacts, Governance,
     GovernanceLevel, Listed, PaperFacts, Reading, ShareType,
 };
+use prumo::domain::seal::tag_along::{FilesRead, TagAlongReadings};
 use prumo::domain::seal::{NoSeal, SealKind};
 use prumo::store::Store;
 use rust_decimal::Decimal;
@@ -78,6 +79,14 @@ fn company(
                 share,
                 seen_on: today() - Duration::days(1),
             }),
+            // Os arquivos da CVM lidos, sem linha da companhia.
+            tag_along: TagAlongReadings {
+                read: FilesRead {
+                    declared: true,
+                    reports: true,
+                },
+                ..TagAlongReadings::default()
+            },
         })),
     }
 }

@@ -378,6 +378,7 @@ impl Batch {
             governance: reference
                 .paper(subject)
                 .and_then(|p| governance(&p.specification, p.last_date)),
+            ..CompanyFacts::default()
         }
     }
 

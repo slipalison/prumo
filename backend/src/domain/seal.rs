@@ -29,6 +29,7 @@ pub mod facts;
 mod fund;
 pub mod grades;
 pub mod limits;
+pub mod tag_along;
 #[cfg(test)]
 mod tests;
 
@@ -192,6 +193,13 @@ pub enum Reason {
     NoListingDate,
     NoGovernanceData,
     NoTagAlongData,
+    /// O declarado e o que se leu depois não combinam.
+    TagAlongConflict,
+    /// Há o declarado, mas nenhum informe de governança recente responde.
+    NoGovernanceReport,
+    /// O formulário ou os informes de governança nunca foram lidos: a falta é
+    /// da leitura, não da fonte.
+    TagAlongNotRead,
     SegmentNotGraded,
     DebtMayBeElsewhere,
     NoQuarterlyReport,
@@ -239,6 +247,8 @@ pub enum SealSource {
     CvmAnnual,
     /// O nível de governança na especificação do papel, na série da B3.
     B3Governance,
+    /// O tag along declarado no Formulário de Referência da CVM.
+    CvmReferenceForm,
     /// Informe mensal do FII na CVM.
     CvmFundMonthly,
     /// Informe trimestral do FII na CVM.
@@ -256,6 +266,9 @@ pub struct SealFact {
     pub unit: SealUnit,
     /// O que decidiu a resposta.
     pub key: bool,
+    /// O dia da leitura (`AAAA-MM-DD`), só no fato que tem data própria.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
 }
 
 impl SealFact {
@@ -265,6 +278,7 @@ impl SealFact {
             value: value.map(|v| v.normalize().to_string()),
             unit,
             key: false,
+            date: None,
         }
     }
 
@@ -274,6 +288,7 @@ impl SealFact {
             value: value.map(str::to_owned),
             unit: SealUnit::Text,
             key: false,
+            date: None,
         }
     }
 
@@ -449,7 +464,7 @@ pub fn seal(symbol: &str, facts: &PaperFacts, choices: &Choices, today: Date) ->
             vec![
                 company::profit(c, limits, today),
                 company::debt(c, limits, today),
-                company::tag_along(c, limits),
+                tag_along::tag_along(c, limits, today),
             ],
         ),
         Reading::Sealed(Figures::Fund(f)) => (

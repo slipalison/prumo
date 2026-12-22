@@ -1,4 +1,5 @@
-//! Os critérios da companhia: lucro, dívida líquida sobre o EBITDA e tag along.
+//! Os critérios da companhia: lucro e dívida líquida sobre o EBITDA (o tag
+//! along está em [`super::tag_along`]).
 
 use std::collections::BTreeSet;
 
@@ -6,10 +7,7 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use time::Date;
 
-use super::facts::{
-    CompanyFacts, DebtExemption, Exercise, Governance, GovernanceLevel, ShareType, DEBT_WINDOW,
-    PROFIT_WINDOW,
-};
+use super::facts::{CompanyFacts, DebtExemption, Exercise, DEBT_WINDOW, PROFIT_WINDOW};
 use super::limits::{Limits, Pair};
 use super::{
     Criterion, CriterionLimits, CriterionReading, Listing, Note, Reason, SealFact, SealSource,
@@ -20,10 +18,6 @@ use crate::domain::auto_answers::{full_years, Period, MAX_FILING_AGE_YEARS};
 /// Anos em bolsa que passam de qualquer limite: o estado que sairia se o tempo
 /// em bolsa não contasse.
 const LONG_LISTED: i32 = 1000;
-/// O tag along que o Novo Mercado e o Nível 2 garantem, em percentual.
-const FULL_TAG_ALONG: i64 = 100;
-/// O mínimo da lei para a ação ON (Lei 6.404/1976, art. 254-A).
-const LEGAL_TAG_ALONG: i64 = 80;
 
 /// Os `length` últimos exercícios guardados.
 fn window(c: &CompanyFacts, length: usize) -> &[Exercise] {
@@ -339,45 +333,5 @@ pub(super) fn debt(c: &CompanyFacts, limits: &Limits, today: Date) -> CriterionR
             reading.answered(verdict.state, verdict.ratio)
         }
         Err(reason) => reading.missing(reason),
-    }
-}
-
-// ----------------------------------------------------------- tag along --
-
-/// O tag along que o papel garante, em percentual, e se é o mínimo da lei.
-/// `None`: depende do estatuto.
-fn guaranteed(g: &Governance) -> Option<(i64, Option<Note>)> {
-    match (g.level, g.share) {
-        (GovernanceLevel::NovoMercado | GovernanceLevel::Level2, _) => Some((FULL_TAG_ALONG, None)),
-        (_, ShareType::Common) => Some((LEGAL_TAG_ALONG, Some(Note::LegalMinimum))),
-        _ => None,
-    }
-}
-
-/// O tag along pelo nível de governança do papel na B3.
-pub(super) fn tag_along(c: &CompanyFacts, limits: &Limits) -> CriterionReading {
-    let mut reading = CriterionReading::new(
-        Criterion::TagAlong,
-        SealUnit::Percent,
-        SealSource::B3Governance,
-        limits,
-    );
-    let known = c.governance.as_ref();
-    reading.facts = vec![
-        SealFact::code("governance", known.map(|g| g.level.as_str())).keyed(known.is_some()),
-        SealFact::code("share_type", known.map(|g| g.share.as_str())),
-    ];
-    reading.period = known.and_then(|g| Period::day(g.seen_on));
-    let Some(governance) = known else {
-        return reading.missing(Reason::NoGovernanceData);
-    };
-    let pair = limits.pair(Criterion::TagAlong);
-    match (guaranteed(governance), pair) {
-        (Some((percent, note)), Some(pair)) => {
-            let percent = Decimal::from(percent);
-            reading.note = note;
-            reading.answered(pair.state(percent), Some(percent))
-        }
-        _ => reading.missing(Reason::NoTagAlongData),
     }
 }

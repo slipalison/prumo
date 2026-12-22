@@ -10,6 +10,10 @@ use super::facts::{
     FundFacts, Governance, GovernanceLevel, Listed, ShareType, VacancyGap,
 };
 use super::limits::{definitions, LimitError, LimitKey};
+use super::tag_along::{
+    Declared, DeclaredLine, FilesRead, GovernanceReport, IndexPresence, PracticeAnswer,
+    TagAlongReadings, INDEX_VALID_FOR,
+};
 use super::*;
 
 const TODAY: Date = date!(2026 - 12 - 22);
@@ -55,6 +59,7 @@ fn company(exercises: Vec<Exercise>, listed: Option<Listed>) -> CompanyFacts {
         debt_exemption: None,
         listed,
         governance: novo_mercado(),
+        ..CompanyFacts::default()
     }
 }
 
@@ -467,7 +472,8 @@ fn the_tag_along_comes_from_the_listing_level() {
     let read = |text: &str| {
         let mut c = company(ten_years(10), since(20));
         c.governance = governance(text, date!(2026 - 12 - 21));
-        super::company::tag_along(&c, &Limits::default())
+        c.tag_along.read = BOTH;
+        super::tag_along::tag_along(&c, &Limits::default(), TODAY)
     };
     for full in ["ON NM", "UNT N2", "PN N2", "ON N2"] {
         let reading = read(full);
@@ -501,6 +507,321 @@ fn the_tag_along_comes_from_the_listing_level() {
     assert_eq!(nowhere.reason, Some(Reason::NoGovernanceData));
     assert_eq!(fact(&nowhere, "governance").value, None);
     assert_eq!(nowhere.facts.len(), 2);
+}
+
+/// Os dois arquivos da CVM lidos.
+const BOTH: FilesRead = FilesRead {
+    declared: true,
+    reports: true,
+};
+/// A entrega do formulário e a do informe.
+const FORM_DAY: Date = date!(2022 - 11 - 10);
+const REPORT_DAY: Date = date!(2026 - 07 - 29);
+
+/// O critério de um papel do Nível 1 com as leituras dadas.
+fn by_statute(specification: &str, tag_along: TagAlongReadings) -> CriterionReading {
+    let mut c = company(ten_years(10), since(20));
+    c.governance = governance(specification, date!(2026 - 12 - 21));
+    c.tag_along = tag_along;
+    super::tag_along::tag_along(&c, &Limits::default(), TODAY)
+}
+
+/// As leituras completas: o declarado, a resposta e a lista de ontem.
+fn readings(percent: Decimal, answer: PracticeAnswer, listed: bool) -> TagAlongReadings {
+    TagAlongReadings {
+        read: BOTH,
+        declared: Some(Declared {
+            percent,
+            delivered_on: Some(FORM_DAY),
+        }),
+        report: Some(GovernanceReport {
+            answer: Some(answer),
+            delivered_on: Some(REPORT_DAY),
+        }),
+        index: Some(IndexPresence {
+            listed,
+            on: date!(2026 - 12 - 21),
+        }),
+    }
+}
+
+/// A tabela de docs/selo.md, linha a linha.
+#[test]
+fn the_declared_tag_along_needs_an_answer_that_agrees() {
+    use PracticeAnswer::{No, Partially, Yes};
+    use State::{Caution, Met, Missing, Unmet};
+    let conflict = Some(Reason::TagAlongConflict);
+    let read = |percent, answer, listed| {
+        let reading = by_statute("PN      N1", readings(percent, answer, listed));
+        (reading.state, reading.value, reading.reason)
+    };
+    for listed in [false, true] {
+        // Cem ou mais, com Sim ou Parcialmente: 100, que é o teto.
+        for percent in [dec!(100), dec!(300)] {
+            assert_eq!(read(percent, Yes, listed), (Met, Some(dec!(100)), None));
+            assert_eq!(
+                read(percent, Partially, listed),
+                (Met, Some(dec!(100)), None)
+            );
+            assert_eq!(read(percent, No, listed), (Missing, None, conflict));
+        }
+        // Entre 0 e 100, com Não ou Parcialmente: o declarado.
+        assert_eq!(read(dec!(80), No, listed), (Caution, Some(dec!(80)), None));
+        assert_eq!(
+            read(dec!(80), Partially, listed),
+            (Caution, Some(dec!(80)), None)
+        );
+        assert_eq!(read(dec!(25), No, listed), (Unmet, Some(dec!(25)), None));
+        assert_eq!(read(dec!(80), Yes, listed), (Missing, None, conflict));
+        // Zero só combina com Não.
+        assert_eq!(read(dec!(0), Yes, listed), (Missing, None, conflict));
+        assert_eq!(read(dec!(0), Partially, listed), (Missing, None, conflict));
+    }
+    // Zero com Não: a lista da B3 desempata.
+    assert_eq!(read(dec!(0), No, false), (Unmet, Some(dec!(0)), None));
+    assert_eq!(read(dec!(0), No, true), (Missing, None, conflict));
+}
+
+#[test]
+fn the_three_readings_are_in_sight_with_their_days() {
+    let reading = by_statute("PN      N1", readings(dec!(300), PracticeAnswer::Yes, true));
+    assert_eq!(reading.source, SealSource::CvmReferenceForm);
+    assert_eq!(reading.period, Period::day(FORM_DAY));
+    assert_eq!(reading.note, None);
+    assert_eq!(
+        serde_json::to_value(&reading.facts).unwrap(),
+        serde_json::json!([
+            { "label": "governance", "value": "level_1", "unit": "text", "key": false },
+            { "label": "share_type", "value": "preferred", "unit": "text", "key": false },
+            { "label": "declared", "value": "300", "unit": "percent", "key": true,
+              "date": "2022-11-10" },
+            { "label": "governance_report", "value": "yes", "unit": "text", "key": false,
+              "date": "2026-07-29" },
+            { "label": "itag", "value": "listed", "unit": "text", "key": false,
+              "date": "2026-12-21" },
+        ])
+    );
+    // A contradição mostra os mesmos números, sem escolher um.
+    let conflict = by_statute("UNT", readings(dec!(100), PracticeAnswer::No, false));
+    assert_eq!(conflict.value, None);
+    assert_eq!(conflict.source, SealSource::CvmReferenceForm);
+    assert_eq!(fact(&conflict, "declared").value.as_deref(), Some("100"));
+    assert_eq!(
+        fact(&conflict, "governance_report").value.as_deref(),
+        Some("no")
+    );
+    assert_eq!(fact(&conflict, "itag").value.as_deref(), Some("not_listed"));
+}
+
+#[test]
+fn a_list_older_than_a_week_is_not_read() {
+    let zero = |on: Option<Date>| {
+        by_statute(
+            "PN",
+            TagAlongReadings {
+                index: on.map(|on| IndexPresence { listed: true, on }),
+                ..readings(dec!(0), PracticeAnswer::No, true)
+            },
+        )
+    };
+    let last = TODAY - INDEX_VALID_FOR;
+    let itag = |reading: &CriterionReading| {
+        let fact = fact(reading, "itag");
+        (fact.value.clone().unwrap(), fact.date.clone())
+    };
+    // Com uma semana ainda vale, e estar nela contradiz o zero.
+    let valid = zero(Some(last));
+    assert_eq!(valid.reason, Some(Reason::TagAlongConflict));
+    assert_eq!(itag(&valid), ("listed".into(), Some("2026-12-15".into())));
+    // Um dia depois, não se sabe: vale o resto, com a data da lista à vista.
+    let old = zero(Some(last - time::Duration::days(1)));
+    assert_eq!((old.state, old.value), (State::Unmet, Some(dec!(0))));
+    assert_eq!(itag(&old), ("not_read".into(), Some("2026-12-14".into())));
+    let never = zero(None);
+    assert_eq!(never.value, Some(dec!(0)));
+    assert_eq!(itag(&never), ("not_read".into(), None));
+}
+
+#[test]
+fn a_missing_report_and_an_unread_one_are_not_the_same() {
+    let whole = readings(dec!(100), PracticeAnswer::Yes, false);
+    let report = |read: FilesRead, report: Option<GovernanceReport>| {
+        let reading = by_statute(
+            "PN",
+            TagAlongReadings {
+                read,
+                report,
+                ..whole
+            },
+        );
+        let shown = fact(&reading, "governance_report");
+        (reading.reason, shown.value.clone(), shown.date.clone())
+    };
+    let silent = GovernanceReport {
+        answer: None,
+        delivered_on: Some(REPORT_DAY),
+    };
+    let missing = Some(Reason::NoGovernanceReport);
+    // Sem informe, e com o informe entregue sem a resposta.
+    assert_eq!(report(BOTH, None), (missing, None, None));
+    assert_eq!(
+        report(BOTH, Some(silent)),
+        (missing, None, Some("2026-07-29".into()))
+    );
+    // Só o formulário lido: a falta é da leitura.
+    let form_only = FilesRead {
+        declared: true,
+        reports: false,
+    };
+    assert_eq!(
+        report(form_only, None),
+        (Some(Reason::TagAlongNotRead), Some("not_read".into()), None)
+    );
+    // O do ano corrente já traz a companhia: o do anterior não faz falta.
+    assert_eq!(
+        report(form_only, whole.report),
+        (None, Some("yes".into()), Some("2026-07-29".into()))
+    );
+}
+
+#[test]
+fn without_the_declared_percent_the_reason_says_if_the_form_was_read() {
+    let read = |read: FilesRead, report: Option<GovernanceReport>| {
+        let reading = by_statute(
+            "PN      N1",
+            TagAlongReadings {
+                read,
+                declared: None,
+                report,
+                index: None,
+            },
+        );
+        // O nível de governança continua sendo a fonte.
+        assert_eq!(reading.source, SealSource::B3Governance);
+        assert!(fact(&reading, "governance").key && !fact(&reading, "declared").key);
+        assert_eq!(fact(&reading, "declared").value, None);
+        (
+            reading.reason.unwrap(),
+            fact(&reading, "governance_report").value.clone(),
+        )
+    };
+    let report = readings(dec!(0), PracticeAnswer::No, false).report;
+    assert_eq!(
+        read(BOTH, report),
+        (Reason::NoTagAlongData, Some("no".into()))
+    );
+    // Nada lido, e só o informe lido.
+    assert_eq!(
+        read(FilesRead::default(), None),
+        (Reason::TagAlongNotRead, Some("not_read".into()))
+    );
+    let report_only = FilesRead {
+        declared: false,
+        reports: true,
+    };
+    assert_eq!(
+        read(report_only, report),
+        (Reason::TagAlongNotRead, Some("no".into()))
+    );
+}
+
+fn declared_line(
+    share: ShareType,
+    class: &str,
+    percent: impl Into<Option<Decimal>>,
+) -> DeclaredLine {
+    DeclaredLine {
+        share,
+        class: Some(class.to_owned()).filter(|c| !c.is_empty()),
+        percent: percent.into(),
+        delivered_on: Some(FORM_DAY),
+    }
+}
+
+/// O declarado de um papel com esta especificação, entre as linhas da companhia.
+fn declared_for(specification: &str, lines: &[DeclaredLine]) -> Option<Decimal> {
+    let governance = governance(specification, TODAY).unwrap();
+    TagAlongReadings::of(&governance, specification, BOTH, lines, None, None)
+        .declared
+        .map(|d| d.percent)
+}
+
+#[test]
+fn each_paper_reads_the_line_of_its_class() {
+    use ShareType::{Common, Preferred, Unit};
+    let classes = [
+        declared_line(Common, "", dec!(80)),
+        declared_line(Preferred, "A", dec!(100)),
+        declared_line(Preferred, "B", dec!(0)),
+    ];
+    assert_eq!(declared_for("PNA     N1", &classes), Some(dec!(100)));
+    assert_eq!(declared_for("PNB     N1", &classes), Some(dec!(0)));
+    // A linha de outra classe não serve; a que não separa classe, sim.
+    assert_eq!(declared_for("PNC", &classes), None);
+    let plain = [
+        declared_line(Preferred, "", dec!(80)),
+        declared_line(Preferred, "B", dec!(0)),
+    ];
+    assert_eq!(declared_for("PNA", &plain), Some(dec!(80)));
+    // PN sem classe com mais de uma linha: a menor, e nenhuma se falta uma.
+    assert_eq!(declared_for("PN", &classes), Some(dec!(0)));
+    let blank = [
+        declared_line(Preferred, "A", dec!(100)),
+        declared_line(Preferred, "B", None),
+    ];
+    assert_eq!(declared_for("PN", &blank), None);
+    assert_eq!(declared_for("PNA", &blank), Some(dec!(100)));
+    // A unit: a linha do certificado; sem ela, a menor das ações que a compõem.
+    assert_eq!(declared_for("UNT", &classes), Some(dec!(0)));
+    assert_eq!(
+        declared_for(
+            "UNT     N1",
+            &[
+                declared_line(Common, "", dec!(100)),
+                declared_line(Preferred, "", dec!(300)),
+            ]
+        ),
+        Some(dec!(100))
+    );
+    let own = [
+        declared_line(Unit, "", dec!(100)),
+        declared_line(Common, "", dec!(80)),
+    ];
+    assert_eq!(declared_for("UNT", &own), Some(dec!(100)));
+    assert_eq!(declared_for("PN", &[]), None);
+}
+
+/// ON, Novo Mercado e Nível 2 não guardam nem mostram nada do declarado.
+#[test]
+fn the_guaranteed_papers_ignore_the_declared_tag_along() {
+    let whole = readings(dec!(0), PracticeAnswer::No, false);
+    let lines = [declared_line(ShareType::Preferred, "", dec!(0))];
+    for (specification, value) in [
+        ("ON", dec!(80)),
+        ("ON      N1", dec!(80)),
+        ("ON      NM", dec!(100)),
+        ("PN      N2", dec!(100)),
+        ("UNT     N2", dec!(100)),
+    ] {
+        let governance = governance(specification, TODAY).unwrap();
+        assert_eq!(
+            TagAlongReadings::of(
+                &governance,
+                specification,
+                BOTH,
+                &lines,
+                whole.report,
+                whole.index
+            ),
+            TagAlongReadings::default(),
+            "{specification}"
+        );
+        let reading = by_statute(specification, whole);
+        assert_eq!(reading.value, Some(value), "{specification}");
+        assert_eq!(reading.source, SealSource::B3Governance);
+        assert_eq!(reading.facts.len(), 2);
+        assert!(reading.facts.iter().all(|f| f.date.is_none()));
+    }
 }
 
 // ------------------------------------------------------------- bolsa --
@@ -1025,7 +1346,7 @@ fn a_persons_limit_changes_the_answer() {
     );
     let mut legal = company(ten_years(10), since(20));
     legal.governance = governance("ON", TODAY);
-    let reading = super::company::tag_along(&legal, &own);
+    let reading = super::tag_along::tag_along(&legal, &own, TODAY);
     assert_eq!(reading.state, State::Met);
     assert_eq!(reading.note, Some(Note::LegalMinimum));
     let f = fund();
@@ -1114,9 +1435,18 @@ fn the_stored_facts_tolerate_a_newer_field_and_a_missing_one() {
     assert_eq!(back, facts);
     json["a_newer_number"] = serde_json::json!(1);
     json.as_object_mut().unwrap().remove("governance");
+    json.as_object_mut().unwrap().remove("tag_along");
     let older: CompanyFacts = serde_json::from_value(json).unwrap();
     assert_eq!(older.governance, None);
+    assert_eq!(older.tag_along, TagAlongReadings::default());
     assert_eq!(older.exercises, facts.exercises);
+    // As leituras do tag along vão e voltam iguais.
+    let tag_along = readings(dec!(80), PracticeAnswer::Partially, true);
+    let stored = serde_json::to_string(&tag_along).unwrap();
+    assert_eq!(
+        serde_json::from_str::<TagAlongReadings>(&stored).unwrap(),
+        tag_along
+    );
     let fund_json = serde_json::to_value(fund()).unwrap();
     let back: FundFacts = serde_json::from_value(fund_json).unwrap();
     assert_eq!(back, fund());
@@ -1137,6 +1467,13 @@ fn the_codes_go_both_ways() {
     }
     for code in ["sector", "segment", "fund_segment", "asset"] {
         assert_eq!(GradeScope::parse(code).unwrap().as_str(), code);
+    }
+    for share in [ShareType::Common, ShareType::Preferred, ShareType::Unit] {
+        assert_eq!(ShareType::parse(share.as_str()), Some(share));
+    }
+    for answer in PracticeAnswer::ALL {
+        assert_eq!(PracticeAnswer::parse(answer.as_str()), Some(answer));
+        assert_eq!(serde_json::to_value(answer).unwrap(), answer.as_str());
     }
     assert_eq!(Grade::parse("ruim"), None);
     assert_eq!(GradeScope::parse("pais"), None);

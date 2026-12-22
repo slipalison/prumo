@@ -622,7 +622,7 @@ impl Outcome {
     }
 }
 
-fn iso(day: Date) -> String {
+pub(super) fn iso(day: Date) -> String {
     format!(
         "{:04}-{:02}-{:02}",
         day.year(),

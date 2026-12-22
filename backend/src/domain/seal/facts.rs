@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use super::grades::NO_SEGMENT;
+use super::tag_along::TagAlongReadings;
 use super::{NoSeal, SealKind};
 use crate::domain::fundamentals::{AnnualRow, Gap};
 
@@ -160,6 +161,12 @@ impl ShareType {
             ShareType::Unit => "unit",
         }
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [ShareType::Common, ShareType::Preferred, ShareType::Unit]
+            .into_iter()
+            .find(|s| s.as_str() == value)
+    }
 }
 
 /// A governança de um papel, da especificação dele na série da B3.
@@ -208,6 +215,8 @@ pub struct CompanyFacts {
     pub debt_exemption: Option<DebtExemption>,
     pub listed: Option<Listed>,
     pub governance: Option<Governance>,
+    /// O que se leu do tag along da PN e da unit que dependem do estatuto.
+    pub tag_along: TagAlongReadings,
 }
 
 /// Por que o informe trimestral não dá a vacância.
