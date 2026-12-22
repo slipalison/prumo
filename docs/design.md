@@ -4092,6 +4092,18 @@ pessoa. O código mora em `features/seal/`.
 - O desenho: as barras do lucro (as mesmas do histórico, sem o dourado do
   destaque) e a **régua de faixas** (`BandScale`) nos critérios com dois
   limites: só a faixa em que o ativo está ganha cor, no ícone.
+- No **tag along de PN e unit** fora do Novo Mercado e do Nível 2, o número é o
+  que a empresa declarou em 2022, e no lugar do desenho fica a lista do que cada
+  fonte diz (`tagAlongReadings`): o Formulário de Referência de 2022, o informe de
+  governança e a lista da B3, cada uma com o dia dela e a resposta, sempre à
+  vista, sem ícone e sem caixa. A linha do formulário só entra quando diz algo que
+  o número não disse: não há número, ou ele não é o que valeu (300% conta como
+  100%). Sem número, o motivo diz quais duas coisas não combinam; "Não está na
+  lista" vem sempre com "não prova nada"; e o que ainda não foi lido diz que não
+  foi lido, nunca que a empresa não tem.
+- **A data do número declarado fica colada nele, em todas as telas**: "declarado
+  em 2022 e conferido em 2026" embaixo do número, "100%, declarado em 2022" no
+  Comparar. O ano é o do formulário, texto fixo; o dia da entrega vai na fonte.
 - A nota de segmento se dá ali mesmo: para onde vale (Setor, Segmento, Só o
   ativo), quantas ações ou FIIs alcança e as três pílulas.
 - Na faixa de números, o nível é a última caixa, em tamanho de texto (é palavra,
@@ -4113,7 +4125,8 @@ pessoa. O código mora em `features/seal/`.
   quantos dos papéis que podem ter selo ainda estão sem; com todas, só o que as
   contagens contam.
 
-Na demonstração, `?selo=` no fim do endereço troca o estado (`demo/demoSeal.ts`).
+Na demonstração, `?selo=` no fim do endereço troca o estado (`demo/demoSeal.ts`);
+`?selo=tag-along-<n>` põe em HOLD4 um caso do tag along declarado.
 
 ### Histórico
 
@@ -4530,3 +4543,20 @@ muda: `perennial` continua sendo o código de Estável.
 | O zigue-zague sai e chega à meia altura, como a reta e a onda. | Terminando no alto, parecia um gráfico de alta. |
 | Na seção do ativo, o título das perguntas tem o peso do nome do critério, não o de um título; em Ajustes, é título de nível 3. | Dentro de um critério, ele não pode falar mais alto que "Segmento" e "Falta a sua nota". |
 | Os pontos em que as pílulas mudam de arranjo são em `rem`. | Com o texto do sistema maior, as palavras crescem e a troca precisa vir antes. |
+
+### 2026-12-22 — Tag along declarado (frente selo-tag-along-tela)
+
+Estrutura e texto do designer. Medido por conta de CSS (largura das palavras na
+Inter) e por teste; a conferência na tela fica com quem integra.
+
+| Decisão | Motivo |
+|---|---|
+| D1. A data mora colada no número, em texto comum, também no Comparar. | O número de 2022 sem a data engana; longe dele, ninguém liga uma coisa à outra. É informação, não alerta: sem ícone e sem cor. |
+| D2. A palavra é "conferido", não "confirmado". | O informe responde Sim, Parcialmente ou Não, sem percentual: mostra que o número continua coerente, não o prova. |
+| D3. As leituras numa lista curta, sempre à vista: duas linhas quando há número, três quando não há ou quando o declarado não é o que valeu. | Evidência ao lado da conclusão. O que o número já disse não se repete. |
+| D4. No conflito, o estado continua "Sem dado", e a frase no lugar do número diz o que não combina. | O estado já existe com números à vista, na alavancagem. Um nome só para cada estado. |
+| D5. "Não está na lista da B3" vem com "não prova nada". | Sem a ressalva, a ausência seria lida como reprovação. |
+| D6. O ano do formulário é texto fixo. | A versão que valeu pode ter sido entregue depois; o ano a dizer é o do formulário. |
+| D7. Nenhuma linha da lista leva ícone. | O ícone de estado é um só, no alto da coluna. Três a mais pareceriam três critérios. |
+| "Formulário de Referência" leva a marca do glossário na linha da fonte quando não está na lista. | Com número, a fonte é o único lugar em que o nome aparece, e é o caso mais comum. |
+| O motivo do conflito ocupa duas linhas na coluna de 1.440 px e até quatro na de 820 px. | Quatro é o que o motivo de antes e o da holding já ocupavam ali: a linha do número não cresce. |
