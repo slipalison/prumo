@@ -1,13 +1,15 @@
 import { Term } from "../../components/Term";
 
 /**
- * O cabeçalho da coluna do ativo quando o selo fica embaixo do nome: "Ativo ·
- * Selo". O selo não é coluna nem ordem; o nome sublinhado diz o que ele é.
+ * O que vem depois de "Ativo" no cabeçalho quando o selo fica embaixo do nome:
+ * "Ativo ↕ · Selo". Vai no lugar do ⓘ, depois do botão de ordenar: a seta fica
+ * colada em "Ativo", porque o selo não é coluna nem ordem.
  */
 export function AssetSealHead() {
   return (
-    <>
-      Ativo · <Term id="selo-prumo">Selo</Term>
-    </>
+    <span>
+      {" · "}
+      <Term id="selo-prumo">Selo</Term>
+    </span>
   );
 }

@@ -242,8 +242,11 @@ describe("Rastreador", () => {
     const { user } = await open();
     const head = screen.getByRole("columnheader", { name: /Ativo/ });
     expect(head).toHaveTextContent("Ativo · Selo");
-    expect(within(head).getAllByRole("button", { name: /^Ordenar por/ })).toHaveLength(1);
-    await user.click(within(head).getByRole("button", { name: /^Ordenar por/ }));
+    // Dois botões: "Ativo", que ordena e leva a seta, e "Selo", que só explica o que é.
+    expect(within(head).getAllByRole("button").map((button) => button.textContent)).toEqual(["Ativo", "Selo"]);
+    expect(head.querySelectorAll(".sort-head__arrow")).toHaveLength(1);
+    expect(within(head).getByRole("button", { name: "Ativo" }).querySelector(".sort-head__arrow")).not.toBeNull();
+    await user.click(within(head).getByRole("button", { name: "Ativo" }));
     await waitFor(() => expect(last()?.sort).toBe("symbol"));
     expect(sortNames().filter((name) => /selo/i.test(name))).toEqual([]);
     expect(screenRequests.map((r) => r.sort as string)).not.toContain("seal");

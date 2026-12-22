@@ -380,7 +380,7 @@ function AssetListHead({ withIdeal, withSeal, sort }: Readonly<{ withIdeal: bool
         by="name"
         label="Ativo"
         markTerms={false}
-        name={withSeal ? <AssetSealHead /> : undefined}
+        info={withSeal ? <AssetSealHead /> : undefined}
         className="asset-list__label asset-list__label--id"
       />
       {withSeal && (

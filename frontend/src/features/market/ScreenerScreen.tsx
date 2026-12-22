@@ -376,7 +376,7 @@ function screenColumns(universe: Universe, returns: ReturnsHead, withSeal: boole
       key: "symbol",
       label: "Ativo",
       // O selo mora embaixo do nome, não numa coluna: o cabeçalho o apresenta, a seta ordena só pelo ativo.
-      header: withSeal ? <AssetSealHead /> : undefined,
+      headerInfo: withSeal ? <AssetSealHead /> : undefined,
       rowHeader: true,
       sortBy: "symbol",
       cell: (row) => (

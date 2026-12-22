@@ -145,7 +145,7 @@ function followColumns({ money, seals, onUnfollow }: FollowColumnsProps): DataCo
     {
       key: "asset",
       label: "Ativo",
-      header: <AssetSealHead />,
+      headerInfo: <AssetSealHead />,
       rowHeader: true,
       sortBy: "symbol",
       cell: (f) => (
