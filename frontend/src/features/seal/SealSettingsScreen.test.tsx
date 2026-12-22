@@ -208,7 +208,9 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     setSealGrade("sector", "Bens Industriais", "perennial");
     const { user } = await open();
     const list = screen.getByRole("list", { name: "Notas só para um ativo" });
-    expect(within(list).getByRole("group", { name: "Nota de segmento: só ALFA4" })).toBeInTheDocument();
+    const known = within(list).getByRole("group", { name: "Nota de segmento: só ALFA4" });
+    // Aqui não há segmentos para abrir: a linha não guarda a coluna do botão deles.
+    expect(known.closest(".grade-row__main")).toHaveClass("grade-row__main--single");
     server.use(http.get("/api/v1/symbols", () => HttpResponse.json(marketSuggestions("FORT"))));
     await user.type(screen.getByRole("combobox", { name: "Ativo da B3" }), "FORT");
     await user.click(await within(await screen.findByRole("listbox", { name: "Sugestões" })).findByRole("option", { name: /FORT3/ }));

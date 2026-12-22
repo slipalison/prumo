@@ -67,7 +67,7 @@ export function AssetGrades({ settings, seals, unclassified, flow, onGrade }: Re
         />
       </div>
       {rows.length > 0 && (
-        <ul className="grade-rows" aria-label="Notas só para um ativo">
+        <ul className="grade-rows asset-grades__list" aria-label="Notas só para um ativo">
           {rows.map((symbol) => (
             <AssetGradeRow key={symbol} symbol={symbol} known={seals[symbol]} index={index} flow={flow} onGrade={grade} />
           ))}
@@ -99,14 +99,14 @@ function AssetGradeRow({ symbol, known, index, flow, onGrade }: Readonly<AssetGr
   const criterion = seal && segmentOf(seal);
   if (!seal) {
     return (
-      <li className="grade-row grade-row__main">
+      <li className="grade-row grade-row__main grade-row__main--single">
         {own.isError ? <p className="grade-row__detail">Não consegui ler o selo de {symbol} agora.</p> : <Skeleton height={64} />}
       </li>
     );
   }
   if (!criterion) {
     return (
-      <li className="grade-row grade-row__main">
+      <li className="grade-row grade-row__main grade-row__main--single">
         <p className="grade-row__detail">
           {symbol} não tem selo: {noneText(seal.reason).short}.
         </p>
@@ -119,7 +119,7 @@ function AssetGradeRow({ symbol, known, index, flow, onGrade }: Readonly<AssetGr
   const inherited = !value && above ? { grade: above.grade, text: inheritedText(above) } : null;
   return (
     <li className="grade-row">
-      <div className="grade-row__main">
+      <div className="grade-row__main grade-row__main--single">
         <p className="grade-row__name grade-row__name--asset">
           <AssetIcon symbol={symbol} assetClass={seal.kind === "fund" ? "br_reits" : "br_stocks"} size="sm" />
           <a href={sealHref(symbol)} className="grade-row__symbol">

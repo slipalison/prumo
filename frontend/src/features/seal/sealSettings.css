@@ -227,7 +227,9 @@
     align-items: start;
   }
 
-  /* Sem segmentos para abrir (FIIs), o nome fica com o lugar do botão. */
+  /* Sem segmentos para abrir (FIIs e um ativo só), o nome fica com o lugar do
+     botão. O segmento dentro do setor guarda a coluna vazia: as pílulas dele
+     ficam na vertical das do setor. */
   .grade-row__main--single {
     grid-template-areas:
       "name picker"
@@ -267,6 +269,12 @@
 
 .asset-grades__search {
   max-width: 28rem;
+}
+
+/* O painel vai de ponta a ponta da página; a linha, não: as pílulas ficam perto
+   do ativo que recebe a nota. */
+.asset-grades__list {
+  max-width: 52rem;
 }
 
 @media (pointer: coarse) {

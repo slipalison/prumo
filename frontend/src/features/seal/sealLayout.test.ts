@@ -87,6 +87,12 @@ describe("nada do selo empurra a página para o lado", () => {
   });
 });
 
+describe("as três pílulas perto do que recebe a nota", () => {
+  it("a lista de um ativo só tem largura máxima, e nela as pílulas não vão para o fim do painel inteiro", () => {
+    expect(block(settings, ".asset-grades__list")).toContain("max-width: 52rem;");
+  });
+});
+
 describe("alvos de toque de 44 px", () => {
   const touch = (css: string) => [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
 
