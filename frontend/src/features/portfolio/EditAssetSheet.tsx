@@ -27,6 +27,7 @@ import { NewsSection } from "../news/NewsSection";
 import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { sectionMode } from "../fundProperties/fundPropertiesStory";
 import { TransactionsSection } from "../ledger/TransactionsSection";
+import { SealSection } from "../seal/SealSection";
 import { UsTreasurySection } from "../usTreasury/UsTreasurySection";
 import { INSTRUMENT_HINT, INSTRUMENT_LABEL } from "../tax/taxText";
 import { acceptsB3Listing, bondVenue, CLASS_META, isUsTreasury, unitOf, type UnitKind } from "../../lib/assetClasses";
@@ -896,6 +897,12 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
       <SheetTabPanel idBase={ids.tabs} tab="lancamentos" active={tab === "lancamentos"}>
         <TransactionsSection asset={asset} />
       </SheetTabPanel>
+
+      {asset.symbol && tabs.includes("selo") && (
+        <SheetTabPanel idBase={ids.tabs} tab="selo" active={tab === "selo"}>
+          <SealSection symbol={asset.symbol} sheet />
+        </SheetTabPanel>
+      )}
 
       {tabs.includes("fundamentos") && (
         <SheetTabPanel idBase={ids.tabs} tab="fundamentos" active={tab === "fundamentos"}>
