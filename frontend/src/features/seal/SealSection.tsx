@@ -77,10 +77,16 @@ export function SealSection({ symbol, sheet = false }: Readonly<SealSectionProps
 
 function SealBody({ symbol, seal, flow }: Readonly<{ symbol: string; seal: Seal; flow: SealFlow }>) {
   const pickerId = useId();
+  // As perguntas param no alto, abaixo da barra fixa; as pílulas só puxam a tela
+  // de volta se ficaram de fora (`nearest`): quando não cabem juntas, elas vencem.
+  // O que as barras do alto e de baixo cobrem é o `scroll-margin` dos dois (seal.css).
+  // Salto seco, sem rolagem suave: serve igual a quem pede menos movimento.
   const toPicker = () => {
-    const first = document.getElementById(pickerId)?.querySelector("button");
-    first?.scrollIntoView?.({ behavior: "auto", block: "center" });
-    first?.focus({ preventScroll: true });
+    const picker = document.getElementById(pickerId);
+    const guide = picker?.closest(".seal-criterion")?.querySelector(".grade-guide");
+    guide?.scrollIntoView?.({ behavior: "instant", block: "start" });
+    picker?.scrollIntoView?.({ behavior: "instant", block: "nearest" });
+    picker?.querySelector("button")?.focus({ preventScroll: true });
   };
   return (
     <>

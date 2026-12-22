@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { renderApp, renderWithProviders } from "../../test/render";
 import { fakeSeal, gradeEverything, setSealGrade, setSealScenario } from "../../test/sealFake";
@@ -23,6 +23,8 @@ async function open(symbol: string) {
   await waitFor(() => expect(section().querySelector(".seal-criterion .skeleton")).toBeNull());
   return rendered;
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("Selo Prumo na página do ativo: a conta aberta", () => {
   it("os quatro critérios da empresa: estado, número, limite, período e fonte", async () => {
@@ -200,9 +202,36 @@ describe("Selo Prumo na página do ativo: a nota de segmento", () => {
     expect(section().innerHTML).not.toMatch(/perene/i);
   });
 
-  it("“Dar a nota de segmento” leva o foco à primeira pílula", async () => {
+  /*
+   * O happy-dom não tem layout: aqui a tela é uma janela que anda sobre a página,
+   * com as duas regras do navegador que o salto usa (`start` e `nearest`) e o que
+   * as barras cobrem no celular (os `scroll-margin` de seal.css, conferidos em
+   * sealLayout.test.ts). As perguntas começam em 1.000 px e as pílulas terminam
+   * 400 px abaixo, a medida de 390 px de largura.
+   */
+  it.each([
+    ["cabem juntas: o título das perguntas para logo abaixo da barra", 844, { guideTop: 80, pillsBottom: 480 }],
+    ["não cabem: as pílulas vencem, inteiras acima da navegação", 520, { guideTop: 24, pillsBottom: 424 }],
+  ])("“Dar a nota de segmento” põe o foco na primeira pílula; %s", async (_, height, expected) => {
+    const COVERED = { top: 80, bottom: 96 };
+    const GUIDE = { top: 1000, bottom: 1240 };
+    const PILLS = { top: 1356, bottom: 1400 };
+    let scrollY = 0;
+    const asked: ScrollIntoViewOptions[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function scroll(this: Element, options) {
+      if (typeof options !== "object") return;
+      asked.push(options);
+      const box = this.matches(".grade-guide") ? GUIDE : PILLS;
+      const start = box.top - COVERED.top;
+      const end = box.bottom + COVERED.bottom - height;
+      if (options.block === "start" || scrollY > start) scrollY = start;
+      else if (scrollY < end) scrollY = end;
+    });
     const { user } = await open("FORT3");
     await user.click(within(section()).getByRole("button", { name: "Dar a nota de segmento" }));
+    expect({ guideTop: GUIDE.top - scrollY, pillsBottom: PILLS.bottom - scrollY }).toEqual(expected);
+    // Salto seco: não há rolagem animada para quem pede menos movimento.
+    expect(asked.map((options) => options.behavior)).toEqual(["instant", "instant"]);
     expect(pill("Bens Industriais", "Estável")).toHaveFocus();
   });
 

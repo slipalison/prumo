@@ -13,6 +13,7 @@ const settings = read("./sealSettings.css");
 const market = read("../market/market.css");
 const portfolio = read("../../styles/portfolio.css");
 const tokens = read("../../styles/tokens.css");
+const navigation = read("../../styles/navigation.css");
 
 /** O corpo da primeira regra que começa em `selector {`. */
 function block(css: string, selector: string): string {
@@ -106,6 +107,18 @@ describe("nada do selo empurra a página para o lado", () => {
 describe("as três pílulas perto do que recebe a nota", () => {
   it("a lista de um ativo só tem largura máxima, e nela as pílulas não vão para o fim do painel inteiro", () => {
     expect(block(settings, ".asset-grades__list")).toContain("max-width: 52rem;");
+  });
+});
+
+describe("onde para o salto de “Dar a nota de segmento”", () => {
+  it("no celular, abaixo do esmaecido da faixa do alto e acima da navegação; na folha, que não as tem, só um respiro", () => {
+    const mobile = /@media \(max-width: 959px\) \{\s*\.page \.grade-guide,\s*\.page \.grade-picker \{([^}]*)\}/.exec(seal)?.[1];
+    expect(mobile).toContain("scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-4) + env(safe-area-inset-top));");
+    expect(mobile).toContain("scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));");
+    const token = (name: string) => Number(new RegExp(`--${name}: (\\d+)px`).exec(tokens)?.[1]);
+    const fade = Number(/\.nav::before \{[^}]*safe-area-inset-top\) \+ (\d+)px/.exec(navigation)?.[1]);
+    expect(token("sticky-top-mobile") + token("space-4")).toBe(fade);
+    expect(seal).toMatch(/\.grade-guide,\s*\.grade-picker \{\s*scroll-margin-block: var\(--space-2\);/);
   });
 });
 

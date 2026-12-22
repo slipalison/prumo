@@ -4086,7 +4086,9 @@ pessoa. O código mora em `features/seal/`.
   do painel: de 1.000 px, três colunas nas mesmas verticais de cima (nome e
   caminho, perguntas, nota); de 720 a 999 px, duas (nome, caminho e perguntas;
   nota), que é também a folha aberta no desktop; abaixo disso, tudo numa coluna,
-  com o botão "Dar a nota de segmento" no topo.
+  com o botão "Dar a nota de segmento" no topo. O salto dele para com o título
+  das perguntas logo abaixo da faixa fixa do alto; se as perguntas e as pílulas
+  não cabem juntas na tela, as pílulas vencem. É seco, sem rolagem suave.
 - O desenho: as barras do lucro (as mesmas do histórico, sem o dourado do
   destaque) e a **régua de faixas** (`BandScale`) nos critérios com dois
   limites: só a faixa em que o ativo está ganha cor, no ícone.

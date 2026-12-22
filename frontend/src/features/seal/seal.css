@@ -552,6 +552,7 @@
    botão. Separa por espaço. */
 .grade-guide {
   display: grid;
+  align-content: start;
   gap: var(--space-4) var(--space-8);
   min-width: 0;
   font-size: var(--text-sm);
@@ -660,6 +661,23 @@
 
   .grade-guide__opinion {
     grid-column: 1 / -1;
+  }
+}
+
+/* Onde para o salto de "Dar a nota de segmento": o título das perguntas abaixo
+   do que cobre o alto da tela, e as pílulas acima do que cobre o pé. */
+.grade-guide,
+.grade-picker {
+  scroll-margin-block: var(--space-2);
+}
+
+/* Na página, no celular: o fim do esmaecido da faixa do alto (80 px) e a mesma
+   folga que a barra de salvar deixa sobre a navegação. A folha não tem as duas. */
+@media (max-width: 959px) {
+  .page .grade-guide,
+  .page .grade-picker {
+    scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-4) + env(safe-area-inset-top));
+    scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));
   }
 }
 
