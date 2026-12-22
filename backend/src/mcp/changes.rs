@@ -172,6 +172,7 @@ fn own_subject(change: &AssistantChange) -> Option<String> {
         ChangeAction::SetIncomeAuto => "proventos automáticos".to_owned(),
         ChangeAction::SetAlerts => "alertas".to_owned(),
         ChangeAction::SetBasketSettings => "ajustes da cesta".to_owned(),
+        ChangeAction::SetSeal => "limites e notas do selo".to_owned(),
         ChangeAction::AddAsset => told(change, "name")?.to_owned(),
         ChangeAction::SaveScreen | ChangeAction::DeleteScreen => format!("filtro {}", name()),
         ChangeAction::AddQuestion | ChangeAction::UpdateQuestion | ChangeAction::DeleteQuestion => {
@@ -411,6 +412,9 @@ fn own_undone(change: &AssistantChange) -> String {
         ChangeAction::SetBasketSettings => {
             "Desfeito: os ajustes da cesta voltaram aos de antes.".to_owned()
         }
+        ChangeAction::SetSeal => {
+            "Desfeito: os limites e as notas do selo voltaram aos de antes.".to_owned()
+        }
         ChangeAction::SaveScreen => format!("Desfeito: o filtro {name} saiu."),
         ChangeAction::DeleteScreen => format!("Desfeito: o filtro apagado {name} voltou."),
         ChangeAction::AddQuestion => format!("Desfeito: a pergunta \"{prompt}\" saiu."),
@@ -472,6 +476,7 @@ fn action_words(action: ChangeAction) -> &'static str {
         ChangeAction::SetIncomeAuto => "a chave dos proventos automáticos",
         ChangeAction::SetAlerts => "os alertas",
         ChangeAction::SetBasketSettings => "os ajustes da cesta",
+        ChangeAction::SetSeal => "os limites e as notas do selo",
         ChangeAction::SaveScreen => "o filtro guardado",
         ChangeAction::DeleteScreen => "a exclusão do filtro",
         ChangeAction::AddQuestion => "a pergunta nova",

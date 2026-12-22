@@ -317,6 +317,8 @@ fn ticker(cnpj: &str, code: &str, kind: ShareKind) -> TickerRow {
         ticker: code.into(),
         kind,
         preferred_class: String::new(),
+        trading_since: None,
+        listed_since: None,
         form: (date!(2026 - 01 - 01), 1),
     }
 }
@@ -685,6 +687,8 @@ async fn a_newer_form_replaces_the_older_and_an_older_never_undoes_it() {
                 ticker: String::new(),
                 kind: ShareKind::Common,
                 preferred_class: String::new(),
+                trading_since: None,
+                listed_since: None,
                 form: (date!(2027 - 01 - 01), 1),
             }],
             &Validators::default(),
@@ -1040,6 +1044,34 @@ async fn a_round_reads_the_old_filings_the_forms_and_the_old_fund_reports() {
         .await
         .unwrap();
     assert_eq!(funds, 0);
+
+    // O formulário trouxe o começo da negociação e da listagem do código.
+    let dates: Vec<(String, Option<Date>, Option<Date>)> =
+        sqlx::query_as("select ticker, trading_since, listed_since from cvm_tickers")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        dates,
+        vec![(
+            "INDU3".to_owned(),
+            Some(date!(2006 - 01 - 01)),
+            Some(date!(1990 - 01 - 01))
+        )]
+    );
+    assert!(!db.store.ticker_dates_missing(2026).await.unwrap());
+    // Um pod de antes das datas regrava os códigos: o arquivo é lido de novo,
+    // inteiro, e uma vez só.
+    sqlx::query("update cvm_tickers set dates_read = false, listed_since = null")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(db.store.ticker_dates_missing(2026).await.unwrap());
+    let filled = service.round(NOW + time::Duration::minutes(10)).await;
+    assert_eq!(filled.updated, 1, "{filled:?}");
+    assert!(!db.store.ticker_dates_missing(2026).await.unwrap());
+    let settled = service.round(NOW + time::Duration::minutes(20)).await;
+    assert_eq!(settled.updated, 0, "{settled:?}");
 
     // Um leitor de DFP mais velho tinha lido o arquivo: a rodada seguinte o lê
     // de novo, inteiro (sem o GET condicional).

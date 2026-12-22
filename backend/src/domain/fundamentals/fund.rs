@@ -22,6 +22,19 @@ use time::{Date, OffsetDateTime};
 
 use super::{Figure, Gap, RATIO_DP};
 
+/// As dívidas que o balanço do informe mensal declara (`ativo_passivo`), cada
+/// uma sem número quando o arquivo não a traz. A última linha é a mistura do
+/// que o fundo tem a pagar: há fundo que lança dívida nela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FundDebts {
+    /// `Obrigacoes_Aquisicao_Imoveis`: o que falta pagar dos imóveis.
+    pub property_acquisition: Option<Decimal>,
+    /// `Obrigacoes_Securitizacao_Recebiveis`: os aluguéis vendidos antes.
+    pub securitized_receivables: Option<Decimal>,
+    /// `Outros_Valores_Pagar`.
+    pub other_payables: Option<Decimal>,
+}
+
 /// O informe mensal mais novo de um fundo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FundReport {
@@ -39,6 +52,8 @@ pub struct FundReport {
     /// `Total_Necessidades_Liquidez`: o que o fundo tem em caixa e aplicações
     /// de liquidez.
     pub liquid_assets: Option<Decimal>,
+    /// As dívidas do mesmo informe.
+    pub debts: FundDebts,
 }
 
 /// O que o fundo tem em caixa e aplicações de liquidez sobre o ativo total, de
@@ -120,6 +135,8 @@ pub struct FundMetrics {
     pub total_assets: Figure,
     /// Caixa e aplicações de liquidez ÷ ativo total, de 0 a 1 ([`cash_share`]).
     pub cash_share: Figure,
+    /// As dívidas do mesmo informe mensal (o Selo Prumo mede a alavancagem).
+    pub debts: FundDebts,
     pub vacancy_reference_date: Option<Date>,
     /// O informe trimestral mais novo, deixado de fora da vacância porque quase
     /// todos os imóveis declaram 100% vagos (`domain::fund_properties`): a
@@ -160,6 +177,7 @@ pub fn fund_metrics(
             .total_assets
             .map_or(Figure::missing(Gap::NotReported), Figure::known),
         cash_share: cash_share(report.liquid_assets, report.total_assets),
+        debts: report.debts,
         vacancy_reference_date: vacancy.map(|v| v.reference_date),
         vacancy_skipped: None,
         synced_at,
@@ -257,6 +275,7 @@ mod tests {
             shares,
             total_assets: Some(dec!(1200000)),
             liquid_assets: Some(dec!(60000)),
+            debts: FundDebts::default(),
         }
     }
 

@@ -104,7 +104,7 @@ async fn one_token_does_not_open_the_other_door() {
     .await;
     assert_eq!(other_host.status, StatusCode::FORBIDDEN);
 
-    // O catálogo: as cinquenta e nove ferramentas, leitura marcada como leitura
+    // O catálogo: as sessenta e uma ferramentas, leitura marcada como leitura
     // e destrutivas só as escritas que trocam uma escolha ou apagam.
     let list = rpc(
         &f.router,
@@ -176,6 +176,8 @@ async fn one_token_does_not_open_the_other_door() {
             "manage_saved_screen",
             "manage_checklist",
             "adopt_auto_answers",
+            "get_seal",
+            "set_seal",
         ]
     );
     assert_eq!(names.len(), READS.len() + WRITES.len());
@@ -215,13 +217,14 @@ async fn one_token_does_not_open_the_other_door() {
         ("manage_saved_screen", true),
         ("manage_checklist", true),
         ("adopt_auto_answers", true),
+        ("set_seal", true),
     ] {
         assert_eq!(hint(name, "destructiveHint"), destructive, "{name}");
     }
     // Das escritas do PR 2, gravar de novo o mesmo valor não muda nada nas
     // set_* e no adopt_auto_answers; as manage_* e update_taxes criam ou
     // apagam.
-    for name in &WRITES[WRITES.len() - 13..] {
+    for name in &WRITES[WRITES.len() - 14..] {
         let idempotent = name.starts_with("set_") || *name == "adopt_auto_answers";
         assert_eq!(hint(name, "idempotentHint"), idempotent, "{name}");
     }
@@ -260,6 +263,7 @@ const READS: &[&str] = &[
     "get_results",
     "compare_assets",
     "get_tax_return",
+    "get_seal",
 ];
 
 /// As escritas do catálogo.
@@ -292,6 +296,7 @@ const WRITES: &[&str] = &[
     "manage_saved_screen",
     "manage_checklist",
     "adopt_auto_answers",
+    "set_seal",
 ];
 
 #[tokio::test]

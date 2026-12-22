@@ -204,7 +204,8 @@ fn failed_recently(state: &SourceState, now: OffsetDateTime) -> bool {
 
 /// O modo de leitura quando o que está gravado ainda não tem tudo que este
 /// código lê do arquivo (`incomplete`: o informe mensal de FII sem o ativo
-/// total e o caixa, `Store::fund_balance_missing`): o arquivo inteiro, sem o
+/// total, o caixa ou as dívidas, `Store::fund_balance_missing`; o Formulário
+/// Cadastral sem as datas, `Store::ticker_dates_missing`): o arquivo inteiro, sem o
 /// GET condicional (a CVM responderia 304), mesmo que ele esteja em dia. Depois
 /// de uma falha, espera [`RETRY_AFTER`] como sempre.
 pub fn with_backfill(
@@ -644,20 +645,26 @@ impl FundamentalsService {
     }
 
     /// Se o gravado a partir de `source` ainda não tem tudo que este código lê
-    /// dele: só o informe mensal de FII dos dois anos recentes (os que gravam
-    /// `cvm_funds`), enquanto houver fundo do ano sem o ativo total e o caixa
-    /// ([`with_backfill`]).
+    /// dele ([`with_backfill`]): o informe mensal de FII dos dois anos recentes
+    /// (os que gravam `cvm_funds`), enquanto houver fundo do ano sem o ativo
+    /// total, o caixa ou as dívidas; e o Formulário Cadastral, enquanto houver
+    /// código do ano sem o começo da negociação e da listagem.
     async fn incomplete(&self, source: Source, current: i32) -> bool {
-        let Source::FundMonthly(year) = source else {
-            return false;
+        let missing = match source {
+            Source::FundMonthly(year) if recent_fund_year(year, current) => {
+                self.store.fund_balance_missing(year).await
+            }
+            Source::RegistrationForm(year) => self.store.ticker_dates_missing(year).await,
+            _ => return false,
         };
-        if !recent_fund_year(year, current) {
-            return false;
-        }
-        match self.store.fund_balance_missing(year).await {
+        match missing {
             Ok(missing) => missing,
             Err(error) => {
-                tracing::error!(error = %error, "caixa dos fundos ilegivel");
+                tracing::error!(
+                    source = %source.key(),
+                    error = %error,
+                    "colunas novas do arquivo da CVM ilegiveis"
+                );
                 false
             }
         }

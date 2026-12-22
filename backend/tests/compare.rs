@@ -360,6 +360,7 @@ async fn seed_fundamentals(store: &Store) {
         // Caixa de 10% do ativo total (fictício).
         total_assets: Some(dec!(1250000)),
         liquid_assets: Some(dec!(125000)),
+        debts: Default::default(),
     };
     store
         .save_fund_reports(
@@ -751,6 +752,7 @@ async fn fund_rows_show_cash_liquidity_and_growth(db: &Database, dir: &tempfile_
         shares: Some(dec!(10000)),
         total_assets: Some(dec!(1250000)),
         liquid_assets: Some(dec!(125000)),
+        debts: Default::default(),
     };
     db.store
         .save_fund_reports(

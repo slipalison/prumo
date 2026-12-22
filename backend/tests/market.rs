@@ -153,6 +153,7 @@ async fn seed_fundamentals(store: &Store) {
                 shares: Some(dec!(10000)),
                 total_assets: Some(dec!(1100000)),
                 liquid_assets: Some(dec!(50000)),
+                debts: Default::default(),
             }],
             &v,
             NOW,

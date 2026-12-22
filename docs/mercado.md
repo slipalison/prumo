@@ -10,10 +10,12 @@ Três telas da Análise que olham além da carteira:
   filtrado pelos critérios da pessoa.
 
 **Nada daqui entra no aporte nem no patrimônio.** O Prumo informa, não
-recomenda: o rastreador não tem lista pronta ("as mais baratas", "as melhores"),
-nota nem ranking; a ordem é a que a pessoa escolhe, e o padrão é o ticker. A
-página do ativo não tem teto, referências de preço nem "comprar": tem "Seguir" e
-"Adicionar à carteira" (o cadastro de sempre, com o ticker já escrito).
+recomenda: o rastreador não tem lista pronta ("as mais baratas", "as melhores")
+nem ranking; a ordem é a que a pessoa escolhe, e o padrão é o ticker. O
+[Selo Prumo](selo.md) é um filtro, com os limites e as notas da pessoa, e não
+ordena nada. A página do ativo não tem teto, referências de preço nem
+"comprar": tem "Seguir" e "Adicionar à carteira" (o cadastro de sempre, com o
+ticker já escrito).
 
 O código: regra pura em `backend/src/domain/market.rs`, a tarefa em
 `backend/src/market/` (`b3.rs` são as fontes), o banco em
@@ -524,6 +526,12 @@ Cidadão do BCB. Tolerância: ±0,5 p.p.
   servidor, de 500 em 500, e a tela busca todas as páginas). Toda coluna ordena
   (`aria-sort`); sem número vai para o fim. O título diz quantos passam ("32 de
   361 ações passam nos seus critérios"), nunca quais são "os melhores".
+- **Selo Prumo** ([selo.md](selo.md)): cada linha traz o nível e o estado de
+  cada critério, e o filtro `seals` deixa passar os níveis que a pessoa escolher.
+  Os limites e as notas são dela: o servidor calcula o selo da tabela inteira na
+  leitura, filtra e só então pagina. A contagem de cada nível é a do universo,
+  sem os outros filtros. O selo não olha o preço e não é uma ordem: `sort: "seal"`
+  não existe.
 - **Filtros guardados**: os critérios com um nome (até 50 por pessoa),
   aplicados num toque.
 - **Retorno no período**: no ano ou em 12 meses (o padrão), três números por

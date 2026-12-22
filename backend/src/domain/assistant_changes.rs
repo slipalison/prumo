@@ -92,6 +92,8 @@ pub enum ChangeAction {
     SetAlerts,
     /// Os ajustes da cesta.
     SetBasketSettings,
+    /// Os limites e as notas de segmento do Selo Prumo.
+    SetSeal,
     /// Um filtro guardado do Rastreador.
     SaveScreen,
     /// Um filtro guardado, apagado.
@@ -109,7 +111,7 @@ pub enum ChangeAction {
 }
 
 impl ChangeAction {
-    pub const ALL: [ChangeAction; 35] = [
+    pub const ALL: [ChangeAction; 36] = [
         ChangeAction::Follow,
         ChangeAction::Unfollow,
         ChangeAction::AddAsset,
@@ -140,6 +142,7 @@ impl ChangeAction {
         ChangeAction::SetIncomeAuto,
         ChangeAction::SetAlerts,
         ChangeAction::SetBasketSettings,
+        ChangeAction::SetSeal,
         ChangeAction::SaveScreen,
         ChangeAction::DeleteScreen,
         ChangeAction::AddQuestion,
@@ -179,6 +182,7 @@ impl ChangeAction {
             ChangeAction::SetIncomeAuto => "set_income_auto",
             ChangeAction::SetAlerts => "set_alerts",
             ChangeAction::SetBasketSettings => "set_basket_settings",
+            ChangeAction::SetSeal => "set_seal",
             ChangeAction::SaveScreen => "save_screen",
             ChangeAction::DeleteScreen => "delete_screen",
             ChangeAction::AddQuestion => "add_question",
@@ -214,6 +218,7 @@ impl ChangeAction {
                 | ChangeAction::SetIncomeAuto
                 | ChangeAction::SetAlerts
                 | ChangeAction::SetBasketSettings
+                | ChangeAction::SetSeal
         )
     }
 
@@ -1124,7 +1129,7 @@ mod tests {
     #[test]
     fn rows_and_values_split_the_new_actions() {
         let new = &ChangeAction::ALL[13..];
-        assert_eq!(new.len(), 22);
+        assert_eq!(new.len(), 23);
         for action in new {
             assert!(
                 action.restores_rows() != action.restores_values(),
@@ -1150,6 +1155,7 @@ mod tests {
                 ChangeAction::SetIncomeAuto,
                 ChangeAction::SetAlerts,
                 ChangeAction::SetBasketSettings,
+                ChangeAction::SetSeal,
             ]
         );
         assert!(!ChangeAction::Unknown.restores_rows());

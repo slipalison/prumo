@@ -12,7 +12,8 @@ apaga lançamentos, registra o aporte feito, transfere entre carteiras e
 importa o extrato da B3 (as planilhas da Área do Investidor). Também mexe nos objetivos e
 na estratégia de cada um, nos proventos lançados à mão, nos dados do IR e nos
 titulares (só o nome), nos ajustes (limite por ativo, regras da análise,
-proventos automáticos, alertas, cesta), nos filtros guardados do Rastreador e
+proventos automáticos, alertas, cesta, limites e notas do Selo Prumo), nos
+filtros guardados do Rastreador e
 nas perguntas do questionário, e adiciona renda fixa por valor e Tesouro. Toda
 escrita fica no histórico do Prumo e se desfaz. O que a tela mostra e controla está em
 [api.md](api.md#assistentes-de-ia-mcp) (Ajustes › Assistentes de IA) e em
@@ -135,10 +136,10 @@ Nomes em inglês, descrições em português. As de leitura têm
 `destructiveHint: true` só nas que trocam uma escolha da pessoa ou apagam
 (`unfollow_asset`, `set_ceiling`, `update_portfolio`, `set_class_targets`,
 `update_transaction`, `delete_transaction`, `commit_b3_import`, que troca
-saldos iniciais e proventos provisionados, e as treze do PR 2, que trocam ou
-apagam alguma coisa). Das treze, `idempotentHint: true` nas `set_*` e em
-`adopt_auto_answers` (gravar o mesmo valor de novo não muda nada); `false` nas
-`manage_*` e em `update_taxes`. `market` é `b3` ou `us` (no
+saldos iniciais e proventos provisionados, as treze do PR 2, que trocam ou
+apagam alguma coisa, e `set_seal`). Dessas catorze, `idempotentHint: true` nas
+`set_*` e em `adopt_auto_answers` (gravar o mesmo valor de novo não muda nada);
+`false` nas `manage_*` e em `update_taxes`. `market` é `b3` ou `us` (no
 livro, também `crypto`, `treasury`, `us_treasury` e `manual`); sem ele, código no formato da B3 é
 da B3 e o resto, dos EUA. `portfolio` é o nome (sem diferença de maiúsculas) ou
 o id de uma carteira ativa; nas leituras, sem ele, valem todas as carteiras
@@ -164,7 +165,7 @@ JSON, como no resto da API (a não ser o `after` da adição no histórico, abai
 | `compare_paths` | `amount`, `portfolio?`, `objective?` (como em `plan_contribution`), `mix?` (o direcionado sob medida, `[{ asset_class, share }]`), `basket?` (as classes da cesta; sem elas, as da cesta pela meta) | O painel "O mesmo valor em cada caminho" do Aportar, a **mesma função** de `POST /plans/paths` (`http::strategy::same_amount`), só cálculo: `amount` e `paths` na ordem fixa do quadro de Estratégias — pela meta da carteira, um direcionado por classe com meta ou valor, a cesta e, com `mix`, o sob medida —, cada um com `name` (como na tela: "Pela meta da carteira", "Direcionado a FIIs", "Cesta pelos seus critérios", "Direcionado: FIIs 60% · Ações Nacionais 40%"), `strategy`, `custom` e o `goal_effect` de `POST /plans`; `portfolio`, `objective` (id, nome, tipo, meta, alcance), `calculation_only: true` e `note`. |
 | `get_price_history` | `assets` (1 a 10: o código ou `{ symbol, market }`, ver [Histórico e simulação](#histórico-e-simulação)), `date?` (um dia) ou `from?`/`to?` (AAAA-MM-DD; padrão: os 12 meses até hoje), `interval?` (`day`, padrão, `week`, `month`), `max_points?` (padrão 400, até 2000), `adjustment?` (`none`, `splits`, padrão, `total_return`), `currency?` (`native`, padrão, ou `BRL`) | O histórico guardado de cada um: `symbol`, `market`, `name`, `series` (`price`, `points` ou `rate_index`), `currency`, `source`, `fields` (o que cada campo é), `adjustment` (pedido, aplicado, nota), `conversion`, `coverage` (`first`, `last`, `days`, `reliable_from`, `uncertain` com período e motivo), `warnings`, `notes`, `points` (`date`, `value`; o Tesouro com `sell_price`, `buy_price`, `sell_rate`, `buy_rate`; a taxa com `rate` e, por semana ou mês, `period_change_percent`) e `stats` (primeiro, último, mínimo e máximo com as datas, média, mediana, variação, variação anualizada, volatilidade anualizada, maior queda com pico, vale e recuperação; nas taxas, a taxa do período e ao ano). No dia exato, o valor do dia (ou do anterior, com `price_date`). B3: `isin` e `kind`. `openWorldHint: true` (EUA e cripto vêm do Yahoo na primeira vez). |
 | `simulate` | `asset` (como em `get_price_history`, ou a renda fixa `{ indexer: "CDI", rate_percent }`, `"SELIC"`, `{ indexer: "IPCA", spread }`, `{ indexer: "PRE", rate }`), `from`, `to?` (padrão hoje), `initial?`, `monthly?` (reais), `day_of_month?` (padrão 1), `reinvest_dividends?` (padrão `true`), `whole_units?` (padrão `true`), `compare_with?` (até 4, no formato de `asset`) | `request`, `contributions_scheduled`, `premises` e `results` (o ativo pedido e os comparados, na ordem): `symbol`/`name`, `market`, `unit`, `source`, `conversion`, `first_session`, `last_session`, `invested`, `final_value`, `gain`, `total_return_percent`, `xirr_annual_percent`, `time_weighted_percent`, `time_weighted_annual_percent`, `max_drawdown` (datas do pico, do vale e da recuperação, %), `dividends_received`, `leftover_cash`, `purchases`, `units`, `years` (ano, valor no fim, investido, proventos e retorno da cota no ano), `coverage` e `warnings`. Só cálculo. `openWorldHint: true`. |
-| `screen_assets` | `universe` (`stocks`\|`funds`), `period?` (`ytd`\|`12m`, padrão `12m`), `benchmark?` ou `beat?` (1 a 6), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `sort?`, `direction?` (padrão `asc`), `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela ([api.md](api.md#post-apiv1marketscreen)): `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, `indicators` com `price_return`, `total_return` e `excess_return`, `gaps` com o motivo de cada número que falta, `return_dates`, `is_benchmark`, `stale_price` (`true` quando o fechamento, `price_date`, ficou mais de 5 pregões atrás do pregão da tabela, `as_of`, pelo calendário da B3), recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa), as facetas (com `returns_pending`), `period { code, base_date, base_session, end_date }` (`null` antes da primeira montagem da tabela) e `benchmarks [{ code, label, kind, total_return, base_date, end_date, value_as_of, gap }]`. Faixas na unidade da resposta: percentuais e retornos em fração (`0.06` = 6%; `excess_return` `0.04` = 4 p.p.). `benchmark`: `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker de uma ação, unit, FII ou ETF da B3; sem ele nem `beat`, `IBOV` nas ações e `IFIX` nos FIIs; com `beat`, o excesso mede contra o maior. Exemplo: `{universe:"stocks", period:"ytd", sectors:["Financeiro"], benchmark:"ITUB4", ranges:{excess_return:{min:0}}}`. Com faixa no `excess_return` (`min` ou `max`), o papel escolhido como benchmark sai do resultado e do `total`; sem ela, vem na lista com `is_benchmark`. Benchmark escolhido sem número: `refused_invalid` com o motivo. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem (`benchmark` ou `beat` no pedido troca os dois do filtro). |
+| `screen_assets` | `universe` (`stocks`\|`funds`), `period?` (`ytd`\|`12m`, padrão `12m`), `benchmark?` ou `beat?` (1 a 6), `ranges?`, `include_missing?`, `sectors?`, `segments?`, `exclude_judicial_recovery?`, `adherence_min?`, `coverage_min?`, `seals?` (níveis do [Selo Prumo](selo.md)), `sort?`, `direction?` (padrão `asc`), `page?`, `page_size?` (padrão 20, até 50), `saved_screen?` | O Rastreador, com a mesma validação da tela ([api.md](api.md#post-apiv1marketscreen)): `total`, página, linhas compactas (símbolo, nome, tipo, setor, segmento, preço, `indicators` com `price_return`, `total_return` e `excess_return`, `gaps` com o motivo de cada número que falta, `return_dates`, `is_benchmark`, `stale_price` (`true` quando o fechamento, `price_date`, ficou mais de 5 pregões atrás do pregão da tabela, `as_of`, pelo calendário da B3), recuperação judicial, `followed`, `in_portfolio`, aderência e cobertura aos critérios da pessoa, `seal { level, reason }`), as facetas (com `returns_pending` e `seals`, quantos papéis do universo há em cada nível), `period { code, base_date, base_session, end_date }` (`null` antes da primeira montagem da tabela) e `benchmarks [{ code, label, kind, total_return, base_date, end_date, value_as_of, gap }]`. Faixas na unidade da resposta: percentuais e retornos em fração (`0.06` = 6%; `excess_return` `0.04` = 4 p.p.). `benchmark`: `IBOV`, `IFIX`, `SMLL`, `IDIV`, `IBXX`, `CDI` ou o ticker de uma ação, unit, FII ou ETF da B3; sem ele nem `beat`, `IBOV` nas ações e `IFIX` nos FIIs; com `beat`, o excesso mede contra o maior. Exemplo: `{universe:"stocks", period:"ytd", sectors:["Financeiro"], benchmark:"ITUB4", ranges:{excess_return:{min:0}}}`. Com faixa no `excess_return` (`min` ou `max`), o papel escolhido como benchmark sai do resultado e do `total`; sem ela, vem na lista com `is_benchmark`. Benchmark escolhido sem número: `refused_invalid` com o motivo. `saved_screen` (nome ou id de um filtro guardado) é a base; os outros campos mudam o que vierem (`benchmark` ou `beat` no pedido troca os dois do filtro). |
 
 ### O cálculo do Aportar
 
@@ -431,6 +432,16 @@ Sem `portfolio`, o alcance é o do app, que abre a carteira quando a pessoa tem 
 | `get_basket_candidates` | `portfolio?` ("Todas" vale; sem ele, a única carteira ativa ou, com várias, "Todas", e com `objective` a régua é a do alcance dele), `objective?` (como em `get_objectives`; o de renda deixa só quem paga proventos), `asset_class?` (`br_stocks`, `br_reits`, `intl_stocks`, `us_reits`; sem ela, as classes da cesta: a da estratégia escolhida do objetivo, senão a cesta pela meta), `show_all?` (padrão `false`), `limit?` (padrão 10, até 50, linhas por classe), `page?` | A página Cesta, a **mesma função** de `GET /strategies/candidates` (`http::criteria::rulers`), com a regra guardada (`settings`: tamanho, liquidez mínima, teto por segmento): em cada classe, `class_name`, `criteria_count`, `total`, `matched`, `members`, `eligible`, `excluded`, `incomplete`, `in_portfolio`, `hidden` (quem o filtro padrão deixou de fora: `not_paying`, `with_no`, `no_criteria`, `total`), `rows` (na ordem da regra, os membros primeiro: símbolo, nome e segmento curtos, `in_portfolio`, `needs_study`, `status`, `rank`, `weight_percent`, `excluded_reason`, `skipped_reason`, `payer`, `criteria` com aderência e cobertura em %, rendimento em % ao ano, liquidez e preço) e `more`; `scope` diz o alcance da régua. Começa como o app: sem nenhum "Não" nos critérios (o membro e o da carteira aparecem sempre) e, no objetivo de renda, só quem paga; `show_all` mostra todos. Sem classe nenhuma na cesta (nenhuma classe com régua tem meta ou valor, e a estratégia escolhida não é uma cesta), `classes` vem vazio com `empty_reason`. Quem está fora da carteira é para estudar, não recomendação. |
 | `calculate` | `kind` (`compound`, `emergency_reserve`, `income` ou `fii_magic_number`), `portfolio?` (sem ele, a única carteira ativa ou, com várias, "Todas") e os números de cada uma: juros compostos `initial?`, `monthly?`, `annual_rate_percent?` (padrão 8), `years?` (1 a 60, padrão 20), `target?`; reserva `monthly_expense`, `months?` (padrão 6), `saved?`, `monthly_saving?`; renda `monthly_income`, `yield_percent?`, `current?`; número mágico `symbol?` ou `price` e `monthly_yield`, `owned?` | As calculadoras de Planejar com a conta da tela: juros compostos, reserva e renda com proventos em `domain::calculators` (as fórmulas de `frontend/src/lib/calculators.ts`, com os mesmos exemplos nos testes); o número mágico com o preço, o último rendimento e as cotas de `GET /fii/magic-number` (`http::news::magic_inputs`). O que não vier usa o que a tela preenche (o patrimônio de hoje, o aporte médio dos Objetivos, o rendimento da carteira com uma casa, senão 8%), dito em `prefilled`. Saída: `inputs`, `result` (juros compostos: `balance`, `invested`, `interest`, `months_to_target` e `time_to_target`, com `years_table` como a tabela da tela; reserva: `target`, `missing`, `covered_percent`, `months_covered`, `months_to_complete`; renda: `required`, `missing`, `income_today`, `covered_percent`, com `by_yield` a 4, 6, 8, 10 e 12% e ao escolhido; número mágico: `needed`, `owned`, `missing`, `cost`), `how`, `calculation_only: true` e `note`. Argumento de outra calculadora: `refused_invalid`. |
 
+### Selo Prumo
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `get_seal` | `symbols?` (1 a 20 códigos) | Com `symbols`, o corpo de `POST /seals`: `computed_at` e, por símbolo, o nível (ou `none` com o motivo), as contagens e cada critério com o estado, o número, os limites da pessoa, os `facts`, o período e a fonte ([selo.md](selo.md#api)). Sem `symbols`, o corpo de `GET /seal/settings`: os limites, as notas da pessoa e o catálogo de setores e segmentos com as chaves que o `set_seal` aceita. Nos dois, `note`: percentual em percentual, o selo não olha o preço e não é recomendação. |
+
+Os limites e as notas mudam por `set_seal` ([Ajustes](#ajustes)). A nota de
+segmento é opinião da pessoa: as instruções dizem ao assistente para não propor
+nenhuma.
+
 ### Declaração anual
 
 `get_tax_return` lê a página Impostos › Declaração anual: o que vai no programa
@@ -659,7 +670,7 @@ O Desfazer passa pelo motor de linhas, com o alvo `income:<id>`,
 
 ### Ajustes
 
-Cinco ferramentas gravam as escolhas da pessoa, com a regra da tela (a mesma
+Seis ferramentas gravam as escolhas da pessoa, com a regra da tela (a mesma
 função da rota, `*_in(…, change)`) e o histórico na mesma transação. Limite,
 regra e valor são escolha dela: as ferramentas não sugerem número, só gravam o
 que ela pede, e o assistente diz o valor de hoje e o novo e confirma antes.
@@ -671,6 +682,7 @@ que ela pede, e o assistente diz o valor de hoje e o novo e confirma antes.
 | `set_income_auto` | `enabled` | A regra de `PUT /income/auto` (`income_auto::save_in`). Desligar apaga os proventos automáticos lançados (como a tela) e a resposta traz `deleted` (quantos saíram); ligar refaz os automáticos depois do commit, com o que já está no banco. Devolve `enabled`, `deleted` (ao desligar), `changed`, `change_id`. Ação `set_income_auto`, antes `{ enabled }` e depois `{ enabled, deleted? }`. |
 | `set_alerts` | `send_at` (`HH:MM`, horário de Brasília), `hide_values`, `types` `{tipo: {enabled?, threshold?}}` (`income_tomorrow`, `class_drift`, `price_below_ceiling`, `objective_achieved`, `tax_exemption`, `health_warning`) | A regra de `PUT /alerts` (`alerts::save_in`, os mesmos setters; o `seeded` se refaz como na tela). Só as chaves mandadas mudam. O chat do Telegram (`telegram_chat_id`, `linked_at`, `last_run_on`) nunca entra na entrada, na saída, no antes e no depois, e nunca é regravado: vincular, desvincular e o teste ficam só no app. Devolve `send_at`, `hide_values` e os `types` citados, `changed`, `change_id`. Ação `set_alerts`, antes e depois só das chaves mexidas. |
 | `set_basket_settings` | `basket_size` (3 a 10), `min_liquidity` (em R$, até duas casas, de zero para cima), `max_per_segment` (1 a 10); ao menos um | A regra de `PUT /settings/strategy` (`criteria::save_settings_in`); campo ausente mantém o valor de hoje (a tela exige os três). Devolve `settings` (os três, como o `GET`), `changed`, `change_id`. Ação `set_basket_settings`, antes e depois só das chaves mexidas. |
+| `set_seal` | `limits?` `{chave: número \| null}` (as 14 chaves de [selo.md](selo.md#as-escolhas-da-pessoa), cada uma com a faixa no esquema) e `grades?` `[{ scope, key, grade \| null }]` (até 200); ao menos um | A regra de `PATCH /seal/settings` (`http::seal::change_settings_in`): só o que vier muda, `null` volta ao padrão ou tira a nota, e o pedido vale inteiro ou não vale. A chave de uma nota nova precisa existir no catálogo do `get_seal`. Devolve `settings` (`limits`, `grades` e `coverage`, sem o catálogo), `changed`, `change_id`. Ação `set_seal`, antes e depois só das chaves mexidas: `{ "limit:debt_met_max": "2.5", "grade:sector:Financeiro": "perennial" }`, `null` onde não há escolha. |
 
 **Se nada muda, nada grava.** Pedido igual ao de hoje responde `changed: false`
 e `change_id: null`, sem linha no histórico. Argumento fora do esquema (`cpf`,
@@ -686,8 +698,12 @@ como o padrão, gravado explicitamente (mesmo resultado).
 - **Só as chaves mexidas.** Mudar na tela uma chave que a ação não tocou não
   impede o Desfazer; mudar a mesma chave dá `changed_later` e nada muda. O
   mesmo `target` (`asset_limit:<carteira>`, `analysis_rules`, `income_auto`,
-  `alerts`, `basket_settings`) segura a mais velha até a mais nova ser
-  desfeita.
+  `alerts`, `basket_settings`, `seal_settings`) segura a mais velha até a mais
+  nova ser desfeita.
+- **Selo Prumo.** O Desfazer não confere o catálogo (a nota de um segmento que
+  saiu dele volta) e nunca deixa os dois limites de um critério invertidos: se a
+  pessoa mudou o outro limite depois e o de antes não cabe mais, dá
+  `changed_later`.
 - **Proventos automáticos.** Desligar apaga os automáticos; o Desfazer religa a
   chave e `regenerate_income_auto` os refaz depois do commit, com ids novos, a
   partir do que já está no banco (o que a pessoa apagou continua apagado). O
@@ -955,7 +971,7 @@ Em toda chamada de ferramenta, nesta ordem:
    `update_taxes`, `manage_taxpayer`, `set_asset_limit`,
    `set_analysis_rules`, `set_income_auto`, `set_alerts`,
    `set_basket_settings`, `manage_saved_screen`, `manage_checklist` e
-   `adopt_auto_answers`. Leitura não conta.
+   `adopt_auto_answers`; e `set_seal`. Leitura não conta.
 
 Antes delas, o tamanho: o corpo do pedido ao `/mcp` vai até 16 MiB (cabem as
 10 planilhas da importação em base64); acima, `413 payload_too_large`, com o
@@ -998,10 +1014,11 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as cinquenta e nove ferramentas na ordem, com a
+recusado; o catálogo tem as sessenta e uma ferramentas na ordem, com a
 leitura marcada, destrutivas só as que trocam uma escolha ou apagam e, das
-treze do PR 2, idempotentes só as `set_*` e `adopt_auto_answers`; o interruptor desligado
-recusa também as ferramentas novas; o cliente bloqueado e o limite de escritas
+treze do PR 2 e do `set_seal`, idempotentes só as `set_*` e
+`adopt_auto_answers`; o interruptor desligado recusa também as ferramentas
+novas; o cliente bloqueado e o limite de escritas
 recusam com o motivo registrado, e seguir e deixar de seguir contam no limite;
 o lote do assistente aparece na página com origem, cliente e nota; o desfazer
 do lote pula a resposta que a pessoa mudou depois; num ativo de carteira, a
@@ -1084,6 +1101,14 @@ pessoa apagou e o apagado cujo nome a pessoa deu a outro filtro pulam com
 `changed_later` (com o nome livre de novo, volta), o 51º filtro é recusado e,
 com 50 guardados, o apagado pula com `limit`; duas mudanças no mesmo filtro
 desfazem da mais nova, e a mais antiga espera a mais nova sair.
+
+`backend/tests/mcp_seal.rs` cobre o Selo Prumo: `get_seal` com e sem símbolos
+dá o corpo das rotas da tela; `set_seal` muda limites e notas, guarda no
+histórico só as chaves que mudaram e o mesmo pedido de novo não registra; o que
+a tela recusa ele recusa; o Desfazer volta tudo, passa quando a pessoa mexeu em
+outra chave, pula com `changed_later` na mesma (e a mais velha espera a mais
+nova), nunca inverte os dois limites e devolve a nota de um segmento que saiu do
+catálogo; `screen_assets` filtra pelo nível.
 
 `backend/tests/mcp_b3_import.rs` cobre a importação, com planilhas fictícias
 montadas no teste: a mesma Negociação por arquivo e transcrita dá o mesmo plano

@@ -237,6 +237,7 @@ async fn known_fund(store: &Store, fund_type: &str) {
         shares: Some(dec!(10000)),
         total_assets: None,
         liquid_assets: None,
+        debts: Default::default(),
     };
     let month = |cnpj: &str| FundMonth {
         cnpj: cnpj.to_owned(),
@@ -678,6 +679,7 @@ async fn the_fundamentals_card_skips_a_quarter_filled_with_ones_and_says_which()
         shares: Some(dec!(10000)),
         total_assets: None,
         liquid_assets: None,
+        debts: Default::default(),
     };
     db.store
         .save_fund_monthly(

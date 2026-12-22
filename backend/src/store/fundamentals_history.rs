@@ -442,6 +442,14 @@ impl Store {
         let classes: Vec<&str> = rows.iter().map(|r| r.preferred_class.as_str()).collect();
         let dates: Vec<Date> = rows.iter().map(|r| r.form.0).collect();
         let versions: Vec<i32> = rows.iter().map(|r| r.form.1).collect();
+        let trading: Vec<Option<Date>> = rows.iter().map(|r| r.trading_since).collect();
+        let listed: Vec<Option<Date>> = rows.iter().map(|r| r.listed_since).collect();
+        let years: Vec<i32> = dates
+            .iter()
+            .map(|d| d.year())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, key).await?;
         sqlx::query(
@@ -459,10 +467,14 @@ impl Store {
         .await?;
         sqlx::query(
             "insert into cvm_tickers
-                (cnpj, ticker, kind, preferred_class, reference_date, version, updated_at)
-             select r.cnpj, r.ticker, r.kind, r.class, r.reference_date, r.version, $7
-               from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::date[], $6::int[])
-                    as r (cnpj, ticker, kind, class, reference_date, version)
+                (cnpj, ticker, kind, preferred_class, reference_date, version, trading_since,
+                 listed_since, dates_read, updated_at)
+             select r.cnpj, r.ticker, r.kind, r.class, r.reference_date, r.version,
+                    r.trading_since, r.listed_since, true, $7
+               from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::date[], $6::int[],
+                           $8::date[], $9::date[])
+                    as r (cnpj, ticker, kind, class, reference_date, version, trading_since,
+                          listed_since)
               where r.ticker <> ''
                 and not exists (select 1 from cvm_tickers o
                                  where o.cnpj = r.cnpj
@@ -477,11 +489,40 @@ impl Store {
         .bind(&dates)
         .bind(&versions)
         .bind(now)
+        .bind(&trading)
+        .bind(&listed)
+        .execute(&mut *tx)
+        .await?;
+        // O código guardado de uma companhia que saiu do arquivo do ano: fica
+        // sem as datas, mas lido. Sem a marca, o arquivo seria baixado de novo
+        // a cada rodada.
+        sqlx::query(
+            "update cvm_tickers set dates_read = true
+              where not dates_read and extract(year from reference_date)::int = any($1)",
+        )
+        .bind(&years)
         .execute(&mut *tx)
         .await?;
         mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Se algum código de negociação do formulário de `year` foi gravado sem o
+    /// começo da negociação e da listagem (por um código de antes da migração
+    /// 0090, ou por um pod antigo durante o canário): o arquivo do ano é lido
+    /// de novo, inteiro.
+    pub async fn ticker_dates_missing(&self, year: i32) -> Result<bool, StoreError> {
+        let (missing,): (bool,) = sqlx::query_as(
+            "select exists (select 1 from cvm_tickers
+                             where not dates_read
+                               and reference_date >= make_date($1, 1, 1)
+                               and reference_date < make_date($1 + 1, 1, 1))",
+        )
+        .bind(year)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(missing)
     }
 
     /// O que a conta do histórico lê de uma companhia pelo emissor da B3

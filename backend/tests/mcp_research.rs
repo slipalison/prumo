@@ -1086,6 +1086,8 @@ async fn holding_company(store: &prumo::store::Store) {
         ticker: code.into(),
         kind,
         preferred_class: String::new(),
+        trading_since: None,
+        listed_since: None,
         form: (date!(2026 - 01 - 01), 1),
     };
     store

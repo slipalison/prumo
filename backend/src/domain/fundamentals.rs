@@ -36,7 +36,7 @@ pub use company::{
     Template, YearCount, HOLDING_EQUITY_SHARE, WINDOW_YEARS,
 };
 pub use fund::{
-    cash_share, fund_metrics, fund_months, physical_vacancy, FundMetrics, FundMonth,
+    cash_share, fund_metrics, fund_months, physical_vacancy, FundDebts, FundMetrics, FundMonth,
     FundMonthFigures, FundReport, RentalProperty, Vacancy, MAX_MONTHLY_YIELD,
 };
 pub use history::{

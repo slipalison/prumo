@@ -624,7 +624,8 @@ impl States {
             | ChangeAction::SetAnalysisRules
             | ChangeAction::SetIncomeAuto
             | ChangeAction::SetAlerts
-            | ChangeAction::SetBasketSettings => Today::Values(self.values.get(id).copied()),
+            | ChangeAction::SetBasketSettings
+            | ChangeAction::SetSeal => Today::Values(self.values.get(id).copied()),
             ChangeAction::Unknown => Today::Unknown,
         }
     }
@@ -806,7 +807,8 @@ async fn revert(
             | ChangeAction::SetAnalysisRules
             | ChangeAction::SetIncomeAuto
             | ChangeAction::SetAlerts
-            | ChangeAction::SetBasketSettings,
+            | ChangeAction::SetBasketSettings
+            | ChangeAction::SetSeal,
             _,
         ) => settings::revert_values(tx, user, change).await,
         // A regra já pula a de versão mais nova; aqui, nada se faz.

@@ -44,6 +44,11 @@ contam) e o primeiro pregão do emissor na série histórica da B3 (que começa 
 1995). Só a série da B3 enganaria quando a empresa troca o código. Com exercício
 faltando, o critério só responde se os que faltam não mudam a resposta (três
 prejuízos já decidem que não chega a 8 de 10); senão, `insufficient_history`.
+Menos de `listed_caution_years` anos em bolsa é "não atende" mesmo com lucro nos
+10 exercícios: a coluna "Não atende" vence a "Atenção". A data da B3 só vale
+quando a série está carregada desde 1995 até ela; com ano faltando na carga, ela
+diz só que o papel está em bolsa **pelo menos** desde ali, e o que depender do
+resto fica `no_listing_date`.
 
 **Dívida.** O maior valor manda, com o ano dele na evidência. EBITDA zero ou
 negativo num ano: com dívida líquida positiva, o ano conta como **não atende**
@@ -54,7 +59,9 @@ atende. Um ano acima do segundo limite decide mesmo com outro ano faltando.
 especificação do papel): Novo Mercado e Nível 2 garantem 100% (na units também);
 ação ON fora deles tem o mínimo da lei, 80% (Lei 6.404/1976, art. 254-A), e a
 evidência diz "pelo menos 80%, o mínimo da lei". PN e unit fora deles dependem do
-estatuto, e o Prumo não tem esse número: `no_tag_along_data`.
+estatuto, e o Prumo não tem esse número: `no_tag_along_data`. Papel que não está
+na série da B3 fica `no_governance_data`: sem a linha, não se sabe que ele está
+fora dos níveis.
 
 ### FIIs
 
@@ -62,10 +69,14 @@ Só o fundo **de tijolo** e o **híbrido** (o tipo pelo balanço, `docs/mercado.
 
 | Critério (`criterion`) | Atende | Atenção | Não atende | Sem dado |
 |---|---|---|---|---|
-| `vacancy` Vacância física | ≤ `vacancy_met_max` (5%) | ≤ `vacancy_caution_max` (10%) | acima | sem informe trimestral recente, ou preenchimento implausível |
-| `properties` Imóveis | ≥ `properties_met_min` (10) | ≥ `properties_caution_min` (5) | abaixo | sem informe trimestral recente |
+| `vacancy` Vacância física | ≤ `vacancy_met_max` (5%) | ≤ `vacancy_caution_max` (10%) | acima | sem informe trimestral recente, preenchimento implausível ou nenhum imóvel para renda no informe |
+| `properties` Imóveis | ≥ `properties_met_min` (10) | ≥ `properties_caution_min` (5) | abaixo | sem informe trimestral recente, ou informe sem imóvel nenhum |
 | `leverage` Alavancagem | ≤ `leverage_met_max` (15%) | ≤ `leverage_caution_max` (25%) | acima | sem o balanço do mês, sem patrimônio, ou dívida que não dá para separar |
 | `segment` Segmento | Perene | Intermediário | Instável | sem nota |
+
+**Imóveis.** O informe trimestral lista só o que é do fundo direto. O de tijolo
+pode ter os imóveis dentro de empresas (SPE), que entram no tipo pelo balanço e
+não na lista: informe com zero imóvel é `no_properties`, não "menos de 5".
 
 **Alavancagem.** (obrigações por aquisição de imóveis + obrigações por
 securitização de recebíveis) ÷ patrimônio líquido, do mesmo informe mensal da CVM
@@ -73,7 +84,9 @@ securitização de recebíveis) ÷ patrimônio líquido, do mesmo informe mensal
 que lança dívida em `Outros_Valores_Pagar`. Por isso a conta é feita duas vezes,
 sem e com essa linha: se as duas dão o mesmo estado, ele vale; se não, o critério
 fica `missing` com `debt_may_be_elsewhere` e os dois números à vista. Quando a
-linha existe, a evidência sempre mostra o valor dela.
+linha existe, a evidência sempre mostra o valor dela. Conta que o arquivo não traz
+fica sem número (não zero); célula vazia é zero só quando a linha tem o passivo
+total. Valor negativo é erro de preenchimento: sem número.
 
 ### Quem não tem selo
 
@@ -101,8 +114,9 @@ A mesma regra vale para ação e FII.
 
 ## As escolhas da pessoa
 
-**Limites** (`seal_limits`): uma linha por limite mudado; sem linha, o padrão. Os
-dois limites de um critério não se invertem (422).
+**Limites** (`seal_limits`): uma linha por limite mudado; sem linha, o padrão
+(gravar o valor padrão tira a linha). Os dois limites de um critério podem ser
+iguais, mas não se invertem (422). Até quatro casas decimais.
 
 | Chave | Padrão | Faixa aceita |
 |---|---|---|
@@ -178,10 +192,13 @@ próprio.
 `unit`: `years`, `multiple`, `percent` ou `count`. `kind`: `company` ou `fund`.
 `catalog.fund_segments` e `coverage.funds` contam só os fundos que têm selo.
 `name: null`: o administrador não declara segmento. `examples`: até três códigos
-do segmento, os de maior liquidez, para a pessoa saber de que empresas se fala.
+do segmento, os de maior liquidez, para a pessoa saber de que empresas se fala
+(vazio no `none`, que não é um segmento).
 
 `PATCH /api/v1/seal/settings` — só o que muda; `null` volta ao padrão (limite) ou
-tira a nota. Responde o mesmo corpo do `GET`.
+tira a nota. Responde o mesmo corpo do `GET`. A chave de uma nota nova precisa
+existir no catálogo (ou, no `asset`, ser um papel que tem selo); tirar vale
+também para a chave que saiu dele.
 
 ```json
 { "limits": { "debt_met_max": 2.5, "vacancy_met_max": null },
@@ -189,9 +206,11 @@ tira a nota. Responde o mesmo corpo do `GET`.
               { "scope": "asset", "key": "FORT3", "grade": null } ] }
 ```
 
-Erro: 422 `validation`, com a mensagem do que não vale (limite que não existe,
-fora da faixa, os dois limites do critério invertidos; escopo, chave ou nota que
-não existe). O pedido vale inteiro ou não vale. Até 200 notas por pedido.
+Erro: 422 `validation_failed`, com a mensagem do que não vale (limite que não
+existe, fora da faixa, os dois limites do critério invertidos; escopo, chave ou
+nota que não existe; a mesma chave em duas notas do pedido). `grade` é
+obrigatório: sem o campo, o pedido não diz se é para pôr ou tirar. O pedido vale
+inteiro ou não vale. Até 200 notas por pedido.
 
 `POST /api/v1/seals` com `{ "symbols": ["FORT3", "FAKE11"] }` (1 a 200) — no
 corpo, não na URL, para a carteira não ir para log de endereço.
@@ -200,6 +219,11 @@ corpo, não na URL, para a carteira não ir para log de endereço.
 { "computed_at": "2026-12-22T21:00:00Z",
   "seals": { "FORT3": { …selo… }, "BTC": { "level": "none", "reason": "not_b3", "criteria": [] } } }
 ```
+
+As chaves vêm em maiúsculas, sem espaço nas pontas. `computed_at` de fora é o da
+última rodada da tarefa (`null` antes da primeira). Quem não tem selo vem com
+todos os campos: `kind` é `null` quando não se sabe, `counts` zerado, `criteria`
+vazio e `computed_at` `null` se nunca foi calculado.
 
 `GET /api/v1/seals/{symbol}` — o mesmo selo de um ativo, para a página dele.
 
@@ -265,7 +289,8 @@ O critério `profit` tem dois pares de limites e o tempo em bolsa:
   "listed_years": 28, "listed_since": "1998-04-20" }
 ```
 
-`listed_years` e `listed_since` são `null` sem a data.
+`listed_years` e `listed_since` são `null` sem a data. `value` é `null` quando o
+critério fica sem dado. Os `facts` do critério que não se aplica vêm vazios.
 
 O critério `segment` de um FII tem `sector` e `subsector` nulos, `segment` como o
 administrador declara (ou `null`), `segment_key` (`"Logística"` ou `"none"`) e
@@ -285,6 +310,7 @@ quatro são nulos e só a nota do ativo vale.
 | `segment_not_graded` | `missing` | sem a nota da pessoa |
 | `debt_may_be_elsewhere` | `missing` | "outros a pagar" muda o estado da alavancagem |
 | `no_quarterly_report` | `missing` | sem informe trimestral recente |
+| `no_properties` | `missing` | o informe trimestral não traz imóvel (na vacância, nenhum para renda) |
 | `implausible` | `missing` | preenchimento fora do possível |
 | `no_monthly_report` | `missing` | sem informe mensal recente com o balanço |
 | `no_net_assets` | `missing` | o balanço não traz o patrimônio |
@@ -303,8 +329,9 @@ sem filtro). Cada linha traz
 `facets.seals` conta os papéis de cada nível no universo pedido, sem os outros
 filtros: `{ "all_met": 41, "caveat": 63, "attention": 88, "not_met": 97,
 "incomplete": 84, "none": 12 }`, sempre com os seis (zero incluso), somando
-`facets.universe`. Não há ordem por selo: `sort: "seal"` é 422, como qualquer nome que não
-existe. A lista salva guarda `seals` como os outros critérios.
+`facets.universe`. `seal` é `null` fora do Rastreador (seguidos e página do ativo
+usam `/seals`). Não há ordem por selo: `sort: "seal"` é 422, como qualquer nome
+que não existe. A lista salva guarda `seals` como os outros critérios.
 
 ## Assistente (MCP)
 
