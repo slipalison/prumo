@@ -1,23 +1,37 @@
 import type { Seal, SealBrief, SealCriterion, SealCriterionCode, SealState } from "../../api/sealTypes";
+import { isoDay } from "../../lib/dates";
 import { formatMultiple, joinNames } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import {
   counted,
   CRITERION_IN_TEXT,
   CRITERION_NAME,
+  DECLARED_IN,
   factNumber,
+  factOf,
+  FORM_READING,
   governanceText,
   gradeWord,
+  INDEX_ANSWER,
+  INDEX_READING,
   levelText,
   limitLine,
   limitText,
   listedText,
+  NO_PERCENT,
   NO_SEGMENT,
   noneText,
+  readsDeclared,
   REASON_SHORT,
   reasonText,
+  REPORT_ANSWER,
+  REPORT_NONE,
+  REPORT_READING,
+  REPORT_SILENT,
+  reportYear,
   stateText,
   valueText,
+  type ReadingAnswer,
 } from "./sealText";
 
 /*
@@ -162,6 +176,13 @@ function debtFigure(criterion: SealCriterion): Figure | null {
   return { main, detail: (criterion.value ?? 0) < 0 ? `caixa líquido, ${span}` : span };
 }
 
+/** Embaixo do tag along: de quando é o número declarado e quando foi conferido ou, sem ele, o nível e o tipo do papel. */
+function tagAlongDetail(criterion: SealCriterion): string {
+  if (!readsDeclared(criterion)) return governanceText(criterion);
+  const year = reportYear(criterion);
+  return year ? `${DECLARED_IN} e conferido em ${year}` : `${DECLARED_IN} e conferido depois`;
+}
+
 const VALUE_DETAIL: Partial<Record<SealCriterionCode, string>> = { vacancy: "da área sem inquilino", leverage: "do patrimônio líquido" };
 
 /** O número grande de cada critério e o que ele mede; `null` quando o motivo entra no lugar. */
@@ -173,7 +194,7 @@ export function figureOf(criterion: SealCriterion): Figure | null {
   const main = valueText(criterion);
   if (main === null) return null;
   if (criterion.criterion === "properties") return { main: `${main} ${criterion.value === 1 ? "imóvel" : "imóveis"}`, detail: "" };
-  if (criterion.criterion === "tag_along") return { main, detail: governanceText(criterion) };
+  if (criterion.criterion === "tag_along") return { main, detail: tagAlongDetail(criterion) };
   return { main, detail: VALUE_DETAIL[criterion.criterion] ?? "" };
 }
 
@@ -184,6 +205,71 @@ export function debtYears(criterion: SealCriterion): Array<{ year: number; text:
     if (value !== null) return { year, text: formatMultiple(value), key };
     return { year, text: negative && key ? "EBITDA zero ou negativo" : "sem número", key };
   });
+}
+
+/* ---------- As leituras do tag along declarado ---------- */
+
+/** Uma leitura: a fonte com o dia dela e a resposta. */
+export type Reading = ReadingAnswer & { source: string };
+
+const TIMES = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+
+/** "3 vezes", "1,5 vez": quantas vezes o preço pago ao controlador. */
+function timesText(percent: number): string {
+  const times = Math.round(percent / 10) / 10;
+  return `${TIMES.format(times)} ${times < 2 ? "vez" : "vezes"}`;
+}
+
+/**
+ * O que o formulário traz. Só aparece quando diz algo que o número no alto não
+ * disse: não há número, ou ele não é o que valeu (300% conta como 100%). Com o
+ * formulário ainda não lido, nada: "sem percentual" falaria de um documento que
+ * o Prumo não abriu.
+ */
+function declaredReading(criterion: SealCriterion): Reading | null {
+  const fact = factOf(criterion, "declared");
+  const declared = factNumber(criterion, "declared");
+  const missing = criterion.state === "missing";
+  const said = missing ? criterion.reason === "tag_along_not_read" && fact?.value === null : declared === criterion.value;
+  if (fact === undefined || said) return null;
+  if (fact.value === null) return { source: FORM_READING, ...NO_PERCENT };
+  if (declared === null || declared < 0) return null;
+  return { source: FORM_READING, word: limitText(declared, "percent"), rest: declaredRest(declared) };
+}
+
+function declaredRest(declared: number): string {
+  if (declared === 0) return ": sem tag along para este papel";
+  const paid = " do preço por ação pago ao controlador";
+  return declared > 100 ? `${paid} (${timesText(declared)}). No selo, conta como 100%` : paid;
+}
+
+function reportReading(criterion: SealCriterion): Reading | null {
+  const fact = factOf(criterion, "governance_report");
+  if (fact === undefined) return null;
+  const silent = fact.date ? REPORT_SILENT : REPORT_NONE;
+  const answer = fact.value === null ? silent : REPORT_ANSWER[fact.value];
+  return answer ? { source: datedSource(REPORT_READING, fact.date), ...answer } : null;
+}
+
+function indexReading(criterion: SealCriterion): Reading | null {
+  const fact = factOf(criterion, "itag");
+  const answer = INDEX_ANSWER[fact?.value ?? ""];
+  if (!answer) return null;
+  if (fact?.value !== "not_read") return { source: datedSource(INDEX_READING, fact?.date), ...answer };
+  // A data é a da última lista lida, não a de hoje: vai na resposta.
+  return fact.date ? { source: INDEX_READING, word: "Não lida agora", rest: `: a última leitura foi em ${isoDay(fact.date, true)}` } : { source: INDEX_READING, ...answer };
+}
+
+const datedSource = (source: string, date: string | undefined) => (date ? `${source} · ${isoDay(date, true)}` : source);
+
+/** A lista que fica no lugar do desenho: o que cada fonte diz do número declarado. Valor que a tela não conhece não vira linha. */
+export function tagAlongReadings(criterion: SealCriterion): { title: string; lines: Reading[] } | null {
+  if (!readsDeclared(criterion)) return null;
+  const form = declaredReading(criterion);
+  const lines = [form, reportReading(criterion), indexReading(criterion)].filter((line): line is Reading => line !== null);
+  if (lines.length === 0) return null;
+  const others = form === null && criterion.state !== "missing";
+  return { title: others ? "O que as outras fontes dizem" : "O que cada fonte diz", lines };
 }
 
 /** O resumo das barras do lucro para o leitor de tela: a conclusão e o que falta. */
@@ -260,7 +346,9 @@ function compareDetail(criterion: SealCriterion): string {
   if (criterion.criterion === "segment") return criterion.state === "missing" ? "" : capitalized(gradeWord(criterion.grade));
   if (criterion.state === "missing" || criterion.state === "not_applicable") return REASON_SHORT[criterion.reason ?? ""] ?? "";
   if (criterion.criterion === "profit") return `${criterion.value ?? 0} de ${yearFacts(criterion).length || 10}`;
-  return figureOf(criterion)?.main ?? "";
+  const main = figureOf(criterion)?.main ?? "";
+  // O número declarado nunca aparece sem a data, em tela nenhuma.
+  return main && readsDeclared(criterion) ? `${main}, ${DECLARED_IN}` : main;
 }
 
 const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase("pt-BR") + text.slice(1);

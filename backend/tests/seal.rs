@@ -20,11 +20,15 @@ use prumo::domain::fundamentals::{
     Statement,
 };
 use prumo::domain::portfolio::PortfolioId;
+use prumo::domain::seal::facts::ShareType;
+use prumo::domain::seal::tag_along::{DeclaredLine, GovernanceReport, PracticeAnswer};
 use prumo::domain::sector::{FundComposition, SectorSource};
 use prumo::fund_properties::cvm::QuarterFile;
 use prumo::fundamentals::b3::IssuerInfo;
 use prumo::fundamentals::download::Validators;
 use prumo::fundamentals::reference::TickerRow;
+use prumo::fundamentals::tag_along::{DeclaredRow, ReportRow};
+use prumo::itag::INDEX;
 use prumo::seal::{SealReport, SealService, CLAIM_FOR};
 use prumo::sectors::SectorEntry;
 use prumo::store::{NewAsset, Store};
@@ -515,16 +519,34 @@ async fn a_round_runs_again_only_when_the_data_changes_and_once_among_replicas()
     assert_eq!(task.refresh(later()).await.unwrap(), SKIPPED);
 
     // Cada fonte nova muda a impressão: o formulário, o balanço do FII, o
-    // nível de governança e um papel novo na carteira.
+    // nível de governança, as três leituras do tag along e um papel novo na
+    // carteira.
     for sql in [
         "update cvm_tickers set listed_since = null",
         "update cvm_funds set updated_at = updated_at + interval '1 minute'",
         "update b3_history_assets set specification = 'ON      NM' where symbol = 'FORT3'",
+        "insert into cvm_declared_tag_along
+                (cnpj, share_type, percent, reference_date, version)
+         values ('11111111000111', 'preferred', 100, '2022-01-01', 1)",
+        "insert into cvm_governance_answers (cnpj, file_year, answer, reference_date, version)
+         values ('11111111000111', 2026, 'yes', '2026-12-31', 1)",
+        "update cvm_governance_answers
+            set answer = 'no', version = 2, updated_at = updated_at + interval '1 minute'",
+        "insert into b3_index_portfolios (index_code, listed_on, symbols, fetched_at)
+         values ('ITAG', '2026-12-21', '{FORT5}', now())",
+        "update b3_index_portfolios set listed_on = '2026-12-22'",
+        "update b3_index_portfolios set symbols = '{FORT5,HOLD4}'",
     ] {
         sqlx::query(sql).execute(&pool).await.unwrap();
         assert!(task.refresh(later()).await.unwrap().ran, "{sql}");
         assert_eq!(task.refresh(later()).await.unwrap(), SKIPPED, "{sql}");
     }
+    // Uma leitura do ITAG que falhou só grava a tentativa: não recalcula.
+    sqlx::query("update b3_index_portfolios set attempted_at = now(), last_error = 'fora'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(task.refresh(later()).await.unwrap(), SKIPPED);
     // O provento de um pregão (`EJ`) não muda o nível: não recalcula.
     sqlx::query("update b3_history_assets set specification = 'ON  EJ  NM' where symbol = 'FORT3'")
         .execute(&pool)
@@ -558,6 +580,175 @@ async fn a_round_runs_again_only_when_the_data_changes_and_once_among_replicas()
         .is_some());
     assert_eq!(task.refresh(next_day).await.unwrap(), SKIPPED);
     assert!(task.refresh(next_day + CLAIM_FOR).await.unwrap().ran);
+}
+
+/// As preferenciais de `FORT` no Rastreador: a PNA e a PNB, as duas no Nível 1.
+async fn the_preferred(pool: &PgPool) {
+    for (symbol, specification) in [("FORT5", "PNA     N1"), ("FORT6", "PNB EJ  N1")] {
+        sqlx::query(
+            "insert into b3_history_assets
+                    (isin, issuer, kind, symbol, short_name, specification, bdi, first_date,
+                     last_date)
+             values ('BR' || $1, 'FORT', 'stock', $1, 'FORTE', $2, 2, '2019-03-11',
+                     current_date - 1)",
+        )
+        .bind(symbol)
+        .bind(specification)
+        .execute(pool)
+        .await
+        .unwrap();
+        screened(pool, symbol, "stock", dec!(1000000)).await;
+    }
+}
+
+/// O Formulário de Referência de 2022 de `FORT`: 300% na classe A, 0% na B.
+async fn the_form(store: &Store, now: OffsetDateTime) {
+    let row = |class: &str, percent: Decimal| DeclaredRow {
+        cnpj: FORTE_CNPJ.into(),
+        line: DeclaredLine {
+            share: ShareType::Preferred,
+            class: Some(class.into()),
+            percent: Some(percent),
+            delivered_on: Some(date!(2022 - 11 - 10)),
+        },
+        form: (date!(2022 - 01 - 01), 2),
+    };
+    store
+        .save_declared_tag_along(
+            "declared_tag_along:2022",
+            &[row("A", dec!(300)), row("B", dec!(0))],
+            &Validators::default(),
+            now,
+        )
+        .await
+        .unwrap();
+}
+
+/// O informe de governança de `FORT` no arquivo de `year`.
+async fn the_report(store: &Store, year: i32, answer: PracticeAnswer, now: OffsetDateTime) {
+    let row = ReportRow {
+        cnpj: FORTE_CNPJ.into(),
+        report: GovernanceReport {
+            answer: Some(answer),
+            delivered_on: Some(day(year, Month::July, 29)),
+        },
+        form: (day(year, Month::December, 31), 1),
+    };
+    store
+        .save_governance_answers(
+            &format!("governance_report:{year}"),
+            year,
+            &[row],
+            &Validators::default(),
+            now,
+        )
+        .await
+        .unwrap();
+}
+
+/// O tag along de PN e unit fora do Nível 2, do que está no banco até a API: o
+/// que não foi lido, o que se leu e o que não combina.
+#[tokio::test]
+async fn the_declared_tag_along_goes_from_the_readings_to_the_seal() {
+    let db = database().await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    let now = OffsetDateTime::now_utc();
+    raw_market(&db, &pool, "selo-tag-along@prumo.test", now).await;
+    the_preferred(&pool).await;
+    let router = api(&db, "selo-tag-along@prumo.test");
+    let task = service(&db.store);
+    let mut at = now;
+    let mut round = || {
+        at += Duration::minutes(30);
+        let (task, router, at) = (&task, &router, at);
+        async move {
+            assert!(task.refresh(at).await.unwrap().ran);
+            let read = seals(router, &["FORT3", "FORT5", "FORT6", "FORT11"]).await;
+            ["FORT3", "FORT5", "FORT6", "FORT11"]
+                .map(|symbol| criterion(&read["seals"][symbol], "tag_along").clone())
+        }
+    };
+    let value = |fact: &str, reading: &Value| find(&reading["facts"], "label", fact).clone();
+
+    // Nada lido: a falta é da leitura, não da companhia.
+    let [common, class_a, class_b, unit] = round().await;
+    for reading in [&class_a, &class_b] {
+        assert_eq!(reading["state"], "missing");
+        assert_eq!(reading["reason"], "tag_along_not_read");
+        assert_eq!(reading["source"], "b3_governance");
+        assert_eq!(value("declared", reading)["value"], Value::Null);
+        assert_eq!(value("governance_report", reading)["value"], "not_read");
+        assert_eq!(value("itag", reading)["value"], "not_read");
+    }
+
+    // Só o formulário: o percentual aparece, a conferência falta.
+    the_form(&db.store, now).await;
+    let [_, class_a, ..] = round().await;
+    assert_eq!(class_a["reason"], "tag_along_not_read");
+    assert_eq!(class_a["source"], "cvm_reference_form");
+    assert_eq!(value("declared", &class_a)["value"], "300");
+    assert_eq!(
+        value("governance_report", &class_a),
+        json!({ "label": "governance_report", "value": "not_read", "unit": "text", "key": false })
+    );
+
+    // O informe do ano anterior responde. O de dois anos atrás não conta.
+    let last = today().year() - 1;
+    the_report(&db.store, last - 1, PracticeAnswer::Yes, now).await;
+    let [_, class_a, ..] = round().await;
+    assert_eq!(class_a["reason"], "tag_along_not_read");
+    the_report(&db.store, last, PracticeAnswer::Partially, now).await;
+    let [_, class_a, class_b, _] = round().await;
+    assert_eq!(
+        (&class_a["state"], &class_a["value"]),
+        (&json!("met"), &json!(100.0))
+    );
+    assert_eq!(class_a["reason"], Value::Null);
+    assert_eq!(class_b["reason"], "tag_along_conflict");
+
+    // O do corrente responde Não: agora é a PNA que não combina; a PNB, sim, até
+    // a lista da B3 dizer que ela tem tag along.
+    the_report(&db.store, last + 1, PracticeAnswer::No, now).await;
+    let [_, class_a, class_b, _] = round().await;
+    assert_eq!(class_a["reason"], "tag_along_conflict");
+    assert_eq!(
+        (&class_b["state"], &class_b["value"]),
+        (&json!("unmet"), &json!(0.0))
+    );
+    let claimed = db
+        .store
+        .claim_index_portfolio(INDEX, now, Duration::minutes(1))
+        .await
+        .unwrap();
+    assert!(claimed.is_some());
+    db.store
+        .save_index_portfolio(INDEX, today(), &BTreeSet::from(["FORT6".to_owned()]), now)
+        .await
+        .unwrap();
+    let [common_after, class_a, class_b, unit_after] = round().await;
+    assert_eq!(value("itag", &class_a)["value"], "not_listed");
+    assert_eq!(class_b["reason"], "tag_along_conflict");
+    assert_eq!(
+        class_b["period"],
+        json!({ "from": "2022-11-10", "to": "2022-11-10" })
+    );
+    assert_eq!(
+        class_b["facts"],
+        json!([
+            { "label": "governance", "value": "level_1", "unit": "text", "key": false },
+            { "label": "share_type", "value": "preferred", "unit": "text", "key": false },
+            { "label": "declared", "value": "0", "unit": "percent", "key": true,
+              "date": "2022-11-10" },
+            { "label": "governance_report", "value": "no", "unit": "text", "key": false,
+              "date": format!("{}-07-29", last + 1) },
+            { "label": "itag", "value": "listed", "unit": "text", "key": false,
+              "date": today().to_string() },
+        ])
+    );
+
+    // A ON e a unit do Nível 2 não mudaram em nada.
+    assert_eq!(common, common_after);
+    assert_eq!(unit, unit_after);
 }
 
 /// Sem a data do formulário e com a série da B3 carregada só em parte, o
@@ -942,7 +1133,7 @@ async fn one_seal_and_many_seals_say_the_same() {
                 "sector": "Materiais Básicos", "subsector": "Mineração",
                 "segment": "Minerais Metálicos", "segment_key": MINING })
     );
-    // PN no Nível 1: sem o número do estatuto.
+    // PN no Nível 1, sem linha no formulário de 2022.
     let tag = criterion(&read["seals"]["GAMA4"], "tag_along");
     assert_eq!(tag["reason"], "no_tag_along_data");
     assert_eq!(tag["source"], "b3_governance");

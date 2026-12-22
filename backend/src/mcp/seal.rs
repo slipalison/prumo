@@ -73,8 +73,10 @@ pub(super) fn tools() -> Vec<Tool> {
              incomplete, ou none com o motivo) e o estado de cada critério com o número, os \
              limites da pessoa, a evidência, o período e a fonte. Nas ações: lucro, dívida, tag \
              along e segmento; nos FIIs de tijolo e híbridos: vacância, imóveis, alavancagem e \
-             segmento. Sem symbols: os limites e as notas de segmento da pessoa, o que cada nota \
-             quer dizer com as três perguntas que ajudam a pensar (grade_guide) e o catálogo de \
+             segmento. No tag along de PN e unit fora do Novo Mercado e do Nível 2, o percentual é \
+             o declarado em 2022: diga o ano e o que as outras leituras (governance_report, itag) \
+             dizem. Sem symbols: os limites e as notas de segmento da pessoa, o que cada nota quer \
+             dizer com as três perguntas que ajudam a pensar (grade_guide) e o catálogo de \
              setores e segmentos com as chaves que set_seal aceita. O selo não olha o preço e não \
              é recomendação; reason diz o que falta. Nas notas de segmento, diga à pessoa os \
              nomes: Estável (perennial), Intermediário (intermediate) e Instável (unstable).",

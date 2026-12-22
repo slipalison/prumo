@@ -336,6 +336,48 @@
   font-weight: 500;
 }
 
+/* As leituras do tag along declarado: a fonte com o dia e, colada nela, a
+   resposta. Sem caixa e sem fio, separa por espaço: 8 px entre uma leitura e
+   outra, 12 até o que vem depois da lista. */
+.seal-readings {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.seal-readings__title,
+.seal-readings__source {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.seal-readings__title {
+  font-weight: 600;
+}
+
+.seal-readings__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.seal-readings__source {
+  font-variant-numeric: tabular-nums;
+}
+
+.seal-readings__answer {
+  margin: 1px 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.seal-readings__word {
+  color: var(--text);
+  font-weight: 650;
+}
+
 /* ---------- A régua de faixas ---------- */
 
 .band-scale {

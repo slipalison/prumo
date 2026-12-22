@@ -35,10 +35,15 @@ use crate::domain::seal::facts::{
     exercises, governance, listed_since, Classification, CompanyFacts, DebtExemption, Exercise,
     Figures, FundFacts, PaperFacts, Reading, VacancyGap,
 };
+use crate::domain::seal::tag_along::{
+    DeclaredLine, FilesRead, GovernanceReport, IndexPresence, TagAlongReadings,
+};
 use crate::domain::seal::{seal, NoSeal, Seal, SealKind};
 use crate::domain::sector::{reference_key, FundType};
+use crate::itag;
 use crate::market::income::class_of;
 use crate::store::seal::{ListedPaper, SealRun};
+use crate::store::tag_along::IndexPortfolioState;
 use crate::store::{Store, StoreError};
 use uuid::Uuid;
 
@@ -54,7 +59,7 @@ pub const PAUSE: Duration = Duration::from_millis(200);
 pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
 /// A forma dos fatos: muda quando a conta deles muda, para a versão nova
 /// recalcular na subida.
-const FACTS_VERSION: &str = "1";
+const FACTS_VERSION: &str = "2";
 /// O primeiro ano da série histórica da B3.
 const FIRST_SERIES_YEAR: i32 = 1995;
 
@@ -219,10 +224,14 @@ struct Reference {
     /// O último ano da série carregada sem buraco desde o começo.
     loaded_through: i32,
     etfs: HashSet<String>,
+    /// A última carteira do ITAG lida.
+    itag: IndexPortfolioState,
+    /// Os arquivos do tag along que já foram lidos.
+    read: FilesRead,
 }
 
 impl Reference {
-    async fn load(store: &Store) -> Result<Self, StoreError> {
+    async fn load(store: &Store, today: Date) -> Result<Self, StoreError> {
         let papers = store.seal_listed_papers().await?;
         let loaded: HashSet<i32> = store
             .b3_history_years()
@@ -253,6 +262,8 @@ impl Reference {
             by_symbol,
             first_session,
             etfs: etf_symbols(store).await?,
+            itag: store.index_portfolio(itag::INDEX).await?,
+            read: store.tag_along_files_read(first_report_year(today)).await?,
         })
     }
 
@@ -265,6 +276,20 @@ impl Reference {
             .or_else(|| self.by_symbol.get(&subject.symbol))
             .and_then(|at| self.papers.get(*at))
     }
+
+    /// Se o papel está na carteira do ITAG; `None`: ela nunca foi lida.
+    fn in_itag(&self, symbol: &str) -> Option<IndexPresence> {
+        self.itag.listed_on.map(|on| IndexPresence {
+            listed: self.itag.symbols.contains(symbol),
+            on,
+        })
+    }
+}
+
+/// O ano de arquivo mais velho em que um informe de governança ainda vale: o
+/// anterior. Em janeiro quase ninguém entregou o do corrente.
+fn first_report_year(today: Date) -> i32 {
+    today.year() - 1
 }
 
 /// O que um lote lê de uma vez.
@@ -272,25 +297,35 @@ struct Batch {
     fundamentals: HashMap<String, AssetFundamentals>,
     classes: HashMap<String, Classification>,
     exercises: HashMap<i32, Vec<Exercise>>,
-    declared: HashMap<i32, Vec<Date>>,
+    /// O CNPJ de cada companhia, só com os dígitos.
+    cnpjs: HashMap<i32, String>,
+    /// Pelo CNPJ: as datas de listagem declaradas, o tag along declarado e o
+    /// informe de governança.
+    declared: HashMap<String, Vec<Date>>,
+    tag_along: HashMap<String, Vec<DeclaredLine>>,
+    reports: HashMap<String, GovernanceReport>,
     properties: HashMap<String, PropertyReport>,
 }
 
 impl Batch {
-    async fn load(store: &Store, subjects: &[SealSubject]) -> Result<Self, StoreError> {
+    async fn load(
+        store: &Store,
+        subjects: &[SealSubject],
+        today: Date,
+    ) -> Result<Self, StoreError> {
         let symbols: Vec<(String, AssetClass)> = subjects
             .iter()
             .map(|s| (s.symbol.clone(), s.class))
             .collect();
         let fundamentals = store.fundamentals_for_symbols(&symbols).await?;
         let mut holdings: HashMap<i32, bool> = HashMap::new();
-        let mut cnpjs: Vec<String> = Vec::new();
+        let mut funds: Vec<String> = Vec::new();
         for found in fundamentals.values() {
             match found {
                 AssetFundamentals::Company(m) => {
                     holdings.insert(m.cvm_code, m.holding);
                 }
-                AssetFundamentals::Fund(m) => cnpjs.push(m.cnpj.clone()),
+                AssetFundamentals::Fund(m) => funds.push(m.cnpj.clone()),
                 AssetFundamentals::Unsupported(_) => {}
             }
         }
@@ -304,12 +339,19 @@ impl Batch {
                 (code, exercises(&annual_history(&filings, holding)))
             })
             .collect();
+        let cnpjs = store.holder_cnpjs(&codes).await?;
+        let companies: Vec<String> = cnpjs.values().cloned().collect();
         Ok(Self {
             fundamentals,
             classes: classes(store, subjects).await?,
             exercises,
-            declared: declared(store, &codes).await?,
-            properties: store.fund_property_reports(&cnpjs).await?,
+            declared: store.declared_listing_dates(&companies).await?,
+            tag_along: store.declared_tag_along(&companies).await?,
+            reports: store
+                .governance_reports(&companies, first_report_year(today))
+                .await?,
+            cnpjs,
+            properties: store.fund_property_reports(&funds).await?,
         })
     }
 
@@ -362,7 +404,11 @@ impl Batch {
         let session = subject
             .issuer()
             .and_then(|issuer| reference.first_session.get(&issuer).copied());
-        let declared = self.declared.get(&code).map(Vec::as_slice);
+        let cnpj = self.cnpjs.get(&code);
+        let declared = cnpj.and_then(|c| self.declared.get(c)).map(Vec::as_slice);
+        let paper = reference.paper(subject);
+        let governance = paper.and_then(|p| governance(&p.specification, p.last_date));
+        let lines = cnpj.and_then(|c| self.tag_along.get(c)).map(Vec::as_slice);
         CompanyFacts {
             exercises: self.exercises.get(&code).cloned().unwrap_or_default(),
             debt_exemption: match metrics.template {
@@ -375,9 +421,20 @@ impl Batch {
                 session.is_some_and(|s| s.year() <= reference.loaded_through),
                 today,
             ),
-            governance: reference
-                .paper(subject)
-                .and_then(|p| governance(&p.specification, p.last_date)),
+            tag_along: governance
+                .zip(paper)
+                .map(|(governance, paper)| {
+                    TagAlongReadings::of(
+                        &governance,
+                        &paper.specification,
+                        reference.read,
+                        lines.unwrap_or_default(),
+                        cnpj.and_then(|c| self.reports.get(c)).copied(),
+                        reference.in_itag(&subject.symbol),
+                    )
+                })
+                .unwrap_or_default(),
+            governance,
         }
     }
 
@@ -438,17 +495,6 @@ async fn classes(
                 },
             ))
         })
-        .collect())
-}
-
-/// As datas de listagem que cada companhia declara, pelo código CVM.
-async fn declared(store: &Store, codes: &[i32]) -> Result<HashMap<i32, Vec<Date>>, StoreError> {
-    let cnpjs = store.holder_cnpjs(codes).await?;
-    let wanted: Vec<String> = cnpjs.values().cloned().collect();
-    let dates = store.declared_listing_dates(&wanted).await?;
-    Ok(cnpjs
-        .into_iter()
-        .filter_map(|(code, cnpj)| Some((code, dates.get(&cnpj)?.clone())))
         .collect())
 }
 
@@ -525,12 +571,12 @@ impl SealService {
     async fn recompute(&self, now: OffsetDateTime) -> Result<SealReport, StoreError> {
         let today = today_in_brazil(now);
         let subjects = seal_subjects(&self.store).await?;
-        let reference = Reference::load(&self.store).await?;
+        let reference = Reference::load(&self.store, today).await?;
         for (i, subjects) in subjects.chunks(BATCH).enumerate() {
             if i > 0 && !self.pause.is_zero() {
                 tokio::time::sleep(self.pause).await;
             }
-            let batch = Batch::load(&self.store, subjects).await?;
+            let batch = Batch::load(&self.store, subjects, today).await?;
             let papers: BTreeMap<String, PaperFacts> = subjects
                 .iter()
                 .map(|s| (s.symbol.clone(), batch.facts(s, &reference, today)))

@@ -10,6 +10,7 @@ import {
   type SealUnit,
 } from "../../api/sealTypes";
 import { periodText } from "../autoAnswers/autoAnswersStory";
+import { isoDay } from "../../lib/dates";
 import { formatDay, formatMultiple, formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 
@@ -124,7 +125,7 @@ export const CRITERION_INFO: Record<SealCriterionCode, { label: string; text: st
   },
   tag_along: {
     label: "Como se calcula: Tag along",
-    text: "Sai do nível de governança do papel na B3. Novo Mercado e Nível 2 garantem 100%. Ação ON fora deles tem pelo menos 80%, pela lei.",
+    text: "Primeiro, o nível de governança do papel na B3: Novo Mercado e Nível 2 garantem 100%. Fora deles, a ação ON tem pelo menos 80%, pela lei; a PN e a unit têm o que a empresa declarou em 2022, o último ano em que a CVM publicou o percentual. O Prumo só usa esse número se o informe de governança mais novo combina com ele, e o que passa de 100% conta como 100%.",
   },
   vacancy: {
     label: "Como se calcula: Vacância física",
@@ -214,8 +215,9 @@ function plainValue(value: number, unit: SealUnit | null, digits: number): strin
 export function valueText(criterion: SealCriterion): string | null {
   const { value, unit } = criterion;
   if (value === null) return null;
-  // O tag along é sempre redondo na regra (100%, 80%): as casas só aparecem se houver.
-  const base = criterion.criterion === "tag_along" ? 0 : BASE_DIGITS[unit ?? "count"];
+  // O tag along é redondo na lei (100%, 80%) e sai como a empresa declarou: as casas só aparecem se houver.
+  if (criterion.criterion === "tag_along") return limitText(value, unit);
+  const base = BASE_DIGITS[unit ?? "count"];
   const limits = criterion.limits ? [criterion.limits.met, criterion.limits.caution] : [];
   return plainValue(value, unit, digitsFor(value, base, limits, boundOf(criterion.criterion)));
 }
@@ -269,6 +271,53 @@ function elsewhereText(criterion: SealCriterion, money: Money): string {
   return `O fundo tem ${brlText(other, money)} em “outros valores a pagar”, que podem ser dívida. Sem eles, a alavancagem é ${show(without)}; com eles, ${show(withThem)}, e o estado muda.`;
 }
 
+/** O percentual que a empresa declarou, como veio ("80%"); sem ele, só que houve um. */
+function declaredText(criterion: SealCriterion): string {
+  const declared = factNumber(criterion, "declared");
+  return declared === null ? "um percentual" : limitText(declared, "percent");
+}
+
+/** O ano em que a empresa respondeu ao informe de governança; vazio sem a data. */
+export function reportYear(criterion: SealCriterion): string {
+  return factOf(criterion, "governance_report")?.date?.slice(0, 4) ?? "";
+}
+
+/** O que não combina com o percentual declarado: a resposta do informe antes da lista da B3; vazio quando os fatos não dizem. */
+function clashText(criterion: SealCriterion): string {
+  const declared = factNumber(criterion, "declared");
+  if (declared === null) return "";
+  const report = factOf(criterion, "governance_report")?.value;
+  const year = reportYear(criterion);
+  const answer = year ? `a resposta da empresa em ${year}` : "a resposta mais nova da empresa";
+  if (report === "yes" && declared < 100) return `${answer}: “Sim” seria 100%`;
+  if (report === "partially" && declared === 0) return `${answer}: “Parcialmente” é mais que zero`;
+  if (report === "no" && declared >= 100) return `${answer}: “Não” é menos que 100%`;
+  const index = factOf(criterion, "itag");
+  if (index?.value !== "listed" || declared !== 0) return "";
+  const list = index.date ? `a lista da B3 de ${isoDay(index.date, true)}` : "a lista da B3";
+  return `${list}, que traz este papel`;
+}
+
+function conflictText(criterion: SealCriterion): string {
+  const clash = clashText(criterion);
+  if (!clash) return "O percentual declarado em 2022 não combina com o que se leu depois.";
+  return `O percentual de 2022 (${declaredText(criterion)}) não combina com ${clash}.`;
+}
+
+function noReportText(criterion: SealCriterion): string {
+  const lead = `A empresa declarou ${declaredText(criterion)} em 2022`;
+  const year = reportYear(criterion);
+  return year
+    ? `${lead}, mas o informe de governança de ${year} veio sem a resposta que diria se ainda vale.`
+    : `${lead}, mas não há informe de governança recente na CVM para conferir se ainda vale.`;
+}
+
+/** Não lido não é não ter: sem o formulário, a frase não diz nada do papel. */
+function notReadText(criterion: SealCriterion): string {
+  if (factNumber(criterion, "declared") === null) return "O Prumo ainda não leu, na CVM, os documentos de onde sai o tag along de PN e unit.";
+  return `A empresa declarou ${declaredText(criterion)} em 2022, mas o Prumo ainda não leu, na CVM, o informe de governança que diria se ainda vale.`;
+}
+
 type ReasonText = string | ((criterion: SealCriterion, money: Money) => string);
 
 export const REASON_TEXT: Record<string, ReasonText> = {
@@ -277,7 +326,14 @@ export const REASON_TEXT: Record<string, ReasonText> = {
   missing_figure: "Falta o número de algum dos 5 exercícios, e ele pode mudar a resposta.",
   no_listing_date: "O Prumo não tem a data em que a empresa entrou em bolsa, e ela pode mudar a resposta.",
   no_governance_data: "Este papel não está na série histórica da B3, e é dela que sai o nível de governança.",
-  no_tag_along_data: "Em ação PN e unit fora do Novo Mercado e do Nível 2, o tag along está no estatuto da empresa. O Prumo não tem esse número.",
+  // Selo calculado antes de o Prumo ler o declarado: os três fatos ainda não vêm.
+  no_tag_along_data: (criterion) =>
+    readsDeclared(criterion)
+      ? "O Formulário de Referência de 2022, o último com esse percentual na CVM, não traz um para este papel."
+      : "Em ação PN e unit fora do Novo Mercado e do Nível 2, o tag along está no estatuto da empresa. O Prumo não tem esse número.",
+  tag_along_conflict: conflictText,
+  no_governance_report: noReportText,
+  tag_along_not_read: notReadText,
   segment_not_graded: "Só você responde: é a sua opinião sobre o segmento.",
   debt_may_be_elsewhere: elsewhereText,
   no_quarterly_report: "Não há informe trimestral recente deste fundo na CVM.",
@@ -307,7 +363,10 @@ export const REASON_SHORT: Record<string, string> = {
   missing_figure: "falta um exercício",
   no_listing_date: "sem a data em bolsa",
   no_governance_data: "fora da série da B3",
-  no_tag_along_data: "está no estatuto",
+  no_tag_along_data: "sem percentual de 2022",
+  tag_along_conflict: "fontes não combinam",
+  no_governance_report: "sem informe para conferir",
+  tag_along_not_read: "ainda não lido",
   debt_may_be_elsewhere: "pode haver dívida em “outros valores a pagar”",
   no_quarterly_report: "sem informe trimestral",
   no_properties: "sem imóvel no informe",
@@ -345,8 +404,21 @@ export const NOTE_TEXT: Record<string, NoteText> = {
   other_payables: otherPayablesText,
 };
 
+/** Onde está a resposta que falta, sem dizer o que fazer. */
+export const STATUTE_NOTE = "Vale o que está no estatuto da empresa, que o Prumo não lê.";
+
+/**
+ * O tag along que a empresa declarou e não se confirmou depende do estatuto. No
+ * que ainda não foi lido, não: ali falta a leitura, e ela vem sozinha.
+ */
+function dependsOnStatute(criterion: SealCriterion): boolean {
+  const { reason } = criterion;
+  return reason === "tag_along_conflict" || reason === "no_governance_report" || (reason === "no_tag_along_data" && readsDeclared(criterion));
+}
+
 /** A observação do critério; código desconhecido não inventa frase (o estado e o número continuam à vista). */
 export function noteText(criterion: SealCriterion, money: Money): string {
+  if (dependsOnStatute(criterion)) return STATUTE_NOTE;
   const text = NOTE_TEXT[criterion.note ?? ""];
   if (text === undefined) return "";
   return typeof text === "string" ? text : text(criterion, money);
@@ -357,6 +429,7 @@ export function noteText(criterion: SealCriterion, money: Money): string {
 export const SEAL_SOURCE_TEXT: Record<string, string> = {
   cvm_annual: "balanços anuais da CVM",
   b3_governance: "nível de governança na B3",
+  cvm_reference_form: "Formulário de Referência de 2022, na CVM",
   cvm_fund_quarterly: "informe trimestral do fundo na CVM",
   cvm_fund_monthly: "informe mensal do fundo na CVM",
   person: "sua nota",
@@ -413,6 +486,46 @@ export function governanceText(criterion: SealCriterion): string {
   const share = SHARE_TYPE_TEXT[factOf(criterion, "share_type")?.value ?? ""];
   return [level, share].filter(Boolean).join(" · ");
 }
+
+/**
+ * O tag along sai do que a empresa declarou? É a presença do fato que diz (com o
+ * número ou sem ele): PN e unit fora do Novo Mercado e do Nível 2.
+ */
+export function readsDeclared(criterion: SealCriterion): boolean {
+  return factOf(criterion, "declared") !== undefined;
+}
+
+/** De quando é o número declarado. O ano é o do formulário, sempre 2022: a versão que valeu pode ter sido entregue depois. */
+export const DECLARED_IN = "declarado em 2022";
+
+/** Uma resposta: a palavra que se lê primeiro e o resto da frase, com a pontuação dele. */
+export type ReadingAnswer = { word: string; rest: string };
+
+export const FORM_READING = "Formulário de Referência de 2022";
+export const REPORT_READING = "Informe de governança";
+export const INDEX_READING = "Lista da B3 (ITAG)";
+
+/** O que o formulário traz quando não traz o número. */
+export const NO_PERCENT: ReadingAnswer = { word: "Sem percentual", rest: " para este papel" };
+
+/** A resposta do informe: a oferta por venda do controle vai a todos, pelo mesmo preço? */
+export const REPORT_ANSWER: Record<string, ReadingAnswer> = {
+  yes: { word: "Sim", rest: ": a oferta vai a todas as ações, pelo mesmo preço" },
+  partially: { word: "Parcialmente", rest: ": a empresa segue a prática em parte, e o informe não separa ON de PN" },
+  no: { word: "Não", rest: ": a oferta não vai a todas as ações pelo mesmo preço" },
+  not_read: { word: "Ainda não lido", rest: " na CVM" },
+};
+
+/** O informe sem resposta (`null`): entregue sem o item, ou nenhum recente. */
+export const REPORT_SILENT: ReadingAnswer = { word: "Sem resposta", rest: ": o informe foi entregue sem esse item" };
+export const REPORT_NONE: ReadingAnswer = { word: "Sem informe recente", rest: " na CVM" };
+
+/** Fora da lista vem sempre com a ressalva: a ausência não conta contra o papel. */
+export const INDEX_ANSWER: Record<string, ReadingAnswer> = {
+  listed: { word: "Está na lista", rest: ": tem mais tag along do que a lei obriga; a lista não diz quanto" },
+  not_listed: { word: "Não está na lista", rest: ": não prova nada, porque nem todo papel com tag along entra nela" },
+  not_read: { word: "Ainda não lida", rest: "" },
+};
 
 /* ---------- Nota de segmento ---------- */
 

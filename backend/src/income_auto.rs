@@ -140,6 +140,22 @@ pub fn listed_json(body: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(body).map_err(|e| e.to_string())
 }
 
+/// O corpo de uma página da B3, recusado se passar de `limit` bytes.
+pub async fn listed_body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| e.without_url().to_string())?
+    {
+        if body.len() + chunk.len() > limit {
+            return Err("resposta grande demais".to_owned());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 /// A consulta da página de eventos de um emissor, na ordem de campos que a
 /// própria B3 usa.
 pub fn supplement_query(issuer: &str, venue: Venue) -> String {

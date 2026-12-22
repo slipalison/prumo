@@ -1,6 +1,9 @@
 import { delay, http, type HttpHandler } from "msw";
-import { gradeEverything, setSealGrade, setSealScenario } from "../test/sealFake";
+import { gradeEverything, setSealGrade, setSealScenario, setTagAlong, TAG_ALONG_CASES } from "../test/sealFake";
 import { failSeal, resetSeal } from "../test/sealHandlers";
+
+/** As leituras do tag along de HOLD4 em cada caso, e só elas: o resto do papel é o de sempre. */
+const TAG_ALONG_SCENARIOS = Object.fromEntries(Object.entries(TAG_ALONG_CASES).map(([n, readings]) => [`tag-along-${n}`, () => setTagAlong("HOLD4", readings)]));
 
 /**
  * O Selo Prumo na demonstração. Sem nada no endereço, é o primeiro uso: nenhuma
@@ -32,6 +35,8 @@ const SCENARIOS: Readonly<Record<string, () => void>> = {
   "erro-nos-ativos": () => failSeal({ read: true }),
   /** A gravação demora e falha: "Gravando…", a volta do controle e "Tentar de novo". */
   "erro-ao-gravar": () => failSeal({ save: true }),
+  /** O tag along declarado, um caso por endereço (`tag-along-7`), sempre em HOLD4. */
+  ...TAG_ALONG_SCENARIOS,
 };
 
 let scenario: string | null = null;

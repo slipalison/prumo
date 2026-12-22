@@ -32,6 +32,9 @@ export const SEAL_REASONS = [
   "no_listing_date",
   "no_governance_data",
   "no_tag_along_data",
+  "tag_along_conflict",
+  "no_governance_report",
+  "tag_along_not_read",
   "segment_not_graded",
   "debt_may_be_elsewhere",
   "no_quarterly_report",
@@ -47,7 +50,7 @@ export type SealReason = (typeof SEAL_REASONS)[number];
 export const SEAL_NOTES = ["legal_minimum", "recently_listed", "negative_ebitda", "other_payables"] as const;
 export type SealNoteCode = (typeof SEAL_NOTES)[number];
 
-export const SEAL_SOURCES = ["cvm_annual", "b3_governance", "cvm_fund_monthly", "cvm_fund_quarterly", "person"] as const;
+export const SEAL_SOURCES = ["cvm_annual", "b3_governance", "cvm_reference_form", "cvm_fund_monthly", "cvm_fund_quarterly", "person"] as const;
 export type SealSource = (typeof SEAL_SOURCES)[number];
 
 /** As três notas de segmento, na ordem fixa da tela. */
@@ -66,6 +69,8 @@ export type SealFact = {
   unit: string;
   /** O número que decide o estado. */
   key: boolean;
+  /** O dia da leitura (`AAAA-MM-DD`), só nos três fatos do tag along declarado; sem a leitura, não vem. */
+  date?: string;
 };
 
 export type SealCriterion = {

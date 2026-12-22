@@ -628,7 +628,8 @@ impl Store {
     /// Uma impressão do dado que os fatos leem: o pregão da tabela do
     /// Rastreador, os balanços, o cadastro, o formulário cadastral, os informes
     /// dos fundos, a classificação setorial, o nível de governança e o primeiro
-    /// pregão da série da B3, e os papéis das carteiras.
+    /// pregão da série da B3, os papéis das carteiras e as leituras do tag along
+    /// (o declarado, o informe de governança e a carteira do ITAG).
     pub async fn seal_fingerprint(&self) -> Result<String, StoreError> {
         let (print,): (Option<String>,) = sqlx::query_as(
             "select concat_ws('|',
@@ -649,7 +650,13 @@ impl Store {
                 (select count(*)::text from b3_history_years where status = 'loaded'),
                 (select md5(string_agg(distinct symbol, ',' order by symbol)) from assets
                   where asset_class in ('br_stocks', 'br_reits')),
-                (select count(*)::text from etf_b3_listing))",
+                (select count(*)::text from etf_b3_listing),
+                (select concat_ws('/', max(updated_at), count(*)) from cvm_declared_tag_along),
+                (select concat_ws('/', max(updated_at), count(*)) from cvm_governance_answers),
+                (select string_agg(concat_ws('/', index_code, listed_on,
+                                             md5(array_to_string(symbols, ','))),
+                                   ',' order by index_code)
+                   from b3_index_portfolios where listed_on is not null))",
         )
         .fetch_one(&self.pool)
         .await?;
