@@ -1,0 +1,691 @@
+/*
+ * O Selo Prumo (docs/design.md, "Selo Prumo"): o nível sob o nome do ativo, a
+ * seção com os quatro critérios, a régua de faixas e as pílulas da nota de
+ * segmento. A cor do estado fica só no ícone; o texto é tinta do texto. Nada
+ * de dourado (é dinheiro) nem fundo de alerta.
+ */
+
+/* ---------- Ícones ---------- */
+
+.seal-mark {
+  flex: none;
+  color: var(--text-subtle);
+}
+
+.seal-mark[data-level="all_met"],
+.seal-mark[data-level="caveat"],
+.seal-mark[data-state="met"] {
+  color: var(--success);
+}
+
+.seal-mark[data-level="attention"],
+.seal-mark[data-state="caution"] {
+  color: var(--warning);
+}
+
+.seal-mark[data-level="not_met"],
+.seal-mark[data-state="unmet"] {
+  color: var(--danger);
+}
+
+/* O traço dentro do selo cheio é recorte: a cor da página, não branco. */
+.seal-mark__cut {
+  stroke: var(--bg);
+}
+
+/* ---------- O nível ---------- */
+
+.seal-level {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+/* Na lista: a terceira linha do ativo, no menor tamanho. A altura é a da linha
+   de texto, com ou sem o dado: a lista não pula quando o selo chega. */
+.seal-level--list {
+  gap: 4px;
+  min-height: 1.3em;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.seal-level--title {
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.seal-level__text {
+  min-width: 0;
+}
+
+.seal-level__why {
+  color: var(--text-subtle);
+}
+
+/* Na faixa de números o nível é palavra, não número: menor que o preço, para
+   "Atende com ressalva" caber em duas linhas na caixa de 150 px. */
+.stat .seal-level--title {
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--text-base);
+  line-height: 1.3;
+}
+
+.stat .seal-level--title .seal-mark {
+  width: 20px;
+  height: 20px;
+}
+
+/* O caminho para a conta aberta: a linha de detalhe da caixa, com o alvo de
+   toque maior que ela. */
+.seal-stat__jump {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
+@media (pointer: coarse) {
+  .seal-stat__jump::after {
+    inset: -14px -8px;
+  }
+}
+
+/* ---------- A seção ---------- */
+
+/* As barras do lucro são contexto, não dinheiro: sem o dourado do destaque. */
+.seal-section {
+  --series-focus: var(--text-muted);
+}
+
+.seal-section__link {
+  min-height: 32px;
+  font-size: var(--text-sm);
+}
+
+.seal-section__footer {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.seal-summary {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.seal-summary__line {
+  max-width: 75ch;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+/* Só numa coluna: com os critérios lado a lado, as pílulas já estão à vista. */
+.seal-summary__jump {
+  margin-top: var(--space-2);
+}
+
+@container (min-width: 640px) {
+  .seal-summary__jump {
+    display: none;
+  }
+}
+
+.seal-criteria {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Cada critério é uma coluna de cinco faixas (nome, estado, número, desenho e
+   limite, fonte), separada das outras por espaço e um fio no topo: sem caixa
+   dentro de caixa. */
+.seal-criterion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.seal-criterion > :not(.seal-criterion__name, .seal-criterion__state) {
+  grid-column: 1 / -1;
+}
+
+.seal-criterion p {
+  margin: 0;
+}
+
+.seal-criterion__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.seal-criterion__state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.seal-criterion__value {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* A classificação é um caminho de palavras, não um número. */
+.seal-criterion__value--path {
+  font-family: inherit;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.seal-criterion__detail,
+.seal-criterion__reason {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.seal-criterion__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.seal-criterion__note,
+.seal-criterion__limit {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.seal-criterion__source {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+/* Lado a lado, as faixas se alinham de um critério ao outro (subgrid). */
+@container (min-width: 640px) {
+  .seal-criteria {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-6);
+  }
+
+  .seal-criterion {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    grid-row: span 5;
+    row-gap: var(--space-2);
+    padding-bottom: var(--space-4);
+  }
+}
+
+/* O segmento leva o controle da nota: um quarto a mais de largura que os
+   outros, para as três pílulas caberem lado a lado. */
+@container (min-width: 1000px) {
+  .seal-criteria {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
+  }
+}
+
+/* As barras do lucro numa coluna estreita: metade da altura das de Fundamentos. */
+.seal-criterion .year-bars__plot {
+  height: 104px;
+}
+
+/* Os cinco exercícios da dívida em texto; o que decide, na tinta cheia. */
+.seal-years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.seal-years__item {
+  white-space: nowrap;
+}
+
+.seal-years__item.is-key {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.seal-years__year {
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+/* ---------- A régua de faixas ---------- */
+
+.band-scale {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-top: 10px;
+}
+
+.band-scale__track {
+  display: flex;
+  gap: 2px;
+  height: 26px;
+}
+
+.band-scale__band {
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  background: var(--surface-sunken);
+}
+
+.band-scale__band:first-child {
+  border-radius: var(--r-xs) 0 0 var(--r-xs);
+}
+
+.band-scale__band:last-child {
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+}
+
+/* Só a faixa do ativo ganha a superfície clara e a cor no ícone. */
+.band-scale__band[data-here] {
+  background: var(--surface-raised);
+}
+
+.band-scale__band:not([data-here]) .seal-mark {
+  color: var(--text-subtle);
+}
+
+/* A marca mora numa faixa da largura da régua: andar "x%" dela é andar x% do
+   eixo, só com `translate` (nada de animar `left`). */
+.band-scale__marker {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8px;
+  translate: var(--at) 0;
+  pointer-events: none;
+  transition: translate var(--dur-slow) var(--ease-out);
+}
+
+.band-scale__pin {
+  position: absolute;
+  left: -5px;
+  width: 10px;
+  height: 7px;
+  background: var(--text);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* O número passou do fim do eixo: a ponta vira seta, para fora. */
+.band-scale__marker[data-beyond] .band-scale__pin {
+  left: -8px;
+  width: 8px;
+  height: 8px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.band-scale__ticks {
+  position: relative;
+  height: 1.2em;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.band-scale__tick {
+  position: absolute;
+  left: var(--at);
+  translate: -50% 0;
+}
+
+.band-scale__tick[data-side="end"] {
+  translate: calc(-100% - 2px) 0;
+}
+
+.band-scale__tick[data-side="start"] {
+  translate: 2px 0;
+}
+
+/* ---------- A nota de segmento ---------- */
+
+.grade-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  container-type: inline-size;
+}
+
+.grade-picker__pills {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.grade-picker__pill {
+  min-height: 36px;
+  padding: 0 2px;
+  font-size: var(--text-sm);
+}
+
+.grade-picker__pill:active {
+  transform: scale(0.97);
+}
+
+/* A nota que vem do setor: contorno tracejado, neutro. Não é escolha daqui. */
+.grade-picker__pill.is-inherited {
+  color: var(--text-muted);
+}
+
+.grade-picker__pill.is-inherited::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 1.5px dashed var(--text-subtle);
+  border-radius: inherit;
+}
+
+@media (pointer: coarse) {
+  .grade-picker__pill {
+    min-height: var(--touch);
+  }
+}
+
+/* Coluna estreita demais para as três palavras: uma embaixo da outra. */
+@container (max-width: 270px) {
+  .grade-picker__pills {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: var(--r-md);
+  }
+
+  .grade-picker__pill {
+    border-radius: var(--r-sm);
+  }
+}
+
+.grade-field {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.grade-field__scope {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.grade-field__label {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* As três opções dividem a largura da coluna, alinhadas às pílulas de baixo. */
+.grade-field__segmented {
+  display: flex;
+}
+
+.grade-field__segmented .segmented__option {
+  flex: 1 1 auto;
+  padding: 0 var(--space-2);
+}
+
+.seal-criterion .grade-field__reach,
+.grade-field__winner {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+/* ---------- A linha do resultado ---------- */
+
+/* Uma linha guardada, cheia ou vazia: nada desce quando o resultado aparece. */
+.seal-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  min-height: 24px;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.seal-line:focus {
+  outline: none;
+}
+
+.seal-line:focus-visible {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.seal-line__part--failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.seal-line__action {
+  min-height: 24px;
+  padding: 0 2px;
+  font-size: var(--text-xs);
+}
+
+@media (pointer: coarse) {
+  .seal-line__action::after {
+    inset: -10px -4px;
+  }
+
+  .seal-section__link::after {
+    inset: -6px 0;
+  }
+}
+
+.seal-read-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---------- O aviso da Carteira ---------- */
+
+/* Uma linha no desktop, duas no celular: a frase e, no fim, as duas saídas. */
+.seal-notice {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.seal-notice p {
+  margin: 0;
+}
+
+.seal-notice__text {
+  flex: 1 1 18rem;
+}
+
+.seal-notice__actions {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.seal-notice__later {
+  color: var(--text-muted);
+}
+
+/* ---------- Seguidos: o selo leva à seção ---------- */
+
+.seal-link {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: var(--r-xs);
+  color: inherit;
+  text-decoration: none;
+}
+
+.seal-link:hover .seal-level__text {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* 44 px no toque, mais para baixo que para cima: em cima está o link do código. */
+@media (pointer: coarse) {
+  .seal-link::after {
+    content: "";
+    position: absolute;
+    inset: -9px 0 -20px;
+  }
+}
+
+/* ---------- O filtro do Rastreador ---------- */
+
+.seal-filter {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.seal-filter__title {
+  display: flex;
+  float: left;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: 0;
+}
+
+.seal-filter__title + * {
+  clear: both;
+}
+
+.seal-filter__rule {
+  display: block;
+}
+
+.seal-filter__rule + .seal-filter__rule {
+  margin-top: var(--space-1);
+}
+
+.seal-filter__count {
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.seal-filter .field__hint {
+  margin: 0;
+}
+
+.seal-filter__link {
+  min-height: 0;
+  font-size: inherit;
+}
+
+/* ---------- Comparar ---------- */
+
+.seal-compare .compare-table {
+  gap: var(--space-3);
+}
+
+.seal-compare__name {
+  display: block;
+}
+
+.seal-compare__cell {
+  display: grid;
+  gap: 1px;
+}
+
+.seal-compare__state {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* O número alinhado à palavra, não ao ícone. */
+.seal-compare__detail {
+  padding-left: 22px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.seal-compare__grade {
+  justify-self: start;
+  min-height: 24px;
+  margin-left: 22px;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+
+.seal-compare__table td,
+.seal-compare__table th {
+  height: auto;
+  padding-block: 6px;
+  vertical-align: top;
+}
+
+/* Empilhada, um bloco por critério: cada ativo numa linha, o código à
+   esquerda e o estado numa coluna fixa; o ativo do outro tipo não aparece. */
+@container (max-width: 560px) {
+  .seal-compare .data-table--stack tbody td {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    align-items: baseline;
+    padding-block: 2px;
+  }
+
+  .seal-compare .data-table--stack tbody td:has(.seal-compare__other) {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .seal-compare__grade::after {
+    inset: -10px -4px;
+  }
+}

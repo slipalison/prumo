@@ -112,6 +112,29 @@ describe("cores das séries dos gráficos (3:1 sobre o painel, nos dois temas)",
 
 });
 
+/** Os ícones dos níveis e estados do Selo Prumo: a cor só está no ícone, e ele informa (3:1). */
+describe("ícones do Selo Prumo (3:1 sobre o painel, nos dois temas)", () => {
+  const css = read("../features/seal/seal.css");
+  const rules = css.split("}").filter((rule) => rule.includes(".seal-mark"));
+  const names = [...new Set(rules.flatMap((rule) => /\n {2}color: var\((--[\w-]+)\)/.exec(rule)?.[1] ?? []))];
+
+  it("a cor de cada um sai de um token", () => {
+    expect(names.length).toBeGreaterThanOrEqual(4);
+  });
+
+  for (const theme of THEMES) {
+    for (const name of names) {
+      it(`${name} no tema ${theme.name}`, () => {
+        const mark = parseColor(value(theme.body, name)).rgb;
+        for (const surface of ["--surface", "--surface-strong"]) {
+          const panel = over(value(theme.body, surface), value(theme.body, "--bg"));
+          expect(contrast(mark, panel), surface).toBeGreaterThanOrEqual(3);
+        }
+      });
+    }
+  }
+});
+
 describe("placas do logo transparente (a marca nunca pousa sobre o fundo do app)", () => {
   for (const theme of THEMES) {
     it(`no tema ${theme.name}: marca preta sobre a placa clara, marca branca sobre a escura`, () => {
