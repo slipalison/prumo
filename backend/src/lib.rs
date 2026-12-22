@@ -35,6 +35,7 @@ pub mod icons;
 pub mod income;
 pub mod income_auto;
 pub mod index_sync;
+pub mod itag;
 pub mod live;
 pub mod market;
 pub mod mcp;
@@ -537,6 +538,13 @@ fn spawn_cvm_and_b3(
         background.clone(),
     ))
     .spawn(universe_answers::CHECK_EVERY);
+    // A carteira do dia do ITAG, uma vez por dia: confirma o tag along que o
+    // Selo Prumo mostra na PN e na unit fora do Nível 2.
+    Arc::new(itag::ItagService::new(
+        background.clone(),
+        Arc::new(itag::B3Portfolio::new(http.clone())),
+    ))
+    .spawn(itag::CHECK_EVERY);
     // Os fatos do Selo Prumo (todos os papéis do Rastreador e os das
     // carteiras), no mesmo ritmo.
     Arc::new(seal::SealService::new(background.clone())).spawn(seal::CHECK_EVERY);
