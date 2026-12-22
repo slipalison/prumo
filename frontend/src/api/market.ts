@@ -37,6 +37,8 @@ export const marketApi = {
 
 export const marketKeys = {
   all: ["market"] as const,
+  /** Toda tabela do rastreador, com qualquer filtro (o selo das linhas muda com a nota da pessoa). */
+  screenAll: ["market", "screen"] as const,
   screen: (criteria: Criteria) => ["market", "screen", JSON.stringify(criteria)] as const,
   asset: (symbol: string) => ["market", "asset", symbol] as const,
   fundamentals: (symbol: string, assetClass: AssetClass) => ["market", "fundamentals", symbol, assetClass] as const,

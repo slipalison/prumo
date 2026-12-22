@@ -5,6 +5,7 @@ import type { BenchmarkReturn, Criteria, Facet, Indicator, MarketAsset, MarketKi
 import { assetCriteriaOf, rowCriteriaOf, seedOf } from "./basketFake";
 import { wireCriteria } from "./basketWire";
 import { progressOf } from "./answersFake";
+import { fakeBrief, fakeFacets, fakeSeal } from "./sealFake";
 
 /*
  * O mercado falso (docs/api.md § Mercado): um universo pequeno de ações e FIIs
@@ -305,6 +306,8 @@ type State = {
   failing: boolean;
   /** O servidor de antes da coluna Seus critérios: as linhas vêm sem `criteria`. */
   noCriteria: boolean;
+  /** O servidor de antes do Selo Prumo: sem `seal` nas linhas nem `seals` nas contagens. */
+  noSeal: boolean;
   /** Índices sem número num período (`IBOV:12m`): o padrão degrada a coluna; o escolhido recusa. */
   indexesDown: Set<string>;
   /** O histórico de pregões em leitura: quase todo papel sem retorno (`history_pending`). */
@@ -320,6 +323,7 @@ function fresh(): State {
     ceilings: new Map(),
     failing: false,
     noCriteria: false,
+    noSeal: false,
     indexesDown: new Set(),
     historyPending: false,
   };
@@ -347,6 +351,10 @@ export function setMarketUniverse(rows: MarketRow[]) {
 
 export function marketWithoutCriteria(on: boolean) {
   state.noCriteria = on;
+}
+
+export function marketWithoutSeal(on: boolean) {
+  state.noSeal = on;
 }
 
 export function failMarket(on: boolean) {
@@ -513,6 +521,7 @@ function accepts(criteria: Criteria, r: MarketRow): boolean {
   if (hidesBenchmark(criteria, r)) return false;
   if (!inRanges(criteria, r) || !inScale(criteria, r)) return false;
   if (!inList(criteria.sectors, r.sector) || !inList(criteria.segments, r.segment)) return false;
+  if (!inList(criteria.seals, fakeSeal(r.symbol).level)) return false;
   return !(criteria.exclude_judicial_recovery && r.judicial_recovery === true);
 }
 
@@ -671,6 +680,8 @@ export const marketHandlers = [
     const body = (await request.json()) as { criteria: Criteria; page?: number; page_size?: number };
     screenRequests.push(body.criteria);
     const universe = body.criteria.universe;
+    // Não há ordem por selo (docs/selo.md): o nome não existe para o servidor.
+    if (String(body.criteria.sort) === "seal") return problem(422, "validation_failed", "Valor desconhecido em sort: seal.");
     const period: ReturnPeriod = body.criteria.period ?? "12m";
     let benchmarks: BenchmarkReturn[];
     try {
@@ -690,12 +701,13 @@ export const marketHandlers = [
       total: passing.length,
       page,
       page_size: size,
-      rows: passing.slice((page - 1) * size, page * size).map(onWire),
+      rows: passing.slice((page - 1) * size, page * size).map((r) => (state.noSeal ? onWire(r) : { ...onWire(r), seal: fakeBrief(r.symbol) })),
       facets: {
         sectors: facets(universe, "sector"),
         segments: facets(universe, "segment"),
         universe: kindRows.length,
         returns_pending: kindRows.filter((r) => r.gaps.price_return === "history_pending").length,
+        ...(state.noSeal ? {} : { seals: fakeFacets(kindRows.map((r) => r.symbol)) }),
       },
       period: built ? { code: period, ...WINDOWS[period] } : null,
       benchmarks,

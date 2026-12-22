@@ -21,6 +21,7 @@ import { resetAnswers } from "./answersFake";
 import { resetAssistants } from "./assistantsHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
+import { resetSeal } from "./sealHandlers";
 import { resetStrategies } from "./strategyHandlers";
 import { resetStudyList } from "./studyListHandlers";
 import { FIRST_PORTFOLIO_ID, getScopeState, resetScopeState } from "./scope";
@@ -82,6 +83,7 @@ afterEach(() => {
   resetAnswers();
   resetAssistants();
   resetStudyList();
+  resetSeal();
   resetBasket();
   window.localStorage.clear();
   resetSortMemory();

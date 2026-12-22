@@ -1,6 +1,7 @@
 import type { QuestionnaireProgress } from "./answersTypes";
 import type { RowCriteria } from "./basketTypes";
 import type { AssetFundamentals, Rates } from "./fundamentalsTypes";
+import type { SealBrief, SealFacets } from "./sealTypes";
 
 /**
  * Mercado (docs/api.md § Mercado, docs/mercado.md): o rastreador de ações e
@@ -60,6 +61,8 @@ export type Criteria = {
   /** Seus critérios: aderência mínima e cobertura mínima, de 0 a 100 (vazios por padrão). */
   adherence_min?: number | null;
   coverage_min?: number | null;
+  /** Níveis do Selo Prumo (com `none`); vazia, sem filtro. Só filtra: a tabela nunca ordena por ele. */
+  seals?: string[];
   sort?: Indicator | SortField | null;
   direction?: "asc" | "desc";
   /** O período do retorno; sem ele, 12 meses. */
@@ -95,6 +98,8 @@ export type MarketRow = {
   is_benchmark?: boolean;
   /** O fechamento (`price_date`) ficou mais de 5 pregões atrás do pregão da tabela; só no Rastreador. */
   stale_price?: boolean;
+  /** O Selo Prumo da linha; `null` fora do Rastreador, ausente em servidor de antes dele. */
+  seal?: SealBrief | null;
 };
 
 export type Facet = { name: string; count: number };
@@ -107,7 +112,7 @@ export type ScreenPage = {
   page_size: number;
   rows: MarketRow[];
   /** `returns_pending`: papéis do universo (antes dos critérios) ainda à espera do histórico de pregões. */
-  facets: { sectors: Facet[]; segments: Facet[]; universe: number; returns_pending?: number };
+  facets: { sectors: Facet[]; segments: Facet[]; universe: number; returns_pending?: number; seals?: SealFacets };
   /** A janela do retorno: a nominal e a base efetiva comum (`base_session`); `null` antes da primeira montagem. */
   period?: ReturnWindow | null;
   /** As referências do pedido, na ordem pedida (sem escolha, a padrão da tabela). */

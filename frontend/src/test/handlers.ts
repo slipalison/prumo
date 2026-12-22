@@ -41,6 +41,7 @@ import { marketHandlers, marketSymbolState } from "./marketHandlers";
 import { answersHandlers } from "./answersHandlers";
 import { copyStudyToPortfolio, setPortfolioSource } from "./answersFake";
 import { assistantsHandlers } from "./assistantsHandlers";
+import { sealHandlers } from "./sealHandlers";
 import { studyListHandlers } from "./studyListHandlers";
 import { defaultIncomeAutoHandlers } from "./incomeAutoHandlers";
 import { incomeHandlers } from "./incomeHandlers";
@@ -1048,5 +1049,6 @@ export const allHandlers: HttpHandler[] = [
   ...answersHandlers(heldOf),
   ...assistantsHandlers,
   ...marketHandlers,
+  ...sealHandlers,
   ...studyListHandlers,
 ];
