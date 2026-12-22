@@ -102,7 +102,7 @@ function columnsOf(block: Block, seals: readonly Seal[]): Array<DataColumn<RowId
 
 /** O critério com o limite da pessoa embaixo, uma vez por linha. */
 function RowName({ row, seals }: Readonly<{ row: RowId; seals: readonly Seal[] }>) {
-  if (row === "level") return "Nível";
+  if (row === "level") return <>Nível</>;
   const limit = compareLimit(seals, row);
   return (
     <span className="seal-compare__name">

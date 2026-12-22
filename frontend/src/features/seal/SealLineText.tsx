@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, type ReactElement, type ReactNode } from "react";
 import type { SealLine } from "./useSealFlow";
 
 type SealLineTextProps = {
@@ -26,7 +26,7 @@ export function SealLineText({ line, children }: Readonly<SealLineTextProps>) {
   );
 }
 
-function resultOf(line: SealLine | undefined, press: (run: () => void) => () => void): ReactNode {
+function resultOf(line: SealLine | undefined, press: (run: () => void) => () => void): ReactElement | null {
   if (!line) return null;
   if (line.kind === "saving") return line.slow ? <span className="seal-line__part">Gravando…</span> : null;
   if (line.kind === "undone") return <span className="seal-line__part">Desfeito.</span>;

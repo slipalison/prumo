@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactElement } from "react";
 import { errorMessage } from "../../api/client";
 import { useSeal, useSealSettings } from "../../api/sealQueries";
 import type { Seal, SealCriterion } from "../../api/sealTypes";
@@ -148,7 +148,7 @@ function Criterion({ symbol, seal, criterion, flow, pickerId }: Readonly<Criteri
 }
 
 /** O desenho do critério: as barras do lucro, a régua dos limites e, na dívida, os cinco anos por extenso. */
-function CriterionDrawing({ criterion, money }: Readonly<{ criterion: SealCriterion; money: Money }>): ReactNode {
+function CriterionDrawing({ criterion, money }: Readonly<{ criterion: SealCriterion; money: Money }>): ReactElement | null {
   if (criterion.state === "not_applicable") return null;
   const { criterion: code } = criterion;
   if (code === "profit") return <ProfitBars criterion={criterion} money={money} />;

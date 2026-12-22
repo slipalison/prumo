@@ -89,13 +89,13 @@ function stats(asset: MarketAsset): Stat[] {
 function SealStat({ symbol }: Readonly<{ symbol: string }>) {
   const seal = useSeal(symbol);
   if (seal.isPending) return <Skeleton width={96} height={22} />;
-  return seal.data ? <SealLevel seal={seal.data} size="title" /> : "—";
+  return seal.data ? <SealLevel seal={seal.data} size="title" /> : <>—</>;
 }
 
 /** O caminho para a conta aberta, na mesma página; na falha, o porquê do "—". */
 function SealStatDetail({ symbol }: Readonly<{ symbol: string }>) {
   const seal = useSeal(symbol);
-  if (seal.isError && !seal.data) return "não consegui ler agora";
+  if (seal.isError && !seal.data) return <>não consegui ler agora</>;
   return (
     <button type="button" className="link-btn seal-stat__jump" onClick={() => jumpToSection(SEAL_SECTION_ID)}>
       ver os critérios
