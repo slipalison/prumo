@@ -53,7 +53,10 @@ resto fica `no_listing_date`.
 **Dívida.** O maior valor manda, com o ano dele na evidência. EBITDA zero ou
 negativo num ano: com dívida líquida positiva, o ano conta como **não atende**
 (não há geração de caixa para pagar a dívida); com caixa líquido, conta como
-atende. Um ano acima do segundo limite decide mesmo com outro ano faltando.
+atende. Um ano acima do segundo limite decide mesmo com outro ano faltando. A
+dívida e o EBITDA são os de [fundamentos.md](fundamentos.md): a dívida inclui o
+arrendamento, como no plano de contas da CVM, e o EBITDA não tira item não
+recorrente, então o número pode ser maior que o que a companhia divulga.
 
 **Tag along.** Sai do nível de governança do papel na B3 (`NM`, `N2`, `N1`, na
 especificação do papel): Novo Mercado e Nível 2 garantem 100% (na units também);
@@ -86,7 +89,8 @@ sem e com essa linha: se as duas dão o mesmo estado, ele vale; se não, o crit�
 fica `missing` com `debt_may_be_elsewhere` e os dois números à vista. Quando a
 linha existe, a evidência sempre mostra o valor dela. Conta que o arquivo não traz
 fica sem número (não zero); célula vazia é zero só quando a linha tem o passivo
-total. Valor negativo é erro de preenchimento: sem número.
+total. Sem o número de "outros a pagar", o critério só responde quando já não
+atende (o que falta só aumentaria a dívida); nos outros casos fica `missing`. Valor negativo é erro de preenchimento: sem número.
 
 ### Quem não tem selo
 
