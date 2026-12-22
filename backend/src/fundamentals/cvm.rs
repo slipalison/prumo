@@ -211,24 +211,29 @@ pub fn parse_company_archive<R: Read + Seek>(
     Ok(filings)
 }
 
-/// Consolidada quando a companhia entregou; senão, individual.
+/// A visão que a companhia preencheu: a consolidada; senão, a individual. Sem
+/// controladas, há quem entregue a consolidada toda em zero, e quadro em branco
+/// não é resultado zero. Nenhuma preenchida: o documento fica sem linhas.
 fn finish(cvm_code: i32, reference_date: Date, kind: FilingKind, draft: Draft) -> Option<Filing> {
-    let has = |scope: Scope| {
-        draft.lines.keys().any(|(s, statement, _, _)| {
+    const VIEWS: [Scope; 2] = [Scope::Consolidated, Scope::Individual];
+    let figures = |scope: Scope| {
+        draft.lines.iter().filter(move |((s, statement, _, _), _)| {
             *s == scope && matches!(statement, Statement::Income | Statement::Liabilities)
         })
     };
-    let scope = if has(Scope::Consolidated) {
-        Scope::Consolidated
-    } else if has(Scope::Individual) {
-        Scope::Individual
-    } else {
-        return None;
-    };
+    let filled = VIEWS.into_iter().find(|scope| {
+        figures(*scope)
+            .any(|((_, _, column, _), line)| *column == Column::Current && !line.value.is_zero())
+    });
+    let scope = filled.or_else(|| {
+        VIEWS
+            .into_iter()
+            .find(|scope| figures(*scope).next().is_some())
+    })?;
     let mut lines: Vec<Line> = draft
         .lines
         .into_iter()
-        .filter(|((s, _, _, _), _)| *s == scope)
+        .filter(|((s, _, _, _), _)| filled == Some(*s))
         .map(|(_, line)| line)
         .collect();
     lines.sort_by(|a, b| {
@@ -1112,6 +1117,64 @@ mod tests {
                 .value,
             dec!(7000)
         );
+    }
+
+    /// Companhia que deixou de ter controladas entrega a consolidada toda em
+    /// zero (com o ano anterior ainda preenchido): vale a individual.
+    #[test]
+    fn a_blank_consolidated_view_gives_way_to_the_individual() {
+        const YEAR: (&str, &str) = ("2025-01-01", "2025-12-31");
+        let income = |rows: &[(&str, &str, (&str, &str), &str)]| {
+            std::iter::once(COMPANY_HEADER.to_owned())
+                .chain(rows.iter().map(|(code, order, dates, value)| {
+                    let account = ("3.11", "Lucro/Prejuízo do Período");
+                    flow_row(code, "2025-12-31", 1, order, *dates, account, value)
+                }))
+                .collect::<Vec<_>>()
+                .join("\r\n")
+        };
+        let bytes = zip(&[
+            ("dfp_cia_aberta_BPA_con_2025.csv", BALANCE_HEADER.to_owned()),
+            ("dfp_cia_aberta_BPP_con_2025.csv", BALANCE_HEADER.to_owned()),
+            (
+                "dfp_cia_aberta_DRE_con_2025.csv",
+                income(&[
+                    ("099901", "ÚLTIMO", YEAR, "0.0000000000"),
+                    (
+                        "099901",
+                        "PENÚLTIMO",
+                        ("2024-01-01", "2024-12-31"),
+                        "90.0000000000",
+                    ),
+                    ("099902", "ÚLTIMO", YEAR, "0.0000000000"),
+                ]),
+            ),
+            (
+                "dfp_cia_aberta_DRE_ind_2025.csv",
+                income(&[
+                    ("099901", "ÚLTIMO", YEAR, "120.0000000000"),
+                    ("099902", "ÚLTIMO", YEAR, "0.0000000000"),
+                ]),
+            ),
+        ]);
+        let filings = parse_company_archive(
+            Cursor::new(&bytes),
+            FilingKind::Annual,
+            2025,
+            &HashSet::from([99901, 99902]),
+        )
+        .unwrap();
+        assert_eq!(filings.len(), 2);
+        assert_eq!(filings[0].scope, Scope::Individual);
+        assert_eq!(
+            line(&filings[0], Statement::Income, Column::Current, "3.11")
+                .unwrap()
+                .value,
+            dec!(120000)
+        );
+        // As duas em branco: o documento existe e não diz número nenhum.
+        assert_eq!(filings[1].cvm_code, 99902);
+        assert!(filings[1].lines.is_empty(), "{:?}", filings[1].lines);
     }
 
     #[test]

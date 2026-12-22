@@ -183,8 +183,9 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   devolve (gravado na reserva, a fonte que falhou uma vez nunca mais seria
   lida).
 - **Leitor novo relê o arquivo** (`cvm_sources.reader_version`, migração
-  0039): o leitor de DFP passou a guardar os proventos da DVA (o payout), e
-  arquivo lido por uma versão menor do leitor é lido de novo, inteiro. A versão
+  0039): o leitor de DFP passou a guardar os proventos da DVA (o payout), depois
+  deixou de ler a consolidada em branco como zero (a versão 2), e arquivo lido
+  por uma versão menor do leitor é lido de novo, inteiro. A versão
   é gravada pelo código que lê; o pod antigo do canário não conhece a coluna e
   não a mexe, então não "consome" a releitura. **Com as passadas**, a versão só
   é gravada junto com a última passada, lida inteira e da mesma versão do
@@ -223,8 +224,11 @@ de entrega de cada documento é da Agenda: `cvm_filing_receipts`.)
 
 - **Reapresentação:** `VERSAO` maior vence; um arquivo velho com versão menor
   nunca desfaz a reapresentação.
-- **Consolidada ou individual:** a consolidada, quando a companhia entrega;
-  senão, a individual (companhia sem controladas só entrega a individual).
+- **Consolidada ou individual:** a consolidada, quando a companhia a preenche;
+  senão, a individual. Sem controladas, há quem entregue só a individual e há
+  quem entregue a consolidada toda em zero (3 companhias nas DFP de 2022 a
+  2025): quadro em branco não é resultado zero. Com as duas em branco, o
+  documento fica sem números, e a tela diz que falta o dado.
 - **ITR:** o resultado vem duas vezes (o trimestre e o acumulado do ano); fica
   o acumulado.
 

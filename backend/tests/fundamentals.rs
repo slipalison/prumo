@@ -1608,7 +1608,10 @@ async fn the_market_universe_is_read_in_passes() {
     assert_eq!(filings, 160);
     // As duas passadas inteiras: a versão do leitor fica gravada.
     let states = db.store.cvm_source_states().await.unwrap();
-    assert_eq!(states["annual:2025"].reader_version, 1);
+    assert_eq!(
+        states["annual:2025"].reader_version,
+        prumo::fundamentals::ANNUAL_READER_VERSION
+    );
     // Todas lidas nesta versão: a rodada seguinte, no mesmo dia, não baixa.
     service(&db.store, &cvm, Arc::clone(&codes))
         .round(NOW + time::Duration::minutes(5))
@@ -1687,6 +1690,9 @@ async fn a_file_that_changes_between_passes_keeps_the_old_reader_version() {
         .round(NOW + time::Duration::minutes(5))
         .await;
     let states = db.store.cvm_source_states().await.unwrap();
-    assert_eq!(states["annual:2025"].reader_version, 1);
+    assert_eq!(
+        states["annual:2025"].reader_version,
+        prumo::fundamentals::ANNUAL_READER_VERSION
+    );
     assert_eq!(states["annual:2025"].scanned.len(), 160);
 }
