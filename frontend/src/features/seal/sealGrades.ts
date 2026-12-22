@@ -139,29 +139,29 @@ export type SegmentTask = {
   /** Quantos ativos da pessoa podem ter selo, e quantos já têm nota de segmento. */
   assets: number;
   graded: number;
-  /** O que falta: setores de empresa, segmentos de FII e ações que a B3 não classifica. */
-  sectors: number;
-  fundSegments: number;
-  unclassified: number;
+  /** O que falta, pelo nome: setores de empresa, segmentos de FII (`none`: o que não declara) e ações que a B3 não classifica. */
+  sectors: string[];
+  fundSegments: string[];
+  unclassified: string[];
 };
 
 /**
- * Quantas notas completam o segmento dos ativos da pessoa. Uma por setor
+ * Que notas de segmento faltam para os ativos da pessoa. Uma por setor
  * (empresa) e uma por segmento (FII) com ativo sem nota; ação sem classificação
  * conta como uma nota, só dela.
  */
 export function segmentTask(assets: readonly OwnAsset[], hasGrade: (asset: OwnAsset) => boolean): SegmentTask {
   const sectors = new Set<string>();
   const fundSegments = new Set<string>();
-  let unclassified = 0;
+  const unclassified: string[] = [];
   let graded = 0;
   for (const asset of assets) {
     if (hasGrade(asset)) graded += 1;
     else if (asset.kind === "fund") fundSegments.add(asset.criterion.segment_key ?? "none");
     else if (asset.criterion.sector) sectors.add(asset.criterion.sector);
-    else unclassified += 1;
+    else unclassified.push(asset.symbol);
   }
-  return { assets: assets.length, graded, sectors: sectors.size, fundSegments: fundSegments.size, unclassified };
+  return { assets: assets.length, graded, sectors: [...sectors], fundSegments: [...fundSegments], unclassified };
 }
 
 /** A tarefa pelas notas à mão na tela (responde no toque). */
@@ -174,33 +174,48 @@ export function taskFromSeals(seals: Readonly<Record<string, Seal>>): SegmentTas
   return segmentTask(ownAssets(seals), (a) => a.criterion.state !== "missing");
 }
 
-export const gradesLeft = (task: SegmentTask) => task.sectors + task.fundSegments + task.unclassified;
+export const gradesLeft = (task: SegmentTask) => task.sectors.length + task.fundSegments.length + task.unclassified.length;
 
-/* ---------- As frases do topo ---------- */
+/* ---------- As frases do que falta ---------- */
 
 const yourAssets = (count: number) => (count === 1 ? "seu ativo" : `seus ${count} ativos`);
 
-/** O título do topo: o tamanho do que falta, e só a frase quando nada falta. */
+/** O título dos Ajustes: o tamanho do que falta, e só a frase quando nada falta. */
 export function taskTitle(task: SegmentTask): string {
   if (task.assets === 0) return "Dê a nota de cada setor e de cada segmento";
-  const left = gradesLeft(task);
-  if (left === 0) return task.assets === 1 ? "O seu ativo tem nota de segmento" : `Os ${yourAssets(task.assets)} têm nota de segmento`;
   const whose = yourAssets(task.assets);
-  const article = task.assets === 1 ? "o" : "os";
-  if (task.graded === 0) return `${left} ${left === 1 ? "nota completa" : "notas completam"} o segmento d${article} ${whose}`;
-  const missing = left === 1 ? "Falta 1 nota" : `Faltam ${left} notas`;
-  return `${missing} para ${article} ${whose}`;
+  const left = gradesLeft(task);
+  if (left === 0) return task.assets === 1 ? "O seu ativo tem nota de segmento" : `Os ${whose} têm nota de segmento`;
+  const missing = left === 1 ? "Falta 1 nota de segmento" : `Faltam ${left} notas de segmento`;
+  return `${missing} para ${task.assets === 1 ? "o" : "os"} ${whose}`;
 }
 
 /** "4 setores de empresa e 3 segmentos de FII" (o que tem zero não aparece). */
 export function leftText(task: SegmentTask, sectorForms: [string, string] = ["setor de empresa", "setores de empresa"]): string {
-  return joinNames(
-    [
-      task.sectors > 0 ? counted(task.sectors, sectorForms) : "",
-      task.fundSegments > 0 ? counted(task.fundSegments, ["segmento de FII", "segmentos de FII"]) : "",
-      task.unclassified > 0 ? counted(task.unclassified, ["ação sem classificação na B3", "ações sem classificação na B3"]) : "",
-    ].filter(Boolean),
-  );
+  const groups: Array<[string[], [string, string]]> = [
+    [task.sectors, sectorForms],
+    [task.fundSegments, ["segmento de FII", "segmentos de FII"]],
+    [task.unclassified, ["ação sem classificação na B3", "ações sem classificação na B3"]],
+  ];
+  return joinNames(groups.filter(([names]) => names.length > 0).map(([names, forms]) => counted(names.length, forms)));
+}
+
+/** A única nota que falta, pelo nome: "a do setor Financeiro". */
+function onlyLeft({ sectors: [sector], fundSegments: [fund], unclassified: [symbol] }: SegmentTask): string {
+  if (sector) return `a do setor ${sector}`;
+  if (fund === "none") return "a dos FIIs sem segmento declarado";
+  return fund ? `a de ${fund}, nos FIIs` : `a de ${symbol}, que a B3 não classifica`;
+}
+
+/**
+ * O aviso da Carteira: quantas notas de segmento faltam e onde; com uma só, qual
+ * é. Não promete o selo completo: com todas dadas ainda pode faltar dado público.
+ */
+export function noticeText(task: SegmentTask): string {
+  const left = gradesLeft(task);
+  const whose = task.assets === 1 ? "o seu ativo" : "os seus ativos";
+  if (left === 1) return `Selo Prumo: falta 1 nota de segmento para ${whose}, ${onlyLeft(task)}.`;
+  return `Selo Prumo: faltam ${left} notas de segmento para ${whose}, em ${leftText(task, ["setor", "setores"])}.`;
 }
 
 export function taskSubtitle(task: SegmentTask, catalogSize: number): string {
@@ -212,11 +227,6 @@ export function taskSubtitle(task: SegmentTask, catalogSize: number): string {
 export function coverageText({ coverage }: SealSettings): string {
   const { companies, companies_graded: companiesGraded, funds, funds_graded: fundsGraded } = coverage;
   return `Na B3 inteira: ${companiesGraded} de ${companies} ações e ${fundsGraded} de ${funds} FIIs com nota.`;
-}
-
-/** O aviso da Carteira: o que falta, pelo nome. */
-export function noticeText(task: SegmentTask): string {
-  return `Falta a sua nota de segmento em ${leftText(task, ["setor", "setores"])} para completar o Selo Prumo dos seus ativos.`;
 }
 
 /* ---------- As linhas de nota ---------- */

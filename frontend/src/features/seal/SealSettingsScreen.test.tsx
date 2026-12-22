@@ -51,11 +51,11 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     const groups = screen.getAllByRole("heading", { level: 3, name: "Da sua carteira e dos seguidos" });
     expect(groups).toHaveLength(2);
     const rows = groups.flatMap((heading) => [...(heading.nextElementSibling?.querySelectorAll<HTMLElement>(".grade-picker") ?? [])]);
-    expect(task()).toMatch(new RegExp(`^${rows.length} notas completam o segmento dos seus \\d+ ativos$`));
+    expect(task()).toMatch(new RegExp(`^Faltam ${rows.length} notas de segmento para os seus \\d+ ativos$`));
     for (const [i, row] of rows.entries()) {
       await user.click(within(row).getByRole("button", { name: "Perene" }));
       const left = rows.length - i - 1;
-      const title = { 0: /^Os seus \d+ ativos têm nota de segmento$/, 1: /^Falta 1 nota para os seus/ }[left] ?? new RegExp(`^Faltam ${left} notas para os seus`);
+      const title = { 0: /^Os seus \d+ ativos têm nota de segmento$/, 1: /^Falta 1 nota de segmento para os seus/ }[left] ?? new RegExp(`^Faltam ${left} notas de segmento para os seus`);
       await waitFor(() => expect(task()).toMatch(title));
     }
     await waitFor(() => expect(sealRequests.patches).toHaveLength(rows.length));
@@ -85,7 +85,7 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     await user.click(pill("Financeiro", "Perene"));
     expect(pill("Financeiro", "Perene")).toHaveAttribute("aria-pressed", "true");
     await within(lineOf("Financeiro")).findByText(/Gravado · antes: sem nota/);
-    await waitFor(() => expect(live()).toHaveTextContent(/^Gravado\. Faltam \d notas para os seus \d+ ativos\.$/));
+    await waitFor(() => expect(live()).toHaveTextContent(/^Gravado\. Faltam \d notas de segmento para os seus \d+ ativos\.$/));
     expect(sealRequests.patches).toEqual([{ grades: [{ scope: "sector", key: "Financeiro", grade: "perennial" }] }]);
 
     await user.click(within(lineOf("Financeiro")).getByRole("button", { name: "Desfazer" }));

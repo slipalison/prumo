@@ -25,19 +25,20 @@ function saveHidden(): void {
 }
 
 /**
- * Na Carteira: quantas notas de segmento faltam para completar o Selo Prumo
- * dos ativos, com o caminho direto para elas. Só existe enquanto falta alguma.
+ * Na Carteira: que notas de segmento faltam para os ativos da pessoa, com o
+ * caminho direto para elas. Só existe enquanto falta alguma.
  */
 export function SealNotice({ seals }: Readonly<{ seals: Readonly<Record<string, Seal>> }>) {
   const [hidden, setHidden] = useState(readHidden);
   const task = taskFromSeals(seals);
-  if (hidden || gradesLeft(task) === 0) return null;
+  const left = gradesLeft(task);
+  if (hidden || left === 0) return null;
   return (
     <section className="auto-notice seal-notice" aria-label="Notas de segmento que faltam">
       <p className="seal-notice__text">{noticeText(task)}</p>
       <p className="seal-notice__actions">
         <a className="link-btn" href={SEAL_GRADES_HREF}>
-          Dar as notas
+          {left === 1 ? "Dar a nota" : "Dar as notas"}
         </a>
         <button
           type="button"

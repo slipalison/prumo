@@ -91,32 +91,48 @@ describe("quanto falta", () => {
     const seals = sealsOf(...mine);
     expect(ownAssets(seals).map((a) => a.symbol)).toEqual(["ALFA4", "DELT3", "FAKE11", "FORT3", "GAMA11", "HGLG11", "TIJO11"]);
     const task = taskFromSeals(seals);
-    expect(task).toEqual({ assets: 7, graded: 0, sectors: 3, fundSegments: 2, unclassified: 0 });
+    expect(task).toEqual({
+      assets: 7,
+      graded: 0,
+      sectors: ["Utilidade Pública", "Financeiro", "Bens Industriais"],
+      fundSegments: ["Logística", "Lajes Corporativas"],
+      unclassified: [],
+    });
     expect(gradesLeft(task)).toBe(5);
-    expect(taskTitle(task)).toBe("5 notas completam o segmento dos seus 7 ativos");
+    expect(taskTitle(task)).toBe("Faltam 5 notas de segmento para os seus 7 ativos");
     expect(taskSubtitle(task, 58)).toBe("3 setores de empresa e 2 segmentos de FII, da sua carteira e dos seguidos. Sem a nota, o selo fica incompleto.");
-    expect(noticeText(task)).toBe("Falta a sua nota de segmento em 3 setores e 2 segmentos de FII para completar o Selo Prumo dos seus ativos.");
+    expect(noticeText(task)).toBe("Selo Prumo: faltam 5 notas de segmento para os seus ativos, em 3 setores e 2 segmentos de FII.");
+  });
+
+  it("falta uma nota só: o aviso diz qual, sem prometer o selo completo", () => {
+    const nothing = { assets: 7, graded: 6, sectors: [], fundSegments: [], unclassified: [] };
+    const lead = "Selo Prumo: falta 1 nota de segmento para os seus ativos,";
+    expect(noticeText({ ...nothing, sectors: ["Financeiro"] })).toBe(`${lead} a do setor Financeiro.`);
+    expect(noticeText({ ...nothing, fundSegments: ["Logística"] })).toBe(`${lead} a de Logística, nos FIIs.`);
+    expect(noticeText({ ...nothing, fundSegments: ["none"] })).toBe(`${lead} a dos FIIs sem segmento declarado.`);
+    expect(noticeText({ ...nothing, unclassified: ["AAAA4"] })).toBe(`${lead} a de AAAA4, que a B3 não classifica.`);
+    expect(noticeText({ ...nothing, assets: 1, graded: 0, sectors: ["Financeiro"] })).toBe("Selo Prumo: falta 1 nota de segmento para o seu ativo, a do setor Financeiro.");
   });
 
   it("pelas notas da tela, o título responde no toque", () => {
     const own = ownAssets(sealsOf("ALFA4", "FORT3"));
     const one = taskFromGrades(own, grades({ scope: "sector", key: "Utilidade Pública", grade: "perennial" }));
-    expect(taskTitle(one)).toBe("Falta 1 nota para os seus 2 ativos");
+    expect(taskTitle(one)).toBe("Falta 1 nota de segmento para os seus 2 ativos");
     const done = taskFromGrades(own, grades({ scope: "sector", key: "Utilidade Pública", grade: "perennial" }, { scope: "asset", key: "FORT3", grade: "unstable" }));
     expect(taskTitle(done)).toBe("Os seus 2 ativos têm nota de segmento");
     expect(taskSubtitle(done, 58)).toBe("O que falta abaixo é de empresas e FIIs que você não tem nem segue.");
   });
 
   it("um ativo só, nenhum ativo e a empresa sem classificação", () => {
-    const task = { assets: 1, graded: 0, sectors: 1, fundSegments: 0, unclassified: 0 };
-    expect(taskTitle(task)).toBe("1 nota completa o segmento do seu ativo");
-    expect(taskTitle({ ...task, graded: 1, sectors: 0 })).toBe("O seu ativo tem nota de segmento");
-    const none = { ...task, assets: 0, sectors: 0 };
+    const task = { assets: 1, graded: 0, sectors: ["Financeiro"], fundSegments: [], unclassified: [] };
+    expect(taskTitle(task)).toBe("Falta 1 nota de segmento para o seu ativo");
+    expect(taskTitle({ ...task, graded: 1, sectors: [] })).toBe("O seu ativo tem nota de segmento");
+    const none = { ...task, assets: 0, sectors: [] };
     expect(taskTitle(none)).toBe("Dê a nota de cada setor e de cada segmento");
     expect(taskSubtitle(none, 58)).toMatch(/^58 notas cobrem a B3 inteira/);
-    expect(leftText({ ...task, sectors: 0, unclassified: 1 })).toBe("1 ação sem classificação na B3");
+    expect(leftText({ ...task, sectors: [], unclassified: ["ZZZZ3"] })).toBe("1 ação sem classificação na B3");
     const loose = [{ symbol: "ZZZZ3", kind: "company" as const, criterion: bare("segment", "missing") }];
-    expect(taskFromGrades(loose, grades())).toMatchObject({ sectors: 0, unclassified: 1 });
+    expect(taskFromGrades(loose, grades())).toMatchObject({ sectors: [], unclassified: ["ZZZZ3"] });
   });
 
   it("a cobertura da B3 inteira", () => {

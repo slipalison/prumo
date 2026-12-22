@@ -24,10 +24,10 @@ describe("Carteira", () => {
   const notice = () => screen.queryByRole("region", { name: "Notas de segmento que faltam" });
   const row = (symbol: string) => screen.getByRole("button", { name: new RegExp(symbol) });
 
-  async function open() {
+  async function open(level = "Incompleto") {
     const rendered = renderApp("carteira");
     await screen.findByRole("heading", { name: "A carteira está na meta?" });
-    await waitFor(() => expect(levelIn(row("KNRI11"))).toHaveTextContent(/Incompleto/));
+    await waitFor(() => expect(levelIn(row("KNRI11"))).toHaveTextContent(level));
     return rendered;
   }
 
@@ -49,7 +49,7 @@ describe("Carteira", () => {
 
   it("o aviso diz o que falta e leva às notas; “Agora não” some de vez", async () => {
     const { user, unmount } = await open();
-    expect(notice()).toHaveTextContent(/^Falta a sua nota de segmento em \d setor(es)? e \d segmentos de FII para completar o Selo Prumo dos seus ativos\./);
+    expect(notice()).toHaveTextContent(/^Selo Prumo: faltam \d notas de segmento para os seus ativos, em \d setor(es)? e \d segmentos de FII\./);
     expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
     await user.click(within(notice() as HTMLElement).getByRole("button", { name: "Agora não" }));
     expect(notice()).toBeNull();
@@ -57,6 +57,14 @@ describe("Carteira", () => {
     unmount();
     await open();
     expect(notice()).toBeNull();
+  });
+
+  it("falta uma nota só: o aviso diz qual, e o link está no singular", async () => {
+    gradeEverything();
+    setSealGrade("sector", "Financeiro", null);
+    await open("Com ressalva");
+    expect(notice()).toHaveTextContent(/^Selo Prumo: falta 1 nota de segmento para os seus ativos, a do setor Financeiro\./);
+    expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar a nota" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
   });
 
   it("sem nota faltando, não há aviso", async () => {
