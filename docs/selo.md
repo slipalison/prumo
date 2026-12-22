@@ -10,7 +10,9 @@ lista nenhuma. No Rastreador ele é só um filtro.
 
 Código: a regra pura em `backend/src/domain/seal.rs`; os fatos (dado de mercado,
 iguais para todo mundo) e a tarefa em `backend/src/seal.rs`; o banco em
-`backend/src/store/seal.rs`; as rotas em `backend/src/http/seal.rs`; o assistente
+`backend/src/store/seal.rs`; o tag along declarado em
+`backend/src/fundamentals/tag_along.rs`, `backend/src/itag.rs` e
+`backend/src/store/tag_along.rs`; as rotas em `backend/src/http/seal.rs`; o assistente
 em `backend/src/mcp/seal.rs`; a tela em `frontend/src/features/seal/`.
 
 ## Os critérios
@@ -76,7 +78,7 @@ do que a companhia declarou à CVM, conferido com o que ela mesma respondeu depo
 2. **A resposta** (`r`): o informe de governança (Código Brasileiro de Governança
    Corporativa) mais novo entre o ano corrente e o anterior, prática 1.5.1: a venda
    do controle vem com oferta a **todos** os acionistas, pelo mesmo preço?
-3. **A lista da B3**: a carteira do dia do ITAG, o índice das ações com tag along
+3. **A lista da B3** (ITAG): a carteira do dia do índice das ações com tag along
    melhor que o da lei. Estar nela confirma; não estar não contradiz nada (o índice
    parece exigir também liquidez). Lista com mais de uma semana conta como não lida.
 
@@ -84,10 +86,20 @@ do que a companhia declarou à CVM, conferido com o que ela mesma respondeu depo
 |---|---|---|
 | 100 ou mais | Sim ou Parcialmente | 100 (o declarado, que pode ser 300, fica na evidência) |
 | entre 0 e 100 | Não ou Parcialmente | `d` |
-| 0 | Não, e o papel fora do ITAG (ou o ITAG não lido) | 0 |
+| 0 | Não, e o papel fora da lista da B3 (ou ela não lida) | 0 |
 | qualquer outra combinação | | sem dado, `tag_along_conflict`, com as três leituras à vista |
 | há | sem informe, ou informe sem a resposta | sem dado, `no_governance_report` |
-| sem linha no formulário de 2022 | | sem dado, `no_tag_along_data` |
+| sem linha no Formulário de Referência de 2022 | | sem dado, `no_tag_along_data` |
+| Formulário de Referência de 2022 ainda não lido | | sem dado, `tag_along_not_read` |
+| há | informe de governança ainda não lido | sem dado, `tag_along_not_read` |
+
+**Não lido não é "a fonte não traz".** Enquanto o Prumo não leu um arquivo com
+sucesso nenhuma vez (a primeira subida, um download que falhou), o motivo é
+`tag_along_not_read`: a falta é da leitura, e a companhia pode estar lá. O informe
+conta como não lido quando a companhia não aparece no do ano corrente e o do ano
+anterior nunca foi lido (em janeiro, o do ano ainda está quase vazio); com o do ano
+anterior lido, a falha no do corrente não muda nada. Reler e falhar depois não apaga
+o que já se leu nem volta para "não lido".
 
 O número é de 2022 e a conferência é de agora: a resposta diz se ele continua
 coerente, não o substitui. O estatuto da companhia é a fonte final.
@@ -186,6 +198,14 @@ das respostas do universo: confere a impressão do dado a cada 30 minutos,
 recalcula quando ela muda ou depois de 24 horas, uma réplica por vez. O estado, o
 nível e a nota são calculados na leitura, com os limites e as notas de quem pede:
 mudar um limite vale na hora.
+
+As leituras do tag along são de outras tarefas, e a impressão as inclui: o
+Formulário de Referência de 2022 e os informes de governança vêm na rodada da CVM
+([fundamentos.md](fundamentos.md#quando-busca)); a lista da B3 tem tarefa própria
+(`backend/src/itag.rs`), uma leitura por dia, uma réplica por vez. A lista precisa
+vir inteira: vazia, sem a contagem ou com menos papéis que a contagem diz é falha,
+que não apaga a lista boa de antes. Passada uma semana da data dela, o selo a trata
+como não lida.
 
 ## API
 
@@ -308,7 +328,7 @@ along, o percentual; na alavancagem, a conta sem "outros a pagar".
 | `debt` | um por exercício da janela; `key` no que decide | `multiple` |
 | `tag_along` | `governance` (`novo_mercado`, `level_2`, `level_1`, `basic`) e `share_type` (`common`, `preferred`, `unit`) | `text` |
 | `tag_along`, só PN e unit fora do Novo Mercado e do Nível 2 | `declared`: o percentual declarado, como veio (`"300"`) | `percent` |
-| | `governance_report`: a resposta do informe (`yes`, `partially`, `no`) | `text` |
+| | `governance_report`: a resposta do informe (`yes`, `partially`, `no`, `not_read`) | `text` |
 | | `itag`: a lista da B3 (`listed`, `not_listed`, `not_read`) | `text` |
 | `vacancy` | `vacancy` | `percent` |
 | `properties` | `properties` | `count` |
@@ -335,15 +355,16 @@ vem:
 
 | Fato | `value` | `date` |
 |---|---|---|
-| `declared` | o percentual, ou `null` sem linha no formulário | a entrega, na CVM, da versão do formulário que valeu |
-| `governance_report` | a resposta; `null` sem informe (sem `date`) ou com o informe entregue sem a resposta (com `date`) | a entrega do informe na CVM |
+| `declared` | o percentual, ou `null` sem linha no formulário ou com o formulário ainda não lido (`reason` diz qual) | a entrega, na CVM, da versão do formulário que valeu |
+| `governance_report` | a resposta; `not_read` (sem `date`) com o informe ainda não lido; `null` sem informe (sem `date`) ou com o informe entregue sem a resposta (com `date`) | a entrega do informe na CVM |
 | `itag` | `listed` (está), `not_listed` (não está) ou `not_read` (não há lista de menos de uma semana; **não** quer dizer que não está) | a data da carteira da B3; no `not_read`, a da última lista lida, se houve |
 
 `value` do critério é o que valeu (100 quando o declarado passa de 100). Com o
 declarado, `key` é dele, `source` é `cvm_reference_form` e `period` é a entrega do
 formulário, também quando o critério fica sem dado (`tag_along_conflict`,
-`no_governance_report`): o número existe, falta a confirmação. Sem o declarado
-(`no_tag_along_data`), `key`, `source` e `period` são os do nível de governança.
+`no_governance_report`, `tag_along_not_read` por causa do informe): o número existe,
+falta a confirmação. Sem o declarado (`no_tag_along_data`, `tag_along_not_read` por
+causa do formulário), `key`, `source` e `period` são os do nível de governança.
 
 O critério `profit` tem dois pares de limites e o tempo em bolsa:
 
@@ -373,6 +394,7 @@ quatro são nulos e só a nota do ativo vale.
 | `no_tag_along_data` | `missing` | PN ou unit fora do Novo Mercado e do Nível 2, sem o percentual no Formulário de Referência de 2022 |
 | `tag_along_conflict` | `missing` | o percentual declarado em 2022 e o que se leu depois (informe de governança, lista da B3) não combinam |
 | `no_governance_report` | `missing` | há o percentual declarado, mas nenhum informe de governança recente responde à prática 1.5.1 |
+| `tag_along_not_read` | `missing` | o Prumo ainda não leu o Formulário de Referência de 2022, ou leu e ainda não leu os informes de governança |
 | `segment_not_graded` | `missing` | sem a nota da pessoa |
 | `debt_may_be_elsewhere` | `missing` | "outros a pagar" muda o estado da alavancagem |
 | `no_quarterly_report` | `missing` | sem informe trimestral recente |
