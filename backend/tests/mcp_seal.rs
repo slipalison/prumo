@@ -62,6 +62,18 @@ async fn the_assistant_reads_the_seal_and_the_choices() {
     let mut choices = ok(&f, "get_seal", json!({})).await;
     let note = choices.as_object_mut().unwrap().remove("note").unwrap();
     assert!(note.as_str().unwrap().contains("não é recomendação"));
+    let guide = choices
+        .as_object_mut()
+        .unwrap()
+        .remove("grade_guide")
+        .unwrap();
+    assert_eq!(
+        guide["grades"][0],
+        json!({ "grade": "perennial", "name": "Estável", "answers": "sim nas três",
+                "meaning": "a receita se mantém em qualquer fase da economia" })
+    );
+    assert_eq!(guide["questions"].as_array().unwrap().len(), 3);
+    assert!(guide["note"].as_str().unwrap().contains("nem proponha"));
     assert_eq!(choices, settings(&f).await);
 
     // Com símbolos: o mesmo selo do `/seals`.
@@ -69,6 +81,7 @@ async fn the_assistant_reads_the_seal_and_the_choices() {
     let read = ok(&f, "get_seal", symbols.clone()).await;
     let by_app = site(&f, "POST", "/api/v1/seals", Some(symbols)).await;
     assert_eq!(read["seals"], by_app.body["seals"]);
+    assert_eq!(read["grade_guide"], Value::Null);
     assert_eq!(read["computed_at"], by_app.body["computed_at"]);
     assert_eq!(read["seals"]["FORT3"]["level"], "incomplete");
     assert_eq!(read["seals"]["PAPE11"]["reason"], "paper_fund");
