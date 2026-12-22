@@ -18,7 +18,7 @@ type GradePickerProps = {
 };
 
 /**
- * Perene, Intermediário ou Instável, no desenho das pílulas do checklist. As
+ * Estável, Intermediário ou Instável, no desenho das pílulas do checklist. As
  * três são neutras, sem cor nem ícone: a escolha é opinião, não certo nem
  * errado. Tocar na marcada tira a nota. A que vem do setor fica tracejada (não
  * é escolha daqui) e sem `aria-pressed`; tocar nela grava a mesma como própria.

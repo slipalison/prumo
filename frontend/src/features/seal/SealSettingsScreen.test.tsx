@@ -56,7 +56,7 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     expect(missingLines()).toHaveLength(rows.length);
     expect(task()).toMatch(new RegExp(`^Faltam ${rows.length} notas de segmento para os seus \\d+ ativos$`));
     for (const [i, row] of rows.entries()) {
-      await user.click(within(row).getByRole("button", { name: "Perene" }));
+      await user.click(within(row).getByRole("button", { name: "Estável" }));
       const left = rows.length - i - 1;
       const title = { 0: /^Os seus \d+ ativos têm nota de segmento$/, 1: /^Falta 1 nota de segmento para os seus/ }[left] ?? new RegExp(`^Faltam ${left} notas de segmento para os seus`);
       await waitFor(() => expect(task()).toMatch(title));
@@ -81,7 +81,7 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     // ITSA4 tem nota só dele: o setor não falta, e a linha diz por quê.
     expect(lineOf("Financeiro")).toHaveTextContent(/^$/);
     expect(screen.getByText(/seus: ITSA4 \(nota própria\)/)).toBeInTheDocument();
-    await user.click(pill("Utilidade Pública", "Perene"));
+    await user.click(pill("Utilidade Pública", "Estável"));
     await within(lineOf("Utilidade Pública")).findByText(/Gravado/);
     expect(lineOf("Utilidade Pública")).not.toHaveTextContent("Falta a sua nota");
     await user.click(within(lineOf("Utilidade Pública")).getByRole("button", { name: "Desfazer" }));
@@ -103,15 +103,15 @@ describe("Ajustes › Selo Prumo: as notas", () => {
 
   it("grava no toque, com o valor de antes, o Desfazer na linha e o anúncio uma vez", async () => {
     const { user } = await open();
-    await user.click(pill("Financeiro", "Perene"));
-    expect(pill("Financeiro", "Perene")).toHaveAttribute("aria-pressed", "true");
+    await user.click(pill("Financeiro", "Estável"));
+    expect(pill("Financeiro", "Estável")).toHaveAttribute("aria-pressed", "true");
     await within(lineOf("Financeiro")).findByText(/Gravado · antes: sem nota/);
     await waitFor(() => expect(live()).toHaveTextContent(/^Gravado\. Faltam \d notas de segmento para os seus \d+ ativos\.$/));
     expect(sealRequests.patches).toEqual([{ grades: [{ scope: "sector", key: "Financeiro", grade: "perennial" }] }]);
 
     await user.click(within(lineOf("Financeiro")).getByRole("button", { name: "Desfazer" }));
     await within(lineOf("Financeiro")).findByText("Desfeito.");
-    expect(pill("Financeiro", "Perene")).toHaveAttribute("aria-pressed", "false");
+    expect(pill("Financeiro", "Estável")).toHaveAttribute("aria-pressed", "false");
     // O botão sumiu com o toque: o foco fica na linha, não no começo da página.
     expect(lineOf("Financeiro")).toHaveFocus();
     expect(sealRequests.patches.at(-1)).toEqual({ grades: [{ scope: "sector", key: "Financeiro", grade: null }] });
@@ -129,30 +129,30 @@ describe("Ajustes › Selo Prumo: as notas", () => {
   it("toques rápidos em linhas diferentes gravam todos, sem um desfazer o outro", async () => {
     await open();
     act(() => {
-      fireEvent.click(pill("Bens Industriais", "Perene"));
+      fireEvent.click(pill("Bens Industriais", "Estável"));
       fireEvent.click(pill("Financeiro", "Instável"));
       fireEvent.click(pill("Utilidade Pública", "Intermediário"));
-      fireEvent.click(pill("Lajes Corporativas", "Perene"));
+      fireEvent.click(pill("Lajes Corporativas", "Estável"));
     });
     await waitFor(() => expect(sealRequests.patches).toHaveLength(4));
     for (const row of ["Bens Industriais", "Financeiro", "Utilidade Pública", "Lajes Corporativas"]) await within(lineOf(row)).findByText(/Gravado/);
-    expect(pill("Bens Industriais", "Perene")).toHaveAttribute("aria-pressed", "true");
+    expect(pill("Bens Industriais", "Estável")).toHaveAttribute("aria-pressed", "true");
     expect(pill("Financeiro", "Instável")).toHaveAttribute("aria-pressed", "true");
     expect(pill("Utilidade Pública", "Intermediário")).toHaveAttribute("aria-pressed", "true");
-    expect(pill("Lajes Corporativas", "Perene")).toHaveAttribute("aria-pressed", "true");
+    expect(pill("Lajes Corporativas", "Estável")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("na falha o controle volta e a linha oferece tentar de novo", async () => {
     failSeal({ save: true });
     const { user } = await open();
-    await user.click(pill("Financeiro", "Perene"));
+    await user.click(pill("Financeiro", "Estável"));
     await within(lineOf("Financeiro")).findByText("Não consegui gravar agora.");
-    expect(pill("Financeiro", "Perene")).toHaveAttribute("aria-pressed", "false");
+    expect(pill("Financeiro", "Estável")).toHaveAttribute("aria-pressed", "false");
     await waitFor(() => expect(live()).toHaveTextContent("Não consegui gravar agora."));
     failSeal({ save: false });
     await user.click(within(lineOf("Financeiro")).getByRole("button", { name: "Tentar de novo" }));
     await within(lineOf("Financeiro")).findByText(/Gravado/);
-    expect(pill("Financeiro", "Perene")).toHaveAttribute("aria-pressed", "true");
+    expect(pill("Financeiro", "Estável")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("a gravação que demora diz “Gravando…”", async () => {
@@ -167,7 +167,7 @@ describe("Ajustes › Selo Prumo: as notas", () => {
       }),
     );
     await open();
-    fireEvent.click(pill("Financeiro", "Perene"));
+    fireEvent.click(pill("Financeiro", "Estável"));
     // A linha para de dizer que falta no próprio toque; o "Gravando…" só vem se demorar.
     await waitFor(() => expect(lineOf("Financeiro")).toHaveTextContent(/^$/));
     await within(lineOf("Financeiro")).findByText("Gravando…");
@@ -185,8 +185,8 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(document.getElementById(toggle.getAttribute("aria-controls") ?? "")).toContainElement(picker("Bancos"));
     // A herdada é anunciada como herdada e não conta como marcada.
-    expect(pill("Bancos", "Perene")).toHaveAttribute("aria-pressed", "false");
-    expect(pill("Bancos", "Perene")).toHaveAccessibleDescription("Igual ao setor: Perene");
+    expect(pill("Bancos", "Estável")).toHaveAttribute("aria-pressed", "false");
+    expect(pill("Bancos", "Estável")).toHaveAccessibleDescription("Igual ao setor: Estável");
     await user.click(pill("Bancos", "Instável"));
     await within(lineOf("Bancos")).findByText(/Gravado · antes: sem nota/);
     expect(screen.getByText(/1 segmento com nota própria/)).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     await user.type(screen.getByRole("combobox", { name: "Ativo da B3" }), "FORT");
     await user.click(await within(await screen.findByRole("listbox", { name: "Sugestões" })).findByRole("option", { name: /FORT3/ }));
     const row = await within(list).findByRole("group", { name: "Nota de segmento: só FORT3" });
-    expect(row.closest("li")).toHaveTextContent("hoje: Perene, pelo setor");
+    expect(row.closest("li")).toHaveTextContent("hoje: Estável, pelo setor");
     await user.click(within(row).getByRole("button", { name: "Instável" }));
     await within(row.parentElement as HTMLElement).findByText(/Gravado/);
     await user.click(within(row).getByRole("button", { name: "Instável" }));
@@ -305,7 +305,7 @@ describe("Ajustes › Selo Prumo: chegar e falhar", () => {
     await waitFor(() => expect(document.getElementById("notas-de-segmento")).toHaveFocus());
     second.unmount();
     await open(`ajustes/selo?setor=${encodeURIComponent("Saúde")}`);
-    await waitFor(() => expect(pill("Saúde", "Perene")).toHaveFocus());
+    await waitFor(() => expect(pill("Saúde", "Estável")).toHaveFocus());
     expect(screen.getByRole("button", { name: /Dar nota por segmento de Saúde$/ })).toHaveAttribute("aria-expanded", "true");
   });
 

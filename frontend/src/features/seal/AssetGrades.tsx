@@ -86,7 +86,7 @@ type AssetGradeRowProps = {
   onGrade: (symbol: string, grade: SealGrade | null) => void;
 };
 
-/** "hoje: Perene, pelo setor": a nota que vale antes de a pessoa dar a do ativo. */
+/** "hoje: Estável, pelo setor": a nota que vale antes de a pessoa dar a do ativo. */
 function todayText(valid: ScopeGrade | null): string {
   if (!valid) return "hoje: sem nota";
   const origin = { sector: "pelo setor", segment: "pelo segmento", fund_segment: "pelo segmento", asset: "só para ele" }[valid.scope];

@@ -1323,11 +1323,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     id: "nota-segmento",
     term: "Nota de segmento",
-    what: "A sua opinião sobre a estabilidade da receita de um setor ou segmento: perene, intermediário ou instável.",
-    how: "Vale a mais específica: a do ativo, depois a do segmento, depois a do setor. Não é a nota do checklist, que reparte o aporte.",
+    what: "A sua opinião sobre quanto a receita de um setor ou segmento muda com a economia: Estável, Intermediário ou Instável.",
+    how: "Três perguntas ajudam a escolher, e a nota é sua. Vale a mais específica: a do ativo, depois a do segmento, depois a do setor. Não é a nota do checklist, que reparte o aporte.",
     group: "fundamentos",
     auto: false,
-    search: ["perene", "intermediário", "instável"],
+    // "perene" é o nome antigo: continua achando o verbete, sem aparecer na tela.
+    search: ["estável", "intermediário", "instável", "estabilidade", "perene"],
   },
   {
     id: "alavancagem-fii",

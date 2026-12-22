@@ -132,7 +132,7 @@ describe("Selo Prumo na página do ativo: a nota de segmento", () => {
     const { user } = await open("FORT3");
     expect(within(section()).getByRole("button", { name: "Setor" })).toHaveAttribute("aria-pressed", "true");
     expect(section()).toHaveTextContent(/Bens Industriais: vale para \d+ ações do setor\./);
-    await user.click(pill("Bens Industriais", "Perene"));
+    await user.click(pill("Bens Industriais", "Estável"));
     await waitFor(() => expect(section().querySelector(".seal-summary .seal-level")).toHaveTextContent("Atende a tudo"));
     expect(section()).toHaveTextContent("Gravado · antes: sem nota ·");
     expect(section()).toHaveTextContent("Sua nota, pelo setor Bens Industriais");
@@ -150,8 +150,8 @@ describe("Selo Prumo na página do ativo: a nota de segmento", () => {
     await user.click(within(section()).getByRole("button", { name: "Só DELT3" }));
     expect(section()).toHaveTextContent("Vale só para DELT3.");
     expect(sealRequests.patches).toEqual([]);
-    expect(pill("só DELT3", "Perene")).toHaveAttribute("aria-pressed", "false");
-    expect(pill("só DELT3", "Perene")).toHaveAccessibleDescription("Igual ao setor: Perene");
+    expect(pill("só DELT3", "Estável")).toHaveAttribute("aria-pressed", "false");
+    expect(pill("só DELT3", "Estável")).toHaveAccessibleDescription("Igual ao setor: Estável");
     await user.click(pill("só DELT3", "Instável"));
     await waitFor(() => expect(section()).toHaveTextContent("Sua nota, só para DELT3"));
     // O escopo escolhido fica onde estava depois de gravar.
@@ -183,7 +183,7 @@ describe("Selo Prumo na página do ativo: a nota de segmento", () => {
   it("“Dar a nota de segmento” leva o foco à primeira pílula", async () => {
     const { user } = await open("FORT3");
     await user.click(within(section()).getByRole("button", { name: "Dar a nota de segmento" }));
-    expect(pill("Bens Industriais", "Perene")).toHaveFocus();
+    expect(pill("Bens Industriais", "Estável")).toHaveFocus();
   });
 
   it("as notas não chegaram: o critério continua à vista e a linha tenta de novo", async () => {
@@ -220,7 +220,7 @@ describe("Selo Prumo: onde ele mora", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("tab", { name: "Selo" })).toHaveAttribute("aria-selected", "true");
     const group = await within(dialog).findByRole("group", { name: "Nota de segmento: Multicategoria" });
-    await user.click(within(group).getByRole("button", { name: "Perene" }));
+    await user.click(within(group).getByRole("button", { name: "Estável" }));
     await waitFor(() => expect(dialog.querySelector(".seal-summary .seal-level")).toHaveTextContent("Atende a tudo"));
   });
 
