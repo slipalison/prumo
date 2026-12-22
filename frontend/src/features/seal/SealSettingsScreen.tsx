@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { sealKeys, useSealSettings } from "../../api/sealQueries";
-import { SEAL_GRADES, type Seal, type SealGrade, type SealSettings } from "../../api/sealTypes";
+import type { Seal, SealGrade, SealSettings } from "../../api/sealTypes";
 import { Grid, Page, PageHeader, Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
@@ -10,6 +10,7 @@ import { jumpToSection } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
 import { PageIndex } from "../market/PageIndex";
 import { AssetGrades, ASSET_GRADES_ID } from "./AssetGrades";
+import { GradeGuide, GradeQuestionsTip } from "./GradeGuide";
 import { GradeRows } from "./GradeRows";
 import { LevelRules } from "./LevelRules";
 import { LimitBlockView } from "./LimitBlocks";
@@ -34,7 +35,7 @@ import {
 import { defaultChange, limitBlocks, type LimitChange } from "./sealLimits";
 import { SealLineText } from "./SealLineText";
 import { SealLive } from "./SealLive";
-import { GRADE_MEANING, GRADE_OPINION, GRADE_TEXT } from "./sealText";
+import { GRADE_QUESTIONS_TITLE } from "./sealText";
 import { useOwnSeals } from "./useOwnSeals";
 import { useSealFlow } from "./useSealFlow";
 import "./seal.css";
@@ -93,12 +94,13 @@ export function SealSettingsScreen() {
   );
 }
 
-/** O painel do topo e os dois de notas, na altura de costume. */
+/** O painel do topo e os dois de notas, na altura de costume. As perguntas são texto fixo: já chegam escritas. */
 function SettingsSkeleton() {
   return (
     <>
-      <Panel aria-label="Carregando os ajustes do selo">
-        <Skeleton height={180} radius={16} />
+      <Panel aria-label="Carregando os ajustes do selo" className="seal-task">
+        <Skeleton height={84} radius={16} />
+        <GradeGuide density="full" />
       </Panel>
       <Grid cols={2}>
         <Panel title="Empresas, por setor">
@@ -191,10 +193,10 @@ function SettingsBody({ settings, seals, symbols, unread }: Readonly<SettingsBod
     <>
       <TaskPanel task={task} settings={settings} />
       <Grid cols={2} alignStart>
-        <Panel title="Empresas, por setor" className="seal-settings__grades">
+        <Panel title="Empresas, por setor" infoLabel={GRADE_QUESTIONS_TITLE} info={<GradeQuestionsTip />} className="seal-settings__grades">
           <GradeRows rows={sectors} others="Os outros setores" all={unread ? "Todos os setores" : undefined} open={open} onToggle={toggle} {...shared} />
         </Panel>
-        <Panel title="FIIs, por segmento" className="seal-settings__grades">
+        <Panel title="FIIs, por segmento" infoLabel={GRADE_QUESTIONS_TITLE} info={<GradeQuestionsTip />} className="seal-settings__grades">
           <GradeRows rows={funds} others="Os outros segmentos" all={unread ? "Todos os segmentos" : undefined} {...shared} />
         </Panel>
       </Grid>
@@ -236,15 +238,18 @@ function SettingsBody({ settings, seals, symbols, unread }: Readonly<SettingsBod
   );
 }
 
-/** O tamanho da tarefa, o que falta, e o que cada nota quer dizer, antes da lista. */
+/**
+ * O tamanho da tarefa e, embaixo, a ajuda para fazê-la: as três perguntas e o
+ * que cada nota quer dizer, antes das listas em que se dá a nota.
+ */
 function TaskPanel({ task, settings }: Readonly<{ task: SegmentTask; settings: SealSettings }>) {
   const { sectors, fund_segments: fundSegments } = settings.catalog;
   const share = task.assets > 0 ? task.graded / task.assets : 0;
   return (
     <Panel id={GRADES_ID} tabIndex={-1} title={taskTitle(task)} className="seal-task">
       <div className="seal-task__cols">
-        <div className="seal-task__left">
-          <p className="seal-task__subtitle">{taskSubtitle(task, sectors.length + fundSegments.length)}</p>
+        <p className="seal-task__subtitle">{taskSubtitle(task, sectors.length + fundSegments.length)}</p>
+        <div className="seal-task__status">
           {task.assets > 0 && (
             <div className="seal-task__progress">
               <span className="seal-task__track" aria-hidden="true">
@@ -258,18 +263,8 @@ function TaskPanel({ task, settings }: Readonly<{ task: SegmentTask; settings: S
           )}
           <p className="seal-task__coverage">{coverageText(settings)}</p>
         </div>
-        <div className="seal-task__right">
-          <dl className="grade-meanings">
-            {SEAL_GRADES.map((grade) => (
-              <div key={grade} className="grade-meanings__item">
-                <dt>{GRADE_TEXT[grade]}</dt>
-                <dd>{GRADE_MEANING[grade]}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="seal-task__opinion">{GRADE_OPINION}</p>
-        </div>
       </div>
+      <GradeGuide density="full" />
     </Panel>
   );
 }

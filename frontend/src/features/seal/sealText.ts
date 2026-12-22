@@ -140,7 +140,7 @@ export const CRITERION_INFO: Record<SealCriterionCode, { label: string; text: st
   },
   segment: {
     label: "Como funciona a nota de segmento",
-    text: "Você diz se a receita do segmento se mantém (perene), varia com a economia (intermediário) ou muda muito (instável). Vale a mais específica: a do ativo, depois a do segmento, depois a do setor. O Prumo não sugere nenhuma.",
+    text: "Você diz se a receita do segmento se mantém em qualquer fase da economia (Estável), varia com ela (Intermediário) ou muda muito de uma fase para outra (Instável). As três perguntas só ajudam a pensar. Vale a mais específica: a do ativo, depois a do segmento, depois a do setor. O Prumo não sugere nenhuma.",
   },
 };
 
@@ -381,7 +381,7 @@ const PROFIT_YEARS = 10;
  * exatamente 10. Só o lucro em 10 de 10 não tem o que passar.
  */
 export function limitLine(criterion: SealCriterion): string {
-  if (criterion.criterion === "segment") return "Perene atende; intermediário, atenção; instável, não atende";
+  if (criterion.criterion === "segment") return "Estável atende; intermediário, atenção; instável, não atende";
   const { limits, unit } = criterion;
   if (!limits) return "";
   const met = limitText(limits.met, unit);
@@ -416,7 +416,31 @@ export function governanceText(criterion: SealCriterion): string {
 
 /* ---------- Nota de segmento ---------- */
 
-export const GRADE_TEXT: Record<SealGrade, string> = { perennial: "Perene", intermediate: "Intermediário", unstable: "Instável" };
+/*
+ * Os nomes, as respostas, os significados e as perguntas são os mesmos no
+ * assistente (`backend/src/domain/seal/grades.rs`) e em docs/selo.md: um teste
+ * do servidor confere os três.
+ */
+
+export const GRADE_TEXT: Record<SealGrade, string> = { perennial: "Estável", intermediate: "Intermediário", unstable: "Instável" };
+
+export const GRADE_QUESTIONS_TITLE = "Três perguntas para pensar na nota de segmento";
+
+/** As perguntas que ajudam a escolher; "sim" puxa sempre para Estável. Só orientam: nada guarda a resposta. */
+export const GRADE_QUESTIONS: readonly string[] = [
+  "Na crise, os clientes continuam comprando ou alugando?",
+  "A receita vem de contrato longo ou de conta de todo mês?",
+  "Juros, dólar e matéria-prima pesam pouco no resultado?",
+];
+
+export const GRADE_ANSWERS_TITLE = "O que cada nota de segmento quer dizer";
+
+/** As respostas às perguntas que costumam levar a cada nota. */
+export const GRADE_ANSWERS: Record<SealGrade, string> = {
+  perennial: "sim nas três",
+  intermediate: "sim em uma ou duas",
+  unstable: "não nas três",
+};
 
 /** O que cada nota quer dizer: a definição, não uma sugestão. */
 export const GRADE_MEANING: Record<SealGrade, string> = {
@@ -425,7 +449,10 @@ export const GRADE_MEANING: Record<SealGrade, string> = {
   unstable: "a receita muda muito de uma fase da economia para outra",
 };
 
-export const GRADE_OPINION = "É a sua opinião sobre o segmento. O Prumo não sugere nenhuma.";
+/** As três notas numa frase só, para o balão. */
+export const GRADE_KEY = "Sim nas três: Estável. Sim em uma ou duas: Intermediário. Não nas três: Instável.";
+
+export const GRADE_OPINION = "As perguntas só ajudam a pensar: a nota de segmento é a sua opinião. O Prumo não sugere nenhuma.";
 
 export const NO_SEGMENT = "Sem segmento declarado";
 

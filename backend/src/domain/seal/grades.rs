@@ -16,7 +16,7 @@ pub const NO_SEGMENT: &str = "none";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Grade {
-    /// Perene.
+    /// Estável.
     Perennial,
     /// Intermediário.
     Intermediate,
@@ -24,14 +24,50 @@ pub enum Grade {
     Unstable,
 }
 
+/// As perguntas que ajudam a pensar na nota. "Sim" sempre puxa para Estável. Só
+/// orientam: o Prumo não guarda resposta nem marca nota por elas. São os textos
+/// da tela (`frontend/src/features/seal/sealText.ts`) e de `docs/selo.md`.
+pub const GRADE_QUESTIONS: [&str; 3] = [
+    "Na crise, os clientes continuam comprando ou alugando?",
+    "A receita vem de contrato longo ou de conta de todo mês?",
+    "Juros, dólar e matéria-prima pesam pouco no resultado?",
+];
+
 impl Grade {
-    const ALL: [Grade; 3] = [Grade::Perennial, Grade::Intermediate, Grade::Unstable];
+    pub const ALL: [Grade; 3] = [Grade::Perennial, Grade::Intermediate, Grade::Unstable];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Grade::Perennial => "perennial",
             Grade::Intermediate => "intermediate",
             Grade::Unstable => "unstable",
+        }
+    }
+
+    /// O nome que a pessoa vê.
+    pub fn name(self) -> &'static str {
+        match self {
+            Grade::Perennial => "Estável",
+            Grade::Intermediate => "Intermediário",
+            Grade::Unstable => "Instável",
+        }
+    }
+
+    /// As respostas a [`GRADE_QUESTIONS`] que costumam levar a esta nota.
+    pub fn answers(self) -> &'static str {
+        match self {
+            Grade::Perennial => "sim nas três",
+            Grade::Intermediate => "sim em uma ou duas",
+            Grade::Unstable => "não nas três",
+        }
+    }
+
+    /// O que a nota quer dizer.
+    pub fn meaning(self) -> &'static str {
+        match self {
+            Grade::Perennial => "a receita se mantém em qualquer fase da economia",
+            Grade::Intermediate => "a receita varia com a economia",
+            Grade::Unstable => "a receita muda muito de uma fase da economia para outra",
         }
     }
 

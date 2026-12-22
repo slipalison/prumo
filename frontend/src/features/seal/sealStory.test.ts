@@ -198,7 +198,7 @@ describe("a célula de Comparar", () => {
     expect(compareCell(fakeSeal("FORT3"), "profit")).toEqual({ state: "met", label: "Atende", detail: "10 de 10" });
     expect(compareCell(fakeSeal("ALFA4"), "debt")).toEqual({ state: "caution", label: "Atenção", detail: "2,40×" });
     expect(compareCell(fakeSeal("DELT3"), "debt")).toEqual({ state: "not_applicable", label: "Não se aplica", detail: "banco ou seguradora" });
-    expect(compareCell(fakeSeal("FORT3"), "segment")).toEqual({ state: "met", label: "Atende", detail: "Perene" });
+    expect(compareCell(fakeSeal("FORT3"), "segment")).toEqual({ state: "met", label: "Atende", detail: "Estável" });
     expect(compareCell(fakeSeal("ALFA4"), "segment")).toEqual({ state: "missing", label: "Falta a sua nota", detail: "" });
     expect(compareCell(fakeSeal("KNRI11"), "debt")).toBeNull();
     expect(compareCell({ ...fakeSeal("FORT3"), criteria: [bare("debt", "missing", { reason: "codigo_novo" })] }, "debt")?.detail).toBe("");

@@ -61,13 +61,13 @@ describe("onde a nota vale", () => {
   });
 
   it("de onde a nota vem, em palavras", () => {
-    expect(inheritedText({ scope: "sector", key: "Financeiro", grade: "perennial" })).toBe("Igual ao setor: Perene");
+    expect(inheritedText({ scope: "sector", key: "Financeiro", grade: "perennial" })).toBe("Igual ao setor: Estável");
     expect(gradeOriginText({ scope: "sector", key: "Financeiro", grade: "perennial" })).toBe("Sua nota, pelo setor Financeiro");
     expect(gradeOriginText({ scope: "segment", key: BANKS, grade: "perennial" })).toBe("Sua nota, pelo segmento Bancos");
     expect(gradeOriginText({ scope: "asset", key: "DELT3", grade: "perennial" })).toBe("Sua nota, só para DELT3");
     expect(gradeOriginText({ scope: "fund_segment", key: "none", grade: "perennial" })).toBe("Sua nota, para os FIIs sem segmento declarado");
     expect(winnerText({ scope: "asset", key: "DELT3", grade: "unstable" })).toBe("Vale agora: Instável, a nota só de DELT3.");
-    expect(winnerText({ scope: "segment", key: BANKS, grade: "perennial" })).toBe("Vale agora: Perene, a nota do segmento Bancos.");
+    expect(winnerText({ scope: "segment", key: BANKS, grade: "perennial" })).toBe("Vale agora: Estável, a nota do segmento Bancos.");
   });
 
   it("quantos papéis a nota alcança, antes do toque", () => {
@@ -243,7 +243,7 @@ describe("a mudança e a volta", () => {
     expect(gradeStep(index, "sector", "Financeiro", "unstable")).toEqual({
       patch: { scope: "sector", key: "Financeiro", grade: "unstable" },
       undo: { scope: "sector", key: "Financeiro", grade: "perennial" },
-      before: "Perene",
+      before: "Estável",
     });
     expect(gradeStep(index, "asset", "DELT3", "unstable").undo.grade).toBeNull();
     expect(gradeStep(index, "asset", "DELT3", "unstable").before).toBe("sem nota");

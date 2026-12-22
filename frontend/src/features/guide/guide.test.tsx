@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { pagePath } from "../../app/navigation";
 import { NAV_AREAS } from "../../app/routes";
-import { fold, GLOSSARY, GLOSSARY_GROUPS } from "../../lib/glossary";
+import { fold, GLOSSARY, GLOSSARY_GROUPS, searchGlossary } from "../../lib/glossary";
 import { HOW_TO_READ_KEY } from "../../lib/howToRead";
 import { renderApp } from "../../test/render";
 import { areaFeatures, INNER_FEATURES, searchFeatures, searchStems } from "./featureMap";
@@ -114,8 +114,15 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     expect(labelsOf(query).slice(0, 3)).toContain(expected);
   });
 
-  it.each(["selo", "perene", "alavancagem", "nota de segmento"])("“%s” acha a página do Selo Prumo", (query) => {
+  it.each(["selo", "estável", "estabilidade", "perene", "alavancagem", "nota de segmento"])("“%s” acha a página do Selo Prumo", (query) => {
     expect(labelsOf(query)).toContain("Selo Prumo");
+  });
+
+  it("“perene”, o nome antigo da nota, ainda acha a página e o verbete, sem aparecer em nenhum dos dois", () => {
+    expect(labelsOf("perene")).toEqual(expect.arrayContaining(["Selo Prumo", "Nota de segmento"]));
+    expect(searchGlossary("perene").map((entry) => entry.id)).toEqual(["nota-segmento"]);
+    const shown = [...NAV_AREAS.flatMap((area) => area.pages.flatMap((page) => [page.label, page.description])), ...GLOSSARY.flatMap((entry) => [entry.term, entry.what, entry.how])];
+    expect(shown.filter((text) => /perene/i.test(text))).toEqual([]);
   });
 
   // As palavras do pedido do dono e as páginas que as frentes criaram.
