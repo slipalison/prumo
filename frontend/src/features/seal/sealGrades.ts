@@ -222,13 +222,13 @@ function onlyLeft({ sectors: [sector], fundSegments: [fund], unclassified: [symb
 
 /**
  * O aviso da Carteira: quantas notas de segmento faltam e onde; com uma só, qual
- * é. Não promete o selo completo: com todas dadas ainda pode faltar dado público.
+ * é. Diz "na sua carteira" porque não conta os seguidos, que os Ajustes somam. Não
+ * promete o selo completo: com todas dadas ainda pode faltar dado público.
  */
 export function noticeText(task: SegmentTask): string {
   const left = gradesLeft(task);
-  const whose = task.assets === 1 ? "o seu ativo" : "os seus ativos";
-  if (left === 1) return `Selo Prumo: falta 1 nota de segmento para ${whose}, ${onlyLeft(task)}.`;
-  return `Selo Prumo: faltam ${left} notas de segmento para ${whose}, em ${leftText(task, ["setor", "setores"])}.`;
+  if (left === 1) return `Selo Prumo: falta 1 nota de segmento na sua carteira, ${onlyLeft(task)}.`;
+  return `Selo Prumo: faltam ${left} notas de segmento na sua carteira, em ${leftText(task, ["setor", "setores"])}.`;
 }
 
 export function taskSubtitle(task: SegmentTask, catalogSize: number): string {

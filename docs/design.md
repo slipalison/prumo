@@ -4460,5 +4460,5 @@ Revisão do designer com dado real, no mesmo dia:
 | A fonte sai do pé da coluna e fecha o corpo do critério, logo abaixo do limite. | A coluna do segmento é a mais alta: as fontes das outras três ficavam alinhadas entre si e longe do número que explicam. |
 | "Falta a sua nota" na linha que falta, em tinta atenuada com o círculo aberto, sem cor. | O título dizia quantas e nenhuma linha dizia qual. É o mesmo sinal do critério sem nota na página do ativo: a mesma coisa, a mesma forma. |
 | Depois do Desfazer, a linha diz "Desfeito." e volta a dizer o que dizia em repouso. | Se só dissesse "Desfeito.", o título contaria uma falta que nenhuma linha mostra. |
-| O primeiro uso e o meio do caminho têm a mesma frase, no título dos Ajustes e no aviso da Carteira. | Quem toca em "Dar as notas" reconhece onde chegou. O número pode ser outro: o aviso conta só a carteira; os Ajustes somam os seguidos. |
+| O primeiro uso e o meio do caminho começam pela mesma frase, no título dos Ajustes e no aviso da Carteira. | Quem toca em "Dar as notas" reconhece onde chegou. O número pode ser outro: o aviso conta só a carteira; os Ajustes somam os seguidos. |
 | "Ver todas as notas" e "Dar as notas" do Rastreador ficam do tamanho da frase em que estão, com 44 px no toque. | Um link maior que a própria frase puxava o olho para a nota de rodapé. |

@@ -103,17 +103,18 @@ describe("quanto falta", () => {
     expect(gradesLeft(task)).toBe(5);
     expect(taskTitle(task)).toBe("Faltam 5 notas de segmento para os seus 7 ativos");
     expect(taskSubtitle(task, 58)).toBe("3 setores de empresa e 2 segmentos de FII, da sua carteira e dos seguidos. Sem a nota, o selo fica incompleto.");
-    expect(noticeText(task)).toBe("Selo Prumo: faltam 5 notas de segmento para os seus ativos, em 3 setores e 2 segmentos de FII.");
+    expect(noticeText(task)).toBe("Selo Prumo: faltam 5 notas de segmento na sua carteira, em 3 setores e 2 segmentos de FII.");
   });
 
   it("falta uma nota só: o aviso diz qual, sem prometer o selo completo", () => {
     const nothing = { assets: 7, graded: 6, sectors: [], fundSegments: [], unclassified: [] };
-    const lead = "Selo Prumo: falta 1 nota de segmento para os seus ativos,";
+    const lead = "Selo Prumo: falta 1 nota de segmento na sua carteira,";
     expect(noticeText({ ...nothing, sectors: ["Financeiro"] })).toBe(`${lead} a do setor Financeiro.`);
     expect(noticeText({ ...nothing, fundSegments: ["Logística"] })).toBe(`${lead} a de Logística, nos FIIs.`);
     expect(noticeText({ ...nothing, fundSegments: ["none"] })).toBe(`${lead} a dos FIIs sem segmento declarado.`);
     expect(noticeText({ ...nothing, unclassified: ["AAAA4"] })).toBe(`${lead} a de AAAA4, que a B3 não classifica.`);
-    expect(noticeText({ ...nothing, assets: 1, graded: 0, sectors: ["Financeiro"] })).toBe("Selo Prumo: falta 1 nota de segmento para o seu ativo, a do setor Financeiro.");
+    // Com um ativo só, a frase é a mesma: o que se conta é a carteira.
+    expect(noticeText({ ...nothing, assets: 1, graded: 0, sectors: ["Financeiro"] })).toBe(`${lead} a do setor Financeiro.`);
   });
 
   it("pelas notas da tela, o título responde no toque", () => {

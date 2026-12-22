@@ -49,7 +49,7 @@ describe("Carteira", () => {
 
   it("o aviso diz o que falta e leva às notas; “Agora não” some de vez", async () => {
     const { user, unmount } = await open();
-    expect(notice()).toHaveTextContent(/^Selo Prumo: faltam \d notas de segmento para os seus ativos, em \d setor(es)? e \d segmentos de FII\./);
+    expect(notice()).toHaveTextContent(/^Selo Prumo: faltam \d notas de segmento na sua carteira, em \d setor(es)? e \d segmentos de FII\./);
     expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
     await user.click(within(notice() as HTMLElement).getByRole("button", { name: "Agora não" }));
     expect(notice()).toBeNull();
@@ -63,7 +63,7 @@ describe("Carteira", () => {
     gradeEverything();
     setSealGrade("sector", "Financeiro", null);
     await open("Com ressalva");
-    expect(notice()).toHaveTextContent(/^Selo Prumo: falta 1 nota de segmento para os seus ativos, a do setor Financeiro\./);
+    expect(notice()).toHaveTextContent(/^Selo Prumo: falta 1 nota de segmento na sua carteira, a do setor Financeiro\./);
     expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar a nota" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
   });
 
