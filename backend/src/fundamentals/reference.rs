@@ -94,18 +94,18 @@ pub struct ReferenceForm {
 }
 
 /// Guarda, por companhia, só a versão mais nova do formulário.
-struct Newest<T> {
+pub(super) struct Newest<T> {
     rows: HashMap<String, (FormKey, Vec<T>)>,
 }
 
 impl<T> Newest<T> {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             rows: HashMap::new(),
         }
     }
 
-    fn offer(&mut self, company: String, key: FormKey, row: T) {
+    pub(super) fn offer(&mut self, company: String, key: FormKey, row: T) {
         let entry = self.rows.entry(company).or_insert((key, Vec::new()));
         if key > entry.0 {
             *entry = (key, Vec::new());
@@ -114,16 +114,23 @@ impl<T> Newest<T> {
             entry.1.push(row);
         }
     }
+
+    /// Cada companhia com a versão que ficou e as linhas dela.
+    pub(super) fn into_companies(self) -> impl Iterator<Item = (String, FormKey, Vec<T>)> {
+        self.rows
+            .into_iter()
+            .map(|(company, (key, rows))| (company, key, rows))
+    }
 }
 
-struct FormColumns {
+pub(super) struct FormColumns {
     company: usize,
     reference: usize,
     version: usize,
 }
 
 impl FormColumns {
-    fn read(columns: &Columns) -> Result<Self, FetchError> {
+    pub(super) fn read(columns: &Columns) -> Result<Self, FetchError> {
         Ok(Self {
             company: columns.index("CNPJ_Companhia")?,
             reference: columns.index("Data_Referencia")?,
@@ -131,7 +138,7 @@ impl FormColumns {
         })
     }
 
-    fn of(&self, record: &csv::ByteRecord) -> Option<(String, FormKey)> {
+    pub(super) fn of(&self, record: &csv::ByteRecord) -> Option<(String, FormKey)> {
         let company = cnpj_digits(&text(record, self.company));
         if !valid_cnpj(&company) {
             return None;

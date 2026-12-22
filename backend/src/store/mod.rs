@@ -38,6 +38,7 @@ pub mod results;
 pub mod seal;
 pub mod sectors;
 pub mod study_list;
+pub mod tag_along;
 pub mod tax;
 pub mod tax_abroad;
 pub mod taxpayers;

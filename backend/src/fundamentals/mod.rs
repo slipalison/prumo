@@ -12,6 +12,8 @@
 //! faz baixar de novo. Os arquivos de companhia vão para um arquivo temporário
 //! e são lidos linha a linha; só as companhias da carteira (de todas as
 //! pessoas) ficam.
+//! O formulário de um ano encerrado de que só se lê o que não muda mais
+//! ([`tag_along`]) é lido uma vez.
 //!
 //! **Duas réplicas, quatro conexões.** Cada arquivo e cada emissor é
 //! *reservado* no banco (quem marca primeiro lê; a outra réplica pula) e cada
@@ -26,6 +28,7 @@ pub mod b3;
 pub mod cvm;
 pub mod download;
 pub mod reference;
+pub mod tag_along;
 pub mod views;
 
 use std::collections::{BTreeSet, HashSet};
@@ -93,6 +96,11 @@ pub enum Source {
     ReferenceForm(i32),
     /// Formulário Cadastral (códigos de negociação).
     RegistrationForm(i32),
+    /// O tag along declarado no último Formulário de Referência que o trazia
+    /// ([`tag_along::DECLARED_YEAR`]).
+    DeclaredTagAlong,
+    /// Informe do Código de Governança.
+    GovernanceReport(i32),
 }
 
 impl Source {
@@ -106,6 +114,8 @@ impl Source {
             Source::FundQuarterly(year) => format!("fund_quarterly:{year}"),
             Source::ReferenceForm(year) => format!("reference_form:{year}"),
             Source::RegistrationForm(year) => format!("registration_form:{year}"),
+            Source::DeclaredTagAlong => format!("declared_tag_along:{}", tag_along::DECLARED_YEAR),
+            Source::GovernanceReport(year) => format!("governance_report:{year}"),
         }
     }
 
@@ -118,6 +128,8 @@ impl Source {
             Source::FundQuarterly(year) => cvm::fund_quarterly_path(year),
             Source::ReferenceForm(year) => reference::reference_path(year),
             Source::RegistrationForm(year) => reference::registration_path(year),
+            Source::DeclaredTagAlong => reference::reference_path(tag_along::DECLARED_YEAR),
+            Source::GovernanceReport(year) => tag_along::governance_path(year),
         }
     }
 
@@ -126,6 +138,14 @@ impl Source {
             self,
             Source::Annual(_) | Source::Quarterly(_) | Source::ReferenceForm(_)
         )
+    }
+
+    /// Um arquivo de um ano encerrado de que só se lê o que não muda mais: lido
+    /// uma vez, não é conferido de novo. A CVM regera os últimos anos toda semana,
+    /// com o mesmo conteúdo e outro ETag, e o GET condicional baixaria 10 MB à
+    /// toa. Só um leitor de versão nova o relê.
+    fn settled(self) -> bool {
+        matches!(self, Source::DeclaredTagAlong)
     }
 
     /// A versão do leitor deste arquivo (`cvm_sources.reader_version`).
@@ -167,6 +187,10 @@ pub fn due(
                 && !failed_recently(state, now) =>
         {
             Some(Mode::Full)
+        }
+        // Lido (o 404 não deixa validador, e o arquivo ausente se confere).
+        Some(state) if source.settled() && !state.validators.is_empty() => {
+            mode.filter(|m| *m != Mode::Revalidate)
         }
         _ => mode,
     }
@@ -308,6 +332,11 @@ pub fn sources(year: i32, companies: bool, funds: bool) -> Vec<Source> {
         list.extend([
             Source::RegistrationForm(year),
             Source::RegistrationForm(year - 1),
+        ]);
+        list.extend([
+            Source::DeclaredTagAlong,
+            Source::GovernanceReport(year),
+            Source::GovernanceReport(year - 1),
         ]);
     }
     if funds {
@@ -860,6 +889,24 @@ impl FundamentalsService {
                     .save_registration_form(&key, &rows, &validators, now)
                     .await
             }
+            Source::DeclaredTagAlong => {
+                let rows = download
+                    .parse(|reader| tag_along::parse_declared(reader, tag_along::DECLARED_YEAR))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .save_declared_tag_along(&key, &rows, &validators, now)
+                    .await
+            }
+            Source::GovernanceReport(year) => {
+                let rows = download
+                    .parse(move |reader| tag_along::parse_reports(reader, year))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .save_governance_answers(&key, year, &rows, &validators, now)
+                    .await
+            }
         };
         saved.map(|()| true).map_err(|e| e.to_string())
     }
@@ -1082,11 +1129,43 @@ mod tests {
     }
 
     #[test]
+    fn the_settled_file_is_read_once_and_again_only_by_a_newer_reader() {
+        let now = datetime!(2026-12-22 12:00 UTC);
+        let source = Source::DeclaredTagAlong;
+        let none = BTreeSet::new();
+        assert_eq!(due(source, None, &none, now), Some(Mode::Full));
+        let mut read = state(Some(time::Duration::days(90)), None, &[], now);
+        read.validators.etag = Some("\"v1\"".to_owned());
+        assert_eq!(due(source, Some(&read), &none, now), None);
+        // O mesmo estado num arquivo do ano se confere.
+        assert_eq!(
+            due(Source::GovernanceReport(2026), Some(&read), &none, now),
+            Some(Mode::Revalidate)
+        );
+        // Um leitor novo o relê (aqui, o que leu é de uma versão de antes).
+        read.reader_version = source.reader_version() - 1;
+        assert_eq!(due(source, Some(&read), &none, now), Some(Mode::Full));
+        // O 404 não deixa validador: o arquivo se confere de novo.
+        let absent = state(Some(time::Duration::hours(21)), None, &[], now);
+        assert_eq!(
+            due(source, Some(&absent), &none, now),
+            Some(Mode::Revalidate)
+        );
+        // Falhou sem nunca ter lido: tenta de novo depois da espera.
+        let failed = |hours| state(None, Some(time::Duration::hours(hours)), &[], now);
+        assert_eq!(due(source, Some(&failed(1)), &none, now), None);
+        assert_eq!(due(source, Some(&failed(7)), &none, now), Some(Mode::Full));
+    }
+
+    #[test]
     fn the_files_of_a_round() {
         let all = sources(2026, true, true);
-        // Cadastro, 17 DFP (2010 a 2026), 2 ITR, 2 FRE, 2 FCA; 11 anos de
-        // informe mensal e trimestral de FII (2016 a 2026).
-        assert_eq!(all.len(), 1 + 17 + 2 + 2 + 2 + 22);
+        // Cadastro, 17 DFP (2010 a 2026), 2 ITR, 2 FRE, 2 FCA, o tag along
+        // declarado e 2 informes de governança; 11 anos de informe mensal e
+        // trimestral de FII (2016 a 2026).
+        assert_eq!(all.len(), 1 + 17 + 2 + 2 + 2 + 3 + 22);
+        assert!(all.contains(&Source::DeclaredTagAlong));
+        assert!(all.contains(&Source::GovernanceReport(2025)));
         assert!(all.contains(&Source::Annual(2010)));
         assert!(!all.contains(&Source::Annual(2009)));
         assert!(all.contains(&Source::Quarterly(2025)));
@@ -1103,6 +1182,19 @@ mod tests {
         assert_eq!(
             Source::RegistrationForm(2026).path(),
             "/dados/CIA_ABERTA/DOC/FCA/DADOS/fca_cia_aberta_2026.zip"
+        );
+        assert_eq!(Source::DeclaredTagAlong.key(), "declared_tag_along:2022");
+        assert_eq!(
+            Source::DeclaredTagAlong.path(),
+            "/dados/CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_2022.zip"
+        );
+        assert_eq!(
+            Source::GovernanceReport(2026).key(),
+            "governance_report:2026"
+        );
+        assert_eq!(
+            Source::GovernanceReport(2026).path(),
+            "/dados/CIA_ABERTA/DOC/CGVN/DADOS/cgvn_cia_aberta_2026.zip"
         );
         assert_eq!(Source::Annual(2025).key(), "annual:2025");
         assert_eq!(Source::FundQuarterly(2026).key(), "fund_quarterly:2026");

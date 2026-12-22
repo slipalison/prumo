@@ -42,6 +42,8 @@ Conferidas em 26/11/2026 (todas respondem 200, sem login nem chave):
 | Emissor na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/<base64>` | `codeCVM` e `totalNumberShares` |
 | Formulário de Referência (FRE) | `.../CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_<ANO>.zip` | `participacao_sociedade` (o percentual declarado em cada sociedade), `posicao_acionaria` (acionistas com 5% ou mais de uma classe, e os acionistas deles) e `capital_social` (capital emitido por classe, em ações) |
 | Formulário Cadastral (FCA) | `.../CIA_ABERTA/DOC/FCA/DADOS/fca_cia_aberta_<ANO>.zip` | `valor_mobiliario`: os códigos de negociação em bolsa de cada companhia, com o começo da negociação e da listagem de cada um |
+| FRE de 2022 | `.../CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_2022.zip` | `direito_acao`: o tag along declarado por espécie e classe, para o [Selo Prumo](selo.md). É o último ano com o percentual |
+| Informe de governança (Código Brasileiro de Governança Corporativa) | `.../CIA_ABERTA/DOC/CGVN/DADOS/cgvn_cia_aberta_<ANO>.zip` | `praticas`, só o item 1.5.1: a resposta (Sim, Parcialmente ou Não) à oferta a todos os acionistas na venda do controle, para o [Selo Prumo](selo.md) |
 
 O FRE e o FCA foram conferidos em 30/11/2026 (mesmo host, sem login): o FRE
 do ano tem 8 MB compactado (57 MB aberto), o FCA, 360 KB. Os informes de FII
@@ -796,6 +798,18 @@ companhia declara, e há data impossível no arquivo: quem usa confere (o
 [Selo Prumo](selo.md)). A linha gravada antes da 0090 não tem a marca
 `dates_read`, e a rodada lê o arquivo do ano de novo, inteiro, enquanto houver
 uma assim. Companhia nova na carteira relê o FRE.
+
+O **FRE de 2022** e o **informe de governança** (ano corrente e anterior) entram
+na mesma rodada, para o tag along de PN e unit do [Selo Prumo](selo.md)
+(`backend/src/fundamentals/tag_along.rs`, migração 0091). São lidos inteiros,
+porque valem para qualquer papel do Rastreador: o percentual vai para
+`cvm_declared_tag_along` (839 linhas de direitos no arquivo) e a resposta para
+`cvm_governance_answers` (360 companhias no de 2026), sempre a versão mais nova de
+cada companhia, com o dia da entrega. O FRE de 2022 é lido **uma vez**: a CVM
+regera o arquivo toda semana, com o mesmo conteúdo e outro ETag, e o GET
+condicional baixaria 10 MB à toa. Só um leitor de versão nova o relê. O informe do
+ano que ainda não existe (404, em janeiro) ou vem quase vazio não apaga o do
+anterior, e a falha de um arquivo já lido deixa o que ele trouxe.
 
 ## EUA: ações e REITs pela SEC
 
