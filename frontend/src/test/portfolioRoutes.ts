@@ -57,6 +57,9 @@ export const PERSON_ROUTES: readonly string[] = [
   "/assistants/changes",
   "/assistants/changes/{id}/undo",
   "/settings/strategy",
+  "/seal/settings",
+  "/seals",
+  "/seals/{symbol}",
   "/icons",
   "/icons/{symbol}",
   "/imports/b3/institutions",
@@ -68,9 +71,9 @@ export const PERSON_ROUTES: readonly string[] = [
 /**
  * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje: as do Selo Prumo (docs/selo.md).
+ * entrarem na lista de cima. Hoje: nenhuma.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = ["/seal/settings", "/seals", "/seals/{symbol}"];
+export const PENDING_PERSON_ROUTES: readonly string[] = [];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
