@@ -5,6 +5,7 @@ import { AlertsScreen } from "../features/alerts/AlertsScreen";
 import { AssistantsScreen } from "../features/assistants/AssistantsScreen";
 import { AnalysisScreen } from "../features/analysis/AnalysisScreen";
 import { AnalysisSettings } from "../features/analysis/AnalysisSettings";
+import { SealSettingsScreen } from "../features/seal/SealSettingsScreen";
 import { ReferencesScreen } from "../features/analysis/ReferencesScreen";
 import { IconAnalysis } from "../features/analysis/icons";
 import { CompoundScreen, IncomeCalculatorScreen, MagicNumberScreen, ReserveScreen } from "../features/calculators/CalculatorScreen";
@@ -81,6 +82,7 @@ export const NAV_AREAS = [
         label: "Posições",
         description: "A carteira está na meta? A distância de cada classe, o resumo do patrimônio e do dia, os ativos com quantidade, preço médio e nota e as altas e baixas de hoje.",
         keywords: [
+          "Selo Prumo",
           "ativos",
           "adicionar ativo",
           "editar ativo",
@@ -309,29 +311,30 @@ export const NAV_AREAS = [
         id: "rastreador",
         label: "Rastreador",
         description: "Filtre as ações e os FIIs da B3 pelos indicadores que você escolher: P/L, P/VP, DY, ROE, liquidez, setor.",
-        keywords: ["filtro", "filtrar ações", "screener", "achar ação", "indicadores", "P/L", "P/VP", "DY", "ROE", "setor", "FIIs"],
+        keywords: ["Selo Prumo", "filtrar pelo selo", "filtro", "filtrar ações", "screener", "achar ação", "indicadores", "P/L", "P/VP", "DY", "ROE", "setor", "FIIs"],
         Screen: ScreenerScreen,
       },
       {
         id: "seguidos",
         label: "Seguidos",
         description: "Os ativos que você acompanha sem ter: preço de agora, variação do dia e indicadores; e a lista de estudo dos EUA, com a régua e a renda por cota.",
-        keywords: ["seguir", "favoritos", "lista de acompanhamento", "watchlist", "acompanhar", "preço ao vivo", "lista de estudo", "EUA", "estudar ação americana", "REIT", "ETF dos EUA"],
+        keywords: ["Selo Prumo", "seguir", "favoritos", "lista de acompanhamento", "watchlist", "acompanhar", "preço ao vivo", "lista de estudo", "EUA", "estudar ação americana", "REIT", "ETF dos EUA"],
         Screen: FollowsScreen,
       },
       {
         id: "comparar",
         label: "Comparar ativos",
         description: "Até cinco ativos lado a lado, da carteira ou de fora: indicadores e rentabilidade contra a carteira e os índices.",
-        keywords: ["comparador", "lado a lado", "comparar dois ativos", "rentabilidade comparada"],
+        keywords: ["Selo Prumo", "comparador", "lado a lado", "comparar dois ativos", "rentabilidade comparada"],
         Screen: CompareScreen,
       },
       {
         id: "ativo",
         label: "Página do ativo",
         description:
-          "Qualquer ação ou FII da B3, ou ação dos EUA, pelo ticker: a empresa ou o fundo, as referências de preço com a conta aberta, os seus critérios, indicadores, histórico, proventos, notícias e, nos fundos, os imóveis.",
+          "Qualquer ação ou FII da B3, ou ação dos EUA, pelo ticker: a empresa ou o fundo, as referências de preço com a conta aberta, o Selo Prumo, os seus critérios, indicadores, histórico, proventos, notícias e, nos fundos, os imóveis.",
         keywords: [
+          "Selo Prumo",
           "buscar ativo",
           "ticker",
           "ação",
@@ -482,6 +485,34 @@ export const NAV_AREAS = [
         description: "Ligue, desligue e ajuste os limites das regras da Análise, o rendimento-alvo do Bazin e os prêmios dos FIIs.",
         keywords: ["limites", "regras", "ligar e desligar regras", "ROE", "P/VP", "dividend yield", "Bazin", "rendimento-alvo", "prêmio", "referências de preço"],
         Screen: AnalysisSettings,
+      },
+      {
+        id: "selo",
+        label: "Selo Prumo",
+        description:
+          "A sua nota para cada setor e segmento (perene, intermediário ou instável) e os limites dos critérios do selo das ações e dos FIIs, com o padrão à vista.",
+        keywords: [
+          "selo",
+          "limites do selo",
+          "nota de segmento",
+          "perene",
+          "intermediário",
+          "instável",
+          "setor",
+          "segmento",
+          "lucro",
+          "anos em bolsa",
+          "dívida líquida",
+          "EBITDA",
+          "tag along",
+          "vacância",
+          "número de imóveis",
+          "alavancagem",
+          "voltar ao padrão",
+          "incompleto",
+          "atende a tudo",
+        ],
+        Screen: SealSettingsScreen,
       },
       {
         id: "alertas",

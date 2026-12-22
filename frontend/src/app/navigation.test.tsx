@@ -186,7 +186,7 @@ describe("Navegação em dois níveis", () => {
     renderApp("ajustes");
     expect(await screen.findByRole("heading", { name: GOALS_HEADING })).toBeInTheDocument();
     expect(document.title).toBe("Metas por classe · Ajustes · Prumo");
-    expect(labels(pagesOf("Ajustes"))).toEqual(["Metas por classe", "Critérios", "Regras da análise", "Alertas", "Assistentes de IA", "Proventos automáticos"]);
+    expect(labels(pagesOf("Ajustes"))).toEqual(["Metas por classe", "Critérios", "Regras da análise", "Selo Prumo", "Alertas", "Assistentes de IA", "Proventos automáticos"]);
   });
 
   it("trocar de página troca o conteúdo e o endereço, sem sair da área", async () => {
