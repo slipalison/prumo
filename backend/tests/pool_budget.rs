@@ -17,6 +17,7 @@ use common::*;
 use prumo::dividends::{DividendError, DividendEvent, DividendHistory, DividendProvider};
 use prumo::income::IncomeService;
 use prumo::performance::JOB_LOCK_KEY;
+use prumo::seal::{SealService, BATCH};
 use prumo::store::Store;
 use rust_decimal_macros::dec;
 use sqlx::PgPool;
@@ -162,6 +163,40 @@ async fn the_yahoo_rounds_hold_no_connection_while_waiting_and_use_one_at_a_time
         peak <= 1,
         "a rodada diária usou {peak} conexões ao mesmo tempo"
     );
+}
+
+/// A rodada dos fatos do Selo Prumo, em vários lotes, usa no máximo uma conexão
+/// por vez, e a leitura de muitos selos também: as consultas vão em sequência.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_seal_round_and_the_seal_read_use_one_connection_at_a_time() {
+    let db = database().await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    let count = 3 * BATCH;
+    seed_screen(&pool, count).await;
+    let store = Store::connect_with(&db.url, 8).await.unwrap();
+    let app = app(
+        &store,
+        "selo-folga@prumo.test",
+        Arc::new(FakeQuotes::default()),
+        "static",
+    );
+    // O primeiro pedido cria a pessoa.
+    let settings = get(&app.router, "/api/v1/seal/settings").await;
+    assert_eq!(settings.status, StatusCode::OK, "{}", settings.text);
+
+    let monitor = PgPool::connect(&db.url).await.unwrap();
+    let service = SealService::new(store.clone()).with_pause(StdDuration::ZERO);
+    let now = OffsetDateTime::now_utc();
+    let (report, peak) = peak_while(&monitor, service.refresh(now)).await;
+    assert_eq!(report.unwrap().symbols, count);
+    assert!(peak <= 1, "a rodada do selo usou {peak} conexões");
+
+    let symbols: Vec<String> = (0..count).map(|i| format!("P{i:03}11")).collect();
+    let body = serde_json::json!({ "symbols": symbols });
+    let (read, peak) = peak_while(&monitor, post(&app.router, "/api/v1/seals", body)).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    assert_eq!(read.body["seals"].as_object().unwrap().len(), count);
+    assert!(peak <= 1, "a leitura dos selos usou {peak} conexões");
 }
 
 #[tokio::test]
