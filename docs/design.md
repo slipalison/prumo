@@ -4008,18 +4008,36 @@ pessoa. O código mora em `features/seal/`.
 7. Sem número, o motivo no lugar dele (`sealText.ts`), nunca "—" sozinho; código
    que a tela não conhece tem frase de reserva. O número à vista nunca contradiz
    o estado por arredondamento (2,004× com limite 2× sai "2,004×").
+8. **A contagem é de ações e de FIIs, não de empresas**: o servidor conta papéis,
+   e a ON e a PN da mesma empresa valem dois. "Empresa" fica só no que é da
+   empresa: o nome dos painéis ("Empresas, por setor") e "setores de empresa".
+9. **Nenhuma frase promete o selo completo**: com todas as notas dadas ainda há
+   ativo Incompleto por falta de dado público. O que falta é sempre "nota de
+   segmento", nunca só "nota".
+10. O limite mínimo é "a partir de", na seção, em Comparar e em Ajustes ("com 10"
+    pode ser lido como exatamente 10). No lucro, "com 10 de 10" fica: é o máximo.
 
 **Ajustes › Selo Prumo** (`#/ajustes/selo`)
 
-- O título do primeiro painel é o tamanho da tarefa ("7 notas completam o
-  segmento dos seus 14 ativos"), muda a cada nota e, no fim, é só a frase "Os
-  seus 14 ativos têm nota de segmento". A barra de progresso é neutra.
+- O título do primeiro painel é o tamanho da tarefa ("Faltam 7 notas de segmento
+  para os seus 14 ativos"), muda a cada nota e, no fim, é só a frase "Os seus 14
+  ativos têm nota de segmento". A barra de progresso é neutra.
+- A linha que falta diz qual é: com ativo da pessoa ainda sem nota nenhuma, ela
+  diz "Falta a sua nota" embaixo das pílulas, na altura já guardada para o
+  resultado, com o mesmo círculo aberto do critério sem nota na página do ativo.
+  Título e linhas saem da mesma conta (`segmentTask`, `missingRows`); a ação sem
+  classificação na B3 conta no título e não tem linha de setor (a dela é a de "só
+  para um ativo"). O ativo com nota só dele sai marcado: "seus: ITSA4 (nota
+  própria)".
 - Duas listas lado a lado, empresas por setor e FIIs por segmento. Os que têm
   ativo da carteira ou dos seguidos vêm primeiro, com os códigos na linha; os
   grupos se decidem ao abrir e nenhuma linha muda de lugar enquanto a pessoa
   toca. Os segmentos de um setor abrem a pedido: a nota herdada do setor fica
   tracejada, e a própria vence.
-- "Nota só para um ativo", para quem foge do segmento dele.
+- "Nota só para um ativo", para quem foge do segmento dele. A lista tem 52 rem no
+  máximo e não guarda a coluna do botão dos segmentos: as pílulas ficam perto do
+  ativo. Nos segmentos dentro de um setor essa coluna fica, vazia: é ela que põe
+  as pílulas deles na vertical das do setor.
 - Os limites em três linhas por critério (atende, atenção, não atende), com o
   padrão sempre escrito. O par é a unidade de gravação: invertido, espera o
   outro número e diz qual falta ajustar.
@@ -4028,13 +4046,15 @@ pessoa. O código mora em `features/seal/`.
 **Página do ativo e folha** (`SealSection`; `?secao=selo` e `?aba=selo`)
 
 - O nível e a frase que diz por quê; embaixo, os quatro critérios lado a lado,
-  cada um com nome, estado, número, desenho, limite, período e fonte na mesma
-  altura dos vizinhos (subgrid), separados por espaço e um fio no topo.
+  cada um com nome, estado, número, desenho, limite e, logo embaixo dele, o
+  período e a fonte. Nome, estado, número e o começo do desenho ficam na mesma
+  altura dos vizinhos (subgrid de quatro faixas); a sobra de quem diz menos fica
+  no fim da coluna. Entre um critério e outro, espaço e um fio no topo.
 - O desenho: as barras do lucro (as mesmas do histórico, sem o dourado do
   destaque) e a **régua de faixas** (`BandScale`) nos critérios com dois
   limites: só a faixa em que o ativo está ganha cor, no ícone.
 - A nota de segmento se dá ali mesmo: para onde vale (Setor, Segmento, Só o
-  ativo), quantas empresas alcança e as três pílulas.
+  ativo), quantas ações ou FIIs alcança e as três pílulas.
 - Na faixa de números, o nível é a última caixa, em tamanho de texto (é palavra,
   não número), com o caminho para a seção.
 
@@ -4042,14 +4062,17 @@ pessoa. O código mora em `features/seal/`.
 
 - Carteira: um pedido por tela (`POST /seals`), só para as duas classes da B3; a
   linha guarda a altura enquanto ele não chega, e a falha é uma frase só, junto
-  do "Ordenar por". Enquanto falta nota de segmento, um aviso diz quantas e leva
-  a elas; "Agora não" o tira deste aparelho de vez.
+  do "Ordenar por". Enquanto falta nota de segmento, um aviso diz quantas e onde
+  (com uma só, qual: "a do setor Financeiro") e leva a elas; "Agora não" o tira
+  deste aparelho de vez.
 - Seguidos: o selo é um link para a seção na página do ativo e diz o que falta.
 - Comparar: "Selo Prumo lado a lado", com o nível e um bloco por tipo de ativo;
   o limite vai no nome da linha, e não há "maior" nem "menor".
 - Rastreador: "Pelo Selo Prumo", uma ficha por nível com a contagem, várias ao
-  mesmo tempo. Com zero notas, a linha embaixo explica por que quase tudo está
-  Incompleto.
+  mesmo tempo. A linha embaixo explica o Incompleto enquanto faltar nota de
+  segmento, não só no começo: com zero, por que quase tudo está ali; com parte,
+  quantos dos papéis que podem ter selo ainda estão sem; com todas, só o que as
+  contagens contam.
 
 Na demonstração, `?selo=` no fim do endereço troca o estado (`demo/demoSeal.ts`).
 
@@ -4429,3 +4452,13 @@ conferência na tela fica com quem integra.
 | A frase do nível usa ponto e vírgula quando um grupo com nomes não é o último ("2 critérios ficam em atenção: tag along e segmento; 2 não atendem: …"). | Só com "e", os nomes de um grupo correm para o outro. |
 | O botão dos segmentos se chama "9 segmentos: Dar nota por segmento de Financeiro" para quem ouve. | O nome começa pelo texto à vista: quem comanda por voz diz o que lê. |
 | No Comparar, cada bloco do selo se chama "Selo Prumo: Empresas" para quem ouve. | O painel de Indicadores já tem regiões "Empresas" e "Fundos imobiliários": duas com o mesmo nome confundem a lista de regiões. |
+
+Revisão do designer com dado real, no mesmo dia:
+
+| Decisão | Motivo |
+|---|---|
+| A fonte sai do pé da coluna e fecha o corpo do critério, logo abaixo do limite. | A coluna do segmento é a mais alta: as fontes das outras três ficavam alinhadas entre si e longe do número que explicam. |
+| "Falta a sua nota" na linha que falta, em tinta atenuada com o círculo aberto, sem cor. | O título dizia quantas e nenhuma linha dizia qual. É o mesmo sinal do critério sem nota na página do ativo: a mesma coisa, a mesma forma. |
+| Depois do Desfazer, a linha diz "Desfeito." e volta a dizer o que dizia em repouso. | Se só dissesse "Desfeito.", o título contaria uma falta que nenhuma linha mostra. |
+| O primeiro uso e o meio do caminho têm a mesma frase no título e no aviso da Carteira. | Quem toca em "Dar as notas" chega a uma tela que diz o que o aviso disse. |
+| "Ver todas as notas" e "Dar as notas" do Rastreador ficam do tamanho da frase em que estão, com 44 px no toque. | Um link maior que a própria frase puxava o olho para a nota de rodapé. |
