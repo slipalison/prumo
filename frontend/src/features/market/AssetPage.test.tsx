@@ -27,6 +27,13 @@ function orderOf(ids: readonly string[]): string[] {
     .map((node) => node.id);
 }
 
+/** Uma seção que já montou. */
+function sectionOf(id: string): HTMLElement {
+  const section = document.getElementById(id);
+  if (!section) throw new Error(`A seção ${id} ainda não montou`);
+  return section;
+}
+
 const B3_ORDER = ["a-empresa", "o-fundo", "referencias-de-preco", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "imoveis", "rentabilidade"];
 
 describe("Página do ativo: a ordem do resumo para o detalhe", () => {
@@ -106,6 +113,29 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
     await user.click(await within(company).findByRole("link", { name: "FORT4" }));
     await waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" }));
     scroll.mockRestore();
+  });
+
+  it.each(["FORT3", "TIJO11", "XMPL"])("%s: nenhum aviso de chave repetida com a página inteira montada", async (symbol) => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderApp(`mercado/ativo/${symbol}`);
+    await screen.findByRole("region", { name: new RegExp(`^${symbol} está`) });
+    await waitFor(() => expect(document.getElementById("rentabilidade")).not.toBeNull());
+    const printed = errors.mock.calls.flat().join(" ");
+    errors.mockRestore();
+    expect(printed).not.toMatch(/same key/);
+  });
+
+  it("de um ativo para outro já lido, a página remonta: nada do que se abriu num passa para o outro", async () => {
+    renderApp("mercado/ativo/BETA3");
+    await screen.findByRole("heading", { name: /^BETA3/, level: 1 });
+    window.location.hash = "#/mercado/ativo/FORT3";
+    await screen.findByRole("heading", { name: /^FORT3/, level: 1 });
+    const seal = await waitFor(() => sectionOf("selo-prumo"));
+    // BETA3 já está guardado: sem remontar, a mesma seção só trocaria de texto.
+    window.location.hash = "#/mercado/ativo/BETA3";
+    await screen.findByRole("heading", { name: /^BETA3/, level: 1 });
+    expect(seal).not.toBeInTheDocument();
+    expect(sectionOf("selo-prumo")).toBeInTheDocument();
   });
 
   it("o cadastro e as referências saem na abertura, um pedido de cada", async () => {

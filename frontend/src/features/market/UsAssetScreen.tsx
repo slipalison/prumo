@@ -192,7 +192,7 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
         actions={<UsAssetActions asset={asset} onAdd={() => setAdding(true)} />}
       />
       {/* O que o assistente mudou aqui, antes do painel Lista de estudo que mostra o estado. */}
-      <AssistantChangesNotice key={asset.symbol} market="us" symbol={asset.symbol} />
+      <AssistantChangesNotice market="us" symbol={asset.symbol} />
       <StatStrip items={stats(asset, brlValue)} />
       {!asset.asset_id && <StudyListAction symbol={asset.symbol} assetClass={assetClass === "us_reits" ? "us_reits" : "intl_stocks"} />}
       <PageIndex items={INDEX} />
