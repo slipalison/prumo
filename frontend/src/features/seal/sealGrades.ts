@@ -22,6 +22,13 @@ export function gradeAt(index: GradeIndex, scope: SealScope, key: string): SealG
   return index.get(indexKey(scope, key)) ?? null;
 }
 
+/**
+ * O servidor conta papéis: a ON e a PN da mesma empresa valem dois. Daí "ações",
+ * a palavra do Rastreador para os mesmos, e não "empresas".
+ */
+const SHARE_FORMS: [string, string] = ["ação", "ações"];
+const FUND_FORMS: [string, string] = ["FII", "FIIs"];
+
 /* ---------- Os escopos de um ativo ---------- */
 
 export type ScopeOption = { scope: SealScope; key: string; label: string };
@@ -99,11 +106,11 @@ export function scopeReach(settings: SealSettings, { scope, key }: Pick<ScopeOpt
   const count = countOf(settings, scope, key);
   if (scope === "fund_segment" && key === "none") return `${NO_SEGMENT}: vale para ${undeclaredFunds(count)} nesse caso.`;
   if (scope === "fund_segment") {
-    const funds = count === null ? "os FIIs" : counted(count, ["FII", "FIIs"]);
+    const funds = count === null ? "os FIIs" : counted(count, FUND_FORMS);
     return `${key}: vale para ${funds} do segmento.`;
   }
-  const companies = count === null ? "as empresas" : counted(count, ["empresa", "empresas"]);
-  return `${scopeName(scope, key)}: vale para ${companies} do ${SCOPE_WORD[scope]}.`;
+  const shares = count === null ? "as ações" : counted(count, SHARE_FORMS);
+  return `${scopeName(scope, key)}: vale para ${shares} do ${SCOPE_WORD[scope]}.`;
 }
 
 function countOf({ catalog }: SealSettings, scope: SealScope, key: string): number | null {
@@ -132,7 +139,7 @@ export type SegmentTask = {
   /** Quantos ativos da pessoa podem ter selo, e quantos já têm nota de segmento. */
   assets: number;
   graded: number;
-  /** O que falta: setores de empresa, segmentos de FII e empresas que a B3 não classifica. */
+  /** O que falta: setores de empresa, segmentos de FII e ações que a B3 não classifica. */
   sectors: number;
   fundSegments: number;
   unclassified: number;
@@ -140,8 +147,8 @@ export type SegmentTask = {
 
 /**
  * Quantas notas completam o segmento dos ativos da pessoa. Uma por setor
- * (empresa) e uma por segmento (FII) com ativo sem nota; empresa sem
- * classificação conta como uma nota, só dela.
+ * (empresa) e uma por segmento (FII) com ativo sem nota; ação sem classificação
+ * conta como uma nota, só dela.
  */
 export function segmentTask(assets: readonly OwnAsset[], hasGrade: (asset: OwnAsset) => boolean): SegmentTask {
   const sectors = new Set<string>();
@@ -191,7 +198,7 @@ export function leftText(task: SegmentTask, sectorForms: [string, string] = ["se
     [
       task.sectors > 0 ? counted(task.sectors, sectorForms) : "",
       task.fundSegments > 0 ? counted(task.fundSegments, ["segmento de FII", "segmentos de FII"]) : "",
-      task.unclassified > 0 ? counted(task.unclassified, ["empresa sem classificação na B3", "empresas sem classificação na B3"]) : "",
+      task.unclassified > 0 ? counted(task.unclassified, ["ação sem classificação na B3", "ações sem classificação na B3"]) : "",
     ].filter(Boolean),
   );
 }
@@ -204,7 +211,7 @@ export function taskSubtitle(task: SegmentTask, catalogSize: number): string {
 
 export function coverageText({ coverage }: SealSettings): string {
   const { companies, companies_graded: companiesGraded, funds, funds_graded: fundsGraded } = coverage;
-  return `Na B3 inteira: ${companiesGraded} de ${companies} empresas e ${fundsGraded} de ${funds} FIIs com nota.`;
+  return `Na B3 inteira: ${companiesGraded} de ${companies} ações e ${fundsGraded} de ${funds} FIIs com nota.`;
 }
 
 /** O aviso da Carteira: o que falta, pelo nome. */
@@ -282,9 +289,9 @@ export function splitRows(rows: readonly GradeRow[]): { mine: GradeRow[]; others
 
 const SHOWN = 4;
 
-/** "63 empresas · seus: AAAA4, BBBB3", "20 empresas, como AAAA3 e BBBB4" ou só a contagem. */
+/** "63 ações · seus: AAAA4, BBBB3", "20 ações, como AAAA3 e BBBB4" ou só a contagem. */
 export function rowDetail(row: GradeRow): string {
-  const forms: [string, string] = row.scope === "fund_segment" ? ["FII", "FIIs"] : ["empresa", "empresas"];
+  const forms = row.scope === "fund_segment" ? FUND_FORMS : SHARE_FORMS;
   if (row.key === "none") {
     const lead = `${counted(row.count, forms)} em que o administrador não diz o segmento. A nota vale para todos eles.`;
     return row.own.length > 0 ? `${lead} ${capitalizedOwn(row.own)}` : lead;

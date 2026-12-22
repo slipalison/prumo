@@ -115,10 +115,10 @@ describe("Selo Prumo na página do ativo: a conta aberta", () => {
 });
 
 describe("Selo Prumo na página do ativo: a nota de segmento", () => {
-  it("abre no setor, diz quantas empresas alcança, grava no toque e o nível muda na mesma tela", async () => {
+  it("abre no setor, diz quantas ações alcança, grava no toque e o nível muda na mesma tela", async () => {
     const { user } = await open("FORT3");
     expect(within(section()).getByRole("button", { name: "Setor" })).toHaveAttribute("aria-pressed", "true");
-    expect(section()).toHaveTextContent(/Bens Industriais: vale para \d+ empresas do setor\./);
+    expect(section()).toHaveTextContent(/Bens Industriais: vale para \d+ ações do setor\./);
     await user.click(pill("Bens Industriais", "Perene"));
     await waitFor(() => expect(section().querySelector(".seal-summary .seal-level")).toHaveTextContent("Atende a tudo"));
     expect(section()).toHaveTextContent("Gravado · antes: sem nota ·");

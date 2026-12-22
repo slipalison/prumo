@@ -70,13 +70,13 @@ describe("onde a nota vale", () => {
 
   it("quantos papéis a nota alcança, antes do toque", () => {
     const settings = fakeSealSettings();
-    expect(scopeReach(settings, { scope: "sector", key: "Financeiro" })).toMatch(/^Financeiro: vale para \d+ empresas do setor\.$/);
-    expect(scopeReach(settings, { scope: "segment", key: BANKS })).toBe("Bancos: vale para 20 empresas do segmento.");
+    expect(scopeReach(settings, { scope: "sector", key: "Financeiro" })).toMatch(/^Financeiro: vale para \d+ ações do setor\.$/);
+    expect(scopeReach(settings, { scope: "segment", key: BANKS })).toBe("Bancos: vale para 20 ações do segmento.");
     expect(scopeReach(settings, { scope: "asset", key: "DELT3" })).toBe("Vale só para DELT3.");
     expect(scopeReach(settings, { scope: "fund_segment", key: "Logística" })).toMatch(/^Logística: vale para \d+ FIIs do segmento\.$/);
     expect(scopeReach(settings, { scope: "fund_segment", key: "none" })).toMatch(/^Sem segmento declarado: vale para os \d+ FIIs nesse caso\.$/);
     // Um lugar que saiu do catálogo não inventa contagem.
-    expect(scopeReach(settings, { scope: "sector", key: "Extinto" })).toBe("Extinto: vale para as empresas do setor.");
+    expect(scopeReach(settings, { scope: "sector", key: "Extinto" })).toBe("Extinto: vale para as ações do setor.");
     expect(scopeReach(settings, { scope: "fund_segment", key: "Extinto" })).toBe("Extinto: vale para os FIIs do segmento.");
     const bare = { ...settings, catalog: { sectors: [], fund_segments: [{ key: "none", name: null, count: 1 }] } };
     expect(scopeReach(bare, { scope: "fund_segment", key: "none" })).toContain("vale para o FII nesse caso.");
@@ -114,14 +114,14 @@ describe("quanto falta", () => {
     const none = { ...task, assets: 0, sectors: 0 };
     expect(taskTitle(none)).toBe("Dê a nota de cada setor e de cada segmento");
     expect(taskSubtitle(none, 58)).toMatch(/^58 notas cobrem a B3 inteira/);
-    expect(leftText({ ...task, sectors: 0, unclassified: 1 })).toBe("1 empresa sem classificação na B3");
+    expect(leftText({ ...task, sectors: 0, unclassified: 1 })).toBe("1 ação sem classificação na B3");
     const loose = [{ symbol: "ZZZZ3", kind: "company" as const, criterion: bare("segment", "missing") }];
     expect(taskFromGrades(loose, grades())).toMatchObject({ sectors: 0, unclassified: 1 });
   });
 
   it("a cobertura da B3 inteira", () => {
     setSealGrade("sector", "Outros", "unstable");
-    expect(coverageText(fakeSealSettings())).toMatch(/^Na B3 inteira: 12 de \d+ empresas e 0 de \d+ FIIs com nota\.$/);
+    expect(coverageText(fakeSealSettings())).toMatch(/^Na B3 inteira: 12 de \d+ ações e 0 de \d+ FIIs com nota\.$/);
   });
 });
 
@@ -132,11 +132,11 @@ describe("as linhas de nota", () => {
   it("os setores da pessoa primeiro, com os códigos na linha", () => {
     const { mine, others } = splitRows(sectorRows(catalog.sectors, own));
     expect(mine.map((r) => r.name)).toEqual(["Bens Industriais", "Utilidade Pública"]);
-    expect(rowDetail(mine[1] as never)).toMatch(/^\d+ empresas · seus: ALFA4, GAMA11$/);
+    expect(rowDetail(mine[1] as never)).toMatch(/^\d+ ações · seus: ALFA4, GAMA11$/);
     expect(others.length).toBe(catalog.sectors.length - 2);
     const finance = others.find((r) => r.name === "Financeiro");
-    expect(finance && rowDetail(finance)).toMatch(/^\d+ empresas$/);
-    expect(finance?.segments[0] && rowDetail(finance.segments[0])).toBe("Intermediários Financeiros · 20 empresas, como DELT3 e BANF4");
+    expect(finance && rowDetail(finance)).toMatch(/^\d+ ações$/);
+    expect(finance?.segments[0] && rowDetail(finance.segments[0])).toBe("Intermediários Financeiros · 20 ações, como DELT3 e BANF4");
   });
 
   it("os FIIs: o que não declara é o último, com a explicação", () => {
@@ -151,6 +151,13 @@ describe("as linhas de nota", () => {
   it("mais de quatro ativos na linha viram “e mais N”", () => {
     const row = sectorRows(catalog.sectors, [])[0];
     expect(row && rowDetail({ ...row, own: ["A3", "B3", "C3", "D3", "E3", "F3"] })).toContain("seus: A3, B3, C3, D3 e mais 2");
+  });
+
+  it("a contagem é de papéis, a palavra é “ação”: ON e PN da mesma empresa valem dois", () => {
+    const row = sectorRows(catalog.sectors, [])[0];
+    expect(row && rowDetail({ ...row, count: 1 })).toBe("1 ação");
+    const one = { ...fakeSealSettings(), catalog: { sectors: [{ name: "Outros", count: 1, segments: [] }], fund_segments: [] } };
+    expect(scopeReach(one, { scope: "sector", key: "Outros" })).toBe("Outros: vale para 1 ação do setor.");
   });
 
   it("segmentos com nota própria", () => {
