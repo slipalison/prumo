@@ -871,6 +871,32 @@ async fn a_change_that_does_not_hold_changes_nothing() {
 
 // ---------------------------------------------------------------- selo --
 
+/// O selo é da pessoa: com prefixo de carteira, inclusive o de "Todas", as
+/// rotas dele não existem.
+#[tokio::test]
+async fn the_seal_is_not_of_a_portfolio() {
+    let db = database().await;
+    let router = api(&db, "selo-prefixo@prumo.test");
+    let user = db
+        .store
+        .ensure_user("selo-prefixo@prumo.test")
+        .await
+        .unwrap();
+    assert_eq!(get(&router, SETTINGS).await.status, StatusCode::OK);
+    for portfolio in [user.to_string(), "all".to_owned()] {
+        let at = |route: &str| format!("/api/v1/portfolios/{portfolio}{route}");
+        let replies = [
+            get(&router, &at("/seal/settings")).await,
+            patch(&router, &at("/seal/settings"), json!({ "limits": {} })).await,
+            post(&router, &at("/seals"), json!({ "symbols": ["FORT3"] })).await,
+            get(&router, &at("/seals/FORT3")).await,
+        ];
+        for reply in replies {
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.text);
+        }
+    }
+}
+
 #[tokio::test]
 async fn one_seal_and_many_seals_say_the_same() {
     let db = database().await;

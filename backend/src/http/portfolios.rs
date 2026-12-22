@@ -87,6 +87,10 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/assistants/changes/{id}/undo",
     // Os números da cesta são da pessoa.
     "/settings/strategy",
+    // Os limites e as notas do Selo Prumo valem para a pessoa inteira.
+    "/seal/settings",
+    "/seals",
+    "/seals/{symbol}",
     "/icons",
     "/icons/{symbol}",
     // A corretora → carteira da importação da B3 é da pessoa (o extrato é do CPF).
@@ -523,7 +527,105 @@ pub async fn update(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
     use super::*;
+
+    /// Rotas de uma carteira só, em todo método: com `all`, 422.
+    const ONE_PORTFOLIO_ROUTES: &[&str] = &[
+        "/assets",
+        "/assets/{id}",
+        "/assets/{id}/questionnaire-preview",
+        "/auto-answers/adopt",
+        "/goals",
+        "/health/rules",
+        "/imports/b3/commit",
+        "/imports/b3/preview",
+        "/income/entitlement",
+        "/income/{id}",
+        "/objectives/{id}/strategies",
+        "/objectives/{id}/strategy",
+        "/plans",
+        "/plans/paths",
+        "/settings/allocation",
+        "/tax/taxpayer",
+        "/transactions/{id}",
+        "/transfers",
+        "/us-treasuries",
+    ];
+
+    /// O que `public_router` registra fora de `/api/v1`.
+    const OUTSIDE_THE_API: &[&str] = &["/api", "/api/{*rest}", "/healthz", "/readyz", "/metrics"];
+
+    /// Os arquivos `.rs` de `dir` e das pastas dele.
+    fn sources(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .flat_map(|path| {
+                if path.is_dir() {
+                    return sources(&path);
+                }
+                // A porta interna (`ops.rs`) não é da API.
+                if path.ends_with("ops.rs") {
+                    return Vec::new();
+                }
+                vec![std::fs::read_to_string(&path).unwrap()]
+            })
+            .collect()
+    }
+
+    /// Os caminhos dos `.route("…"` de um arquivo, sem o módulo de testes.
+    fn routes_in(source: &str) -> Vec<String> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        code.split(".route(")
+            .skip(1)
+            .map(|after| {
+                let literal = after.trim_start().strip_prefix('"');
+                let path = literal.and_then(|text| text.split('"').next());
+                path.expect("o caminho da rota é um texto fixo").to_owned()
+            })
+            .collect()
+    }
+
+    /// As rotas da API, como o roteador as registra, sem `/api/v1`.
+    fn registered() -> BTreeSet<String> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/http");
+        sources(&dir)
+            .iter()
+            .flat_map(|source| routes_in(source))
+            .filter(|route| !OUTSIDE_THE_API.contains(&route.as_str()))
+            .map(|route| route.trim_start_matches("/api/v1").to_owned())
+            .collect()
+    }
+
+    /// Rota nova sem lugar numa das listas passaria pelo prefixo como se fosse
+    /// de uma carteira, sem ninguém ter decidido isso. O roteador do axum não
+    /// diz as rotas que tem: a varredura é no código.
+    #[test]
+    fn every_route_says_whose_it_is() {
+        let registered = registered();
+        assert!(registered.len() > 100, "a varredura não achou as rotas");
+        let of_all: BTreeSet<&str> = ALL_ROUTES.iter().map(|(_, route)| *route).collect();
+        for route in &registered {
+            let lists = [
+                PERSON_ROUTES.contains(&route.as_str()),
+                of_all.contains(route.as_str()),
+                ONE_PORTFOLIO_ROUTES.contains(&route.as_str()),
+            ];
+            assert_eq!(
+                lists.into_iter().filter(|listed| *listed).count(),
+                1,
+                "{route}: ponha em PERSON_ROUTES (da pessoa), em ALL_ROUTES (vale em \"Todas\") \
+                 ou em ONE_PORTFOLIO_ROUTES (só de uma carteira), e só numa"
+            );
+        }
+        let listed = PERSON_ROUTES.iter().chain(&of_all);
+        for route in listed.chain(ONE_PORTFOLIO_ROUTES) {
+            assert!(registered.contains(*route), "{route} não existe mais");
+        }
+    }
 
     #[test]
     fn all_reads_but_does_not_write_the_book() {
@@ -537,13 +639,6 @@ mod tests {
         assert!(!allowed_in_all(&Method::GET, "/settings/allocation"));
         assert!(allowed_in_all(&Method::POST, "/objectives"));
         assert!(allowed_in_all(&Method::GET, "/objectives/{id}/need"));
-    }
-
-    #[test]
-    fn a_route_is_of_the_person_or_of_the_portfolio_never_both() {
-        for (_, route) in ALL_ROUTES {
-            assert!(!PERSON_ROUTES.contains(route), "{route} nas duas listas");
-        }
     }
 
     #[test]

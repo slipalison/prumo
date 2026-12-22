@@ -64,11 +64,12 @@ Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
 `/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`, `/auto-rules`
 (critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
 `/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
-`/market/*`, `/icons*`, `/taxpayers*`
+`/market/*`, `/icons*`, `/seal/settings` e `/seals*` (o Selo Prumo), `/taxpayers*`
 (titulares do IR, abaixo). As que marcam "está na carteira" (comparador, mercado,
 fundamentos) olham a **união** das carteiras da pessoa
 (`Store::person_scope`). A lista exata é `PERSON_ROUTES` em
-`backend/src/http/portfolios.rs`. (`/news` e `/fii/magic-number` saíram desta
+`backend/src/http/portfolios.rs`, e um teste de lá varre o roteador: rota nova
+sem lugar numa das listas (da pessoa, de "Todas" ou de uma carteira só) reprova. (`/news` e `/fii/magic-number` saíram desta
 lista na fatia B: sem símbolo, as notícias são dos papéis da carteira do
 prefixo, e o número mágico conta as cotas dela.)
 
@@ -6284,7 +6285,8 @@ O sinal de quatro critérios de uma ação ou de um FII da B3, com os limites e 
 notas de segmento da pessoa. A regra, os campos e as listas fechadas de códigos
 estão em [`selo.md`](selo.md#api): é lá que fica o contrato inteiro. Percentual
 vai em percentual (`5` = 5%) em todo o selo, ao contrário do resto da API. Não é
-por carteira: os limites e as notas valem para a pessoa. Tudo sai do banco.
+por carteira: os limites e as notas valem para a pessoa, e com prefixo de carteira
+estas rotas são `404`. Tudo sai do banco.
 
 - `GET /api/v1/seal/settings` → `{ limits, grades, catalog, coverage }`: os 14
   limites com o padrão e a faixa, as notas da pessoa, os setores e segmentos que
