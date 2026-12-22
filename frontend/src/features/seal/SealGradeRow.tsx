@@ -3,13 +3,16 @@ import type { SealGrade } from "../../api/sealTypes";
 import { cx } from "../../lib/cx";
 import { GradePicker } from "./GradePicker";
 import { exceptionsText, gradeAt, rowDetail, type GradeIndex, type GradeRow } from "./sealGrades";
+import { StateMark } from "./SealIcons";
 import { SealLineText } from "./SealLineText";
 import { pickerIdOf } from "./sealRowIds";
-import { counted, GRADE_TEXT } from "./sealText";
+import { counted, GRADE_TEXT, stateText } from "./sealText";
 import type { SealFlow } from "./useSealFlow";
 
 type SealGradeRowProps = {
   row: GradeRow;
+  /** Há ativo da pessoa nesta linha ainda sem nota nenhuma. */
+  missing: boolean;
   index: GradeIndex;
   flow: SealFlow;
   onGrade: (row: GradeRow, grade: SealGrade | null) => void;
@@ -18,7 +21,7 @@ type SealGradeRowProps = {
 };
 
 /** Um setor de empresa ou um segmento de FII: nome, papéis que alcança, as três notas e, no setor, os segmentos. */
-export function SealGradeRow({ row, index, flow, onGrade, open, onToggle }: Readonly<SealGradeRowProps>) {
+export function SealGradeRow({ row, missing, index, flow, onGrade, open, onToggle }: Readonly<SealGradeRowProps>) {
   const pickerId = pickerIdOf(row.id);
   const listId = `${pickerId}-segmentos`;
   const isOpen = open?.has(row.id) ?? false;
@@ -29,7 +32,7 @@ export function SealGradeRow({ row, index, flow, onGrade, open, onToggle }: Read
     <li className={cx("grade-row", isOpen && "is-open")}>
       <div className={cx("grade-row__main", row.segments.length === 0 && "grade-row__main--single")}>
         <p className="grade-row__name">{row.name}</p>
-        <p className="grade-row__detail">{[rowDetail(row), exceptions].filter(Boolean).join(" · ")}</p>
+        <p className="grade-row__detail">{[rowDetail(row, index), exceptions].filter(Boolean).join(" · ")}</p>
         {row.segments.length > 0 && onToggle && (
           <button
             type="button"
@@ -45,7 +48,7 @@ export function SealGradeRow({ row, index, flow, onGrade, open, onToggle }: Read
         )}
         <div className="grade-row__picker">
           <GradePicker id={pickerId} name={row.name} value={gradeAt(index, row.scope, row.key)} onChange={(grade) => onGrade(row, grade)} />
-          <SealLineText line={flow.lines[row.id]} />
+          <SealLineText line={flow.lines[row.id]}>{missing && <MissingGrade />}</SealLineText>
         </div>
       </div>
       <div id={listId} hidden={!isOpen}>
@@ -58,6 +61,16 @@ export function SealGradeRow({ row, index, flow, onGrade, open, onToggle }: Read
         )}
       </div>
     </li>
+  );
+}
+
+/** O mesmo sinal do critério sem nota na página do ativo: o círculo aberto e a mesma frase. */
+function MissingGrade() {
+  return (
+    <span className="seal-line__part seal-line__part--missing">
+      <StateMark state="missing" size={14} />
+      {stateText("segment", "missing")}
+    </span>
   );
 }
 
@@ -76,7 +89,7 @@ function SegmentRow({ row, sectorGrade, index, flow, onGrade }: Readonly<Segment
   return (
     <li className="grade-row__main grade-row__main--segment">
       <p className="grade-row__name">{row.name}</p>
-      <p className="grade-row__detail">{rowDetail(row)}</p>
+      <p className="grade-row__detail">{rowDetail(row, index)}</p>
       <div className="grade-row__picker">
         <GradePicker id={pickerIdOf(row.id)} name={row.name} value={own} inherited={inherited} onChange={(grade) => onGrade(row, grade)} />
         <SealLineText line={flow.lines[row.id]}>

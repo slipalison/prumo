@@ -297,27 +297,35 @@ export function splitRows(rows: readonly GradeRow[]): { mine: GradeRow[]; others
   return { mine: rows.filter((r) => r.own.length > 0), others: rows.filter((r) => r.own.length === 0) };
 }
 
+/**
+ * As linhas em que falta a nota: as mesmas que o título conta (a ação sem
+ * classificação não tem linha de setor; a dela é a de "só para um ativo").
+ */
+export function missingRows(task: SegmentTask): ReadonlySet<string> {
+  return new Set([...task.sectors.map((key) => rowId("sector", key)), ...task.fundSegments.map((key) => rowId("fund_segment", key))]);
+}
+
 const SHOWN = 4;
 
-/** "63 ações · seus: AAAA4, BBBB3", "20 ações, como AAAA3 e BBBB4" ou só a contagem. */
-export function rowDetail(row: GradeRow): string {
+/** "63 ações · seus: AAAA4 (nota própria), BBBB3", "20 ações, como AAAA3 e BBBB4" ou só a contagem. */
+export function rowDetail(row: GradeRow, index: GradeIndex): string {
   const forms = row.scope === "fund_segment" ? FUND_FORMS : SHARE_FORMS;
   if (row.key === "none") {
     const lead = `${counted(row.count, forms)} em que o administrador não diz o segmento. A nota vale para todos eles.`;
-    return row.own.length > 0 ? `${lead} ${capitalizedOwn(row.own)}` : lead;
+    return row.own.length > 0 ? `${lead} S${ownText(row.own, index).slice(1)}.` : lead;
   }
   const count = [row.subsector, counted(row.count, forms)].filter(Boolean).join(" · ");
-  if (row.own.length > 0) return `${count} · ${ownText(row.own)}`;
+  if (row.own.length > 0) return `${count} · ${ownText(row.own, index)}`;
   return row.examples.length > 0 ? `${count}, como ${joinNames(row.examples.slice(0, 2))}` : count;
 }
 
-function ownText(own: readonly string[]): string {
+/** Os ativos da pessoa na linha; quem tem nota só dele sai marcado, porque a da linha não vale para ele. */
+function ownText(own: readonly string[], index: GradeIndex): string {
+  const names = own.slice(0, SHOWN).map((symbol) => (gradeAt(index, "asset", symbol) ? `${symbol} (nota própria)` : symbol));
   const more = own.length - SHOWN;
   const rest = more > 0 ? ` e mais ${more}` : "";
-  return `seus: ${own.slice(0, SHOWN).join(", ")}${rest}`;
+  return `seus: ${names.join(", ")}${rest}`;
 }
-
-const capitalizedOwn = (own: readonly string[]) => `S${ownText(own).slice(1)}.`;
 
 /** Quantos segmentos do setor têm nota própria: com o setor sem nota, também de quantos. */
 export function exceptionsText(row: GradeRow, index: GradeIndex): string {

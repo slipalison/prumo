@@ -15,6 +15,7 @@ import {
   inheritedGrade,
   inheritedText,
   leftText,
+  missingRows,
   noticeText,
   ownAssets,
   rowDetail,
@@ -135,6 +136,18 @@ describe("quanto falta", () => {
     expect(taskFromGrades(loose, grades())).toMatchObject({ sectors: [], unclassified: ["ZZZZ3"] });
   });
 
+  it("as linhas que faltam são as do título, menos as ações sem classificação", () => {
+    const own = [...ownAssets(sealsOf("FORT3", "ALFA4", "GAMA11", "HGLG11", "TRXF11")), { symbol: "ZZZZ3", kind: "company" as const, criterion: bare("segment", "missing") }];
+    const start = taskFromGrades(own, grades());
+    expect(missingRows(start)).toEqual(new Set(["sector:Bens Industriais", "sector:Utilidade Pública", "fund_segment:Logística", "fund_segment:none"]));
+    expect(missingRows(start).size).toBe(gradesLeft(start) - start.unclassified.length);
+    // Um dos dois ativos do setor com nota só dele: o outro continua sem nenhuma, e a linha também.
+    const half = taskFromGrades(own, grades({ scope: "asset", key: "ALFA4", grade: "unstable" }));
+    expect(missingRows(half).has("sector:Utilidade Pública")).toBe(true);
+    const both = taskFromGrades(own, grades({ scope: "asset", key: "ALFA4", grade: "unstable" }, { scope: "asset", key: "GAMA11", grade: "unstable" }));
+    expect(missingRows(both).has("sector:Utilidade Pública")).toBe(false);
+  });
+
   it("a cobertura da B3 inteira", () => {
     setSealGrade("sector", "Outros", "unstable");
     expect(coverageText(fakeSealSettings())).toMatch(/^Na B3 inteira: 12 de \d+ ações e 0 de \d+ FIIs com nota\.$/);
@@ -148,30 +161,38 @@ describe("as linhas de nota", () => {
   it("os setores da pessoa primeiro, com os códigos na linha", () => {
     const { mine, others } = splitRows(sectorRows(catalog.sectors, own));
     expect(mine.map((r) => r.name)).toEqual(["Bens Industriais", "Utilidade Pública"]);
-    expect(rowDetail(mine[1] as never)).toMatch(/^\d+ ações · seus: ALFA4, GAMA11$/);
+    expect(rowDetail(mine[1] as never, grades())).toMatch(/^\d+ ações · seus: ALFA4, GAMA11$/);
     expect(others.length).toBe(catalog.sectors.length - 2);
     const finance = others.find((r) => r.name === "Financeiro");
-    expect(finance && rowDetail(finance)).toMatch(/^\d+ ações$/);
-    expect(finance?.segments[0] && rowDetail(finance.segments[0])).toBe("Intermediários Financeiros · 20 ações, como DELT3 e BANF4");
+    expect(finance && rowDetail(finance, grades())).toMatch(/^\d+ ações$/);
+    expect(finance?.segments[0] && rowDetail(finance.segments[0], grades())).toBe("Intermediários Financeiros · 20 ações, como DELT3 e BANF4");
   });
 
   it("os FIIs: o que não declara é o último, com a explicação", () => {
     const rows = fundRows(catalog.fund_segments, own);
     const last = rows.at(-1);
     expect(last?.key).toBe("none");
-    expect(last && rowDetail(last)).toMatch(/FIIs em que o administrador não diz o segmento\. A nota vale para todos eles\. Seus: TRXF11\.$/);
+    expect(last && rowDetail(last, grades())).toMatch(/FIIs em que o administrador não diz o segmento\. A nota vale para todos eles\. Seus: TRXF11\.$/);
     const unowned = fundRows(catalog.fund_segments, []).at(-1);
-    expect(unowned && rowDetail(unowned)).toMatch(/A nota vale para todos eles\.$/);
+    expect(unowned && rowDetail(unowned, grades())).toMatch(/A nota vale para todos eles\.$/);
   });
 
   it("mais de quatro ativos na linha viram “e mais N”", () => {
     const row = sectorRows(catalog.sectors, [])[0];
-    expect(row && rowDetail({ ...row, own: ["A3", "B3", "C3", "D3", "E3", "F3"] })).toContain("seus: A3, B3, C3, D3 e mais 2");
+    expect(row && rowDetail({ ...row, own: ["A3", "B3", "C3", "D3", "E3", "F3"] }, grades())).toContain("seus: A3, B3, C3, D3 e mais 2");
+  });
+
+  it("o ativo com nota só dele sai marcado na linha", () => {
+    const only = grades({ scope: "asset", key: "ALFA4", grade: "unstable" }, { scope: "asset", key: "TRXF11", grade: "unstable" });
+    const sector = sectorRows(catalog.sectors, own).find((r) => r.key === "Utilidade Pública");
+    expect(sector && rowDetail(sector, only)).toMatch(/ações · seus: ALFA4 \(nota própria\), GAMA11$/);
+    const none = fundRows(catalog.fund_segments, own).at(-1);
+    expect(none && rowDetail(none, only)).toMatch(/Seus: TRXF11 \(nota própria\)\.$/);
   });
 
   it("a contagem é de papéis, a palavra é “ação”: ON e PN da mesma empresa valem dois", () => {
     const row = sectorRows(catalog.sectors, [])[0];
-    expect(row && rowDetail({ ...row, count: 1 })).toBe("1 ação");
+    expect(row && rowDetail({ ...row, count: 1 }, grades())).toBe("1 ação");
     const one = { ...fakeSealSettings(), catalog: { sectors: [{ name: "Outros", count: 1, segments: [] }], fund_segments: [] } };
     expect(scopeReach(one, { scope: "sector", key: "Outros" })).toBe("Outros: vale para 1 ação do setor.");
   });

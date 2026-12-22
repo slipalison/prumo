@@ -19,6 +19,7 @@ import {
   fundRows,
   gradeIndex,
   gradeStep,
+  missingRows,
   ownAssets,
   rowId,
   sectorRows,
@@ -184,7 +185,7 @@ function SettingsBody({ settings, seals, symbols, unread }: Readonly<SettingsBod
   const fund = limitBlocks(settings, "fund");
   const allDefault = defaultChange([...company, ...fund]);
   const unclassified = assets.filter((a) => a.kind === "company" && !a.criterion.sector).map((a) => a.symbol);
-  const shared = { mine, index, flow, onGrade };
+  const shared = { mine, missing: missingRows(task), index, flow, onGrade };
 
   return (
     <>

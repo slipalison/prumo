@@ -498,6 +498,16 @@
   outline-offset: 2px;
 }
 
+/* A nota que falta: o ícone do critério sem nota e a palavra um tom acima do
+   resto da linha, para achar a linha sem cor de alerta. */
+.seal-line__part--missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 .seal-line__part--failed {
   color: var(--danger);
   font-weight: 600;

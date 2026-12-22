@@ -11,6 +11,8 @@ export type GradeRowsProps = {
   others: string;
   /** O nome do grupo único, quando não deu para ler os ativos da pessoa. */
   all?: string;
+  /** As linhas com ativo da pessoa ainda sem nota nenhuma. */
+  missing: ReadonlySet<string>;
   index: GradeIndex;
   flow: SealFlow;
   onGrade: (row: GradeRow, grade: SealGrade | null) => void;
@@ -23,13 +25,13 @@ export type GradeRowsProps = {
  * As linhas de nota em dois grupos: primeiro o que a pessoa tem ou segue,
  * depois o resto da B3. Sem ativo dela, um grupo só, sem título.
  */
-export function GradeRows({ rows, mine, others, all, ...shared }: Readonly<GradeRowsProps>) {
+export function GradeRows({ rows, mine, missing, others, all, ...shared }: Readonly<GradeRowsProps>) {
   const own = rows.filter((row) => mine.has(row.id));
   const rest = rows.filter((row) => !mine.has(row.id));
   const list = (items: readonly GradeRow[]) => (
     <ul className="grade-rows">
       {items.map((row) => (
-        <SealGradeRow key={row.id} row={row} {...shared} />
+        <SealGradeRow key={row.id} row={row} missing={missing.has(row.id)} {...shared} />
       ))}
     </ul>
   );

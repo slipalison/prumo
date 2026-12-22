@@ -3,7 +3,7 @@ import type { SealLine } from "./useSealFlow";
 
 type SealLineTextProps = {
   line: SealLine | undefined;
-  /** O que a linha diz em repouso (a nota herdada, a exceção); some só enquanto há resultado a mostrar. */
+  /** O que a linha diz em repouso (a nota que falta, a herdada, a exceção); some enquanto há resultado a mostrar. */
   children?: ReactNode;
 };
 
@@ -19,9 +19,12 @@ export function SealLineText({ line, children }: Readonly<SealLineTextProps>) {
     ref.current?.focus({ preventScroll: true });
     run();
   };
+  const result = resultOf(line, press);
   return (
     <p ref={ref} tabIndex={-1} className="seal-line">
-      {resultOf(line, press) ?? children}
+      {result}
+      {/* Desfeito: a linha voltou ao que era, e volta a dizer o que dizia. */}
+      {(!result || line?.kind === "undone") && children}
     </p>
   );
 }

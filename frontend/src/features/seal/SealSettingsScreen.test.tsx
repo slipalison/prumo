@@ -21,6 +21,8 @@ const rowNames = (panel: string) => {
   const region = screen.getByRole("region", { name: panel });
   return [...region.querySelectorAll(".grade-rows > .grade-row > .grade-row__main > .grade-row__name")].map((n) => n.textContent);
 };
+/** As linhas de setor e de segmento que dizem, em repouso, que falta a nota. */
+const missingLines = () => [...document.querySelectorAll(".seal-settings__grades .seal-line")].filter((line) => line.textContent?.includes("Falta a sua nota"));
 const field = (name: RegExp | string) => screen.getByRole<HTMLInputElement>("textbox", { name });
 const DEBT_MET = "Dívida líquida/EBITDA, atende até, em vezes";
 const DEBT_CAUTION = "Dívida líquida/EBITDA, atenção até, em vezes";
@@ -51,12 +53,14 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     const groups = screen.getAllByRole("heading", { level: 3, name: "Da sua carteira e dos seguidos" });
     expect(groups).toHaveLength(2);
     const rows = groups.flatMap((heading) => [...(heading.nextElementSibling?.querySelectorAll<HTMLElement>(".grade-picker") ?? [])]);
+    expect(missingLines()).toHaveLength(rows.length);
     expect(task()).toMatch(new RegExp(`^Faltam ${rows.length} notas de segmento para os seus \\d+ ativos$`));
     for (const [i, row] of rows.entries()) {
       await user.click(within(row).getByRole("button", { name: "Perene" }));
       const left = rows.length - i - 1;
       const title = { 0: /^Os seus \d+ ativos têm nota de segmento$/, 1: /^Falta 1 nota de segmento para os seus/ }[left] ?? new RegExp(`^Faltam ${left} notas de segmento para os seus`);
       await waitFor(() => expect(task()).toMatch(title));
+      expect(missingLines()).toHaveLength(left);
     }
     await waitFor(() => expect(sealRequests.patches).toHaveLength(rows.length));
     for (const symbol of ["FORT3", "ALFA4", "GAMA11", "TIJO11", "ITSA4", "KNRI11"]) {
@@ -65,6 +69,23 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     // Sem botão de salvar nem diálogo.
     expect(screen.queryByRole("button", { name: /salvar/i })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a linha que falta diz que falta; a que tem nota e a que não é da pessoa ficam vazias, e o Desfazer a traz de volta", async () => {
+    setSealGrade("sector", "Bens Industriais", "perennial");
+    setSealGrade("asset", "ITSA4", "unstable");
+    const { user } = await open();
+    expect(lineOf("Utilidade Pública")).toHaveTextContent(/^Falta a sua nota$/);
+    expect(lineOf("Bens Industriais")).toHaveTextContent(/^$/);
+    expect(lineOf("Saúde")).toHaveTextContent(/^$/);
+    // ITSA4 tem nota só dele: o setor não falta, e a linha diz por quê.
+    expect(lineOf("Financeiro")).toHaveTextContent(/^$/);
+    expect(screen.getByText(/seus: ITSA4 \(nota própria\)/)).toBeInTheDocument();
+    await user.click(pill("Utilidade Pública", "Perene"));
+    await within(lineOf("Utilidade Pública")).findByText(/Gravado/);
+    expect(lineOf("Utilidade Pública")).not.toHaveTextContent("Falta a sua nota");
+    await user.click(within(lineOf("Utilidade Pública")).getByRole("button", { name: "Desfazer" }));
+    await waitFor(() => expect(lineOf("Utilidade Pública")).toHaveTextContent("Desfeito.Falta a sua nota"));
   });
 
   it("os da pessoa vêm primeiro, com os códigos na linha, e a ordem fica congelada", async () => {
@@ -147,7 +168,8 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     );
     await open();
     fireEvent.click(pill("Financeiro", "Perene"));
-    expect(lineOf("Financeiro")).toHaveTextContent(/^$/);
+    // A linha para de dizer que falta no próprio toque; o "Gravando…" só vem se demorar.
+    await waitFor(() => expect(lineOf("Financeiro")).toHaveTextContent(/^$/));
     await within(lineOf("Financeiro")).findByText("Gravando…");
     release();
     await within(lineOf("Financeiro")).findByText(/Gravado/);
