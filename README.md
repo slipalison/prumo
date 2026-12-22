@@ -238,6 +238,7 @@ Documentos:
 - [`docs/fundamentos.md`](docs/fundamentos.md) — fundamentos da CVM: fontes, contas, fórmulas, limites e o contrato
 - [`docs/resultados.md`](docs/resultados.md) — resultados trimestrais: como sai cada trimestre, a variação com prejuízo, FIIs e "não se aplica"
 - [`docs/desempenho.md`](docs/desempenho.md) — rentabilidade por cotas, índices e fontes
+- [`docs/selo.md`](docs/selo.md) — Selo Prumo: os critérios, os limites, as notas de segmento, de onde sai cada dado e o contrato
 - [`docs/comparador.md`](docs/comparador.md) — comparar até 5 ativos: indicadores lado a lado e rentabilidade comparada
 - [`docs/risco.md`](docs/risco.md) — volatilidade, queda máxima, correlação e parte do risco: fórmulas, séries e limites
 - [`deploy/README.md`](deploy/README.md) — como o app chega ao cluster
