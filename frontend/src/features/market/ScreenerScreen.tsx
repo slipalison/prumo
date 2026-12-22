@@ -19,6 +19,9 @@ import { useTypingValue } from "../../lib/useDebouncedValue";
 import { useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
+import { SealFilter } from "../seal/SealFilter";
+import { SealLevel } from "../seal/SealLevel";
+import { AssetSealHead } from "../seal/AssetSealHead";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
 import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "./CriteriaParts";
 import { CRITERIA_HOW, SCREEN_NOTICE, screenerYours } from "./criteriaStory";
@@ -181,11 +184,17 @@ function SavedBar({ universe, current, onApply }: Readonly<SavedBarProps>) {
 /** Como se ordena a tabela, no ⓘ "Como ler a tabela". */
 const HOW_TO_SORT = "Ordene pelo cabeçalho ou em Ordenar por; o nome sublinhado explica o indicador. Sem número vai para o fim.";
 
+/** Onde está o selo na tabela, no fim do mesmo ⓘ. */
+const HOW_SEAL = "O Selo Prumo fica embaixo do nome; a tabela não ordena por ele.";
+
 /** Como se lê o retorno no período, no mesmo ⓘ. */
 const HOW_RETURNS =
   "Valorização e retorno total vão do fechamento da data-base ao do pregão da tabela, com desdobramento, grupamento e bonificação ajustados; o " +
   "retorno total reinveste os proventos brutos (o JCP antes do imposto, como no DY) no fechamento da data ex. Papel com cisão ou resgate no " +
   "período fica sem número. Contra: o retorno total menos o da referência, em p.p.";
+
+/** O fim do ⓘ "Como ler a tabela": a ordem, o retorno, os critérios e o selo. */
+const HOW_TABLE = `${HOW_TO_SORT} ${HOW_RETURNS} ${CRITERIA_HOW.tableInfo} ${HOW_SEAL}`;
 
 /** A chave da ordem de cada tabela do rastreador (as colunas mudam entre Ações e FIIs). */
 function screenSortId(universe: Universe): string {
@@ -243,6 +252,8 @@ type TableProps = {
   universe: Universe;
   rows: readonly MarketRow[];
   returns: ReturnsHead;
+  /** Há filtro pelo Selo Prumo: a lista vazia lembra dele. */
+  bySeal: boolean;
   sort: SortControl<MarketRow>;
   /** Abre a folha "De onde vem" de um papel. */
   onOpen: (symbol: string) => void;
@@ -358,12 +369,14 @@ function indicatorHead(indicator: Indicator, withTerm: boolean, excess: ExcessNa
  * outros são texto, e o nome e a seta são um botão só. O retorno no período
  * vem logo depois do Preço.
  */
-function screenColumns(universe: Universe, returns: ReturnsHead): DataColumn<MarketRow>[] {
+function screenColumns(universe: Universe, returns: ReturnsHead, withSeal: boolean): DataColumn<MarketRow>[] {
   const withTerm = marked(SCREEN_INDICATORS[universe]);
   return [
     {
       key: "symbol",
       label: "Ativo",
+      // O selo mora embaixo do nome, não numa coluna: o cabeçalho o apresenta, a seta ordena só pelo ativo.
+      header: withSeal ? <AssetSealHead /> : undefined,
       rowHeader: true,
       sortBy: "symbol",
       cell: (row) => (
@@ -380,6 +393,7 @@ function screenColumns(universe: Universe, returns: ReturnsHead): DataColumn<Mar
             {row.followed && " · seguindo"}
             {row.is_benchmark && " · referência"}
           </span>
+          {row.seal && <SealLevel seal={row.seal} withReason />}
         </span>
       ),
     },
@@ -411,10 +425,11 @@ function screenColumns(universe: Universe, returns: ReturnsHead): DataColumn<Mar
 }
 
 /** A tabela inteira, com toda coluna ordenável (no servidor); sem número vai para o fim. */
-function ScreenTable({ universe, rows, returns, sort, onOpen, refreshing }: Readonly<TableProps>) {
+function ScreenTable({ universe, rows, returns, bySeal, sort, onOpen, refreshing }: Readonly<TableProps>) {
   // Servidor de antes da coluna: as linhas vêm sem `criteria`, e a coluna não aparece.
   const withCriteria = rows.some((row) => row.criteria !== undefined);
-  const columns = screenColumns(universe, returns);
+  // O mesmo para o selo: servidor de antes dele, cabeçalho de antes.
+  const columns = screenColumns(universe, returns, rows.some((row) => row.seal));
   return (
     <WideTable>
       <DataTable
@@ -425,7 +440,7 @@ function ScreenTable({ universe, rows, returns, sort, onOpen, refreshing }: Read
       sorting={sort}
       busy={refreshing}
       className={universe === "funds" ? "market-table market-table--funds" : "market-table market-table--stocks"}
-      empty="Nenhum papel passa nos critérios de agora. Afrouxe uma faixa ou marque “incluir quem não tem o dado”."
+      empty={`Nenhum papel passa nos critérios de agora. ${bySeal ? "Marque outro nível do selo, afrouxe" : "Afrouxe"} uma faixa ou marque “incluir quem não tem o dado”.`}
       />
     </WideTable>
   );
@@ -572,6 +587,7 @@ export function ScreenerScreen() {
               Limpar os critérios
             </button>
           </div>
+          <SealFilter universe={universe} facets={data?.facets} chosen={choice.seals} onChange={(seals) => update({ seals })} />
           <ScaleFilter choice={choice} onChange={(patch) => update(patch, true)} />
           <SavedBar
             universe={universe}
@@ -595,8 +611,8 @@ export function ScreenerScreen() {
         subtitle={screenerSubtitle(data?.as_of ?? null, returnsView)}
         info={
           data?.computed_at
-            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). ${HOW_TO_SORT} ${HOW_RETURNS} ${CRITERIA_HOW.tableInfo}`
-            : `${HOW_TO_SORT} ${HOW_RETURNS} ${CRITERIA_HOW.tableInfo}`
+            ? `Tabela montada em ${formatDay(data.computed_at)}, a partir do que o Prumo guarda (nada vai à rede na hora da tela). ${HOW_TABLE}`
+            : HOW_TABLE
         }
         infoLabel="Como ler a tabela"
       >
@@ -622,6 +638,7 @@ export function ScreenerScreen() {
             universe={universe}
             rows={data.rows}
             returns={{ excess, window: data.period }}
+            bySeal={(applied.seals?.length ?? 0) > 0}
             sort={sort}
             refreshing={filters !== applied || screen.isPlaceholderData}
             onOpen={(symbol) => setOpened({ symbol, market: "b3" })}
