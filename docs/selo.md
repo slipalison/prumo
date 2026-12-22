@@ -77,8 +77,8 @@ do que a companhia declarou à CVM, conferido com o que ela mesma respondeu depo
    Corporativa) mais novo entre o ano corrente e o anterior, prática 1.5.1: a venda
    do controle vem com oferta a **todos** os acionistas, pelo mesmo preço?
 3. **A lista da B3**: a carteira do dia do ITAG, o índice das ações com tag along
-   maior que o da lei. Estar nela confirma; não estar não contradiz nada (o índice
-   também exige liquidez). Lista com mais de uma semana conta como não lida.
+   melhor que o da lei. Estar nela confirma; não estar não contradiz nada (o índice
+   parece exigir também liquidez). Lista com mais de uma semana conta como não lida.
 
 | `d` | `r` | Resultado |
 |---|---|---|
