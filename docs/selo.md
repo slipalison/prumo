@@ -145,7 +145,10 @@ mudar um limite vale na hora.
 
 ## API
 
-Percentual vai em unidade de percentual (`5` = 5%), como em `limits`.
+Percentual vai em unidade de percentual (`5` = 5%) em **todo** o selo: `limits`,
+`value` e `facts`. A evidência das respostas automáticas manda fração; os `facts`
+do selo têm a mesma forma, mas não a mesma escala, e a tela usa formatador
+próprio.
 
 `GET /api/v1/seal/settings`
 
@@ -162,10 +165,11 @@ Percentual vai em unidade de percentual (`5` = 5%), como em `limits`.
       { "name": "Financeiro", "count": 63,
         "segments": [ { "key": "Financeiro|Intermediários Financeiros|Bancos",
                         "subsector": "Intermediários Financeiros", "name": "Bancos",
-                        "count": 20 } ] }
+                        "count": 20, "examples": ["AAAA3", "BBBB4", "CCCC3"] } ] }
     ],
-    "fund_segments": [ { "key": "Logística", "name": "Logística", "count": 32 },
-                       { "key": "none", "name": null, "count": 39 } ]
+    "fund_segments": [ { "key": "Logística", "name": "Logística", "count": 32,
+                         "examples": ["AAAA11", "BBBB11", "CCCC11"] },
+                       { "key": "none", "name": null, "count": 39, "examples": [] } ]
   },
   "coverage": { "companies": 385, "companies_graded": 0, "funds": 209, "funds_graded": 0 }
 }
@@ -173,7 +177,8 @@ Percentual vai em unidade de percentual (`5` = 5%), como em `limits`.
 
 `unit`: `years`, `multiple`, `percent` ou `count`. `kind`: `company` ou `fund`.
 `catalog.fund_segments` e `coverage.funds` contam só os fundos que têm selo.
-`name: null`: o administrador não declara segmento.
+`name: null`: o administrador não declara segmento. `examples`: até três códigos
+do segmento, os de maior liquidez, para a pessoa saber de que empresas se fala.
 
 `PATCH /api/v1/seal/settings` — só o que muda; `null` volta ao padrão (limite) ou
 tira a nota. Responde o mesmo corpo do `GET`.
@@ -215,7 +220,8 @@ O **selo**:
       "value": 2.4,
       "unit": "multiple",
       "limits": { "met": 2, "caution": 3 },
-      "facts": [ { "label": "2024", "value": "2.4", "unit": "multiple", "key": true } ],
+      "facts": [ { "label": "2023", "value": "1.8", "unit": "multiple", "key": false },
+                 { "label": "2024", "value": "2.4", "unit": "multiple", "key": true } ],
       "period": { "from": "2021", "to": "2025" },
       "source": "cvm_annual",
       "note": null
@@ -232,20 +238,72 @@ O **selo**:
 }
 ```
 
-`facts`, `period` e `source` têm a forma da evidência das respostas automáticas
-([respostas-automaticas.md](respostas-automaticas.md)); fontes novas:
+`period` e `source` têm a forma da evidência das respostas automáticas
+([respostas-automaticas.md](respostas-automaticas.md)); fontes: `cvm_annual`,
 `b3_governance` (nível de governança), `cvm_fund_monthly`, `cvm_fund_quarterly` e
-`person`. `value`: no lucro, os anos com lucro na janela; na dívida, o maior
-valor; no tag along, o percentual. `note` (código, a tela escreve):
-`legal_minimum` (tag along pelo mínimo da lei), `recently_listed` (o estado saiu
-pelo tempo em bolsa), `negative_ebitda` (o ano que decide tem EBITDA zero ou
-negativo) e `other_payables` (há valor em "outros a pagar", nos `facts`).
+`person`.
+
+`value`: no lucro, os anos com lucro na janela; na dívida, o maior valor; no tag
+along, o percentual; na alavancagem, a conta sem "outros a pagar".
+
+`facts` (`value` é texto decimal, ou `null` sem o número):
+
+| Critério | `label` | `unit` |
+|---|---|---|
+| `profit` | um por exercício da janela (`"2016"`): o lucro dos controladores | `brl` |
+| `debt` | um por exercício da janela; `key` no que decide | `multiple` |
+| `tag_along` | `governance` (`novo_mercado`, `level_2`, `level_1`, `basic`) e `share_type` (`common`, `preferred`, `unit`) | `text` |
+| `vacancy` | `vacancy` | `percent` |
+| `properties` | `properties` | `count` |
+| `leverage` | `without_other_payables`, `with_other_payables` e `other_payables` | `percent`, `percent`, `brl` |
+
+O critério `profit` tem dois pares de limites e o tempo em bolsa:
+
+```json
+{ "criterion": "profit", "state": "met", "value": 10, "unit": "years",
+  "limits": { "met": 10, "caution": 8, "listed_met": 10, "listed_caution": 5 },
+  "listed_years": 28, "listed_since": "1998-04-20" }
+```
+
+`listed_years` e `listed_since` são `null` sem a data.
+
+O critério `segment` de um FII tem `sector` e `subsector` nulos, `segment` como o
+administrador declara (ou `null`), `segment_key` (`"Logística"` ou `"none"`) e
+`grade_scope` `fund_segment` ou `asset`. Na empresa que a B3 não classifica, os
+quatro são nulos e só a nota do ativo vale.
+
+`reason` do critério (lista fechada):
+
+| Código | Estado | Quando |
+|---|---|---|
+| `insufficient_history` | `missing` | menos exercícios que o preciso para decidir |
+| `stale_data` | `missing` | a companhia parou de entregar |
+| `missing_figure` | `missing` | falta o número de um exercício, e ele pode mudar a resposta |
+| `no_listing_date` | `missing` | sem data de início em bolsa, e ela pode mudar a resposta |
+| `no_governance_data` | `missing` | o papel não está na série da B3 |
+| `no_tag_along_data` | `missing` | PN e unit fora do Novo Mercado e do Nível 2 |
+| `segment_not_graded` | `missing` | sem a nota da pessoa |
+| `debt_may_be_elsewhere` | `missing` | "outros a pagar" muda o estado da alavancagem |
+| `no_quarterly_report` | `missing` | sem informe trimestral recente |
+| `implausible` | `missing` | preenchimento fora do possível |
+| `no_monthly_report` | `missing` | sem informe mensal recente com o balanço |
+| `no_net_assets` | `missing` | o balanço não traz o patrimônio |
+| `financial_template` | `not_applicable` | banco ou seguradora |
+| `holding` | `not_applicable` | holding |
+
+`note` (código, a tela escreve): `legal_minimum` (tag along pelo mínimo da lei),
+`recently_listed` (o estado saiu pelo tempo em bolsa), `negative_ebitda` (o ano
+que decide tem EBITDA zero ou negativo; o `value` do fato dele é `null`) e
+`other_payables` (há valor em "outros a pagar", e o estado é o mesmo com ele).
 
 **Rastreador** (`POST /api/v1/market/screen`): `criteria.seals`, uma lista de
-níveis (`["all_met", "caveat"]`; vazia ou ausente: sem filtro). Cada linha traz
+níveis (`["all_met", "caveat"]`, com `none` entre os que valem; vazia ou ausente:
+sem filtro). Cada linha traz
 `seal: { "level", "reason", "counts", "states": { "profit": "met", … } }`, e
 `facets.seals` conta os papéis de cada nível no universo pedido, sem os outros
-filtros. Não há ordem por selo: `sort: "seal"` é 422, como qualquer nome que não
+filtros: `{ "all_met": 41, "caveat": 63, "attention": 88, "not_met": 97,
+"incomplete": 84, "none": 12 }`, sempre com os seis (zero incluso), somando
+`facets.universe`. Não há ordem por selo: `sort: "seal"` é 422, como qualquer nome que não
 existe. A lista salva guarda `seals` como os outros critérios.
 
 ## Assistente (MCP)
