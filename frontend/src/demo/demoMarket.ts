@@ -3,8 +3,8 @@ import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
 import { followSymbols, marketSuggestions, setHistoryPending, setIndexDown } from "../test/marketHandlers";
 
-// A demonstração abre com três ativos seguidos (fictícios).
-followSymbols(["ALFA4", "FAKE11", "TIJO11"]);
+// A demonstração abre com seis ativos seguidos (fictícios), de setores e segmentos diferentes.
+followSymbols(["ALFA4", "BETA3", "DELT3", "FAKE11", "FORT3", "TIJO11"]);
 
 /*
  * O retorno no período do Rastreador na demonstração. Sempre: o SMLL sem

@@ -1,0 +1,77 @@
+import { delay, http, type HttpHandler } from "msw";
+import { gradeEverything, setSealGrade, setSealScenario } from "../test/sealFake";
+import { failSeal, resetSeal } from "../test/sealHandlers";
+
+/**
+ * O Selo Prumo na demonstração. Sem nada no endereço, é o primeiro uso: nenhuma
+ * nota de segmento, e quase tudo incompleto; dar uma nota ou mudar um limite
+ * muda os selos de verdade, em memória. Os outros estados pelo endereço, em
+ * qualquer tela (`#/ajustes/selo?selo=com-notas`), e ficam até outro ser
+ * pedido ou a página recarregar. Papéis e números inventados.
+ */
+const SCENARIOS: Readonly<Record<string, () => void>> = {
+  /** O primeiro uso: sem nota nenhuma. */
+  "primeiro-uso": () => undefined,
+  /** Os setores e os segmentos todos com nota: há papel em cada um dos níveis. */
+  "com-notas": gradeEverything,
+  /** Metade do caminho: um setor, um segmento de FII e um ativo com nota só dele. */
+  "no-meio": () => {
+    setSealGrade("sector", "Financeiro", "perennial");
+    setSealGrade("fund_segment", "Logística", "perennial");
+    setSealGrade("asset", "ALFA4", "intermediate");
+  },
+  /** O servidor ainda não calculou nenhum selo. */
+  calculo: () => setSealScenario("pending"),
+  /** Nenhum dado público chegou: os critérios ficam sem dado. */
+  "sem-dado": () => setSealScenario("no-data"),
+  /** Os selos e os ajustes não chegam nunca (os esqueletos). */
+  carregando: () => undefined,
+  /** A leitura dos selos e a dos ajustes falham. */
+  erro: () => failSeal({ read: true, settings: true }),
+  /** Só a leitura dos selos falha: os ajustes abrem sem os ativos da pessoa. */
+  "erro-nos-ativos": () => failSeal({ read: true }),
+  /** A gravação demora e falha: "Gravando…", a volta do controle e "Tentar de novo". */
+  "erro-ao-gravar": () => failSeal({ save: true }),
+};
+
+let scenario: string | null = null;
+
+/** O estado pedido no endereço (`?selo=…` depois da rota), se existe. */
+export function sealScenarioOf(hash: string): string | null {
+  const at = hash.indexOf("?");
+  const wanted = at === -1 ? null : new URLSearchParams(hash.slice(at)).get("selo");
+  return wanted !== null && wanted in SCENARIOS ? wanted : null;
+}
+
+/** Troca o estado quando o endereço pede outro; sem pedido, o de agora fica (as notas dadas também). Devolve se trocou. */
+export function syncSealScenario(hash: string): boolean {
+  const wanted = sealScenarioOf(hash);
+  if (wanted === null || wanted === scenario) return false;
+  scenario = wanted;
+  resetSeal();
+  SCENARIOS[wanted]?.();
+  return true;
+}
+
+/** Confere o endereço e deixa o pedido seguir para o banco falso; em "carregando", ele não volta. */
+async function follow(): Promise<undefined> {
+  syncSealScenario(window.location.hash);
+  if (scenario === "carregando") await delay("infinite");
+  return undefined;
+}
+
+export const demoSealHandlers: HttpHandler[] = [
+  http.get("/api/v1/seal/settings", follow),
+  http.get("/api/v1/seals/:symbol", follow),
+  http.post("/api/v1/seals", follow),
+  http.patch("/api/v1/seal/settings", async () => {
+    syncSealScenario(window.location.hash);
+    if (scenario === "erro-ao-gravar") await delay(900);
+    return undefined;
+  }),
+  // O Rastreador traz o selo na linha: o mesmo cenário vale para ele.
+  http.post("/api/v1/market/screen", () => {
+    syncSealScenario(window.location.hash);
+    return undefined;
+  }),
+];
