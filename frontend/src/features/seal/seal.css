@@ -111,12 +111,6 @@
   font-size: var(--text-sm);
 }
 
-/* De onde vem a nota, antes do caminho para todas: separados pelo vão, sem um
-   ponto solto no fim da linha quando o caminho cai para a de baixo. */
-.seal-section__origin {
-  margin-inline-end: var(--space-2);
-}
-
 .seal-section__footer {
   margin: 0;
   color: var(--text-subtle);
@@ -156,9 +150,9 @@
   list-style: none;
 }
 
-/* Cada critério é uma coluna de cinco faixas (nome, estado, número, desenho e
-   limite, fonte), separada das outras por espaço e um fio no topo: sem caixa
-   dentro de caixa. */
+/* Cada critério é uma coluna de quatro faixas (nome, estado, número, e o corpo:
+   desenho, limite e fonte), separada das outras por espaço e um fio no topo: sem
+   caixa dentro de caixa. */
 .seal-criterion {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -235,7 +229,22 @@
   line-height: 1.45;
 }
 
-/* Lado a lado, as faixas se alinham de um critério ao outro (subgrid). */
+/* De onde vem a nota e o caminho para todas: separados pelo vão, sem um ponto
+   solto no fim da linha quando o caminho cai para a de baixo. */
+.seal-criterion__source--grade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+
+.seal-criterion__source--grade .seal-line__action {
+  padding: 0;
+}
+
+/* Lado a lado, nome, estado, número e o começo do desenho se alinham de um
+   critério ao outro (subgrid); a sobra de quem diz menos fica no fim da coluna,
+   não entre o limite e a fonte. */
 @container (min-width: 640px) {
   .seal-criteria {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -245,7 +254,7 @@
   .seal-criterion {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
-    grid-row: span 5;
+    grid-row: span 4;
     row-gap: var(--space-2);
     padding-bottom: var(--space-4);
   }

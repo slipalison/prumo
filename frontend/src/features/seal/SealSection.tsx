@@ -106,7 +106,7 @@ function SealBody({ symbol, seal, flow }: Readonly<{ symbol: string; seal: Seal;
 
 type CriterionProps = { symbol: string; seal: Seal; criterion: SealCriterion; flow: SealFlow; pickerId: string };
 
-/** Um critério: nome, estado, número, desenho, limite e fonte, sempre nesta ordem e na mesma altura dos vizinhos. */
+/** Um critério: nome, estado, número, desenho, limite e fonte, sempre nesta ordem; até o começo do desenho, na mesma altura dos vizinhos. */
 function Criterion({ symbol, seal, criterion, flow, pickerId }: Readonly<CriterionProps>) {
   const money = useMoney();
   const { criterion: code, state } = criterion;
@@ -139,12 +139,16 @@ function Criterion({ symbol, seal, criterion, flow, pickerId }: Readonly<Criteri
         {segment && <SegmentGrade symbol={symbol} seal={seal} criterion={criterion} flow={flow} pickerId={pickerId} />}
         {note && <p className="seal-criterion__note">{note}</p>}
         {state !== "not_applicable" && <p className="seal-criterion__limit">{limitLine(criterion)}</p>}
+        {segment ? <GradeOrigin symbol={symbol} seal={seal} criterion={criterion} /> : <CriterionSource criterion={criterion} />}
       </div>
-      <p className="seal-criterion__source">
-        {segment ? <GradeOrigin symbol={symbol} seal={seal} criterion={criterion} /> : sourceLine(criterion)}
-      </p>
     </li>
   );
+}
+
+/** O período e a fonte, a legenda do que está acima; sem os dois, nenhuma linha. */
+function CriterionSource({ criterion }: Readonly<{ criterion: SealCriterion }>) {
+  const text = sourceLine(criterion);
+  return text ? <p className="seal-criterion__source">{text}</p> : null;
 }
 
 /** O desenho do critério: as barras do lucro, a régua dos limites e, na dívida, os cinco anos por extenso. */
@@ -209,11 +213,11 @@ function GradeOrigin({ symbol, seal, criterion }: Readonly<{ symbol: string; sea
   const settings = useSealSettings();
   const valid = settings.data ? effectiveGrade(scopesOf(symbol, criterion, seal.kind), gradeIndex(settings.data.grades)) : null;
   return (
-    <>
-      {valid && <span className="seal-section__origin">{gradeOriginText(valid)}</span>}
-      <a className="link-btn seal-section__link" href={SEAL_GRADES_HREF}>
+    <p className="seal-criterion__source seal-criterion__source--grade">
+      {valid && <span>{gradeOriginText(valid)}</span>}
+      <a className="link-btn seal-line__action" href={SEAL_GRADES_HREF}>
         Ver todas as notas
       </a>
-    </>
+    </p>
   );
 }

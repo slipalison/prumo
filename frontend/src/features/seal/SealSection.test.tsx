@@ -45,6 +45,19 @@ describe("Selo Prumo na página do ativo: a conta aberta", () => {
     expect(criterion("segment")).toHaveTextContent("Utilidade Pública › Energia Elétrica");
   });
 
+  it("a fonte fecha o critério, logo abaixo do limite; sem fonte, não sobra linha vazia", async () => {
+    const seal = fakeSeal("KNRI11");
+    const criteria = seal.criteria.map((c) => (c.criterion === "properties" ? { ...c, source: "fonte_nova", period: null } : c));
+    server.use(http.get("/api/v1/seals/:symbol", () => HttpResponse.json({ ...seal, criteria })));
+    await open("KNRI11");
+    for (const code of ["vacancy", "leverage", "segment"]) {
+      const last = criterion(code).querySelector(".seal-criterion__body")?.lastElementChild;
+      expect(last, code).toHaveClass("seal-criterion__source");
+      expect(last?.previousElementSibling, code).toHaveClass("seal-criterion__limit");
+    }
+    expect(criterion("properties").querySelector(".seal-criterion__source")).toBeNull();
+  });
+
   it("os quatro do FII, com o percentual sem multiplicar por 100", async () => {
     await open("KNRI11");
     expect(criterion("vacancy")).toHaveTextContent("4,2%");

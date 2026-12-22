@@ -50,6 +50,12 @@ describe("o selo nas listas não mexe na tabela", () => {
   });
 });
 
+describe("os critérios lado a lado", () => {
+  it("nome, estado, número e corpo se alinham; a fonte vai dentro do corpo, e a sobra fica no fim da coluna", () => {
+    expect(seal).toContain("grid-template-rows: subgrid;\n    grid-row: span 4;");
+  });
+});
+
 describe("nada do selo empurra a página para o lado", () => {
   // 360 px de tela, menos a margem da página e a do painel dos dois lados.
   const ROOM = 360 - 2 * 16 - 2 * 16;
