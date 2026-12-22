@@ -4014,7 +4014,14 @@ pessoa. O código mora em `features/seal/`.
    novo. A altura dessa linha está sempre guardada: nada desce, e quem dá várias
    notas em seguida não erra o alvo. O leitor de tela ouve o resultado uma vez.
 6. **O Prumo não sugere nota nem limite.** As três pílulas (`GradePicker`) são
-   neutras, na ordem fixa, e nenhuma tela diz que nível sairia com cada uma.
+   neutras, e nenhuma tela diz que nível sairia com cada uma. A ordem é fixa em
+   todo lugar, também nas frases: Estável, Intermediário, Instável, com o
+   Intermediário sempre entre as duas palavras parecidas. Antes da palavra, um
+   desenho sem cor (`GradeMark`): a linha da receita num eixo em L, reta, em onda
+   ou em zigue-zague. Ele descreve a receita, não diz certo nem errado; as três
+   linhas saem e chegam à mesma altura, para nenhuma parecer que sobe ou desce.
+   O nome da pílula é só a palavra; a resposta e o significado são a descrição
+   dela para o leitor de tela.
 7. Sem número, o motivo no lugar dele (`sealText.ts`), nunca "—" sozinho; código
    que a tela não conhece tem frase de reserva. O número à vista nunca contradiz
    o estado por arredondamento (2,004× com limite 2× sai "2,004×").
@@ -4026,12 +4033,25 @@ pessoa. O código mora em `features/seal/`.
    segmento", nunca só "nota".
 10. O limite mínimo é "a partir de", na seção, em Comparar e em Ajustes ("com 10"
     pode ser lido como exatamente 10). No lucro, "com 10 de 10" fica: é o máximo.
+11. **As três perguntas que ajudam a escolher a nota** (`GradeGuide`) ficam
+    escritas onde a nota se dá, nunca recolhidas, com o que cada nota quer dizer.
+    São texto numerado: sem caixa de marcar, sem Sim e Não, sem contador, porque
+    um controle prometeria que o Prumo calcula. Em todas, "sim" puxa para Estável.
+    Os textos são os mesmos no assistente ([selo.md](selo.md#as-escolhas-da-pessoa)).
 
 **Ajustes › Selo Prumo** (`#/ajustes/selo`)
 
 - O título do primeiro painel é o tamanho da tarefa ("Faltam 7 notas de segmento
   para os seus 14 ativos"), muda a cada nota e, no fim, é só a frase "Os seus 14
   ativos têm nota de segmento". A barra de progresso é neutra.
+- O mesmo painel tem uma segunda faixa, a ajuda: as três perguntas e o que cada
+  nota quer dizer (`GradeGuide` completo), lado a lado em tela larga, e a linha
+  "a nota de segmento é a sua opinião". Ela é texto fixo e aparece escrita desde o
+  carregamento. Perto de cada lista em que se dá nota, o ⓘ do título repete as
+  perguntas: é reforço para quem já rolou, não o lugar principal.
+- As pílulas medem o seu conteúdo e repartem a sobra: "Intermediário" com o
+  desenho não caberia num terço. Em tela de 360 px o desenho vai para cima da
+  palavra.
 - A linha que falta diz qual é: com ativo da pessoa ainda sem nota nenhuma, ela
   diz "Falta a sua nota" embaixo das pílulas, na altura já guardada para o
   resultado, com o mesmo círculo aberto do critério sem nota na página do ativo.
@@ -4055,11 +4075,18 @@ pessoa. O código mora em `features/seal/`.
 
 **Página do ativo e folha** (`SealSection`; `?secao=selo` e `?aba=selo`)
 
-- O nível e a frase que diz por quê; embaixo, os quatro critérios lado a lado,
-  cada um com nome, estado, número, desenho, limite e, logo embaixo dele, o
-  período e a fonte. Nome, estado, número e o começo do desenho ficam na mesma
-  altura dos vizinhos (subgrid de quatro faixas); a sobra de quem diz menos fica
-  no fim da coluna. Entre um critério e outro, espaço e um fio no topo.
+- O nível e a frase que diz por quê; embaixo, os três critérios de dado público
+  lado a lado, cada um com nome, estado, número, desenho, limite e, logo embaixo
+  dele, o período e a fonte. Nome, estado, número e o começo do desenho ficam na
+  mesma altura dos vizinhos (subgrid de quatro faixas); a sobra de quem diz menos
+  fica no fim da coluna. Entre um critério e outro, espaço e um fio no topo.
+- O **Segmento tem a linha dele embaixo dos três**: é a opinião da pessoa, não
+  dado público. As perguntas (`GradeGuide` curto: o significado fica no ⓘ e na
+  descrição da pílula) vêm antes das pílulas, na tela e na leitura. Pela largura
+  do painel: de 1.000 px, três colunas nas mesmas verticais de cima (nome e
+  caminho, perguntas, nota); de 720 a 999 px, duas (nome, caminho e perguntas;
+  nota), que é também a folha aberta no desktop; abaixo disso, tudo numa coluna,
+  com o botão "Dar a nota de segmento" no topo.
 - O desenho: as barras do lucro (as mesmas do histórico, sem o dourado do
   destaque) e a **régua de faixas** (`BandScale`) nos critérios com dois
   limites: só a faixa em que o ativo está ganha cor, no ícone.
@@ -4482,3 +4509,22 @@ dois temas, a 1440 e a 390 px.
 |---|---|
 | Fato vazio do cadastro diz "Não informado pela B3" só com a B3 lida; sem leitura, "Não lido na B3" (ou "Ainda não lido"). O porquê aparece uma vez, no topo do painel, e a falha não tem "Tentar de novo". | A tela afirmava sobre a empresa o que era um problema da leitura. O servidor só tenta de novo depois de 1 hora: o botão não faria nada, e o aviso diz o ritmo. |
 | Na primeira leitura, a página espera 3 minutos e diz "costuma aparecer em até dois minutos", igual para a B3, a SEC e o Yahoo. | São até 60 s para a tarefa pegar o pedido e até 90 s de limite da B3, com folga para a fila: a página vê o fim da leitura sozinha, e o botão não aparece com ela em andamento. "Um minuto" era falso no dia lento da B3. |
+
+### 2026-12-22 — Nota de segmento: Estável e as três perguntas (frente selo-nota-estavel)
+
+Estrutura e texto do designer. Medido por conta de CSS (largura das palavras na
+Inter) e por teste; a conferência na tela fica com quem integra. O contrato não
+muda: `perennial` continua sendo o código de Estável.
+
+| Decisão | Motivo |
+|---|---|
+| D1. As perguntas ficam sempre abertas, em texto, nos dois lugares em que se dá a nota. | Reconhecer é mais fácil que lembrar; recolhido, para quem usa, conta como tirado. |
+| D2. Um componente só (`GradeGuide`), completo em Ajustes e curto na seção do ativo. | A mesma coisa, com o mesmo texto e o mesmo desenho; o curto não empurra as pílulas para longe no celular. |
+| D3. Texto numerado, sem caixa de marcar, sem Sim e Não, sem contador. | Um controle prometeria que o Prumo calcula a nota. |
+| D4. Na seção do ativo, o Segmento sai da quarta coluna e vira uma linha própria. Revê a recusa do mesmo dia ("3 + 1": ficava mais alto e o Tag along seguia curto). | Com as perguntas dentro, a quarta coluna passaria de 500 px contra 320 das outras. A linha própria também separa o que é dado público do que é opinião. |
+| D5. Cada nota tem um desenho neutro: a linha da receita reta, em onda ou em zigue-zague, sobre um eixo mais apagado que ela. | "Estável" e "Instável" diferem por três letras; a forma distingue sem cor e sem juízo. Sem o eixo, a reta seria o traço de "Não se aplica". |
+| D6. A ordem é fixa, com o Intermediário no meio, também nas frases. | As duas palavras parecidas nunca ficam vizinhas, e a posição vira pista. |
+| D7. Cada pílula tem descrição acessível: a resposta e o significado. | Falados, "estável" e "instável" soam quase iguais. |
+| O zigue-zague sai e chega à meia altura, como a reta e a onda. | Terminando no alto, parecia um gráfico de alta. |
+| Na seção do ativo, o título das perguntas tem o peso do nome do critério, não o de um título; em Ajustes, é título de nível 3. | Dentro de um critério, ele não pode falar mais alto que "Segmento" e "Falta a sua nota". |
+| Os pontos em que as pílulas mudam de arranjo são em `rem`. | Com o texto do sistema maior, as palavras crescem e a troca precisa vir antes. |
