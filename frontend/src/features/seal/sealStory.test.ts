@@ -206,6 +206,7 @@ describe("a célula de Comparar", () => {
 
   it("o limite no nome da linha", () => {
     expect(compareLimit([fakeSeal("FORT3")], "debt")).toBe("atende até 2×; atenção até 3×");
+    expect(compareLimit([fakeSeal("FAKE11")], "properties")).toBe("atende a partir de 10; atenção a partir de 5");
     expect(compareLimit([], "debt")).toBe("");
   });
 });

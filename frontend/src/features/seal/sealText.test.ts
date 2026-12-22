@@ -102,8 +102,13 @@ describe("os números", () => {
     expect(text.limitText(15, "percent")).toBe("15%");
     expect(text.limitText(10, null)).toBe("10");
     expect(text.limitLine(criterionOf("FORT3", "debt"))).toBe("Atende até 2×; atenção até 3×");
-    expect(text.limitLine(criterionOf("FAKE11", "properties"))).toMatch(/^Atende com \d+; atenção com \d+$/);
-    expect(text.limitLine(criterionOf("FORT3", "profit"))).toMatch(/^Atende com \d+ de 10 e \d+ anos em bolsa$/);
+    // "com 10" podia ser lido como exatamente 10: a mesma palavra dos Ajustes.
+    expect(text.limitLine(criterionOf("FAKE11", "properties"))).toBe("Atende a partir de 10; atenção a partir de 5");
+    expect(text.limitLine(criterionOf("FORT3", "tag_along"))).toBe("Atende a partir de 100%; atenção a partir de 80%");
+    // 10 de 10 é o máximo; com um limite menor, também é "a partir de".
+    const profit = criterionOf("FORT3", "profit");
+    expect(text.limitLine(profit)).toBe("Atende com 10 de 10 e 10 anos em bolsa");
+    expect(text.limitLine({ ...profit, limits: { met: 8, caution: 6, listed_met: 1, listed_caution: 0 } })).toBe("Atende a partir de 8 de 10 e 1 ano em bolsa");
     expect(text.limitLine(criterionOf("FORT3", "segment"))).toBe("Perene atende; intermediário, atenção; instável, não atende");
     expect(text.limitLine(bare("debt", "missing"))).toBe("");
   });

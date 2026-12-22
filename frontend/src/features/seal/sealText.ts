@@ -372,7 +372,14 @@ export function sourceLine(criterion: SealCriterion): string {
 
 /* ---------- Limites por extenso ---------- */
 
-/** A linha do limite de cada critério, na unidade dele e com os números da pessoa. */
+/** De quantos exercícios sai a conta do lucro: o maior limite possível. */
+const PROFIT_YEARS = 10;
+
+/**
+ * A linha do limite de cada critério, na unidade dele e com os números da
+ * pessoa. O mínimo é "a partir de", como em Ajustes: "com 10" pode ser lido como
+ * exatamente 10. Só o lucro em 10 de 10 não tem o que passar.
+ */
 export function limitLine(criterion: SealCriterion): string {
   if (criterion.criterion === "segment") return "Perene atende; intermediário, atenção; instável, não atende";
   const { limits, unit } = criterion;
@@ -381,9 +388,11 @@ export function limitLine(criterion: SealCriterion): string {
   const caution = limitText(limits.caution, unit);
   if (criterion.criterion === "profit") {
     const listed = limits.listed_met ?? 0;
-    return `Atende com ${met} de 10 e ${counted(listed, ["ano", "anos"])} em bolsa`;
+    const lead = limits.met >= PROFIT_YEARS ? "com" : "a partir de";
+    return `Atende ${lead} ${met} de ${PROFIT_YEARS} e ${counted(listed, ["ano", "anos"])} em bolsa`;
   }
-  return boundOf(criterion.criterion) === "max" ? `Atende até ${met}; atenção até ${caution}` : `Atende com ${met}; atenção com ${caution}`;
+  const bound = boundOf(criterion.criterion) === "max" ? "até" : "a partir de";
+  return `Atende ${bound} ${met}; atenção ${bound} ${caution}`;
 }
 
 /* ---------- Tag along ---------- */
