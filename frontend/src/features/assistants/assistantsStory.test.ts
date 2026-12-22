@@ -141,6 +141,7 @@ describe("a atividade", () => {
     expect(ok("list_followed_assets")).toBe("Listou os seus ativos");
     expect(ok("get_asset_profile", "FORT3")).toBe("Leu a ficha de FORT3");
     expect(ok("undo_last_batch", "FORT3", 2)).toBe("Desfez 2 respostas de FORT3");
+    expect(ok("get_seal", "FORT3")).toBe("Leu o Selo Prumo de FORT3");
     expect(ok("get_questionnaire", "FAKE11")).toBe("Leu o questionário de FAKE11");
     expect(ok("nova_ferramenta")).toBe("Usou nova_ferramenta");
   });
@@ -166,6 +167,7 @@ describe("a atividade", () => {
       ["get_results", "Leu os resultados trimestrais", "Pediu para ler os resultados trimestrais"],
       ["compare_assets", "Comparou ativos", "Pediu para comparar ativos"],
       ["get_tax_return", "Leu a declaração anual", "Pediu para ler a declaração anual"],
+      ["get_seal", "Leu o Selo Prumo", "Pediu para ler o Selo Prumo"],
     ];
     for (const [tool, done, asked] of phrases) {
       expect(toolText({ tool, symbol: null, count: null, market: null, outcome: "ok" })).toBe(done);
@@ -244,6 +246,7 @@ describe("a atividade", () => {
       ["set_income_auto", "Mudou os proventos automáticos", "Pediu para mudar os proventos automáticos"],
       ["set_alerts", "Mudou os alertas", "Pediu para mudar os alertas"],
       ["set_basket_settings", "Mudou os ajustes da cesta", "Pediu para mudar os ajustes da cesta"],
+      ["set_seal", "Mudou o Selo Prumo", "Pediu para mudar o Selo Prumo"],
       ["manage_saved_screen", "Mexeu nos filtros guardados", "Pediu para mexer nos filtros guardados"],
       ["manage_checklist", "Mexeu nas perguntas do questionário", "Pediu para mexer nas perguntas do questionário"],
       ["adopt_auto_answers", "Passou 0 respostas ao dado", "Pediu para usar o dado no lugar das respostas"],
