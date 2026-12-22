@@ -277,7 +277,7 @@ export function compareLimit(seals: readonly Seal[], criterion: SealCriterionCod
 /** O que o leitor de tela ouve depois de gravar na seção de um ativo. */
 export function savedAnnouncement(symbol: string, seal: Seal | undefined, undone = false): string {
   const lead = undone ? "Desfeito." : "Gravado.";
-  if (!seal || seal.symbol !== symbol) return lead;
+  if (seal?.symbol !== symbol) return lead;
   return `${lead} O selo de ${symbol} agora: ${levelText(seal.level, seal.reason)}.`;
 }
 

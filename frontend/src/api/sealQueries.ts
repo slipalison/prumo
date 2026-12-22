@@ -77,7 +77,7 @@ export function applySealPatch(settings: SealSettings, patch: SealPatch): SealSe
   return {
     ...settings,
     limits: settings.limits.map((limit) => withLimit(limit, patch.limits)),
-    grades: (patch.grades ?? []).reduce(withGrade, settings.grades),
+    grades: (patch.grades ?? []).reduce((grades, change) => withGrade(grades, change), settings.grades),
   };
 }
 

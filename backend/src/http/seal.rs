@@ -230,6 +230,12 @@ pub async fn settings(
     Ok(Json(settings_of(&state.store, user.id).await?))
 }
 
+/// A nota que o pedido manda pôr, ou `null` para tirar. É um tipo próprio, e não
+/// um `Option` solto, porque o serde lê o `Option` ausente como `None`: quem
+/// esquecesse o campo tiraria a nota sem querer.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GradeOrNull(Option<String>);
+
 /// Uma nota do pedido; `grade: null` tira. O campo é obrigatório: sem ele, o
 /// pedido não diz se é para pôr ou tirar.
 #[derive(Debug, Clone, Deserialize)]
@@ -237,8 +243,7 @@ pub async fn settings(
 pub struct GradeRequest {
     pub scope: String,
     pub key: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub grade: Option<String>,
+    pub grade: GradeOrNull,
 }
 
 /// O que muda: um limite `null` volta ao padrão.
@@ -259,7 +264,7 @@ fn grade_of(request: &GradeRequest) -> ApiResult<(GradeScope, String, Option<Gra
             echo(&request.scope)
         ))
     })?;
-    let grade = match request.grade.as_deref() {
+    let grade = match request.grade.0.as_deref() {
         None => None,
         Some(text) => Some(Grade::parse(text).ok_or_else(|| {
             ApiError::validation(format!(
