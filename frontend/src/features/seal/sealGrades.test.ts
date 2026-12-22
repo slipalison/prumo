@@ -3,6 +3,7 @@ import type { SealGradeEntry } from "../../api/sealTypes";
 import { fakeSeal, fakeSealSettings, setSealGrade } from "../../test/sealFake";
 import { bare, criterionOf } from "../../test/sealSamples";
 import {
+  countsHint,
   coverageText,
   effectiveGrade,
   exceptionsText,
@@ -151,6 +152,34 @@ describe("quanto falta", () => {
   it("a cobertura da B3 inteira", () => {
     setSealGrade("sector", "Outros", "unstable");
     expect(coverageText(fakeSealSettings())).toMatch(/^Na B3 inteira: 12 de \d+ ações e 0 de \d+ FIIs com nota\.$/);
+  });
+});
+
+describe("a linha do filtro do Rastreador", () => {
+  const none = { companies: 385, companies_graded: 0, funds: 209, funds_graded: 0 };
+
+  it("com zero notas, por que quase tudo está Incompleto", () => {
+    const start = { text: "Sem a sua nota de segmento, o selo só chega a Incompleto ou a Não atende.", toGrades: true };
+    expect(countsHint("stocks", none)).toEqual(start);
+    // Os FIIs têm a conta deles: notas de setor não os cobrem.
+    expect(countsHint("funds", { ...none, companies_graded: 385 })).toEqual(start);
+  });
+
+  it("com parte dada, o que se conta e quantos ainda faltam", () => {
+    expect(countsHint("stocks", { ...none, companies_graded: 120 })).toEqual({
+      text: "Quantos papéis em todas as ações, antes dos outros filtros. Dos 385 que podem ter selo, 265 estão sem a sua nota de segmento e só chegam a Incompleto ou a Não atende.",
+      toGrades: true,
+    });
+    expect(countsHint("funds", { ...none, funds_graded: 208 })).toEqual({
+      text: "Quantos papéis em todos os FIIs, antes dos outros filtros. Dos 209 que podem ter selo, 1 está sem a sua nota de segmento e só chega a Incompleto ou a Não atende.",
+      toGrades: true,
+    });
+  });
+
+  it("com todas dadas, ou enquanto as notas não chegam, só o que se conta", () => {
+    const only = { text: "Quantos papéis em todas as ações, antes dos outros filtros.", toGrades: false };
+    expect(countsHint("stocks", { ...none, companies_graded: 385 })).toEqual(only);
+    expect(countsHint("stocks", undefined)).toEqual(only);
   });
 });
 

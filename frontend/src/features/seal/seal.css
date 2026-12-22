@@ -643,12 +643,22 @@
 }
 
 .seal-filter .field__hint {
+  max-width: 75ch;
   margin: 0;
+  line-height: 1.45;
 }
 
 .seal-filter__link {
   min-height: 0;
+  padding: 0;
   font-size: inherit;
+}
+
+/* 44 px no toque, mais para baixo que para cima: em cima estão as fichas. */
+@media (pointer: coarse) {
+  .seal-filter__link::after {
+    inset: -8px -8px -18px;
+  }
 }
 
 /* ---------- Comparar ---------- */

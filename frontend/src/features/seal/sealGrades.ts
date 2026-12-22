@@ -1,4 +1,17 @@
-import type { Seal, SealCriterion, SealFundSegment, SealGrade, SealGradeChange, SealGradeEntry, SealKind, SealScope, SealSector, SealSettings } from "../../api/sealTypes";
+import type { Universe } from "../../api/marketTypes";
+import type {
+  Seal,
+  SealCoverage,
+  SealCriterion,
+  SealFundSegment,
+  SealGrade,
+  SealGradeChange,
+  SealGradeEntry,
+  SealKind,
+  SealScope,
+  SealSector,
+  SealSettings,
+} from "../../api/sealTypes";
 import { joinNames } from "../../lib/format";
 import { segmentOf } from "./sealStory";
 import { counted, GRADE_TEXT, gradeWord, NO_SEGMENT } from "./sealText";
@@ -227,6 +240,25 @@ export function taskSubtitle(task: SegmentTask, catalogSize: number): string {
 export function coverageText({ coverage }: SealSettings): string {
   const { companies, companies_graded: companiesGraded, funds, funds_graded: fundsGraded } = coverage;
   return `Na B3 inteira: ${companiesGraded} de ${companies} ações e ${fundsGraded} de ${funds} FIIs com nota.`;
+}
+
+export type CountsHint = { text: string; /** Leva ao caminho para as notas? */ toGrades: boolean };
+
+/**
+ * A linha embaixo das fichas do Rastreador: o que as contagens contam e, enquanto
+ * faltar nota, por que tanto papel está Incompleto. Sem a cobertura (as notas
+ * ainda não chegaram), só o que se conta.
+ */
+export function countsHint(universe: Universe, coverage: SealCoverage | undefined): CountsHint {
+  const funds = universe === "funds";
+  const text = `Quantos papéis em ${funds ? "todos os FIIs" : "todas as ações"}, antes dos outros filtros.`;
+  if (!coverage) return { text, toGrades: false };
+  const [total, graded] = funds ? [coverage.funds, coverage.funds_graded] : [coverage.companies, coverage.companies_graded];
+  const left = total - graded;
+  if (left <= 0) return { text, toGrades: false };
+  if (graded === 0) return { text: "Sem a sua nota de segmento, o selo só chega a Incompleto ou a Não atende.", toGrades: true };
+  const [are, reach] = left === 1 ? ["está", "chega"] : ["estão", "chegam"];
+  return { text: `${text} Dos ${total} que podem ter selo, ${left} ${are} sem a sua nota de segmento e só ${reach} a Incompleto ou a Não atende.`, toGrades: true };
 }
 
 /* ---------- As linhas de nota ---------- */

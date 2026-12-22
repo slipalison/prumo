@@ -6,6 +6,7 @@ import { IconCheck } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
+import { countsHint } from "./sealGrades";
 import { LevelMark } from "./SealIcons";
 import { SEAL_GRADES_HREF } from "./sealLinks";
 import { LEVEL_RULE, LEVEL_TEXT, ruledLevels } from "./sealText";
@@ -22,23 +23,17 @@ type SealFilterProps = {
   onChange: (next: string[]) => void;
 };
 
-/** A nota de segmento ainda não foi dada a papel nenhum desta tabela? */
-function useNoGrades(universe: Universe): boolean {
-  const coverage = useSealSettings().data?.coverage;
-  if (!coverage) return false;
-  return (universe === "funds" ? coverage.funds_graded : coverage.companies_graded) === 0;
-}
-
 /**
  * "Pelo Selo Prumo", em Seus critérios: uma ficha por nível, na ordem dos
  * níveis, com quantos papéis há em cada um. Várias ao mesmo tempo; nenhuma
  * marcada não filtra. A ficha zerada fica à vista, desligada: é ela que diz
- * que não há papel naquele nível.
+ * que não há papel naquele nível. A linha embaixo explica o Incompleto enquanto
+ * faltar nota de segmento.
  */
 export function SealFilter({ universe, facets, chosen, onChange }: Readonly<SealFilterProps>) {
   const titleId = useId();
   const noteId = useId();
-  const noGrades = useNoGrades(universe);
+  const hint = countsHint(universe, useSealSettings().data?.coverage);
   if (facets && !facets.seals) return null;
   const toggle = (level: SealLevelCode) => onChange(chosen.includes(level) ? chosen.filter((l) => l !== level) : [...chosen, level]);
   return (
@@ -59,23 +54,17 @@ export function SealFilter({ universe, facets, chosen, onChange }: Readonly<Seal
         ))}
       </div>
       <p id={noteId} className="field__hint">
-        {noGrades ? <NoGradesHint /> : countsHint(universe)}
+        {hint.text}
+        {hint.toGrades && (
+          <>
+            {" "}
+            <a className="link-btn seal-filter__link" href={SEAL_GRADES_HREF}>
+              Dar as notas
+            </a>
+          </>
+        )}
       </p>
     </fieldset>
-  );
-}
-
-const countsHint = (universe: Universe) => `Quantos papéis em ${universe === "funds" ? "todos os FIIs" : "todas as ações"}, antes dos outros filtros.`;
-
-/** Com zero notas, por que quase tudo está Incompleto, e o caminho para as notas. */
-function NoGradesHint() {
-  return (
-    <>
-      Sem a sua nota de segmento, o selo só chega a Incompleto ou a Não atende.{" "}
-      <a className="link-btn seal-filter__link" href={SEAL_GRADES_HREF}>
-        Dar as notas
-      </a>
-    </>
   );
 }
 

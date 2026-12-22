@@ -200,6 +200,18 @@ describe("Rastreador", () => {
     expect(within(filter()).getAllByRole("button", { name: /papé(is|l)$|papel$/ })).toHaveLength(6);
   });
 
+  it("com parte das notas, a linha diz quantos papéis ainda estão sem; com todas, só o que se conta", async () => {
+    setSealGrade("sector", "Financeiro", "perennial");
+    const { unmount } = await open();
+    await waitFor(() => expect(filter()).toHaveTextContent(/antes dos outros filtros\. Dos \d+ que podem ter selo, \d+ estão sem a sua nota de segmento e só chegam a Incompleto ou a Não atende\. Dar as notas$/));
+    expect(within(filter()).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
+    unmount();
+    gradeEverything();
+    await open();
+    await waitFor(() => expect(filter()).toHaveTextContent(/antes dos outros filtros\.$/));
+    expect(within(filter()).queryByRole("link", { name: "Dar as notas" })).toBeNull();
+  });
+
   it("várias fichas ao mesmo tempo filtram; “Limpar os critérios” limpa", async () => {
     gradeEverything();
     const { user } = await open();

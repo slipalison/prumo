@@ -104,4 +104,12 @@ describe("alvos de toque de 44 px", () => {
     expect(inset, selector).not.toBeNull();
     expect(height + 2 * Number(inset?.[1])).toBeGreaterThanOrEqual(44);
   });
+
+  it("“Dar as notas”, no meio da frase do Rastreador, cresce mais para baixo: em cima estão as fichas", () => {
+    const [, above, below] = /\.seal-filter__link::after \{\s*inset: -(\d+)px -\d+px -(\d+)px/.exec(touch(seal)) ?? [];
+    const line = px(/--text-sm:\s*([\d.]+)rem/.exec(tokens)?.[1]) * 1.45;
+    expect(Number(above) + line + Number(below)).toBeGreaterThanOrEqual(44);
+    // O vão entre as fichas e a linha é de 8 px: a área não passa por cima de uma ficha.
+    expect(Number(above)).toBeLessThanOrEqual(8);
+  });
 });
