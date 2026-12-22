@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use crate::domain::profile::{self, Classification};
-use crate::income_auto::{detail_query, encoded};
+use crate::income_auto::{detail_query, encoded, listed_body};
 
 const LISTED_BASE: &str = "https://sistemaswebb3-listados.b3.com.br";
 /// Teto do corpo da resposta (a página tem poucos KB).
@@ -130,7 +130,7 @@ impl CompanyDetailSource for B3Details {
             self.base,
             encoded(&detail_query(&cvm_code.to_string()))
         );
-        let mut response = self
+        let response = self
             .http
             .get(url)
             .timeout(TIMEOUT)
@@ -143,17 +143,7 @@ impl CompanyDetailSource for B3Details {
         if !response.status().is_success() {
             return Err(format!("status {}", response.status().as_u16()));
         }
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| e.without_url().to_string())?
-        {
-            if body.len() + chunk.len() > MAX_BODY {
-                return Err("resposta grande demais".to_owned());
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = listed_body(response, MAX_BODY).await?;
         if body.iter().all(u8::is_ascii_whitespace) {
             return Ok(None);
         }
