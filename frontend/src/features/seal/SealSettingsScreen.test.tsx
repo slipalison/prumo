@@ -6,6 +6,7 @@ import { renderApp } from "../../test/render";
 import { fakeSeal, patchSeal, setSealGrade } from "../../test/sealFake";
 import { failSeal, sealRequests } from "../../test/sealHandlers";
 import { getDb, server } from "../../test/server";
+import { GRADE_ANSWERS_TITLE, GRADE_KEY, GRADE_OPINION, GRADE_QUESTIONS, GRADE_QUESTIONS_TITLE } from "./sealText";
 
 /*
  * Ajustes › Selo Prumo. A carteira do banco falso tem TAEE11 e ITSA4 (ações) e
@@ -186,7 +187,7 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     expect(document.getElementById(toggle.getAttribute("aria-controls") ?? "")).toContainElement(picker("Bancos"));
     // A herdada é anunciada como herdada e não conta como marcada.
     expect(pill("Bancos", "Estável")).toHaveAttribute("aria-pressed", "false");
-    expect(pill("Bancos", "Estável")).toHaveAccessibleDescription("Igual ao setor: Estável");
+    expect(pill("Bancos", "Estável")).toHaveAccessibleDescription("Igual ao setor: Estável sim nas três: a receita se mantém em qualquer fase da economia");
     await user.click(pill("Bancos", "Instável"));
     await within(lineOf("Bancos")).findByText(/Gravado · antes: sem nota/);
     expect(screen.getByText(/1 segmento com nota própria/)).toBeInTheDocument();
@@ -221,6 +222,39 @@ describe("Ajustes › Selo Prumo: as notas", () => {
     await user.click(within(row).getByRole("button", { name: "Instável" }));
     await within(row.parentElement as HTMLElement).findByText(/antes: Instável/);
     expect(within(list).getByRole("group", { name: "Nota de segmento: só FORT3" })).toBeInTheDocument();
+  });
+});
+
+describe("Ajustes › Selo Prumo: a ajuda para dar a nota", () => {
+  it("as perguntas e o que cada nota quer dizer ficam escritos no painel do topo, antes das listas", async () => {
+    await open();
+    const top = document.getElementById("notas-de-segmento") as HTMLElement;
+    expect(within(top).getAllByRole("heading", { level: 3 }).map((title) => title.textContent)).toEqual([GRADE_QUESTIONS_TITLE, GRADE_ANSWERS_TITLE]);
+    expect([...top.querySelectorAll(".grade-guide li")].map((item) => item.textContent)).toEqual(GRADE_QUESTIONS);
+    expect([...top.querySelectorAll("dt")].map((name) => name.textContent)).toEqual(["Estável", "Intermediário", "Instável"]);
+    expect(within(top).getByText(GRADE_OPINION)).toBeInTheDocument();
+    // Só orientam: nada ali se toca nem se marca.
+    expect(top.querySelectorAll("button, input, a")).toHaveLength(0);
+    expect(pill("Saúde", "Intermediário")).toHaveAccessibleDescription("sim em uma ou duas: a receita varia com a economia");
+  });
+
+  it("perto de cada lista, o ⓘ traz as mesmas perguntas", async () => {
+    const { user } = await open();
+    const tips = screen.getAllByRole("button", { name: GRADE_QUESTIONS_TITLE });
+    expect(tips.map((tip) => tip.closest("section")?.querySelector("h2")?.textContent)).toEqual(["Empresas, por setor", "FIIs, por segmento", "Nota só para um ativo"]);
+    const [first] = tips;
+    if (!first) throw new Error("nenhum ⓘ");
+    await user.click(first);
+    const bubble = document.getElementById(first.getAttribute("aria-controls") ?? "");
+    for (const [i, question] of GRADE_QUESTIONS.entries()) expect(bubble).toHaveTextContent(`${i + 1} ${question}`);
+    expect(bubble).toHaveTextContent(GRADE_KEY);
+  });
+
+  it("o nome antigo da nota não aparece na página, nem em rótulo ou descrição, com um setor aberto", async () => {
+    setSealGrade("sector", "Financeiro", "perennial");
+    await open(`ajustes/selo?setor=${encodeURIComponent("Financeiro")}`);
+    expect(lineOf("Bancos")).toHaveTextContent("Igual ao setor: Estável");
+    expect(document.querySelector("main")?.innerHTML).not.toMatch(/perene/i);
   });
 });
 

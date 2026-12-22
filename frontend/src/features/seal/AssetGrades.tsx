@@ -5,12 +5,13 @@ import { AssetIcon } from "../../components/AssetIcon";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
+import { GradeQuestionsTip } from "./GradeGuide";
 import { GradePicker } from "./GradePicker";
 import { effectiveGrade, gradeAt, gradeIndex, inheritedGrade, inheritedText, rowId, scopesOf, type GradeIndex, type ScopeGrade } from "./sealGrades";
 import { SealLineText } from "./SealLineText";
 import { sealHref } from "./sealLinks";
 import { segmentOf, segmentPath } from "./sealStory";
-import { GRADE_TEXT, noneText } from "./sealText";
+import { GRADE_QUESTIONS_TITLE, GRADE_TEXT, noneText } from "./sealText";
 import type { SealFlow } from "./useSealFlow";
 
 export const ASSET_GRADES_ID = "nota-de-um-ativo";
@@ -50,6 +51,8 @@ export function AssetGrades({ settings, seals, unclassified, flow, onGrade }: Re
       id={ASSET_GRADES_ID}
       tabIndex={-1}
       title="Nota só para um ativo"
+      infoLabel={GRADE_QUESTIONS_TITLE}
+      info={<GradeQuestionsTip />}
       subtitle="Quando um ativo foge do segmento dele, dê a nota só para ele. Ela vale no lugar das outras."
     >
       <div className="asset-grades__search">

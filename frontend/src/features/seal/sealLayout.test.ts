@@ -54,6 +54,22 @@ describe("os critérios lado a lado", () => {
   it("nome, estado, número e corpo se alinham; a fonte vai dentro do corpo, e a sobra fica no fim da coluna", () => {
     expect(seal).toContain("grid-template-rows: subgrid;\n    grid-row: span 4;");
   });
+
+  /** As regras de `@container (min-width: …px)`, juntas, na ordem do arquivo. */
+  const from = (width: number) => [...seal.matchAll(new RegExp(`@container \\(min-width: ${width}px\\) \\{([\\s\\S]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
+
+  it("o segmento é uma linha própria embaixo dos três de dado público, nas mesmas verticais", () => {
+    expect(from(720)).toMatch(/\.seal-criteria \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);\s*column-gap: var\(--space-6\);/);
+    expect(from(720)).toMatch(/\.seal-criterion--segment \{\s*grid-column: 1 \/ -1;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(from(1000)).toMatch(/\.seal-criterion--segment \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+    // Três colunas a partir de 720 px não ficam mais estreitas do que já eram (218 px).
+    expect((720 - 2 * 24) / 3).toBeGreaterThanOrEqual(218);
+  });
+
+  it("“Dar a nota de segmento” some no mesmo ponto em que os critérios ficam lado a lado", () => {
+    expect(from(720)).toMatch(/\.seal-summary__jump \{\s*display: none;/);
+    expect(seal).not.toContain("(min-width: 640px)");
+  });
 });
 
 describe("nada do selo empurra a página para o lado", () => {
@@ -90,6 +106,28 @@ describe("nada do selo empurra a página para o lado", () => {
 describe("as três pílulas perto do que recebe a nota", () => {
   it("a lista de um ativo só tem largura máxima, e nela as pílulas não vão para o fim do painel inteiro", () => {
     expect(block(settings, ".asset-grades__list")).toContain("max-width: 52rem;");
+  });
+});
+
+describe("as pílulas com o desenho", () => {
+  // Medido na Inter a 13,6 px e peso 650, sem o kerning.
+  const WORDS = 48.3 + 88.4 + 52.2;
+  const ICONS = 3 * (16 + 4);
+  const PADDING = 3 * 2 * 4 + 2 * 4 + 2 * 4;
+
+  it("lado a lado, as três cabem até o ponto em que o desenho vai para cima da palavra", () => {
+    expect(block(seal, ".grade-picker__pills")).toContain("grid-template-columns: repeat(3, auto);");
+    const top = px(/@container \(min-width: [\d.]+rem\) and \(max-width: ([\d.]+)rem\)/.exec(seal)?.[1]);
+    expect(WORDS + ICONS + PADDING).toBeLessThanOrEqual(top);
+    // A tela de 390 px e a de 375 px, até no segmento recuado dentro do setor, ficam lado a lado; a de 360 px, não.
+    const panel = (screen: number) => screen - 2 * 16 - 2 * 16;
+    expect(panel(390)).toBeGreaterThan(top);
+    expect(panel(375) - 13).toBeGreaterThan(top);
+    expect(panel(360)).toBeLessThanOrEqual(top);
+  });
+
+  it("o desenho não tem cor própria: é a tinta da palavra", () => {
+    expect(block(seal, ".grade-mark")).not.toContain("color");
   });
 });
 

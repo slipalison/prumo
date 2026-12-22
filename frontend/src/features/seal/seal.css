@@ -1,7 +1,7 @@
 /*
  * O Selo Prumo (docs/design.md, "Selo Prumo"): o nível sob o nome do ativo, a
- * seção com os quatro critérios, a régua de faixas e as pílulas da nota de
- * segmento. A cor do estado fica só no ícone; o texto é tinta do texto. Nada
+ * seção com os quatro critérios, a régua de faixas, as pílulas da nota de
+ * segmento e as perguntas que ajudam a escolhê-la. A cor do estado fica só no ícone; o texto é tinta do texto. Nada
  * de dourado (é dinheiro) nem fundo de alerta.
  */
 
@@ -26,6 +26,11 @@
 .seal-mark[data-level="not_met"],
 .seal-mark[data-state="unmet"] {
   color: var(--danger);
+}
+
+/* A nota de segmento não tem cor: o desenho fica na tinta da palavra ao lado. */
+.grade-mark {
+  flex: none;
 }
 
 /* O traço dentro do selo cheio é recorte: a cor da página, não branco. */
@@ -136,7 +141,7 @@
   margin-top: var(--space-2);
 }
 
-@container (min-width: 640px) {
+@container (min-width: 720px) {
   .seal-summary__jump {
     display: none;
   }
@@ -242,12 +247,12 @@
   padding: 0;
 }
 
-/* Lado a lado, nome, estado, número e o começo do desenho se alinham de um
-   critério ao outro (subgrid); a sobra de quem diz menos fica no fim da coluna,
-   não entre o limite e a fonte. */
-@container (min-width: 640px) {
+/* Lado a lado, nome, estado, número e o começo do desenho dos três critérios de
+   dado público se alinham de um ao outro (subgrid); a sobra de quem diz menos
+   fica no fim da coluna, não entre o limite e a fonte. */
+@container (min-width: 720px) {
   .seal-criteria {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: var(--space-6);
   }
 
@@ -258,13 +263,44 @@
     row-gap: var(--space-2);
     padding-bottom: var(--space-4);
   }
+
+  /* O segmento é a opinião da pessoa, não dado público: linha própria embaixo
+     dos três, com as perguntas à esquerda das pílulas. A última faixa (`1fr`)
+     fica com a sobra da coluna mais alta: nome, estado e caminho não se afastam. */
+  .seal-criterion--segment {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto auto 1fr;
+    grid-row: auto;
+    column-gap: var(--space-6);
+  }
+
+  .seal-criterion--segment > :not(.seal-criterion__body) {
+    grid-column: 1;
+  }
+
+  .seal-criterion--segment > .seal-criterion__body {
+    grid-row: 1 / -1;
+    grid-column: 2;
+  }
 }
 
-/* O segmento leva o controle da nota: um quarto a mais de largura que os
-   outros, para as três pílulas caberem lado a lado. */
+/* Com três colunas largas, as perguntas ganham a do meio: a linha do segmento
+   usa as mesmas verticais dos critérios de cima. */
 @container (min-width: 1000px) {
-  .seal-criteria {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
+  .seal-criterion--segment {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .seal-criterion--segment > .grade-guide {
+    grid-row: 1 / -1;
+    grid-column: 2;
+    margin-block: 0;
+  }
+
+  .seal-criterion--segment > .seal-criterion__body {
+    grid-column: 3;
   }
 }
 
@@ -404,14 +440,26 @@
   container-type: inline-size;
 }
 
+/* Cada pílula mede o seu conteúdo, e a sobra se reparte por igual: com três
+   larguras iguais, "Intermediário" com o desenho não caberia. O conteúdo é sempre
+   o mesmo: as pílulas de todas as linhas continuam na mesma vertical. */
 .grade-picker__pills {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, auto);
 }
 
 .grade-picker__pill {
   min-height: 36px;
-  padding: 0 2px;
+  padding: 0 var(--space-1);
   font-size: var(--text-sm);
+}
+
+/* O desenho e a palavra num bloco só, por cima da placa que desliza. */
+.grade-picker__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  white-space: nowrap;
 }
 
 .grade-picker__pill:active {
@@ -437,8 +485,23 @@
   }
 }
 
+/* Celular de 360 px: o desenho vai para cima da palavra, e a pílula cresce. Lado
+   a lado, as três pedem 289 px (189 de palavras, 60 de desenhos e vãos, 40 de
+   recuos). Em `rem`: com o texto do sistema maior, a troca vem antes. */
+@container (min-width: 16.9rem) and (max-width: 18.6rem) {
+  .grade-picker__pill {
+    min-height: 48px;
+  }
+
+  .grade-picker__label {
+    flex-direction: column;
+    gap: 2px;
+    line-height: 1.2;
+  }
+}
+
 /* Coluna estreita demais para as três palavras: uma embaixo da outra. */
-@container (max-width: 270px) {
+@container (max-width: 16.9rem) {
   .grade-picker__pills {
     grid-template-columns: minmax(0, 1fr);
     border-radius: var(--r-md);
@@ -481,6 +544,140 @@
   color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: 1.45;
+}
+
+/* ---------- As três perguntas e o que cada nota quer dizer ---------- */
+
+/* Texto de apoio, não controle: sem caixa, sem fundo e sem nada que pareça
+   botão. Separa por espaço. */
+.grade-guide {
+  display: grid;
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.grade-guide__block {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.grade-guide__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.grade-guide__questions,
+.grade-meanings {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+}
+
+.grade-guide__questions {
+  counter-reset: grade-question;
+  list-style: none;
+}
+
+/* O número numa coluna só dele: a frase que quebra continua alinhada. */
+.grade-guide__questions li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  text-wrap: pretty;
+}
+
+.grade-guide__questions li::before {
+  counter-increment: grade-question;
+  content: counter(grade-question);
+}
+
+.grade-guide__questions li::before,
+.grade-tip__number {
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.grade-meanings__item {
+  display: grid;
+  grid-template-columns: 7.25rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.grade-meanings dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+
+/* `relative`: o significado que só o leitor de tela lê mora aqui dentro. */
+.grade-meanings dd {
+  position: relative;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.grade-meanings__what {
+  color: var(--text-muted);
+}
+
+.grade-guide__opinion {
+  margin: 0;
+  color: var(--text-subtle);
+}
+
+/* Na seção do ativo o guia é parte de um critério: o título dele tem o peso do
+   nome do critério, não o de um título de painel. */
+.grade-guide--short {
+  gap: var(--space-3);
+  margin-block: var(--space-2);
+}
+
+.grade-guide--short .grade-guide__title {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.grade-guide--short .grade-meanings {
+  gap: var(--space-1);
+}
+
+/* Em Ajustes, as perguntas e as notas lado a lado, três linhas contra três. */
+@container (min-width: 760px) {
+  .grade-guide:not(.grade-guide--short) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grade-guide__opinion {
+    grid-column: 1 / -1;
+  }
+}
+
+/* As mesmas perguntas no balão do ⓘ. */
+.grade-tip__question {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.grade-tip__question + .grade-tip__question {
+  margin-top: var(--space-1);
+}
+
+.grade-tip__key {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
 }
 
 /* ---------- A linha do resultado ---------- */
