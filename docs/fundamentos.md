@@ -37,11 +37,11 @@ Conferidas em 26/11/2026 (todas respondem 200, sem login nem chave):
 | Cadastro das companhias | `dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv` | código CVM, CNPJ, nome, `SIT`, `SIT_EMISSOR`, setor |
 | DFP (anual) | `.../CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_<ANO>.zip` | BPA, BPP, DRE, DFC (MD e MI), DVA; consolidada e individual |
 | ITR (trimestral) | `.../CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_<ANO>.zip` | o mesmo, com o acumulado do ano |
-| Informe mensal de FII | `.../FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_<ANO>.zip` | `geral` (ISIN, nome) e `complemento` (patrimônio líquido, cotas emitidas e o rendimento do mês sobre o valor patrimonial, de cada mês) |
+| Informe mensal de FII | `.../FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_<ANO>.zip` | `geral` (ISIN, nome), `complemento` (patrimônio líquido, cotas emitidas e o rendimento do mês sobre o valor patrimonial, de cada mês) e `ativo_passivo` (o [caixa e as dívidas](#fii) do informe mais novo) |
 | Informe trimestral de FII | `.../FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_<ANO>.zip` | `geral` (o informe de cada trimestre), `imovel` (cada imóvel: nome, endereço, área, vacância, inadimplência e parte da receita) e `terreno`; os fundamentos leem o informe mais novo, e os [imóveis](#imóveis-do-fii) guardam todos os trimestres |
 | Emissor na B3 | `sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetListedSupplementCompany/<base64>` | `codeCVM` e `totalNumberShares` |
 | Formulário de Referência (FRE) | `.../CIA_ABERTA/DOC/FRE/DADOS/fre_cia_aberta_<ANO>.zip` | `participacao_sociedade` (o percentual declarado em cada sociedade), `posicao_acionaria` (acionistas com 5% ou mais de uma classe, e os acionistas deles) e `capital_social` (capital emitido por classe, em ações) |
-| Formulário Cadastral (FCA) | `.../CIA_ABERTA/DOC/FCA/DADOS/fca_cia_aberta_<ANO>.zip` | `valor_mobiliario`: os códigos de negociação em bolsa de cada companhia |
+| Formulário Cadastral (FCA) | `.../CIA_ABERTA/DOC/FCA/DADOS/fca_cia_aberta_<ANO>.zip` | `valor_mobiliario`: os códigos de negociação em bolsa de cada companhia, com o começo da negociação e da listagem de cada um |
 
 O FRE e o FCA foram conferidos em 30/11/2026 (mesmo host, sem login): o FRE
 do ano tem 8 MB compactado (57 MB aberto), o FCA, 360 KB. Os informes de FII
@@ -373,6 +373,18 @@ ativo total (três linhas assim no arquivo): `implausible`; sem um dos dois
 números (ou o arquivo sem o `ativo_passivo`): `not_reported`. O informe gravado
 antes dessa conta (sem a marca `cvm_funds.balance_read`, migração 0037) faz a
 rodada ler o arquivo do ano de novo, inteiro, enquanto houver linha sem ela.
+
+**As dívidas** (para a alavancagem do [Selo Prumo](selo.md)). Do mesmo
+`ativo_passivo`, no mesmo informe e versão do patrimônio:
+`Obrigacoes_Aquisicao_Imoveis`, `Obrigacoes_Securitizacao_Recebiveis` e
+`Outros_Valores_Pagar` (`cvm_funds.property_acquisition_debt`,
+`securitized_receivables_debt` e `other_payables`, migração 0090). Coluna que o
+arquivo não traz fica sem número; célula vazia é zero só quando a linha tem o
+`Total_Passivo` (o fundo preencheu o balanço e não tem aquela conta).
+`debt_reference_date` e `debt_version` dizem de que informe elas são: diferentes
+do informe do patrimônio (ou nulas, na linha gravada antes da 0090 ou por um pod
+antigo durante o canário), as dívidas não valem e a rodada lê o arquivo do ano de
+novo, inteiro, uma vez.
 
 ### FII completo: liquidez, crescimento e rendimento
 
@@ -777,7 +789,13 @@ companhias da carteira (`cvm_holding_stakes`), as posições delas nas
 investidas declaradas (`cvm_holding_positions`, a versão mais nova do
 formulário da investida troca as dela) e o capital das duas
 (`cvm_share_capital`). Do FCA, os códigos de todas as companhias
-(`cvm_tickers`, ~1.500 linhas). Companhia nova na carteira relê o FRE.
+(`cvm_tickers`, ~1.500 linhas), com `Data_Inicio_Negociacao` e
+`Data_Inicio_Listagem` (`trading_since` e `listed_since`, migração 0090; o mesmo
+código em duas linhas fica com as datas mais velhas). As datas são as que a
+companhia declara, e há data impossível no arquivo: quem usa confere (o
+[Selo Prumo](selo.md)). A linha gravada antes da 0090 não tem a marca
+`dates_read`, e a rodada lê o arquivo do ano de novo, inteiro, enquanto houver
+uma assim. Companhia nova na carteira relê o FRE.
 
 ## EUA: ações e REITs pela SEC
 

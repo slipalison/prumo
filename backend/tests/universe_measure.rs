@@ -373,6 +373,7 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
             shares: Some(dec!(1000000)),
             total_assets: Some(dec!(62000000)),
             liquid_assets: Some(dec!(2000000)),
+            debts: Default::default(),
         })
         .collect();
     store

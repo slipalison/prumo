@@ -856,6 +856,7 @@ async fn a_fund_is_answered_from_the_reports_the_properties_and_the_trading() {
                 shares: Some(dec!(100000)),
                 total_assets: Some(dec!(1100000)),
                 liquid_assets: Some(dec!(50000)),
+                debts: Default::default(),
             }],
             &Validators::default(),
             now,

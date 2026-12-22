@@ -21,8 +21,8 @@ use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::fund_properties::card_vacancy;
 use crate::domain::fundamentals::{
     company_metrics, coverage, fund_metrics, AssetFundamentals, Column, Coverage, Figure, Filing,
-    FilingKind, FundMonth, FundReport, Gap, Line, Registration, Scope, Statement, Unsupported,
-    Vacancy,
+    FilingKind, FundDebts, FundMonth, FundReport, Gap, Line, Registration, Scope, Statement,
+    Unsupported, Vacancy,
 };
 use crate::fundamentals::b3::IssuerInfo;
 use crate::fundamentals::download::Validators;
@@ -211,6 +211,11 @@ struct FundRow {
     shares: Option<Decimal>,
     total_assets: Option<Decimal>,
     liquid_assets: Option<Decimal>,
+    property_acquisition_debt: Option<Decimal>,
+    securitized_receivables_debt: Option<Decimal>,
+    other_payables: Option<Decimal>,
+    /// As dívidas são do mesmo informe do patrimônio (migração 0090).
+    debts_match: bool,
     vacancy_reference_date: Option<Date>,
     vacancy: Option<Decimal>,
     vacancy_gap: Option<String>,
@@ -671,24 +676,44 @@ impl Store {
         let shares: Vec<Option<Decimal>> = reports.iter().map(|r| r.shares).collect();
         let totals: Vec<Option<Decimal>> = reports.iter().map(|r| r.total_assets).collect();
         let liquid: Vec<Option<Decimal>> = reports.iter().map(|r| r.liquid_assets).collect();
+        let years: Vec<i32> = dates
+            .iter()
+            .map(|d| d.year())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let debt = |pick: fn(&FundDebts) -> Option<Decimal>| -> Vec<Option<Decimal>> {
+            reports.iter().map(|r| pick(&r.debts)).collect()
+        };
         // `balance_read`: a linha já tem o ativo total e o caixa lidos por este
-        // código (migração 0037; `Store::fund_balance_missing`).
+        // código (migração 0037); `debt_reference_date` e `debt_version`: de que
+        // informe são as dívidas dela (migração 0090). Ver
+        // `Store::fund_balance_missing`.
         sqlx::query(
             "insert into cvm_funds as f
                 (cnpj, issuer, isin, name, reference_date, version, net_assets, shares,
-                 total_assets, liquid_assets, balance_read, updated_at)
+                 total_assets, liquid_assets, balance_read, property_acquisition_debt,
+                 securitized_receivables_debt, other_payables, debt_reference_date, debt_version,
+                 updated_at)
              select cnpj, issuer, isin, name, reference_date, version, net_assets, shares,
-                    total_assets, liquid_assets, true, $11
+                    total_assets, liquid_assets, true, property, receivables, payables,
+                    reference_date, version, $11
                from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::date[], $6::int[],
-                           $7::numeric[], $8::numeric[], $9::numeric[], $10::numeric[])
+                           $7::numeric[], $8::numeric[], $9::numeric[], $10::numeric[],
+                           $12::numeric[], $13::numeric[], $14::numeric[])
                     as r (cnpj, issuer, isin, name, reference_date, version, net_assets, shares,
-                          total_assets, liquid_assets)
+                          total_assets, liquid_assets, property, receivables, payables)
              on conflict (cnpj) do update set
                 issuer = excluded.issuer, isin = excluded.isin, name = excluded.name,
                 reference_date = excluded.reference_date, version = excluded.version,
                 net_assets = excluded.net_assets, shares = excluded.shares,
                 total_assets = excluded.total_assets, liquid_assets = excluded.liquid_assets,
-                balance_read = true, updated_at = excluded.updated_at
+                balance_read = true,
+                property_acquisition_debt = excluded.property_acquisition_debt,
+                securitized_receivables_debt = excluded.securitized_receivables_debt,
+                other_payables = excluded.other_payables,
+                debt_reference_date = excluded.debt_reference_date,
+                debt_version = excluded.debt_version, updated_at = excluded.updated_at
               where (f.reference_date, f.version) <= (excluded.reference_date, excluded.version)",
         )
         .bind(&cnpjs)
@@ -702,6 +727,24 @@ impl Store {
         .bind(&totals)
         .bind(&liquid)
         .bind(now)
+        .bind(debt(|d| d.property_acquisition))
+        .bind(debt(|d| d.securitized_receivables))
+        .bind(debt(|d| d.other_payables))
+        .execute(&mut **tx)
+        .await?;
+        // O fundo guardado que saiu do arquivo do ano (ou veio nele com versão
+        // mais velha): fica sem as dívidas, mas lido. Sem esta marca, o arquivo
+        // seria baixado de novo a cada rodada.
+        sqlx::query(
+            "update cvm_funds
+                set property_acquisition_debt = null, securitized_receivables_debt = null,
+                    other_payables = null, debt_reference_date = reference_date,
+                    debt_version = version
+              where extract(year from reference_date)::int = any($1)
+                and (debt_reference_date, debt_version)
+                    is distinct from (reference_date, version)",
+        )
+        .bind(&years)
         .execute(&mut **tx)
         .await?;
         if !months.is_empty() {
@@ -741,12 +784,15 @@ impl Store {
     }
 
     /// Se algum fundo com informe de `year` foi gravado sem o ativo total e o
-    /// caixa (por um código de antes da migração 0037, ou por um pod antigo
-    /// durante o canário): o arquivo do ano é lido de novo, inteiro.
+    /// caixa (por um código de antes da migração 0037) ou sem as dívidas do
+    /// mesmo informe (antes da 0090), ou por um pod antigo durante o canário: o
+    /// arquivo do ano é lido de novo, inteiro.
     pub async fn fund_balance_missing(&self, year: i32) -> Result<bool, StoreError> {
         let (missing,): (bool,) = sqlx::query_as(
             "select exists (select 1 from cvm_funds
-                             where not balance_read
+                             where (not balance_read
+                                    or (debt_reference_date, debt_version)
+                                       is distinct from (reference_date, version))
                                and reference_date >= make_date($1, 1, 1)
                                and reference_date < make_date($1 + 1, 1, 1))",
         )
@@ -812,7 +858,7 @@ impl Store {
         Ok(())
     }
 
-    pub(super) async fn company_filings(
+    pub async fn company_filings(
         &self,
         codes: &[i32],
     ) -> Result<HashMap<i32, Vec<Filing>>, StoreError> {
@@ -1045,7 +1091,10 @@ impl Store {
         let cnpjs: Vec<&str> = chosen.values().map(|c| c.cnpj.as_str()).collect();
         let rows: Vec<FundRow> = sqlx::query_as(
             "select f.cnpj, f.issuer, f.isin, f.name, f.reference_date, f.version, f.net_assets,
-                    f.shares, f.total_assets, f.liquid_assets,
+                    f.shares, f.total_assets, f.liquid_assets, f.property_acquisition_debt,
+                    f.securitized_receivables_debt, f.other_payables,
+                    coalesce((f.debt_reference_date, f.debt_version)
+                             = (f.reference_date, f.version), false) as debts_match,
                     v.reference_date as vacancy_reference_date, v.vacancy, v.vacancy_gap,
                     v.properties
                from cvm_funds f
@@ -1100,6 +1149,15 @@ impl Store {
                 shares: row.shares.map(|d| d.normalize()),
                 total_assets: row.total_assets.map(|d| d.normalize()),
                 liquid_assets: row.liquid_assets.map(|d| d.normalize()),
+                debts: if row.debts_match {
+                    FundDebts {
+                        property_acquisition: row.property_acquisition_debt,
+                        securitized_receivables: row.securitized_receivables_debt,
+                        other_payables: row.other_payables,
+                    }
+                } else {
+                    FundDebts::default()
+                },
             };
             by_cnpj.insert(report.cnpj.clone(), (report, vacancy, skipped));
         }

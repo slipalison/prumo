@@ -1894,6 +1894,7 @@ mod tests {
             price: None,
             price_to_book: Figure::missing(Gap::NoQuote),
             vacancy: Figure::missing(Gap::NoRentalProperty),
+            debts: Default::default(),
             vacancy_reference_date: None,
             vacancy_skipped: None,
             total_assets: figure(dec!(1100000)),

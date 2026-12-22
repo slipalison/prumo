@@ -306,6 +306,7 @@ mod tests {
                 shares: Some(shares),
                 total_assets: None,
                 liquid_assets: None,
+                debts: Default::default(),
             },
             None,
             None,

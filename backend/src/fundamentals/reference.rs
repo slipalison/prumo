@@ -383,7 +383,31 @@ pub struct TickerRow {
     pub ticker: String,
     pub kind: ShareKind,
     pub preferred_class: String,
+    /// `Data_Inicio_Negociacao` e `Data_Inicio_Listagem`, como a companhia
+    /// declara (há data impossível no arquivo; quem usa confere).
+    pub trading_since: Option<Date>,
+    pub listed_since: Option<Date>,
     pub form: FormKey,
+}
+
+/// O mesmo código em duas linhas do formulário (dois segmentos, duas
+/// entidades): fica uma, com as datas mais velhas.
+fn merge_tickers(rows: Vec<TickerRow>) -> Vec<TickerRow> {
+    let oldest = |a: Option<Date>, b: Option<Date>| match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let mut out: Vec<TickerRow> = Vec::with_capacity(rows.len());
+    for row in rows {
+        match out.iter_mut().find(|o| o.ticker == row.ticker) {
+            Some(known) => {
+                known.trading_since = oldest(known.trading_since, row.trading_since);
+                known.listed_since = oldest(known.listed_since, row.listed_since);
+            }
+            None => out.push(row),
+        }
+    }
+    out
 }
 
 fn share_kind(security: &str) -> Option<ShareKind> {
@@ -403,7 +427,8 @@ fn valid_ticker(ticker: &str) -> bool {
 }
 
 /// Lê o FCA de `year`: os códigos de negociação em bolsa, ainda negociados,
-/// de cada companhia (ações ON, PN e units), da versão mais nova.
+/// de cada companhia (ações ON, PN e units), da versão mais nova, com o começo
+/// da negociação e da listagem de cada um.
 pub fn parse_registration_form<R: Read + Seek>(
     reader: R,
     year: i32,
@@ -425,6 +450,8 @@ pub fn parse_registration_form<R: Read + Seek>(
         let code = columns.index("Codigo_Negociacao")?;
         let market = columns.index("Mercado")?;
         let ended = columns.index("Data_Fim_Negociacao")?;
+        let trading_since = columns.optional("Data_Inicio_Negociacao");
+        let listed_since = columns.optional("Data_Inicio_Listagem");
         let mut record = csv::ByteRecord::new();
         while csv.read_byte_record(&mut record).map_err(format_error)? {
             let Some((company, key)) = form.of(&record) else {
@@ -444,6 +471,8 @@ pub fn parse_registration_form<R: Read + Seek>(
                         ticker,
                         kind,
                         preferred_class: text(&record, class).chars().take(10).collect(),
+                        trading_since: trading_since.and_then(|i| date(&record, i)),
+                        listed_since: listed_since.and_then(|i| date(&record, i)),
                         form: key,
                     },
                 ),
@@ -468,10 +497,12 @@ pub fn parse_registration_form<R: Read + Seek>(
                 ticker: String::new(),
                 kind: ShareKind::Common,
                 preferred_class: String::new(),
+                trading_since: None,
+                listed_since: None,
                 form: key,
             });
         } else {
-            list.extend(rows);
+            list.extend(merge_tickers(rows));
         }
     }
     list.sort_by(|a, b| (&a.cnpj, &a.ticker).cmp(&(&b.cnpj, &b.ticker)));
@@ -694,5 +725,45 @@ mod tests {
             parse_registration_form(Cursor::new(zip(&[("outro.csv", "x".to_owned())])), 2026)
                 .is_err()
         );
+    }
+
+    /// O começo da negociação e da listagem de cada código, como a companhia
+    /// declara: o mesmo código em duas linhas fica com as datas mais velhas.
+    #[test]
+    fn the_listing_dates_of_each_ticker() {
+        let rows = [
+            TICKERS_HEADER.to_owned(),
+            format!("{BANK};2026-01-01;3;1;BANCO;Ações Ordinárias;;;BANC3;;Bolsa;B3;B3;2018-05-02;;Novo Mercado;2018-05-02;"),
+            format!("{BANK};2026-01-01;3;1;BANCO;Ações Ordinárias;;;BANC3;;Bolsa;B3;B3;1998-04-20;;Nível 1;;"),
+            format!("{BANK};2026-01-01;3;1;BANCO;Ações Preferenciais;PN;Preferencial;BANC4;;Bolsa;B3;B3;;;Nível 1;;"),
+        ]
+        .join("\r\n");
+        let bytes = zip(&[("fca_cia_aberta_valor_mobiliario_2026.csv", rows)]);
+        let list = parse_registration_form(Cursor::new(&bytes), 2026).unwrap();
+        let dates: Vec<_> = list
+            .iter()
+            .map(|t| (t.ticker.as_str(), t.trading_since, t.listed_since))
+            .collect();
+        assert_eq!(
+            dates,
+            vec![
+                (
+                    "BANC3",
+                    Some(date!(1998 - 04 - 20)),
+                    Some(date!(2018 - 05 - 02))
+                ),
+                ("BANC4", None, None),
+            ]
+        );
+        // Sem as colunas no arquivo, os códigos continuam lidos.
+        let bare = [
+            "CNPJ_Companhia;Data_Referencia;Versao;Valor_Mobiliario;Sigla_Classe_Acao_Preferencial;Codigo_Negociacao;Mercado;Data_Fim_Negociacao".to_owned(),
+            format!("{BANK};2026-01-01;3;Ações Ordinárias;;BANC3;Bolsa;"),
+        ]
+        .join("\r\n");
+        let bytes = zip(&[("fca_cia_aberta_valor_mobiliario_2026.csv", bare)]);
+        let list = parse_registration_form(Cursor::new(&bytes), 2026).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].trading_since, list[0].listed_since), (None, None));
     }
 }
