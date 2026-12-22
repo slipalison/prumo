@@ -1,0 +1,257 @@
+# Selo Prumo
+
+O Selo Prumo resume, num sinal só, como uma ação ou um FII da B3 está em quatro
+critérios. Três saem de **dado público** (CVM e B3); o quarto, a estabilidade do
+segmento, é **nota da pessoa**. Os limites de cada critério também são dela.
+
+**Informa, não recomenda.** O selo não considera o preço, não diz comprar nem
+vender, não entra na nota do checklist, no aporte nem na cesta, e não ordena
+lista nenhuma. No Rastreador ele é só um filtro.
+
+Código: a regra pura em `backend/src/domain/seal.rs`; os fatos (dado de mercado,
+iguais para todo mundo) e a tarefa em `backend/src/seal.rs`; o banco em
+`backend/src/store/seal.rs`; as rotas em `backend/src/http/seal.rs`; o assistente
+em `backend/src/mcp/seal.rs`; a tela em `frontend/src/features/seal/`.
+
+## Os critérios
+
+Cada critério fica num estado (`state`):
+
+| Estado | Código | O que quer dizer |
+|---|---|---|
+| Atende | `met` | dentro do primeiro limite (verde) |
+| Atenção | `caution` | entre os dois limites (amarelo) |
+| Não atende | `unmet` | fora do segundo limite (vermelho) |
+| Sem dado | `missing` | falta o número (ou a nota de segmento); `reason` diz por quê |
+| Não se aplica | `not_applicable` | o critério não vale para este ativo; sai da conta |
+
+A cor nunca vai sozinha: todo estado tem ícone e texto.
+
+### Ações e units
+
+| Critério (`criterion`) | Atende | Atenção | Não atende | Não se aplica | Sem dado |
+|---|---|---|---|---|---|
+| `profit` Lucro | lucro em pelo menos `profit_met_years` (10) dos últimos 10 exercícios **e** em bolsa há `listed_met_years` (10) anos ou mais | lucro em pelo menos `profit_caution_years` (8) dos 10; **ou** em bolsa há pelo menos `listed_caution_years` (5) anos e lucro em todos os exercícios que a CVM tem na janela | o resto; em bolsa há menos de `listed_caution_years` anos | — | menos exercícios que o preciso para decidir; companhia que parou de entregar |
+| `debt` Dívida líquida/EBITDA | o maior dos últimos 5 exercícios ≤ `debt_met_max` (2) | ≤ `debt_caution_max` (3) | acima | banco, seguradora e holding | falta o número de algum dos 5 anos e os outros não decidem |
+| `tag_along` Tag along | ≥ `tag_along_met_min` (100%) | ≥ `tag_along_caution_min` (80%) | abaixo | — | PN e unit fora do Novo Mercado e do Nível 2 |
+| `segment` Segmento | nota **Perene** (`perennial`) | nota **Intermediário** (`intermediate`) | nota **Instável** (`unstable`) | — | sem nota da pessoa (`segment_not_graded`) |
+
+**Lucro.** Lucro dos controladores > 0 na DFP. A janela é a dos 10 exercícios que
+terminam no mais novo que a CVM tem. "Há quantos anos em bolsa" é a data mais
+velha entre a que a companhia declara no Formulário Cadastral
+(`Data_Inicio_Listagem`, `Data_Inicio_Negociacao`; datas fora de 1950 a hoje não
+contam) e o primeiro pregão do emissor na série histórica da B3 (que começa em
+1995). Só a série da B3 enganaria quando a empresa troca o código. Com exercício
+faltando, o critério só responde se os que faltam não mudam a resposta (três
+prejuízos já decidem que não chega a 8 de 10); senão, `insufficient_history`.
+
+**Dívida.** O maior valor manda, com o ano dele na evidência. EBITDA zero ou
+negativo num ano: com dívida líquida positiva, o ano conta como **não atende**
+(não há geração de caixa para pagar a dívida); com caixa líquido, conta como
+atende. Um ano acima do segundo limite decide mesmo com outro ano faltando.
+
+**Tag along.** Sai do nível de governança do papel na B3 (`NM`, `N2`, `N1`, na
+especificação do papel): Novo Mercado e Nível 2 garantem 100% (na units também);
+ação ON fora deles tem o mínimo da lei, 80% (Lei 6.404/1976, art. 254-A), e a
+evidência diz "pelo menos 80%, o mínimo da lei". PN e unit fora deles dependem do
+estatuto, e o Prumo não tem esse número: `no_tag_along_data`.
+
+### FIIs
+
+Só o fundo **de tijolo** e o **híbrido** (o tipo pelo balanço, `docs/mercado.md`).
+
+| Critério (`criterion`) | Atende | Atenção | Não atende | Sem dado |
+|---|---|---|---|---|
+| `vacancy` Vacância física | ≤ `vacancy_met_max` (5%) | ≤ `vacancy_caution_max` (10%) | acima | sem informe trimestral recente, ou preenchimento implausível |
+| `properties` Imóveis | ≥ `properties_met_min` (10) | ≥ `properties_caution_min` (5) | abaixo | sem informe trimestral recente |
+| `leverage` Alavancagem | ≤ `leverage_met_max` (15%) | ≤ `leverage_caution_max` (25%) | acima | sem o balanço do mês, sem patrimônio, ou dívida que não dá para separar |
+| `segment` Segmento | Perene | Intermediário | Instável | sem nota |
+
+**Alavancagem.** (obrigações por aquisição de imóveis + obrigações por
+securitização de recebíveis) ÷ patrimônio líquido, do mesmo informe mensal da CVM
+(`Obrigacoes_Aquisicao_Imoveis`, `Obrigacoes_Securitizacao_Recebiveis`). Há fundo
+que lança dívida em `Outros_Valores_Pagar`. Por isso a conta é feita duas vezes,
+sem e com essa linha: se as duas dão o mesmo estado, ele vale; se não, o critério
+fica `missing` com `debt_may_be_elsewhere` e os dois números à vista. Quando a
+linha existe, a evidência sempre mostra o valor dela.
+
+### Quem não tem selo
+
+`level: "none"`, com o motivo: `paper_fund` (papel), `fund_of_funds`,
+`unknown_fund_type`, `etf`, `not_b3` (EUA, cripto, renda fixa, Tesouro),
+`no_data` (sem companhia ou fundo na CVM) e `pending` (ainda não calculado).
+
+## O nível
+
+Conta só os critérios que se aplicam:
+
+| Nível | Código | Regra |
+|---|---|---|
+| Atende a tudo | `all_met` | todos atendem |
+| Atende com ressalva | `caveat` | um em atenção e nenhum que não atende |
+| Pede atenção | `attention` | dois ou mais em atenção, ou um que não atende |
+| Não atende | `not_met` | dois ou mais que não atendem |
+| Incompleto | `incomplete` | falta algum critério e o que falta pode mudar o nível |
+
+Falta um critério, mas dois já não atendem: `not_met`, porque nada muda isso. Em
+todos os outros casos com falta, `incomplete`, e a tela mostra os estados que já
+existem e o que falta.
+
+A mesma regra vale para ação e FII.
+
+## As escolhas da pessoa
+
+**Limites** (`seal_limits`): uma linha por limite mudado; sem linha, o padrão. Os
+dois limites de um critério não se invertem (400 `seal_limits_inverted`).
+
+| Chave | Padrão | Faixa aceita |
+|---|---|---|
+| `profit_met_years` | 10 | 1 a 10, inteiro |
+| `profit_caution_years` | 8 | 0 a 10, inteiro |
+| `listed_met_years` | 10 | 0 a 30, inteiro |
+| `listed_caution_years` | 5 | 0 a 30, inteiro |
+| `debt_met_max` | 2 | 0 a 20 |
+| `debt_caution_max` | 3 | 0 a 20 |
+| `tag_along_met_min` | 100 | 0 a 100 |
+| `tag_along_caution_min` | 80 | 0 a 100 |
+| `vacancy_met_max` | 5 | 0 a 100 |
+| `vacancy_caution_max` | 10 | 0 a 100 |
+| `properties_met_min` | 10 | 1 a 200, inteiro |
+| `properties_caution_min` | 5 | 0 a 200, inteiro |
+| `leverage_met_max` | 15 | 0 a 200 |
+| `leverage_caution_max` | 25 | 0 a 200 |
+
+**Notas de segmento** (`seal_grades`): a pessoa dá a nota por setor e abre exceção
+por segmento ou por ativo. Vale a mais específica: ativo, depois segmento, depois
+setor. O Prumo não traz nota pronta nem sugere uma: é opinião.
+
+| Escopo (`scope`) | Chave (`key`) |
+|---|---|
+| `sector` | o setor da B3 (`Financeiro`) |
+| `segment` | `setor\|subsetor\|segmento` da B3 (há segmento com o mesmo nome em dois subsetores) |
+| `fund_segment` | o segmento que o administrador declara (`Logística`); vazio na CVM: `none` |
+| `asset` | o código (`HGLG11`) |
+
+A resposta diz de onde veio a nota (`grade_scope`).
+
+## A tarefa
+
+`seal_facts` guarda, por papel do rastreador (ação, unit e FII), os números de
+cada critério com período e fonte: nada da pessoa. A tarefa roda junto do ritmo
+das respostas do universo: confere a impressão do dado a cada 30 minutos,
+recalcula quando ela muda ou depois de 24 horas, uma réplica por vez. O estado, o
+nível e a nota são calculados na leitura, com os limites e as notas de quem pede:
+mudar um limite vale na hora.
+
+## API
+
+Percentual vai em unidade de percentual (`5` = 5%), como em `limits`.
+
+`GET /api/v1/seal/settings`
+
+```json
+{
+  "limits": [
+    { "key": "debt_met_max", "criterion": "debt", "kind": "company", "role": "met",
+      "bound": "max", "unit": "multiple", "value": 2, "default": 2,
+      "min": 0, "max": 20, "integer": false, "custom": false }
+  ],
+  "grades": [ { "scope": "sector", "key": "Financeiro", "grade": "perennial" } ],
+  "catalog": {
+    "sectors": [
+      { "name": "Financeiro", "count": 63,
+        "segments": [ { "key": "Financeiro|Intermediários Financeiros|Bancos",
+                        "subsector": "Intermediários Financeiros", "name": "Bancos",
+                        "count": 20 } ] }
+    ],
+    "fund_segments": [ { "key": "Logística", "name": "Logística", "count": 32 },
+                       { "key": "none", "name": null, "count": 39 } ]
+  },
+  "coverage": { "companies": 385, "companies_graded": 0, "funds": 209, "funds_graded": 0 }
+}
+```
+
+`unit`: `years`, `multiple`, `percent` ou `count`. `kind`: `company` ou `fund`.
+`catalog.fund_segments` e `coverage.funds` contam só os fundos que têm selo.
+`name: null`: o administrador não declara segmento.
+
+`PATCH /api/v1/seal/settings` — só o que muda; `null` volta ao padrão (limite) ou
+tira a nota. Responde o mesmo corpo do `GET`.
+
+```json
+{ "limits": { "debt_met_max": 2.5, "vacancy_met_max": null },
+  "grades": [ { "scope": "sector", "key": "Financeiro", "grade": "perennial" },
+              { "scope": "asset", "key": "FORT3", "grade": null } ] }
+```
+
+Erros 400: `seal_limit_unknown`, `seal_limit_out_of_range`,
+`seal_limits_inverted`, `seal_grade_invalid` (escopo, chave ou nota que não
+existe). Até 200 notas por pedido.
+
+`POST /api/v1/seals` com `{ "symbols": ["FORT3", "FAKE11"] }` (1 a 200) — no
+corpo, não na URL, para a carteira não ir para log de endereço.
+
+```json
+{ "computed_at": "2026-12-22T21:00:00Z",
+  "seals": { "FORT3": { …selo… }, "BTC": { "level": "none", "reason": "not_b3", "criteria": [] } } }
+```
+
+`GET /api/v1/seals/{symbol}` — o mesmo selo de um ativo, para a página dele.
+
+O **selo**:
+
+```json
+{
+  "symbol": "FORT3",
+  "kind": "company",
+  "level": "caveat",
+  "reason": null,
+  "counts": { "met": 3, "caution": 1, "unmet": 0, "missing": 0, "not_applicable": 0 },
+  "criteria": [
+    {
+      "criterion": "debt",
+      "state": "caution",
+      "reason": null,
+      "value": 2.4,
+      "unit": "multiple",
+      "limits": { "met": 2, "caution": 3 },
+      "facts": [ { "label": "2024", "value": "2.4", "unit": "multiple", "key": true } ],
+      "period": { "from": "2021", "to": "2025" },
+      "source": "cvm_annual",
+      "note": null
+    },
+    {
+      "criterion": "segment", "state": "met", "reason": null, "value": null, "unit": null,
+      "limits": null, "facts": [], "period": null, "source": "person",
+      "note": null, "grade": "perennial", "grade_scope": "sector",
+      "sector": "Financeiro", "subsector": "Intermediários Financeiros", "segment": "Bancos",
+      "segment_key": "Financeiro|Intermediários Financeiros|Bancos"
+    }
+  ],
+  "computed_at": "2026-12-22T21:00:00Z"
+}
+```
+
+`facts`, `period` e `source` têm a forma da evidência das respostas automáticas
+([respostas-automaticas.md](respostas-automaticas.md)); fontes novas:
+`b3_governance` (nível de governança), `cvm_fund_monthly`, `cvm_fund_quarterly` e
+`person`. `value`: no lucro, os anos com lucro na janela; na dívida, o maior
+valor; no tag along, o percentual. `note` (código, a tela escreve):
+`legal_minimum` (tag along pelo mínimo da lei), `recently_listed` (o estado saiu
+pelo tempo em bolsa), `negative_ebitda` (o ano que decide tem EBITDA zero ou
+negativo) e `other_payables` (há valor em "outros a pagar", nos `facts`).
+
+**Rastreador** (`POST /api/v1/market/screen`): `criteria.seals`, uma lista de
+níveis (`["all_met", "caveat"]`; vazia ou ausente: sem filtro). Cada linha traz
+`seal: { "level", "reason", "counts", "states": { "profit": "met", … } }`, e
+`facets.seals` conta os papéis de cada nível no universo pedido, sem os outros
+filtros. Não há ordem por selo: `sort: "seal"` é 422, como qualquer nome que não
+existe. A lista salva guarda `seals` como os outros critérios.
+
+## Assistente (MCP)
+
+- `get_seal` (leitura): o selo de 1 a 20 ativos, com critérios e fontes; sem
+  símbolos, os limites e as notas da pessoa e o catálogo de segmentos.
+- `set_seal` (escrita): limites e notas, a mesma regra do `PATCH`, com histórico
+  e Desfazer. A nota é da pessoa: o assistente não propõe.
+- `screen_assets` aceita `seals`, e cada linha traz o nível.
