@@ -15,9 +15,16 @@ export const assetProfileKeys = {
   us: (symbol: string) => ["assetProfile", "us", symbol] as const,
 };
 
-/** Enquanto a primeira leitura não chega, a tela pede de novo a cada 5 s, por até 1 minuto (12 vezes). */
+/** Enquanto a primeira leitura não chega, a tela pede de novo a cada 5 s. */
 export const PROFILE_POLL_MS = 5_000;
-export const PROFILE_POLLS = 12;
+/**
+ * Quantas vezes ela pede de novo: 3 minutos, para ver o fim da leitura sozinha.
+ * A tarefa leva até 60 s para pegar o pedido (`CHECK_EVERY` em
+ * `backend/src/profiles/mod.rs`) e a B3 tem até 90 s para responder (`TIMEOUT`
+ * em `backend/src/profiles/b3.rs`); o resto é folga para a fila. Se um dos dois
+ * mudar, este muda junto.
+ */
+export const PROFILE_POLLS = 36;
 
 /** Na B3, quem diz que falta a leitura pedida é o estado da página (a CVM chega pela rodada diária, sem pedido). */
 const awaitsB3 = (profile: MarketProfile) => profile.status === "pending";
@@ -34,8 +41,8 @@ const answered = (state: { dataUpdateCount: number; errorUpdateCount: number } |
 
 /**
  * O cadastro e a espera: `gaveUp` quando a leitura pedida (`awaits`) não chegou
- * em 1 minuto. A tela diz o que falta ler e oferece "Tentar de novo", que
- * recomeça a contagem sem apagar o que já veio.
+ * em `PROFILE_POLLS` consultas. A tela diz o que falta ler e oferece "Tentar de
+ * novo", que recomeça a contagem sem apagar o que já veio.
  */
 function useProfile<T>(key: readonly unknown[], fetcher: () => Promise<T>, enabled: boolean, awaits: (profile: T) => boolean) {
   const client = useQueryClient();

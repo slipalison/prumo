@@ -6313,8 +6313,10 @@ na carteira ou não. Referência pública, não é recomendação: o Prumo infor
 nunca diz "comprar". Fontes, contas e limites em [mercado.md](mercado.md)
 (cadastro) e [analise.md](analise.md) (referências). Tudo sai do banco: nenhuma
 requisição espera a B3, a CVM, a SEC ou o Yahoo. O que ainda não foi lido vem
-`status: "pending"` e **a própria leitura fica pedida**: a tarefa busca em até
-um minuto (a tela pede de novo a cada 5 s, como em `GET /market/us/{symbol}`).
+`status: "pending"` e **a própria leitura fica pedida**, como em
+`GET /market/us/{symbol}`: a tarefa pega o pedido em até um minuto, e a B3 tem
+até 90 s para responder. No cadastro, a tela pede de novo a cada 5 s, por até 3
+minutos.
 
 Datas em `aaaa-mm-dd`; instantes em RFC 3339. Campo que a fonte não traz vem
 `null` (a tela diz "Não informado" se a fonte foi lida e "Não lido" se não foi,

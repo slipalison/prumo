@@ -208,13 +208,13 @@ describe("O aviso no topo: o porquê, uma vez", () => {
   });
 
   it("enquanto a página espera, só as leituras que ela pediu estão sendo buscadas", () => {
-    expect(notice("company", "b3", "pending", true)).toBe("Buscando o cadastro de FORT3 na B3; costuma aparecer em até um minuto.");
-    expect(notice("us", "sec", "pending", true)).toBe("Buscando o cadastro de FORT3 na SEC; costuma aparecer em até um minuto.");
+    expect(notice("company", "b3", "pending", true)).toBe("Buscando o cadastro de FORT3 na B3; costuma aparecer em até dois minutos.");
+    expect(notice("us", "sec", "pending", true)).toBe("Buscando o cadastro de FORT3 na SEC; costuma aparecer em até dois minutos.");
     // A CVM chega pela rodada diária, e o FII não pede nada ao abrir.
     expect(notice("company", "cvm", "pending", true)).toBe("O cadastro de FORT3 na CVM ainda não foi lido.");
     expect(notice("fund", "cvm_fund", "pending", true)).toBe("A parte cadastral do informe mensal da CVM ainda não foi lida.");
     const both = [inState("sec", "pending"), inState("yahoo", "pending")];
-    const text = "Buscando o cadastro de XMPL na SEC e no Yahoo Finance; costuma aparecer em até um minuto.";
+    const text = "Buscando o cadastro de XMPL na SEC e no Yahoo Finance; costuma aparecer em até dois minutos.";
     expect(searchingText({ symbol: "XMPL", kind: "us", sources: both })).toBe(text);
     expect(noticeText({ symbol: "XMPL", kind: "us", sources: both, waiting: true })).toBe(text);
   });
@@ -224,7 +224,7 @@ describe("O aviso no topo: o porquê, uma vez", () => {
       noticeText({ symbol: "NOVO11", kind: "fund", waiting: false, sources: [inState("cvm_fund", "pending"), inState("cvm", "pending"), inState("b3", "pending")] }),
     ).toBe("O cadastro de NOVO11 na B3 ainda não foi lido. O informe mensal da CVM de NOVO11 ainda não foi lido.");
     expect(noticeText({ symbol: "XMPL", kind: "us", waiting: true, sources: [inState("sec", "pending"), inState("yahoo", "failed")] })).toBe(
-      "Buscando o cadastro de XMPL na SEC; costuma aparecer em até um minuto. A leitura do cadastro de XMPL no Yahoo Finance falhou. O Prumo tenta de novo sozinho, de hora em hora.",
+      "Buscando o cadastro de XMPL na SEC; costuma aparecer em até dois minutos. A leitura do cadastro de XMPL no Yahoo Finance falhou. O Prumo tenta de novo sozinho, de hora em hora.",
     );
   });
 

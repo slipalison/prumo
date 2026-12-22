@@ -215,10 +215,14 @@ function unreadText(name: ProfileSourceName, { symbol, kind, sources }: NoticeIn
 
 const isSearching = (name: ProfileSourceName, { kind, sources }: NoticeInput) => ASKED[kind].includes(name) && statusOf(sources, name) === "pending";
 
-/** A espera das leituras que a página pediu, só com as fontes que faltam. */
+/**
+ * A espera das leituras que a página pediu, só com as fontes que faltam. "Até
+ * dois minutos" vale no dia normal e no lento da B3; a página espera um pouco
+ * mais (`PROFILE_POLLS`), para a fila.
+ */
 export function searchingText(input: NoticeInput): string {
   const places = ASKED[input.kind].filter((name) => isSearching(name, input)).map((name) => SOURCE_WORDS[name].at);
-  return `Buscando o cadastro de ${input.symbol} ${joinNames(places)}; costuma aparecer em até um minuto.`;
+  return `Buscando o cadastro de ${input.symbol} ${joinNames(places)}; costuma aparecer em até dois minutos.`;
 }
 
 /** O aviso de uma fonte que respondeu; `null` quando o texto dos fatos basta. */

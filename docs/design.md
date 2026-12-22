@@ -1707,8 +1707,8 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   topo, em texto neutro: "A leitura do cadastro de FORT3 na B3 falhou. O Prumo
   tenta de novo sozinho, de hora em hora." Se há fatos, a tela mostra os fatos:
   o esqueleto e o erro só aparecem sem nada para mostrar. "Tentar de novo" só
-  onde pedir faz algo: no erro da consulta e quando a espera de um minuto acaba
-  sem a leitura; ao tocar, o foco vai para o painel. O aviso mora num
+  onde pedir faz algo: no erro da consulta e quando a espera de três minutos
+  acaba sem a leitura; ao tocar, o foco vai para o painel. O aviso mora num
   `<output>` só, montado do carregamento ao fim, para o leitor de tela ouvir a
   troca; vazio, não ocupa espaço. O rodapé diz a fonte e a data do que foi lido.
   Nos EUA, a descrição do Yahoo vem rotulada e com `lang="en"`.
@@ -4475,9 +4475,10 @@ Revisão do designer com dado real, no mesmo dia:
 
 ### 2026-12-22 — Cadastro não lido na Página do ativo (frente cadastro-b3)
 
-Estrutura e texto do designer. Medido por teste; a conferência na tela fica com
-quem integra.
+Estrutura e texto do designer. Medido por teste e conferido no navegador, nos
+dois temas, a 1440 e a 390 px.
 
 | Decisão | Motivo |
 |---|---|
 | Fato vazio do cadastro diz "Não informado pela B3" só com a B3 lida; sem leitura, "Não lido na B3" (ou "Ainda não lido"). O porquê aparece uma vez, no topo do painel, e a falha não tem "Tentar de novo". | A tela afirmava sobre a empresa o que era um problema da leitura. O servidor só tenta de novo depois de 1 hora: o botão não faria nada, e o aviso diz o ritmo. |
+| Na primeira leitura, a página espera 3 minutos e diz "costuma aparecer em até dois minutos", igual para a B3, a SEC e o Yahoo. | São até 60 s para a tarefa pegar o pedido e até 90 s de limite da B3, com folga para a fila: a página vê o fim da leitura sozinha, e o botão não aparece com ela em andamento. "Um minuto" era falso no dia lento da B3. |
