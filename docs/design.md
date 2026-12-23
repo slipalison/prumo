@@ -4272,6 +4272,9 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
   da barra. Números de dias vizinhos descem em degraus, cada um com o fio até a barra
   dele; num grupo de mais de três, os três maiores levam o número. Num dia cortado, a
   parte de Euforia ou Pânico guarda a proporção.
+- **O número do grupo e do setor é sempre o do papel do meio** (mediana), na variação e
+  no volume, com o termo `volume-do-meio` do glossário: na soma em reais, um negócio
+  enorme num papel parado faria o setor inteiro parecer agitado.
 - **Por setor abre do que mais andou para o que menos** ("Andou", pelo tamanho, sem
   olhar o sinal): a primeira linha é o setor do título. No celular, cada setor são
   duas linhas: nome, barra e percentual; embaixo, "volume 1,1 vez · 2 fora do comum",
