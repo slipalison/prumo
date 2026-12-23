@@ -7,7 +7,7 @@
 mod common;
 
 use common::mcp::*;
-use common::seal::{seed, ENERGY};
+use common::seal::{seed, seed_calculated, ENERGY};
 use common::*;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -70,8 +70,9 @@ async fn the_assistant_reads_the_seal_and_the_choices() {
     assert_eq!(
         guide["grades"][0],
         json!({ "grade": "perennial", "name": "Estável", "answers": "sim nas três",
-                "meaning": "a receita se mantém em qualquer fase da economia" })
+                "meaning": "o negócio dá resultado em qualquer fase da economia" })
     );
+    assert_eq!(guide["calculated"].as_array().unwrap().len(), 4);
     assert_eq!(guide["questions"].as_array().unwrap().len(), 3);
     assert!(guide["note"].as_str().unwrap().contains("nem proponha"));
     assert_eq!(choices, settings(&f).await);
@@ -98,6 +99,48 @@ async fn the_assistant_reads_the_seal_and_the_choices() {
             "{arguments}"
         );
     }
+}
+
+/// A nota calculada pelo assistente: a mesma da tela, com os motivos; a da
+/// pessoa a vence, e `null` volta a ela.
+#[tokio::test]
+async fn the_assistant_reads_the_calculated_grade_and_null_goes_back_to_it() {
+    let db = database().await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    seed_calculated(&db.store, &pool, OffsetDateTime::now_utc()).await;
+    let f = fixture(&db, 200).await;
+    switch_on(&f).await;
+    let choices = ok(&f, "get_seal", json!({})).await;
+    let energy = &choices["catalog"]["sectors"][2]["segments"][0]["calculated"];
+    assert_eq!(energy["grade"], "perennial");
+    assert_eq!(energy["essential"], true);
+    assert_eq!(choices["catalog"]["market_loss_percent"], 20.2082);
+
+    let symbols = json!({ "symbols": ["BETA3"] });
+    let segment =
+        |read: &Value| find(&read["seals"]["BETA3"]["criteria"], "criterion", "segment").clone();
+    let start = segment(&ok(&f, "get_seal", symbols.clone()).await);
+    assert_eq!(start["source"], "calculated");
+    assert_eq!(
+        start["calculated"],
+        json!({ "grade": "intermediate", "segment_grade": "perennial", "history": "worse",
+                "segment_loss_percent": 13.8649, "market_loss_percent": 20.2082,
+                "segment_companies": 45, "essential": true, "loss_years": 8,
+                "loss_year_list": [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017],
+                "measured_years": 16, "period": { "from": "2010", "to": "2025" } })
+    );
+    let grade =
+        |grade: Value| json!({ "grades": [{ "scope": "asset", "key": "BETA3", "grade": grade }] });
+    let set = ok(&f, "set_seal", grade(json!("unstable"))).await;
+    assert_eq!(set["settings"]["coverage"]["companies_calculated"], 4);
+    let mine = segment(&ok(&f, "get_seal", symbols.clone()).await);
+    assert_eq!(
+        (&mine["source"], &mine["grade"]),
+        (&json!("person"), &json!("unstable"))
+    );
+    assert_eq!(mine["calculated"], start["calculated"]);
+    ok(&f, "set_seal", grade(Value::Null)).await;
+    assert_eq!(segment(&ok(&f, "get_seal", symbols).await), start);
 }
 
 #[tokio::test]
