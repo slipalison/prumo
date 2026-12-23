@@ -6383,7 +6383,7 @@ vazio; `404` só para o símbolo que o app não conhece (não está no históric
     "periods": {
       "5":  { "from": "2026-12-15", "change_percent": -10.2, "beyond_market_percent": -11.3,
               "times_usual": 2.1, "unusual": true, "volume_ratio": 0.9, "gap": null },
-      "20": { "from": null, "change_percent": null, "beyond_market_percent": null,
+      "20": { "from": "2026-11-24", "change_percent": null, "beyond_market_percent": null,
               "times_usual": null, "unusual": null, "volume_ratio": null,
               "gap": "corporate_event" }
     },
@@ -6412,9 +6412,10 @@ vazio; `404` só para o símbolo que o app não conhece (não está no históric
   e PNB) ou `unknown`.
 - `sector_change_percent` é `null` com menos de 5 papéis do setor no pregão; `sibling`,
   sem negócio do outro papel.
-- `periods`: os 5 e os 20 pregões até o dia. `unusual`: 2 vezes o que o papel costuma
-  andar num período desse tamanho, ou mais. `gap`: `corporate_event`, `few_sessions`
-  ou `short_history`.
+- `periods`: os 5 e os 20 pregões até o dia. `from` é o pregão de partida, `null` quando
+  não há um (dia sem leitura, ou o papel não negociou perto do começo). `unusual`: 2
+  vezes o que o papel costuma andar num período desse tamanho, ou mais. `gap`:
+  `corporate_event`, `few_sessions` ou `short_history`.
 - `notes[].type`: `ex_income` (com `amount`, em reais por título), `split`,
   `reverse_split` ou `bonus`.
 
