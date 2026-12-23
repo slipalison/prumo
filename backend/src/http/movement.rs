@@ -730,7 +730,7 @@ pub(crate) async fn movements_of(
     let crowds = store.movement_crowds(session).await?;
     if !crowds.iter().any(|row| row.trade_date == session) {
         return Err(ApiError::validation(format!(
-            "O pregao precisa ser um dos ultimos {WINDOW}."
+            "O pregão precisa ser um dos últimos {WINDOW}."
         )));
     }
     let followed: HashSet<String> = store
