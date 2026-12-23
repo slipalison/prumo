@@ -158,8 +158,8 @@ frequência? Quanto menos, mais estável.
    | `short` | menos exercícios que o preciso, ou falta uma das crises | nada |
 
 **O quanto ela acerta.** Calculada só com 2010–2017 e conferida em 2018–2025, sem os
-bancos, em 290 companhias: a operação deu prejuízo em 5% dos anos das Estáveis, 18%
-das Intermediárias e 30% das Instáveis; o lucro final foi negativo em 15%, 25% e 40%
+bancos, em 291 companhias: a operação deu prejuízo em 5% dos anos das Estáveis, 17%
+das Intermediárias e 30% das Instáveis; o lucro final foi negativo em 15%, 24% e 40%
 dos anos. Os números mudam pouco com outras janelas e outros cortes. Duas ressalvas:
 a regra é a quarta versão testada nesses mesmos anos, e o que separa bem na média
 erra em empresa sozinha. É o passado, não promessa.

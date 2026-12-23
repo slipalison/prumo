@@ -98,6 +98,19 @@ function rollback(current: SealSettings, before: SealSettings, patch: SealPatch)
 }
 
 /**
+ * O pedido, em partes quando há mais notas do que cabem num só (o "Voltar todas
+ * as ações às calculadas" de quem deu muitas): vale a resposta da última.
+ */
+async function changeInBatches(patch: SealPatch): Promise<SealSettings> {
+  const grades = patch.grades ?? [];
+  let settings = await sealApi.change(grades.length > SEALS_BATCH ? { ...patch, grades: grades.slice(0, SEALS_BATCH) } : patch);
+  for (let from = SEALS_BATCH; from < grades.length; from += SEALS_BATCH) {
+    settings = await sealApi.change({ grades: grades.slice(from, from + SEALS_BATCH) });
+  }
+  return settings;
+}
+
+/**
  * Grava uma nota ou um limite. A tela muda no toque; os pedidos saem um por vez,
  * na ordem dos toques (`scope`), e só o último a chegar escreve os ajustes do
  * servidor: a resposta de um não desfaz um toque mais novo.
@@ -107,7 +120,7 @@ export function useSealSave() {
   return useMutation({
     mutationKey: SAVE_KEY,
     scope: { id: "seal-save" },
-    mutationFn: sealApi.change,
+    mutationFn: changeInBatches,
     onMutate: async (patch: SealPatch) => {
       await client.cancelQueries({ queryKey: sealKeys.settings });
       const before = client.getQueryData<SealSettings>(sealKeys.settings);
@@ -121,6 +134,8 @@ export function useSealSave() {
       const before = context?.before;
       const current = client.getQueryData<SealSettings>(sealKeys.settings);
       if (before && current) client.setQueryData<SealSettings>(sealKeys.settings, rollback(current, before, patch));
+      // Em partes, a falha pode ter vindo depois de uma já gravada: quem sabe é o servidor.
+      if ((patch.grades?.length ?? 0) > SEALS_BATCH) void client.invalidateQueries({ queryKey: sealKeys.settings });
     },
   });
 }
