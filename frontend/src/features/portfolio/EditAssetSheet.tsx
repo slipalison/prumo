@@ -53,7 +53,9 @@ import { mcpOrigins, usePortfolioAnswers } from "../answers/portfolioAnswers";
 import { EtfScoreHow, GuaranteesBand, LayerTitle, QuestionReading } from "../etf/EtfNotes";
 import { etfScoreReading, isEtfKind, layersOf, questionnaireOf, questionsOf } from "../etf/etfQuestionnaire";
 import { QuestionnaireHeader } from "../etf/QuestionnaireHeader";
+import { MovementSection } from "../movement/MovementSection";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
+import { NearViewport } from "../../components/NearViewport";
 import { SheetTabPanel, SheetTabs } from "../../components/SheetTabs";
 import { useSheetHeightGlide } from "./useSheetHeightGlide";
 
@@ -898,6 +900,14 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
         <TransactionsSection asset={asset} />
       </SheetTabPanel>
 
+      {asset.symbol && tabs.includes("movimento") && (
+        <SheetTabPanel idBase={ids.tabs} tab="movimento" active={tab === "movimento"}>
+          {/* São 60 pregões e o preço ao vivo: só são pedidos quando a aba aparece. */}
+          <NearViewport height={900}>
+            <MovementSection symbol={asset.symbol} sheet />
+          </NearViewport>
+        </SheetTabPanel>
+      )}
       {asset.symbol && tabs.includes("selo") && (
         <SheetTabPanel idBase={ids.tabs} tab="selo" active={tab === "selo"}>
           <SealSection symbol={asset.symbol} sheet />

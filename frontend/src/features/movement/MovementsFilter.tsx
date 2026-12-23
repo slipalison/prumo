@@ -8,7 +8,7 @@ import { hasFilters, NO_FILTERS, type FilterCounts, type MovementFilters, type S
 import { countText, READING_LABEL, READINGS, UNUSUAL_READINGS } from "./movementText";
 import { ReadingMark } from "./ReadingMark";
 import { VOLUME_BAND_LABEL, VOLUME_BAND_TEXT, VOLUME_BANDS, type PeriodChoice, type VolumeBand } from "./pageStory";
-import "./movement.css";
+import "./movements.css";
 
 type Scope = "unusual" | "everyone";
 
@@ -37,6 +37,8 @@ type MovementsFilterProps = {
   counts: FilterCounts;
   period: PeriodChoice;
   owned: MovementMarketOwned;
+  /** O "Ordenar por" da lista, no fim da linha dos campos. */
+  children?: ReactNode;
 };
 
 /**
@@ -44,7 +46,7 @@ type MovementsFilterProps = {
  * aquele controle traria com os outros como estão. Nada aqui é lembrado: filtro
  * esquecido engana.
  */
-export function MovementsFilter({ filters, onChange, counts, period, owned }: Readonly<MovementsFilterProps>) {
+export function MovementsFilter({ filters, onChange, counts, period, owned, children }: Readonly<MovementsFilterProps>) {
   const searchId = useId();
   const mineId = useId();
   const set = (over: Partial<MovementFilters>) => onChange({ ...filters, ...over });
@@ -58,7 +60,7 @@ export function MovementsFilter({ filters, onChange, counts, period, owned }: Re
     <div className="movements-filter">
       <div className="movements-filter__row">
         <Segmented<Scope>
-          label="Que papéis"
+          label="Fora do comum ou todos"
           options={[
             { id: "unusual", label: withCount("Fora do comum", counts.unusual) },
             { id: "everyone", label: withCount("Todos", counts.everyone) },
@@ -138,6 +140,7 @@ export function MovementsFilter({ filters, onChange, counts, period, owned }: Re
             Limpar filtros
           </button>
         )}
+        {children}
       </div>
       {filters.search.trim() !== "" && <p className="movements-filter__hint">A busca procura em todas as leituras, não só no que está fora do comum.</p>}
     </div>

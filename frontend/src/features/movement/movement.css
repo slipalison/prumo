@@ -32,6 +32,29 @@
   font-weight: 500;
 }
 
+/* A caixa da faixa de números é estreita: o nome quebra em vez de vazar. */
+.movement-stat {
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.movement-stat__text {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.movement-stat__jump {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
+@media (pointer: coarse) {
+  .movement-stat__jump::after {
+    inset: -14px -8px;
+  }
+}
+
 /* ---------- O seletor de pregão ---------- */
 
 .session-picker {

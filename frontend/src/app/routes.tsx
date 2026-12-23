@@ -24,6 +24,7 @@ import { IncomeAutoScreen } from "../features/incomeAuto/IncomeAutoScreen";
 import { FollowsScreen } from "../features/market/FollowsScreen";
 import { MarketAssetRoute } from "../features/market/MarketAssetRoute";
 import { ScreenerScreen } from "../features/market/ScreenerScreen";
+import { MovementsScreen } from "../features/movement/MovementsScreen";
 import { NewsScreen } from "../features/news/NewsScreen";
 import { ObjectivesScreen } from "../features/objectives/ObjectivesScreen";
 import { PerformanceScreen } from "../features/performance/PerformanceScreen";
@@ -302,7 +303,7 @@ export const NAV_AREAS = [
   {
     id: "mercado",
     label: "Mercado",
-    question: "O que existe na B3, fora da minha carteira?",
+    question: "O que existe na B3, e o que se mexeu?",
     Icon: IconMarket,
     primary: false,
     rootFirst: false,
@@ -313,6 +314,36 @@ export const NAV_AREAS = [
         description: "Filtre as ações e os FIIs da B3 pelos indicadores que você escolher: P/L, P/VP, DY, ROE, liquidez, setor.",
         keywords: ["Selo Prumo", "filtrar pelo selo", "filtro", "filtrar ações", "screener", "achar ação", "indicadores", "P/L", "P/VP", "DY", "ROE", "setor", "FIIs"],
         Screen: ScreenerScreen,
+      },
+      {
+        id: "movimentos",
+        label: "Movimentos: euforia e pânico",
+        description:
+          "As ações e os FIIs que se mexeram fora do comum em cada pregão: de quantos negócios saiu o preço, o volume contra o normal, o setor, o mercado e os últimos 60 pregões.",
+        keywords: [
+          "euforia",
+          "pânico",
+          "movimento",
+          "fora do comum",
+          "subiu",
+          "caiu",
+          "alta",
+          "queda",
+          "disparou",
+          "despencou",
+          "volume",
+          "número de negócios",
+          "poucos negócios",
+          "preço frágil",
+          "com lastro",
+          "especulação",
+          "bolha",
+          "termômetro",
+          "setor",
+          "por que caiu",
+          "por que subiu",
+        ],
+        Screen: MovementsScreen,
       },
       {
         id: "seguidos",
@@ -332,7 +363,7 @@ export const NAV_AREAS = [
         id: "ativo",
         label: "Página do ativo",
         description:
-          "Qualquer ação ou FII da B3, ou ação dos EUA, pelo ticker: a empresa ou o fundo, as referências de preço com a conta aberta, o Selo Prumo, os seus critérios, indicadores, histórico, proventos, notícias e, nos fundos, os imóveis.",
+          "Qualquer ação ou FII da B3, ou ação dos EUA, pelo ticker: a empresa ou o fundo, as referências de preço com a conta aberta, o movimento do preço, o Selo Prumo, os seus critérios, indicadores, histórico, proventos, notícias e, nos fundos, os imóveis.",
         keywords: [
           "Selo Prumo",
           "buscar ativo",
@@ -353,6 +384,9 @@ export const NAV_AREAS = [
           "histórico anual",
           "número mágico",
           "notícias",
+          "movimento do preço",
+          "euforia",
+          "volume",
         ],
         Screen: MarketAssetRoute,
       },

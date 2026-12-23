@@ -6,6 +6,7 @@ import { SessionAxis } from "./SessionAxis";
 import { sessionCount, sessionReadout, sessionsTitle, type GroupFilter } from "./pageStory";
 import { useSessionPointer } from "./useSessionPointer";
 import "./movement.css";
+import "./movements.css";
 
 const PLOT = { left: 52, right: 0, top: 6, half: 58, gap: 2, axis: 22 } as const;
 const MIDDLE = PLOT.top + PLOT.half;

@@ -11,6 +11,7 @@ import { SECTOR_SORT } from "./movementSort";
 import { changeText, countText, GROUP_LABEL, timesText, TIP } from "./movementText";
 import { inGroup, type GroupFilter } from "./pageStory";
 import "./movement.css";
+import "./movements.css";
 
 type Pick = (sector: string, group: MovementGroup) => void;
 type Known = MovementSector & { change_percent: number };

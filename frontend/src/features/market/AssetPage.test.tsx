@@ -35,7 +35,7 @@ function sectionOf(id: string): HTMLElement {
   return section;
 }
 
-const B3_ORDER = ["a-empresa", "o-fundo", "referencias-de-preco", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "imoveis", "rentabilidade"];
+const B3_ORDER = ["a-empresa", "o-fundo", "referencias-de-preco", "movimento", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "imoveis", "rentabilidade"];
 
 describe("Página do ativo: a ordem do resumo para o detalhe", () => {
   it("ação da B3: logo no cabeçalho, índice Nesta página e os blocos na ordem do índice", async () => {
@@ -48,6 +48,7 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
     expect(within(index).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "A empresa",
       "Referências de preço",
+      "Movimento do preço",
       "Selo Prumo",
       "Seus critérios",
       "Indicadores",
@@ -59,7 +60,7 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
     await screen.findByRole("region", { name: "A empresa" });
     await screen.findByRole("region", { name: /^FORT3 está/ });
     await waitFor(() => expect(document.getElementById("rentabilidade")).not.toBeNull());
-    expect(orderOf(B3_ORDER)).toEqual(["a-empresa", "referencias-de-preco", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "rentabilidade"]);
+    expect(orderOf(B3_ORDER)).toEqual(["a-empresa", "referencias-de-preco", "movimento", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "rentabilidade"]);
     // O setor e o segmento saíram dos indicadores: estão na classificação de A empresa.
     expect(within(screen.getByRole("region", { name: "Indicadores" })).queryByText("Setor da B3")).toBeNull();
   });
@@ -72,7 +73,7 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
     expect(labels[0]).toBe("O fundo");
     expect(labels.slice(-3)).toEqual(["Notícias", "Imóveis", "Rentabilidade"]);
     await waitFor(() => expect(document.getElementById("imoveis")).not.toBeNull());
-    expect(orderOf(B3_ORDER)).toEqual(["o-fundo", "referencias-de-preco", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "imoveis", "rentabilidade"]);
+    expect(orderOf(B3_ORDER)).toEqual(["o-fundo", "referencias-de-preco", "movimento", "selo-prumo", "seus-criterios", "indicadores", "historico-anual", "proventos", "noticias", "imoveis", "rentabilidade"]);
   });
 
   it("EUA: A empresa, referências, critérios, fundamentos, proventos, histórico e rentabilidade", async () => {
@@ -82,6 +83,7 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
     expect(within(index).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "A empresa",
       "Referências de preço",
+      "Movimento do preço",
       "Seus critérios",
       "Fundamentos",
       "Proventos",
@@ -89,9 +91,10 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
       "Rentabilidade",
     ]);
     await waitFor(() => expect(document.getElementById("rentabilidade")).not.toBeNull());
-    expect(orderOf(["a-empresa", "referencias-de-preco", "selo-prumo", "seus-criterios", "fundamentos", "proventos", "historico-anual", "rentabilidade"])).toEqual([
+    expect(orderOf(["a-empresa", "referencias-de-preco", "movimento", "selo-prumo", "seus-criterios", "fundamentos", "proventos", "historico-anual", "rentabilidade"])).toEqual([
       "a-empresa",
       "referencias-de-preco",
+      "movimento",
       "seus-criterios",
       "fundamentos",
       "proventos",

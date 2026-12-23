@@ -6,13 +6,14 @@ import { paysDividends } from "../../lib/typicalMonths";
  * tem nome à vista, uma aberta por vez, e o endereço guarda a aberta
  * (`?aba=`), para o mapa de "Tudo" apontar direto.
  */
-export type AssetTab = "posicao" | "titulo" | "nota" | "lancamentos" | "selo" | "fundamentos" | "proventos" | "noticias" | "imoveis";
+export type AssetTab = "posicao" | "titulo" | "nota" | "lancamentos" | "movimento" | "selo" | "fundamentos" | "proventos" | "noticias" | "imoveis";
 
 export const ASSET_TAB_LABEL: Readonly<Record<AssetTab, string>> = {
   posicao: "Posição",
   titulo: "Título",
   nota: "Nota",
   lancamentos: "Lançamentos",
+  movimento: "Movimento",
   selo: "Selo",
   fundamentos: "Fundamentos",
   proventos: "Proventos",
@@ -20,7 +21,7 @@ export const ASSET_TAB_LABEL: Readonly<Record<AssetTab, string>> = {
   imoveis: "Imóveis",
 };
 
-const ORDER: readonly AssetTab[] = ["posicao", "titulo", "nota", "lancamentos", "selo", "fundamentos", "proventos", "noticias", "imoveis"];
+const ORDER: readonly AssetTab[] = ["posicao", "titulo", "nota", "lancamentos", "movimento", "selo", "fundamentos", "proventos", "noticias", "imoveis"];
 
 type TabTarget = Pick<Asset, "asset_class" | "symbol" | "listed_on_b3" | "treasury">;
 
@@ -37,6 +38,8 @@ export function assetTabs(asset: TabTarget): AssetTab[] {
     titulo: asset.treasury && asset.asset_class === "intl_fixed_income",
     nota: true,
     lancamentos: true,
+    // ETF e BDR também: a aba diz por que a regra não vale para eles.
+    movimento: covered && asset.symbol !== null,
     selo: covered && asset.symbol !== null,
     fundamentos: covered && asset.symbol !== null,
     proventos: asset.symbol !== null && paysDividends({ symbol: asset.symbol, assetClass: asset.asset_class, listedOnB3: asset.listed_on_b3 }),

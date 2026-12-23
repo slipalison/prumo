@@ -88,6 +88,7 @@ export const CAN_READ = [
   "Os lançamentos, os aportes, o caixa, os proventos recebidos e os impostos: a apuração de cada mês, os DARFs, o prejuízo a compensar e o resumo dos EUA.",
   "Os seus seguidos, a sua lista de estudo e o questionário deles e dos ativos da carteira, com a sua resposta e a do dado público.",
   "A ficha pública de qualquer ação ou FII da B3 e de ações e REITs dos EUA; o Selo Prumo, com os seus limites, as notas de estabilidade calculadas e as suas; a busca de ativos e o Rastreador, inclusive com os seus filtros salvos.",
+  "Os movimentos de cada pregão: que ações e FIIs se mexeram fora do comum, de quantos negócios saiu o preço, o setor, o mercado e as notícias e os comunicados perto do dia. A leitura descreve o dia; não prevê nem recomenda.",
 ] as const;
 
 /** Antes da lista do que ele muda: toda mudança grava na hora, marcada, e se desfaz. */
@@ -368,6 +369,8 @@ const TOOL_TEXT: Record<string, ToolPhrase> = {
   get_objectives: fixed("Leu os objetivos", "Pediu para ler os objetivos"),
   get_objective_strategies: fixed("Leu as estratégias de um objetivo", "Pediu para ler as estratégias de um objetivo"),
   get_basket_candidates: fixed("Leu a cesta", "Pediu para ler a cesta"),
+  get_movements: fixed("Leu os movimentos do pregão", "Pediu para ler os movimentos do pregão"),
+  get_asset_movement: { done: (c) => `Leu o movimento do preço${c.of}`, asked: (c) => `Pediu para ler o movimento do preço${c.of}` },
   get_seal: { done: (c) => `Leu o Selo Prumo${c.of}`, asked: () => "Pediu para ler o Selo Prumo" },
   calculate: fixed("Usou uma calculadora", "Pediu para usar uma calculadora"),
   get_composition: fixed("Leu a composição da carteira", "Pediu para ler a composição da carteira"),

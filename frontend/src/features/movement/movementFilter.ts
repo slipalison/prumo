@@ -156,7 +156,8 @@ export function readAddress(query: URLSearchParams): PageAddress {
       mine: query.get("meus") === "1",
       side: SIDE_PARAM[query.get("lado") ?? ""] ?? "both",
       readings: list(query.get("leitura")).filter((value): value is Reading => READINGS.some((reading) => reading === value)),
-      sectors: list(query.get("setor")),
+      // Um por setor, não separados por vírgula: há setor da B3 com vírgula no nome.
+      sectors: query.getAll("setor").filter(Boolean),
     },
   };
 }
@@ -166,22 +167,28 @@ function put(query: URLSearchParams, name: string, value: string | null) {
   else query.set(name, value);
 }
 
+/** Como o endereço escreve um valor; o de sempre não vai escrito. */
+function nameOf<T>(names: Record<string, T>, value: T | null): string | null {
+  return Object.entries(names).find(([, known]) => known === value)?.[0] ?? null;
+}
+
 /**
  * O recorte no endereço, para voltar a ele: o que não é desta tela fica como
- * está. O grupo não vai: ele é lembrado no aparelho.
+ * está. O grupo só vai quando veio dele: o que a pessoa escolhe é lembrado no
+ * aparelho.
  */
-export function writeAddress(current: URLSearchParams, address: Omit<PageAddress, "group">): URLSearchParams {
+export function writeAddress(current: URLSearchParams, address: PageAddress): URLSearchParams {
   const query = new URLSearchParams(current);
   const { filters } = address;
-  const side = Object.entries(SIDE_PARAM).find(([, value]) => value === filters.side)?.[0];
   put(query, "pregao", address.session);
   put(query, "periodo", address.period === "day" ? null : address.period);
   put(query, "ver", filters.everyone ? "todos" : null);
   put(query, "meus", filters.mine ? "1" : null);
-  put(query, "lado", side ?? null);
+  put(query, "lado", nameOf(SIDE_PARAM, filters.side));
   put(query, "leitura", filters.readings.join(","));
-  put(query, "setor", filters.sectors.join(","));
-  query.delete("grupo");
+  query.delete("setor");
+  for (const sector of filters.sectors) query.append("setor", sector);
+  put(query, "grupo", nameOf(GROUP_PARAM, address.group));
   return query;
 }
 

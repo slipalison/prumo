@@ -303,6 +303,12 @@ export function listTitle({ count, filter, everyone, mine, period }: ListTitle):
   return `${listSubject({ count, filter, mine })}${what}${span}`;
 }
 
+/** Com filtro: quantos dos papéis do recorte ficaram. */
+export function narrowedText(count: number, base: number): string {
+  if (count === base) return "Os filtros não tiraram nenhum papel desta lista.";
+  return `Os filtros deixaram ${countText(count)} de ${countText(base)}.`;
+}
+
 /* ---------- O volume no período ---------- */
 
 export type VolumeBand = "far_above" | "above" | "normal" | "below";

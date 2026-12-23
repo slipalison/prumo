@@ -8,6 +8,7 @@ import { BIN_EDGE, binText, type DayBin } from "./movementDrawing";
 import { countText, TIP } from "./movementText";
 import { dayDetail, dayTitle, directionCounts, strongText } from "./pageStory";
 import "./movement.css";
+import "./movements.css";
 
 const PLOT = { left: 0, right: 0, top: 18, bars: 84, axis: 20 } as const;
 const BASE = PLOT.top + PLOT.bars;

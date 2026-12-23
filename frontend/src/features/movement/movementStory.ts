@@ -186,6 +186,29 @@ export function closureText(state: SessionState): string | null {
   return `Hoje não tem pregão (${name}).${last}`;
 }
 
+export type MovementStatText = {
+  /** A leitura desenhada na caixa; `null` quando o que vai nela é só texto. */
+  reading: Reading | null;
+  text: string;
+  /** O dia, embaixo, com o separador antes do caminho. */
+  day: string;
+  link: string | null;
+};
+
+/** A caixa "Movimento" da faixa de números: com o pregão de hoje por ler, a de ontem fica embaixo. */
+export function movementStatText(movement: { session: string; reading: Reading } | null, state: SessionState | undefined): MovementStatText {
+  if (movement === null) {
+    if (state?.computing) return { reading: null, text: "Calculando", day: "primeira leitura", link: null };
+    return { reading: null, text: "Sem leitura", day: "", link: "ver por quê" };
+  }
+  const { session, reading } = movement;
+  const day = `em ${shortDay(session, state?.today ?? session)}`;
+  if (state?.state === "open" || state?.state === "awaiting_file") {
+    return { reading: null, text: "Sai à noite", day: `${day}: ${READING_LABEL[reading]} · `, link: "ver" };
+  }
+  return { reading, text: READING_LABEL[reading], day: `${day} · `, link: reading === "no_trade" ? "ver" : "ver por quê" };
+}
+
 /* ---------- O porquê ---------- */
 
 export type WhyStepId = "price" | "average" | "trades" | "volume" | "issued";

@@ -6,6 +6,7 @@ import { cx } from "../../lib/cx";
 import { classDays, dayDirection, dayTotal, topMovers, type DayMover, type PricedMover } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
 import { signedMoney } from "../../lib/money";
+import { OwnMovements } from "../movement/OwnMovements";
 import { DayChange } from "./DayChange";
 import "./panel.css";
 
@@ -44,7 +45,8 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
  * lado das classes (o total do dia já está no cartão "Resultado do dia" da
  * faixa, e não se repete aqui). A variação usa o preço ao vivo (a tela se
  * atualiza com o stream); o fechamento anterior vem da série diária. Informa o
- * que aconteceu; não diz o que fazer.
+ * que aconteceu; não diz o que fazer. No fim, os ativos que se mexeram fora do
+ * comum no último pregão lido (`OwnMovements`).
  */
 export function TodayPanel({ movers, ready }: Readonly<{ movers: DayMover[]; ready: boolean }>) {
   const money = useMoney();
@@ -103,6 +105,7 @@ export function TodayPanel({ movers, ready }: Readonly<{ movers: DayMover[]; rea
           </div>
         </div>
       )}
+      <OwnMovements />
     </Panel>
   );
 }

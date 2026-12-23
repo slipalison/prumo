@@ -162,6 +162,7 @@ describe("Folha do ativo em abas", () => {
       "Posição",
       "Nota",
       "Lançamentos",
+      "Movimento",
       "Selo",
       "Fundamentos",
       "Proventos",
