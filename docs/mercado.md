@@ -567,6 +567,10 @@ caíram no último pregão.
 
 ## Página de qualquer ativo
 
+O que saiu perto de um pregão, do papel e do setor (`GET
+/market/assets/{symbol}/movement/news`), está em
+[agenda.md](agenda.md#9-o-que-saiu-perto-de-um-pregão).
+
 O preço de agora com a variação, os indicadores da tabela do mercado (todos, com
 o motivo de cada "—"), a seção **Fundamentos** da folha do ativo (agora montada
 pelo símbolo e pela classe, `FundamentalsSection`) e a rentabilidade comparada
@@ -582,6 +586,61 @@ carteira. Só lê o banco: o histórico de dividendos de um papel que a rodada d
 universo ainda não leu vem como `dividends_pending` e abrir a página pede a
 leitura ao Yahoo (a mesma busca de quando um ativo é criado). Regras em
 [analise.md](analise.md#qualquer-papel-na-página-do-ativo).
+
+### O papel da página aberta
+
+O preço de um papel que não está em nenhuma carteira nem é seguido também chega ao vivo
+enquanto a página dele está aberta. Quem monta a página chama
+`QuoteService::watch(símbolo)` a cada pedido dela; a marca fica em `live_watches`
+(migração 0094) e **vence sozinha em 3 minutos** (a tela pede a cada 60 s: dois pedidos
+perdidos não tiram o papel). As duas réplicas leem a mesma tabela quando refazem a
+assinatura, junto com as carteiras e os seguidos: a que recebeu o pedido, na hora; a
+outra, em até um minuto.
+
+- **Só soma símbolos.** Carteira e seguidos entram sempre; o papel que já está num dos
+  dois não ocupa lugar.
+- **No máximo 40 papéis por vez**, somando as réplicas. Passou disso, o papel novo fica
+  sem acompanhamento até um lugar vagar.
+- **Papel sem cotação no banco** entra como o de quem passa a seguir: a cotação do
+  `chart` é pedida na hora, em segundo plano, e o papel entra na assinatura quando ela
+  chega (sem ela não haveria a moeda do preço). O mesmo papel não é pedido de novo antes
+  de 3 minutos, por nenhuma réplica.
+- A tabela diz qual papel, nunca quem olha.
+
+**Dá para confiar no preço?** `QuoteService::live_reading(símbolo)` devolve o preço, a
+hora do negócio, o volume do dia e um estado (`live::reading`):
+
+| Estado | Quando |
+|---|---|
+| `live` | negociou hoje, e o preço chega |
+| `no_trade` | o preço chega, e hoje ainda não houve negócio: o preço e a hora são do último |
+| `not_tracked` | não é acompanhado, ou acabou de ser e a fonte ainda não respondeu: sem preço, porque o do banco pode ser de outro dia |
+| `offline` | ninguém ouve a fonte: esta réplica está sem conexão com o streamer **e** nenhum papel da B3 trouxe volume há mais de 25 minutos (os 15 de atraso da fonte e uma folga; depois do pregão a régua para às 16h55) |
+
+### O volume do dia ao vivo
+
+A mensagem do streamer que traz o preço traz também, no campo 9 (`sint64` em
+zigue-zague), **quantos títulos o papel negociou no dia até ali**. Conferido em
+23/12/2026: PETR4 com 659.900 às 10h05, crescendo a cada mensagem, com os mesmos ~15
+minutos de atraso do preço da B3. O número de negócios e o preço médio não vêm: só saem
+no arquivo do fim do dia.
+
+- **Fica na linha da cotação** (`quotes.volume_day`, `day_volume`, `volume_at`,
+  migração 0094): o dia, em Brasília, o número e a hora do negócio que o trouxe. Lê-se
+  com `Store::day_volumes(símbolos, dia)`.
+- **Só cresce dentro do dia.** Mensagem sem o campo, ou com número menor no mesmo dia,
+  não apaga o maior; dia novo recomeça. O volume pode ser de um negócio um pouco mais
+  velho que o do preço, e por isso tem a própria hora.
+- **Não custa escrita nem aviso a mais.** Vai no mesmo lote e na mesma linha do preço;
+  volume sem negócio novo não grava e nunca acorda a carteira. A exceção é o papel que o
+  `chart` já tinha no mesmo negócio e ainda não tem o volume daquele dia: uma escrita por
+  papel e por dia, sem aviso.
+- **Só tem quem é assinado**: carteiras, seguidos e a página aberta. Ausência não é zero:
+  o papel sem negócio não manda mensagem nenhuma.
+- **Onde há prova.** Ação e FII da B3 trazem o campo nas gravações; o dólar não traz. No
+  cripto o mesmo campo é outra coisa (o volume em dólar das últimas 24 horas) e é
+  descartado. De **ETF e de papel dos EUA não há gravação** que mostre o campo: se vier, é
+  guardado do mesmo jeito; nada conta com ele.
 
 ### Cadastro: a empresa e o fundo
 

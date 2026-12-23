@@ -12,16 +12,24 @@
 //! réplica (`news_fetches`) impede a mesma busca em duas réplicas. A fonte
 //! pedir espera (`429`/`503`) pára a rodada e a tarefa só volta depois de
 //! [`BACKOFF`]. Falha deixa o gravado como está e nada mais depende dela.
+//!
+//! **Sob demanda.** A página de um papel que ninguém tem (e a dos mais negociados
+//! do setor dele) pede as manchetes à tarefa ([`NewsService::ask`]); o pedido passa
+//! na frente da rodada e segue as mesmas regras. A Agenda continua mostrando só as
+//! dos ativos da pessoa.
 
 pub mod google;
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
+use tokio::sync::Notify;
 
-use crate::domain::news::{mentions, Headline, KEEP_DAYS};
+use crate::domain::last_fetch::Pace;
+use crate::domain::news::{clean_symbol, mentions, searchable_name, Headline, KEEP_DAYS};
 use crate::store::Store;
 
 /// De quanto em quanto tempo a tarefa confere o que venceu.
@@ -36,6 +44,14 @@ pub const BACKOFF: time::Duration = time::Duration::hours(3);
 pub const PAUSE: Duration = Duration::from_secs(2);
 /// O mais que uma rodada busca (o resto fica para a próxima).
 pub const MAX_PER_ROUND: usize = 30;
+/// Quantos papéis pedidos pela página esperam a vez, por réplica. Passou disso o
+/// pedido se perde, e a página pede de novo.
+const MAX_ASKED: usize = 40;
+/// O ritmo da busca de um ticker, para dizer em que pé ela está.
+pub const PACE: Pace = Pace {
+    ttl: TICKER_TTL,
+    retry: TICKER_RETRY,
+};
 /// Quanto tempo uma réplica segura a vez de um ticker enquanto busca.
 const CLAIM_FOR: time::Duration = time::Duration::minutes(5);
 
@@ -79,6 +95,9 @@ pub struct NewsService {
     pause: Duration,
     /// Até quando a tarefa fica quieta depois de um pedido de espera da fonte.
     quiet_until: Mutex<Option<OffsetDateTime>>,
+    /// Os papéis que a página pediu, com o nome de cada um, à espera da tarefa.
+    asked: Mutex<BTreeMap<String, Vec<String>>>,
+    wake: Notify,
 }
 
 impl NewsService {
@@ -88,6 +107,8 @@ impl NewsService {
             feed: Some(feed),
             pause: PAUSE,
             quiet_until: Mutex::new(None),
+            asked: Mutex::new(BTreeMap::new()),
+            wake: Notify::new(),
         }
     }
 
@@ -98,6 +119,8 @@ impl NewsService {
             feed: None,
             pause: PAUSE,
             quiet_until: Mutex::new(None),
+            asked: Mutex::new(BTreeMap::new()),
+            wake: Notify::new(),
         }
     }
 
@@ -124,81 +147,142 @@ impl NewsService {
         }
     }
 
-    /// Uma rodada: os tickers vencidos, no máximo [`MAX_PER_ROUND`].
-    pub async fn round(&self, now: OffsetDateTime) -> RoundReport {
-        let mut report = RoundReport::default();
-        let Some(feed) = &self.feed else {
-            return report;
+    /// Se dá para buscar agora: há fonte, e ela não pediu espera.
+    pub fn can_search(&self, now: OffsetDateTime) -> bool {
+        self.feed.is_some() && !self.quiet(now)
+    }
+
+    /// Alguém abriu a página do papel `symbol` (de nome `name`), da carteira ou
+    /// não: as manchetes dele serão buscadas pela tarefa, na regra de todo papel (o
+    /// mesmo intervalo entre buscas, a mesma pausa, uma réplica só). Volta na hora
+    /// e não toca o banco: a página mostra o que está gravado.
+    pub fn ask(&self, symbol: &str, name: &str) {
+        let Some(symbol) = clean_symbol(symbol).filter(|_| self.feed.is_some()) else {
+            return;
         };
-        if self.quiet(now) {
-            return report;
+        let Ok(mut asked) = self.asked.lock() else {
+            return;
+        };
+        if asked.len() < MAX_ASKED && !asked.contains_key(&symbol) {
+            let names = searchable_name(name, &symbol).into_iter().collect();
+            asked.insert(symbol, names);
+            self.wake.notify_one();
         }
-        let wanted = match self.store.news_wanted().await {
-            Ok(wanted) => wanted,
+    }
+
+    fn next_asked(&self) -> Option<(String, Vec<String>)> {
+        self.asked.lock().ok()?.pop_first()
+    }
+
+    /// Uma rodada: os tickers vencidos, no máximo [`MAX_PER_ROUND`], com os
+    /// pedidos pela página na frente.
+    pub async fn round(&self, now: OffsetDateTime) -> RoundReport {
+        if !self.can_search(now) {
+            return RoundReport::default();
+        }
+        let report = match self.store.news_wanted().await {
+            Ok(wanted) => self.fetch_all(wanted, now).await,
             Err(error) => {
                 tracing::error!(error = %error, "carteiras ilegiveis para as noticias");
-                return report;
+                return RoundReport::default();
             }
         };
-        let mut first = true;
-        let mut tried = 0;
-        for (symbol, names) in wanted {
-            if tried >= MAX_PER_ROUND {
-                break;
-            }
-            match self
-                .store
-                .claim_news_fetch(&symbol, now, TICKER_TTL, TICKER_RETRY, CLAIM_FOR)
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(error) => {
-                    tracing::error!(error = %error, "reserva das noticias falhou");
-                    continue;
-                }
-            }
-            tried += 1;
-            if !first {
-                tokio::time::sleep(self.pause).await;
-            }
-            first = false;
-            match feed.headlines(&symbol).await {
-                Ok(found) => {
-                    // Só a manchete que cita o ticker ou o nome: na dúvida, não liga.
-                    let linked: Vec<Headline> = found
-                        .into_iter()
-                        .filter(|h| mentions(&h.title, &symbol, &names))
-                        .collect();
-                    match self.store.save_news(&symbol, &linked, now).await {
-                        Ok(saved) => {
-                            report.fetched += 1;
-                            report.saved += saved;
-                        }
-                        Err(error) => {
-                            report.failed += 1;
-                            tracing::error!(error = %error, "noticias nao gravadas");
-                            self.fail(&symbol, now, &error.to_string()).await;
-                        }
-                    }
-                }
-                Err(error) => {
-                    report.failed += 1;
-                    tracing::warn!(reason = %error, "noticias indisponiveis");
-                    self.fail(&symbol, now, &error.to_string()).await;
-                    if matches!(error, FeedError::Limited(_)) {
-                        report.limited = true;
-                        self.be_quiet(now);
-                        break;
-                    }
-                }
-            }
-        }
         let before = now - time::Duration::days(KEEP_DAYS);
         if let Err(error) = self.store.prune_news(before).await {
             tracing::error!(error = %error, "noticias velhas nao apagadas");
         }
         report
+    }
+
+    /// Busca só os papéis que a página pediu desde a última vez.
+    pub async fn asked_round(&self, now: OffsetDateTime) -> RoundReport {
+        self.fetch_all(BTreeMap::new(), now).await
+    }
+
+    /// Os pedidos pela página, que podem chegar no meio, e os de `wanted`, um de
+    /// cada vez, com a pausa entre um e outro.
+    async fn fetch_all(
+        &self,
+        wanted: BTreeMap<String, Vec<String>>,
+        now: OffsetDateTime,
+    ) -> RoundReport {
+        let mut report = RoundReport::default();
+        let Some(feed) = self.feed.as_ref().filter(|_| !self.quiet(now)) else {
+            return report;
+        };
+        let mut wanted = wanted.into_iter();
+        let mut tried = 0;
+        loop {
+            let (symbol, names) = match self.next_asked() {
+                Some(asked) => asked,
+                None if tried < MAX_PER_ROUND => match wanted.next() {
+                    Some(next) => next,
+                    None => break,
+                },
+                None => break,
+            };
+            if !self.claim(&symbol, now).await {
+                continue;
+            }
+            tried += 1;
+            self.fetch(feed.as_ref(), &symbol, &names, now, &mut report)
+                .await;
+            if report.limited {
+                self.be_quiet(now);
+                break;
+            }
+            // Depois de cada busca, também da última: a próxima pode ser de um
+            // papel que a página pediu logo em seguida.
+            tokio::time::sleep(self.pause).await;
+        }
+        report
+    }
+
+    async fn claim(&self, symbol: &str, now: OffsetDateTime) -> bool {
+        self.store
+            .claim_news_fetch(symbol, now, TICKER_TTL, TICKER_RETRY, CLAIM_FOR)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(error = %error, "reserva das noticias falhou");
+                false
+            })
+    }
+
+    /// As manchetes de um ticker já reservado, da fonte para o banco.
+    async fn fetch(
+        &self,
+        feed: &dyn NewsFeed,
+        symbol: &str,
+        names: &[String],
+        now: OffsetDateTime,
+        report: &mut RoundReport,
+    ) {
+        let found = match feed.headlines(symbol).await {
+            Ok(found) => found,
+            Err(error) => {
+                report.failed += 1;
+                report.limited = matches!(error, FeedError::Limited(_));
+                tracing::warn!(reason = %error, "noticias indisponiveis");
+                self.fail(symbol, now, &error.to_string()).await;
+                return;
+            }
+        };
+        // Só a manchete que cita o ticker ou o nome: na dúvida, não liga.
+        let linked: Vec<Headline> = found
+            .into_iter()
+            .filter(|h| mentions(&h.title, symbol, names))
+            .collect();
+        match self.store.save_news(symbol, &linked, now).await {
+            Ok(saved) => {
+                report.fetched += 1;
+                report.saved += saved;
+            }
+            Err(error) => {
+                report.failed += 1;
+                tracing::error!(error = %error, "noticias nao gravadas");
+                self.fail(symbol, now, &error.to_string()).await;
+            }
+        }
     }
 
     async fn fail(&self, symbol: &str, now: OffsetDateTime, reason: &str) {
@@ -207,14 +291,20 @@ impl NewsService {
         }
     }
 
-    /// A rodada periódica, até o processo encerrar: a primeira na hora.
+    /// A rodada periódica, até o processo encerrar: a primeira na hora. Entre
+    /// uma e outra, os papéis que a página pediu; tudo numa tarefa só, então os
+    /// pedidos de uma réplica à fonte nunca se sobrepõem.
     pub fn spawn(self: Arc<Self>, every: Duration) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(every);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                ticker.tick().await;
-                let report = self.round(OffsetDateTime::now_utc()).await;
+                let report = tokio::select! {
+                    _ = ticker.tick() => self.round(OffsetDateTime::now_utc()).await,
+                    () = self.wake.notified() => {
+                        self.asked_round(OffsetDateTime::now_utc()).await
+                    }
+                };
                 tracing::info!(
                     fetched = report.fetched,
                     failed = report.failed,

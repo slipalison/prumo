@@ -17,7 +17,8 @@ dos ativos da B3 da carteira (só título, veículo, data e link), explicadas na
 Código: regra pura em `backend/src/domain/agenda.rs` e
 `backend/src/domain/agenda/unusual.rs`; leitura dos arquivos e a tarefa em
 `backend/src/agenda/` (`cvm.rs`, `fundos_net.rs`, `mod.rs`); banco em
-`backend/src/store/agenda.rs` (migração `0028_agenda.sql`); rota em
+`backend/src/store/agenda.rs` (migrações `0028_agenda.sql` e
+`0094_movement_sources.sql`); rota em
 `backend/src/http/agenda.rs`; tela em `frontend/src/features/agenda/`. Contrato
 em [api.md](api.md#agenda).
 
@@ -28,7 +29,7 @@ Conferidas em 27/11/2026, todas públicas, sem login, chave nem cadastro, pelo
 
 | O quê | Endereço | Tamanho | Atualização |
 |---|---|---|---|
-| Documentos eventuais das companhias (IPE) | `dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_<ANO>.zip` | ~2 MB compactado, ~17 MB aberto, ~40 mil linhas por ano | **semanal** (a CVM regera o ano corrente e o anterior aos domingos) |
+| Documentos eventuais das companhias (IPE) | `dados.cvm.gov.br/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_<ANO>.zip` | ~2 MB compactado, ~20 MB aberto, ~50 mil linhas por ano | **semanal** (a CVM regera o ano corrente e o anterior aos domingos) |
 | Entrega do ITR | `dados.cvm.gov.br/dados/CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_<ANO>.zip`, só a entrada `itr_cia_aberta_<ANO>.csv` | o arquivo tem ~30 MB; o índice é a **primeira** entrada do zip (~45 KB compactado), e o download para nela | semanal |
 | Entrega da DFP | `.../DFP/DADOS/dfp_cia_aberta_<ANO>.zip`, só `dfp_cia_aberta_<ANO>.csv` | idem (~23 KB lidos de ~13 MB) | semanal |
 | Documentos dos FIIs | `fnet.bmfbovespa.com.br/fnet/publico/pesquisarGerenciadorDocumentosDados?d=0&s=0&l=100&o[0][dataEntrega]=desc&cnpjFundo=<CNPJ>` (Fundos.NET, B3) | ~100 KB por fundo (os 100 documentos mais novos) | na hora em que o fundo entrega |
@@ -58,6 +59,7 @@ fundamentos). Colunas:
 | Comunicado ao Mercado (todos os tipos: outros comunicados, apresentações a analistas, aquisição de participação relevante, esclarecimentos à CVM/B3...) | `market_notice` |
 | Aviso aos Acionistas | `shareholder_notice` |
 | Assembleia (edital, ata, proposta) | `meeting` |
+| Dados Econômico-Financeiros (press-release e demonstrações) | fora: a Agenda mostra o resultado pelo ITR e pela DFP. Vai para `corporate_results` ([O IPE de toda a bolsa](#o-ipe-de-toda-a-bolsa)) |
 | o resto (ata de reunião da administração, valores mobiliários negociados, políticas, estatuto, relatório de proventos...) | fora |
 
 - O documento é identificado pelo `numSequencia` do `Link_Download` (o
@@ -67,6 +69,70 @@ fundamentos). Colunas:
   `https://www.rad.cvm.gov.br/…` com caracteres de URL é aceito; o `http://`
   do índice do ITR/DFP vira `https://`. Outro endereço não é guardado.
 - Reapresentação é outro documento, com outro número: aparece como outra linha.
+
+### O IPE de toda a bolsa
+
+A Agenda, os alertas e as notícias continuam só com os ativos da pessoa. O que se
+**guarda** é maior: os documentos de todas as companhias da tabela do mercado
+(`Store::market_company_codes`, umas 400), do ano corrente e do anterior, para a
+tela do movimento do dia mostrar o que saiu perto de um pregão, do papel e do
+setor ([seção 9](#9-o-que-saiu-perto-de-um-pregão)). Quem filtra é a leitura:
+`Store::agenda_documents` recebe os códigos das carteiras, e é o único leitor de
+`corporate_documents` da Agenda (a tela e o MCP passam por ela; as notícias e os
+alertas não leem essa tabela).
+
+- **A entrega de resultado** (categoria "Dados Econômico-Financeiros", tipos
+  press-release, demonstrações anuais completas, intermediárias e em padrões
+  internacionais) entra numa tabela à parte, `corporate_results`: na outra, a
+  Agenda mostraria o press-release como um segundo resultado.
+- **Em fluxo.** O arquivo é lido linha a linha do `.zip` em disco e gravado em
+  lotes de 500 documentos; o leitor espera o banco (um canal curto), então o
+  arquivo aberto (~20 MB) nunca fica na memória. O que saiu do arquivo desde a
+  última leitura é apagado no fim, pelo conjunto dos números lidos.
+- **O índice do ITR e da DFP continua só das carteiras**: 352 das 358 companhias
+  do universo que estão no arquivo de 2023 têm a entrega de resultado no próprio
+  IPE, e ninguém mais lê o índice.
+- **Versão do leitor** (`cvm_sources.reader_version`): o arquivo lido por um leitor
+  mais velho é lido inteiro de novo uma vez, mesmo sem mudar na CVM. Depois,
+  companhia que entra na tabela do mercado faz ler o arquivo só para ela.
+- **Até que dia a CVM publicou** (`cvm_sources.covered_until`): a entrega mais nova
+  do arquivo e, no máximo, a véspera do dia em que a CVM o gerou (`Last-Modified`):
+  o dia da geração não tinha acabado. O arquivo é semanal: nenhuma tela pode dizer
+  "não saiu nada hoje", e sim até quando a fonte vai.
+
+Medido com os arquivos de verdade de 2023 e 2022 (os dois anos que uma rodada lê) e
+as 434 companhias do universo, na compilação de desenvolvimento
+(`backend/tests/agenda_measure.rs`):
+
+| O quê | Medida |
+|---|---|
+| Linhas do arquivo de 2023 | 49.919 (20,2 MB abertos, 2,2 MB compactados) |
+| Guardadas de 2023 | 18.648: 6.143 de assembleia, 6.096 comunicados, 2.808 de resultado, 2.037 fatos relevantes, 1.564 avisos |
+| No banco, os dois anos | `corporate_documents`: 32.477 linhas, 13,2 MiB; `corporate_results`: 5.713 linhas, 2,0 MiB (com os índices) |
+| Tempo dos dois arquivos, do download ao banco | 6,8 s |
+| Memória | 3 a 5 MiB acima do que o processo usava; pico de 26 a 31 MiB no processo inteiro |
+| A mesma edição no dia seguinte | dois `304`, 0,02 s, nada gravado |
+
+### Fato, rotina e consequência
+
+`domain::agenda::disclosure` diz o que cada documento é para quem olha um movimento
+de preço, só com a categoria, o tipo, o assunto e a versão já guardados:
+
+| O que é | Quando |
+|---|---|
+| Resultado (é fato) | entrega de resultado, versão 1, que não é a tradução para o inglês |
+| Fato (é fato) | Fato Relevante, versão 1, cujo assunto não é rotina |
+| Fato de rotina | Fato Relevante sobre recompra, juros sobre capital, dividendo, formador de mercado, calendário, plano de opções, debênture, notas promissórias, letras financeiras e certificados de recebíveis |
+| Esclarecimento | Comunicado ao Mercado em que a companhia responde a um pedido da CVM ou da B3 |
+| Outro | o resto: comunicado, aviso, assembleia, tradução e reapresentação |
+
+**O esclarecimento é consequência do movimento, não causa.** Na pesquisa que deu
+origem à regra, a entrega dele tem o pico no pregão **seguinte** ao movimento (2,6
+vezes o normal), enquanto o resultado e o fato relevante saem na véspera e no dia.
+A lista de termos é a que a pesquisa mediu: mudar um pede medir de novo. Em 2023,
+nas companhias do universo: 2.035 resultados, 1.600 fatos, 292 fatos de rotina e
+751 esclarecimentos. O fato relevante sem assunto (84 deles) conta como fato: sem
+saber, não se diz que é rotina.
 
 ### A entrega do ITR e da DFP
 
@@ -99,6 +165,16 @@ um ano de um FII ativo; o que o Fundos.NET deixou de listar dentro do período
 que a resposta cobre (substituído ou retirado) sai do banco, e o mais velho
 fica.
 
+**O FII que ninguém tem, sob demanda.** A página de qualquer FII pede os documentos
+dele quando alguém a abre (a leitura da [seção 9](#9-o-que-saiu-perto-de-um-pregão)).
+Cabe nas regras da fonte: é uma consulta pública de ~100 KB, o host não publica
+`robots.txt` (responde `404`), e o pedido segue o mesmo ritmo dos fundos das
+carteiras: **no máximo um por fundo a cada 20 horas**, entre todas as réplicas
+(`fund_document_fetches`), 6 h depois de uma falha, 0,8 s entre fundos, uma tarefa só.
+A página nunca espera: ela põe o pedido numa fila da réplica (no máximo 20) e responde
+com o que há. Os documentos entram em `corporate_documents`, onde a Agenda só enxerga
+os fundos das carteiras.
+
 ## 2. Quando busca
 
 Uma tarefa em segundo plano confere **de hora em hora** o que venceu, na mesma
@@ -110,15 +186,18 @@ chave dos fundamentos (`FUNDAMENTALS_ENABLED`):
   com o estado em `cvm_sources` (chaves `documents:<ano>`,
   `receipts_quarterly:<ano>`, `receipts_annual:<ano>`), a reserva por réplica
   (`claimed_until`) e a regra de quando ler (`fundamentals::due_with`) dos
-  fundamentos. Companhia nova na carteira, numa versão já lida, faz ler o
-  arquivo de novo **só para ela**. Arquivo do ano que ainda não existe
+  fundamentos. Companhia nova (na tabela do mercado, para o IPE; na carteira,
+  para o ITR e a DFP), numa versão já lida, faz ler o arquivo de novo **só para
+  ela**. Arquivo do ano que ainda não existe
   (janeiro) responde 404 e é conferido no dia seguinte.
 - **Fundos.NET**: cada FII das carteiras uma vez por dia, reservado em
   `fund_document_fetches` (quem marca primeiro busca; a outra réplica pula),
-  com 0,8 s entre fundos. Falha espera 6 h.
-- **Só o que é de alguém.** As companhias são as das carteiras (pelo código
-  CVM que a tarefa dos fundamentos acha na B3); os fundos, os FIIs das
-  carteiras. Das ~40 mil linhas do IPE, ficam as das companhias da carteira.
+  com 0,8 s entre fundos. Falha espera 6 h. O FII cuja página alguém abriu é
+  buscado na hora, na mesma regra.
+- **De quem.** O IPE é de todas as companhias da tabela do mercado; o índice do
+  ITR e da DFP, das companhias das carteiras (pelo código CVM que a tarefa dos
+  fundamentos acha na B3); os fundos, os FIIs das carteiras e os pedidos pela
+  página. A Agenda mostra só os da pessoa.
 - **Fonte fora do ar não quebra nada**: a falha fica registrada, o gravado
   continua, a próxima tentativa vem em 6 h. Arquivo sem as colunas esperadas é
   falha, não "nenhum documento".
@@ -316,14 +395,15 @@ cota em 3 parcelas; o maior pagamento dos 12 meses foi de R$ 0,20").
 - O "fora do padrão" com menos de 2 anos de histórico usa só os 12 meses, e o
   pagador anual não é avaliado (um pagamento por ano não forma padrão).
 
-## 7. Banco (migração 0028)
+## 7. Banco (migrações 0028 e 0094)
 
 | Tabela | O quê |
 |---|---|
 | `corporate_documents` | documento entregue (`cvm_ipe` por código CVM, `fundos_net` por CNPJ): categoria, título, assunto, data de referência, entrega, versão, link |
+| `corporate_results` | a entrega de resultado das companhias (IPE), fora da Agenda |
 | `cvm_filing_receipts` | entrega de cada ITR e DFP das companhias da carteira (versão mais alta) |
 | `fund_document_fetches` | a vez de cada réplica buscar um fundo e a última falha |
-| `cvm_sources` (já existia) | o estado de cada arquivo da CVM, com as chaves da Agenda |
+| `cvm_sources` (já existia) | o estado de cada arquivo da CVM, com as chaves da Agenda; `covered_until`, até que dia o IPE vai |
 
 Tudo é referência compartilhada entre as carteiras (como os fundamentos): o
 que filtra pela pessoa é a leitura, pelos ativos dela.
@@ -363,7 +443,8 @@ O avaliado em 30/11/2026:
 
 - **Host novo para o `egress`:** `news.google.com` (só `GET /rss/search`).
 - **O que vai para o serviço externo:** só o **ticker** de cada ativo da B3 de
-  alguma carteira (uma busca por ticker, `"PETR4" when:30d`), sem dizer de quem é,
+  alguma carteira, ou de um papel cuja página alguém abriu (uma busca por ticker,
+  `"PETR4" when:30d`), sem dizer de quem é,
   quantas cotas nem nenhum outro dado da pessoa. O cliente é o `http_client()` do
   app (identificação genérica, sem cookie nem cabeçalho de autorização).
 - **Frequência:** a tarefa confere a cada 30 minutos o que venceu; **cada ticker é
@@ -373,6 +454,11 @@ O avaliado em 30/11/2026:
   mesmo ticker. **Se a fonte pedir espera (`429` ou `503`), a rodada para e a tarefa
   fica quieta por 3 horas.** Falha nunca derruba nada: o gravado continua e a tela
   mostra o que há. Só roda com `QUOTES_ENABLED` (as fontes externas ligadas).
+- **Sob demanda.** O papel que ninguém tem é buscado quando alguém abre as notícias
+  perto de um pregão na página dele ([seção 9](#9-o-que-saiu-perto-de-um-pregão)), com
+  os papéis do setor. O pedido entra numa fila da réplica (no máximo 40), acorda a
+  tarefa e passa na frente da rodada, com as mesmas regras: um pedido por ticker a cada
+  6 h entre as réplicas, 2 s entre buscas, nada enquanto a fonte pede espera.
 - **Guarda:** 45 dias (a tela mostra 30 por padrão, até 90).
 
 ### Ligar a manchete ao ativo
@@ -407,3 +493,27 @@ não liga.
   público e outras pessoas podem hospedar o Prumo), a fonte é a única peça
   trocável: `NewsFeed` (`backend/src/news/mod.rs`) tem uma implementação só,
   `GoogleNews`, e o resto não depende dela.
+
+## 9. O que saiu perto de um pregão
+
+`GET /market/assets/{symbol}/movement/news` (`backend/src/http/movement_news.rs`;
+contrato em [api.md](api.md)) junta, para a tela do movimento do dia, as manchetes e os
+comunicados do papel ou do setor dele perto de um pregão. São **duas listas que não se
+misturam**: a manchete é o que um veículo escreveu; o comunicado é o que a empresa
+entregou. Só a data liga as duas ao pregão, e nada aqui diz por que o preço se mexeu.
+
+- **A janela** (`domain::around_session`): da véspera a três pregões depois, pelo
+  calendário da B3 que o app já usa. O que sai em dia sem pregão conta no seguinte: o
+  fato do sábado é da segunda, e entra na janela de terça como véspera. A outra janela é
+  a dos últimos 30 dias, até hoje.
+- **O setor nas manchetes**: os até **5 papéis mais negociados** do mesmo setor e do
+  mesmo tipo (ação ou FII), um por empresa, sem a própria. São cinco pedidos à fonte,
+  cada um no ritmo do papel dele. Se um falha, a resposta diz de quais é a lista.
+- **O setor nos comunicados**: todas as companhias dele (já estão no banco), só fato
+  relevante e resultado. Nos FIIs, os mesmos até 5, um pedido por fundo.
+- **A rota só lê o banco.** O que venceu é pedido às tarefas, e a resposta volta com
+  `searching` e o que já havia. Fonte desligada, em espera ou que acabou de falhar é
+  `failed`, nunca `searching`: a tela não fica esperando o que não vem.
+- **Lista vazia não é "nada saiu"**: `published_through` diz até que dia a CVM publicou
+  (ou, no Fundos.NET, a véspera da última busca), e `kept_since`, desde quando há
+  manchetes.

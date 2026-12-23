@@ -2,8 +2,10 @@
 //! major do CloudNativePG do cluster) e um provedor de cotações falso.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod disclosures;
 pub mod market;
 pub mod mcp;
+pub mod memory;
 pub mod movement;
 pub mod seal;
 

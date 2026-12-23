@@ -200,6 +200,8 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     let alerts = spawn_alerts(&config, &store, &background, &http);
     let fundamentals = spawn_fundamentals(&config, &background, &http);
     spawn_public_data(&config, &background, &http, &fundamentals, &history);
+    let agenda = spawn_agenda(&config, &background, &http);
+    let news = spawn_news(&config, &background, &http);
     let icons = spawn_icons(&config, &background)?;
     spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
@@ -220,6 +222,8 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_fundamentals_service(fundamentals)
     .with_history_provider(history)
     .with_us_treasury_service(us_treasury)
+    .with_agenda_service(agenda)
+    .with_news_service(news)
     .with_mcp(mcp_settings(&config, &http));
     serve(&config, state).await
 }
@@ -379,7 +383,8 @@ fn spawn_quote_jobs(
         .spawn(tax_ptax::CHECK_EVERY);
     if config.quotes_stream {
         live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
-        tokio::spawn(YahooStreamer::default().run(live.symbols(), live.ticks()));
+        let streamer = YahooStreamer::default().with_connection(live.connection());
+        tokio::spawn(streamer.run(live.symbols(), live.ticks()));
     }
 }
 
@@ -434,9 +439,27 @@ fn spawn_fundamentals(
     fundamentals
 }
 
+/// Agenda: documentos das companhias (CVM IPE, de todo o universo do mercado, e a
+/// data de entrega do ITR e da DFP) e dos FIIs (Fundos.NET, os das carteiras e os
+/// das páginas abertas). Na chave dos fundamentos.
+fn spawn_agenda(config: &Config, background: &Store, http: &reqwest::Client) -> Arc<AgendaService> {
+    let agenda = Arc::new(if config.fundamentals_enabled {
+        AgendaService::new(
+            background.clone(),
+            http.clone(),
+            Arc::new(FundosNet::new(http.clone())),
+        )
+    } else {
+        AgendaService::disabled(background.clone())
+    });
+    if agenda.enabled() {
+        Arc::clone(&agenda).spawn(agenda::CHECK_EVERY);
+    }
+    agenda
+}
+
 /// As rodadas do dado público dos ativos: as da CVM e da B3 na chave dos
-/// fundamentos, as do Yahoo e do Google Notícias na das cotações, e as que
-/// só leem o banco sempre.
+/// fundamentos, a do Yahoo na das cotações, e as que só leem o banco sempre.
 fn spawn_public_data(
     config: &Config,
     background: &Store,
@@ -451,7 +474,7 @@ fn spawn_public_data(
         spawn_cvm_and_b3(background, http, fundamentals, history);
     }
     if config.quotes_enabled {
-        spawn_yahoo_and_news(background, http);
+        spawn_etf_questionnaire(background, http);
     }
     // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
     // carteira, dos seguidos e dos abertos na página do ativo. Sem
@@ -524,14 +547,6 @@ fn spawn_cvm_and_b3(
     // é na subida.
     Arc::new(market::income::IncomeTask::new(background.clone()))
         .spawn(market::income::CHECK_EVERY);
-    // Agenda: documentos das companhias (CVM IPE, data de entrega do ITR e da
-    // DFP) e dos FIIs (Fundos.NET).
-    Arc::new(AgendaService::new(
-        background.clone(),
-        http.clone(),
-        Arc::new(FundosNet::new(http.clone())),
-    ))
-    .spawn(agenda::CHECK_EVERY);
     // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
     // fundamentos (uma conferência por dia, GET condicional).
     Arc::new(PropertiesService::new(background.clone(), http.clone()))
@@ -554,17 +569,24 @@ fn spawn_cvm_and_b3(
     Arc::new(seal::SealService::new(background.clone())).spawn(seal::CHECK_EVERY);
 }
 
-/// As rodadas na chave das cotações (`QUOTES_ENABLED`).
-fn spawn_yahoo_and_news(background: &Store, http: &reqwest::Client) {
-    // Noticias dos ativos (so titulo, veiculo, data e link), do RSS publico do
-    // Google Noticias: so o ticker sai do app.
-    Arc::new(NewsService::new(
+/// Notícias (só título, veículo, data e link), do RSS público do Google Notícias:
+/// só o ticker sai do app. As dos ativos das carteiras e as dos papéis cuja página
+/// alguém abriu. Na chave das cotações (`QUOTES_ENABLED`).
+fn spawn_news(config: &Config, background: &Store, http: &reqwest::Client) -> Arc<NewsService> {
+    if !config.quotes_enabled {
+        return Arc::new(NewsService::disabled(background.clone()));
+    }
+    let news = Arc::new(NewsService::new(
         background.clone(),
         Arc::new(GoogleNews::new(http.clone())),
-    ))
-    .spawn(news::CHECK_EVERY);
-    // Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no
-    // Yahoo. A lista de ETFs da B3 vem dos dados de ETF.
+    ));
+    Arc::clone(&news).spawn(news::CHECK_EVERY);
+    news
+}
+
+/// Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no Yahoo. A
+/// lista de ETFs da B3 vem dos dados de ETF.
+fn spawn_etf_questionnaire(background: &Store, http: &reqwest::Client) {
     let instruments: Arc<dyn etf::InstrumentSource> =
         Arc::new(etf::YahooInstruments::new(http.clone()));
     Arc::new(etf::EtfService::new(background.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);

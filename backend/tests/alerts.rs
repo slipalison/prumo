@@ -619,6 +619,51 @@ async fn the_daily_digest_only_says_what_is_new() {
     assert!(!digest.contains("Objetivo"), "{digest}");
 }
 
+/// O que as companhias entregam à CVM (guardado de toda a bolsa para a tela do
+/// movimento) não é alerta: nem o da companhia da carteira.
+#[tokio::test]
+async fn what_the_companies_file_is_not_an_alert() {
+    let db = database().await;
+    let fake = FakeTelegram::new();
+    let alerts = service(&db.store, &fake);
+    let ana = person(&db, &alerts, "fatos@prumo.test", 4343).await;
+    let (knri, _) = build_portfolio(&ana).await;
+    db.store
+        .save_issuer_code(
+            "WEGE",
+            &prumo::fundamentals::b3::IssuerInfo {
+                cvm_code: Some(99_901),
+                total_shares: None,
+            },
+            now(),
+        )
+        .await
+        .unwrap();
+    let first = noon(0);
+    disclosures::save_disclosures(&db.store, &[99_901, 99_902], local_date(first)).await;
+    let income = post(
+        &ana.app.router,
+        "/api/v1/income",
+        json!({ "asset_id": knri, "kind": "reit_income", "pay_date": day_after(first).to_string(), "amount_per_unit": 1.1 }),
+    )
+    .await;
+    assert_eq!(income.status, StatusCode::CREATED, "{}", income.text);
+
+    // O resumo do dia sai com o provento, sem nenhum fato; o do dia seguinte
+    // também não o traz.
+    for day in 0..2 {
+        alerts.run_digest(noon(day)).await.unwrap();
+    }
+    let texts = fake.texts_to(ana.chat);
+    assert!(texts[0].contains("KNRI11 paga amanhã"), "{texts:?}");
+    assert!(
+        texts.iter().all(|t| !t.contains(disclosures::SUBJECT)
+            && !t.contains("Press-release")
+            && !t.contains("rad.cvm.gov.br")),
+        "{texts:?}"
+    );
+}
+
 #[tokio::test]
 async fn types_hours_and_hidden_values_are_respected() {
     let db = database().await;
