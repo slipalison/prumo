@@ -199,6 +199,8 @@ fn registration(cvm_code: i32, name: &str, issuer_status: &str) -> Registration 
         sector: None,
         constituted_on: None,
         share_control: None,
+        category: None,
+        market: None,
     }
 }
 

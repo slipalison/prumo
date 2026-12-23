@@ -191,6 +191,8 @@ fn registration(cvm: i32, cnpj: &str, name: &str, sector: &str) -> Registration 
         sector: Some(sector.into()),
         constituted_on: None,
         share_control: None,
+        category: None,
+        market: None,
     }
 }
 
@@ -847,6 +849,11 @@ fn old_dfp() -> Vec<u8> {
     let dre = [
         FLOW.to_owned(),
         row("3.01", "Receita de Venda de Bens e/ou Serviços", 1000),
+        row(
+            "3.05",
+            "Resultado Antes do Resultado Financeiro e dos Tributos",
+            150,
+        ),
         row("3.11", "Lucro/Prejuízo Consolidado do Período", 100),
     ]
     .join("\r\n");
@@ -865,6 +872,7 @@ fn old_dfp() -> Vec<u8> {
         ("dfp_cia_aberta_BPA_con_2012.csv".into(), BALANCE.to_owned()),
         ("dfp_cia_aberta_BPP_con_2012.csv".into(), bpp),
         ("dfp_cia_aberta_DRE_con_2012.csv".into(), dre),
+        ("dfp_cia_aberta_DRE_ind_2012.csv".into(), FLOW.to_owned()),
         ("dfp_cia_aberta_DVA_con_2012.csv".into(), dva),
     ])
 }
@@ -1012,8 +1020,9 @@ async fn a_round_reads_the_old_filings_the_forms_and_the_old_fund_reports() {
             .with_timing(Duration::ZERO, Duration::ZERO);
     let report = service.round(NOW).await;
     assert_eq!(report.failed, 0, "{report:?}");
-    // Cadastro, a DFP de 2012, o FRE, o FCA e o informe mensal de 2016.
-    assert_eq!(report.updated, 5, "{report:?}");
+    // Cadastro, a DFP de 2012 (e, dela, o resultado da operação), o FRE, o FCA e o
+    // informe mensal de 2016.
+    assert_eq!(report.updated, 6, "{report:?}");
 
     let states = db.store.cvm_source_states().await.unwrap();
     assert_eq!(states["annual:2012"].reader_version, ANNUAL_READER_VERSION);

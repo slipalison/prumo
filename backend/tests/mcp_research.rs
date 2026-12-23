@@ -1007,6 +1007,8 @@ async fn holding_company(store: &prumo::store::Store) {
                 sector: Some("Emp. Adm. Part. - Sem Setor Principal".into()),
                 constituted_on: None,
                 share_control: None,
+                category: None,
+                market: None,
             }],
             &Validators::default(),
             LOADED,
