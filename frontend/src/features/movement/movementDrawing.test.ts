@@ -6,6 +6,7 @@ import { CALM } from "../../test/movementHandlers";
 import { marketMovements } from "../../test/movementMarket";
 import {
   accumulated,
+  binReadout,
   binText,
   dateTicks,
   dayBins,
@@ -125,9 +126,30 @@ describe("o histograma do dia", () => {
     expect(at(11)).toMatchObject({ unusual: 1 });
   });
 
-  it("cada coluna por extenso", () => {
-    expect([-11, -2, 0, 1, 11].map((at) => binText(at, 1))).toEqual(["caiu 10% ou mais", "caiu de 1% a 2%", "ficou igual", "subiu até 1%", "subiu 10% ou mais"]);
-    expect([-11, -7, 0, 1, 11].map((at) => binText(at, 3))).toEqual(["caiu 30% ou mais", "caiu de 18% a 21%", "ficou igual", "subiu até 3%", "subiu 30% ou mais"]);
+  it.each([
+    [-11, "1 papel caiu 10% ou mais", "3 papéis caíram 10% ou mais", "Nenhum papel caiu 10% ou mais"],
+    [-2, "1 papel caiu de 1% a 2%", "3 papéis caíram de 1% a 2%", "Nenhum papel caiu de 1% a 2%"],
+    [-1, "1 papel caiu até 1%", "3 papéis caíram até 1%", "Nenhum papel caiu até 1%"],
+    [0, "1 papel não mudou de preço", "3 papéis não mudaram de preço", "Nenhum papel ficou no mesmo preço"],
+    [1, "1 papel subiu até 1%", "3 papéis subiram até 1%", "Nenhum papel subiu até 1%"],
+    [9, "1 papel subiu de 8% a 9%", "3 papéis subiram de 8% a 9%", "Nenhum papel subiu de 8% a 9%"],
+    [11, "1 papel subiu 10% ou mais", "3 papéis subiram 10% ou mais", "Nenhum papel subiu 10% ou mais"],
+  ])("a coluna %i por extenso, com um, vários e nenhum", (at, one, many, none) => {
+    expect([1, 3, 0].map((count) => binText(at, 1, count))).toEqual([one, many, none]);
+  });
+
+  it("com o passo mais largo, os números da coluna andam com ele", () => {
+    expect([-11, -7, 1].map((at) => binText(at, 3, 40))).toEqual(["40 papéis caíram 30% ou mais", "40 papéis caíram de 18% a 21%", "40 papéis subiram até 3%"]);
+    expect(binText(-1, 1, 1_240)).toBe("1.240 papéis caíram até 1%");
+  });
+
+  it("o fim da frase: nenhum, um, todos ou parte fora do comum", () => {
+    const bin = (at: number, total: number, unusual: number) => ({ at, total, unusual, common: total - unusual });
+    expect(binReadout(bin(-6, 5, 0), 1)).toBe("5 papéis caíram de 5% a 6%");
+    expect(binReadout(bin(-11, 1, 1), 1)).toBe("1 papel caiu 10% ou mais, fora do comum");
+    expect(binReadout(bin(-11, 3, 3), 1)).toBe("3 papéis caíram 10% ou mais, todos fora do comum");
+    expect(binReadout(bin(-9, 5, 2), 1)).toBe("5 papéis caíram de 8% a 9%; 2 fora do comum");
+    expect(binReadout(bin(11, 0, 0), 1)).toBe("Nenhum papel subiu 10% ou mais");
   });
 
   it("dia comum, de 1 em 1 ponto; quando muita gente passa de 10%, o passo alarga para os dois grupos", () => {

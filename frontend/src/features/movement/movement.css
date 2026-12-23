@@ -1015,16 +1015,20 @@
 
 /* ---------- O bloco de hoje ---------- */
 
-.movement-live {
+.movement-live,
+.movement-live__body {
   display: grid;
   gap: var(--space-2);
   min-width: 0;
+}
+
+.movement-live {
   padding: var(--space-4);
   border-radius: var(--r-sm);
   background: var(--surface-sunken);
 }
 
-.movement-live > p {
+.movement-live p {
   margin: 0;
 }
 
@@ -1102,6 +1106,71 @@
 /* O trilho sobre a superfície afundada pede um tom a mais para continuar à vista. */
 .movement-live .ratio-track {
   background: var(--surface-hover);
+}
+
+/* O preço a caminho: a frase por cima do molde, que é o bloco de sempre sem
+   tinta e guarda a altura dele (a hora do preço também). À vista ficam o
+   trilho, onde a barra vai crescer, e o lugar de cada linha de texto. */
+.movement-live__wait {
+  display: grid;
+  min-width: 0;
+}
+
+.movement-live__wait > * {
+  grid-area: 1 / 1;
+}
+
+.movement-live__mold,
+.movement-live__clock[data-waiting] {
+  visibility: hidden;
+}
+
+.movement-live__mold .ratio-track {
+  overflow: hidden;
+  visibility: visible;
+}
+
+.movement-live__mold .ratio-track > * {
+  display: none;
+}
+
+.movement-live__mold .ratio-track::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface-hover), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.4s var(--ease-in-out) infinite;
+  content: "";
+}
+
+/* Uma barra por linha de texto, com a entrelinha do próprio parágrafo. */
+.movement-live__mold > p {
+  --line: 1.5em;
+
+  position: relative;
+}
+
+.movement-live__mold > p::before {
+  position: absolute;
+  inset: 0 25% 0 0;
+  background: repeating-linear-gradient(transparent 0 0.3em, var(--surface-hover) 0.3em calc(var(--line) - 0.3em), transparent calc(var(--line) - 0.3em) var(--line));
+  content: "";
+  visibility: visible;
+}
+
+/* A primeira linha do preço é onde está a frase: só as outras têm barra, e onde a frase cabe numa linha. */
+.movement-live__mold > .movement-live__price {
+  --line: 1.4em;
+}
+
+.movement-live__mold > .movement-live__price::before {
+  top: var(--line);
+}
+
+@container (max-width: 18rem) {
+  .movement-live__mold > .movement-live__price::before {
+    content: none;
+  }
 }
 
 /* ---------- A primeira leitura a caminho ---------- */

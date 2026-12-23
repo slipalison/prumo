@@ -177,7 +177,7 @@
   background: var(--series-focus);
 }
 
-/* A linha de baixo troca de texto ao apontar uma coluna: a altura fica. */
+/* A linha de baixo troca de texto ao apontar uma coluna ou um pregão: a altura fica. */
 .day-histogram__detail,
 .sessions-bars__readout {
   min-height: 1.45em;
@@ -187,6 +187,20 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
   text-wrap: pretty;
+}
+
+/* O detalhe tem duas ou três linhas e a coluna apontada, uma: os dois moram no mesmo lugar. */
+.day-histogram__detail {
+  display: grid;
+}
+
+.day-histogram__detail > p {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+.day-histogram__text[data-away] {
+  visibility: hidden;
 }
 
 .day-histogram__readout {
@@ -395,6 +409,11 @@
   }
 
   .sector-moves__table.data-table--stack td:not([data-label="Andou"]) {
+    display: none;
+  }
+
+  /* Sem a coluna do volume não há "—" para explicar. */
+  .sector-moves__small--volume {
     display: none;
   }
 }

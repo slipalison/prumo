@@ -34,7 +34,7 @@ type MovementSectionProps = {
  * seção serve à Página do ativo e à aba Movimento da folha.
  */
 export function MovementSection({ symbol, sheet = false }: Readonly<MovementSectionProps>) {
-  const query = useAssetMovement(symbol);
+  const { query, overdue } = useAssetMovement(symbol);
   const movement = query.data;
   return (
     <Panel compact={sheet} title="Movimento do preço" titleAs={sheet ? "h3" : "h2"} info={TIP.section.text} infoLabel={TIP.section.label} className="movement-section">
@@ -49,7 +49,7 @@ export function MovementSection({ symbol, sheet = false }: Readonly<MovementSect
           </button>
         </div>
       )}
-      {movement && <SectionBody key={symbol} movement={movement} titleAs={sheet ? "h4" : "h3"} />}
+      {movement && <SectionBody key={symbol} movement={movement} overdue={overdue} titleAs={sheet ? "h4" : "h3"} />}
     </Panel>
   );
 }
@@ -69,14 +69,17 @@ function LoadingBody() {
   );
 }
 
+/** O papel, e se o preço de hoje já demorou mais que as perguntas rápidas (`useAssetMovement`). */
+type BodyProps = Readonly<{ movement: AssetMovement; overdue: boolean; titleAs: HeadingTag }>;
+
 /** O que a seção mostra em cada caso: sem regra para o tipo, a primeira leitura a caminho, ou os pregões. */
-function SectionBody({ movement, titleAs }: Readonly<{ movement: AssetMovement; titleAs: HeadingTag }>) {
+function SectionBody({ movement, overdue, titleAs }: BodyProps) {
   const { coverage, session_state: state, days, symbol } = movement;
   if (coverage !== "covered") return <p className="movement-section__out">{COVERAGE_TEXT[coverage]}</p>;
   if (state.computing) return <ComputingFirst computing={state.computing} />;
   const last = days.at(-1);
   if (!last) return <p className="movement-section__out">Sem leitura: o Prumo ainda não tem nenhum pregão de {symbol}.</p>;
-  return <Sessions movement={movement} last={last} titleAs={titleAs} />;
+  return <Sessions movement={movement} overdue={overdue} last={last} titleAs={titleAs} />;
 }
 
 /** O pregão escolhido: o que a pessoa tocou, o que o endereço pede (`?pregao=`) ou o último. */
@@ -103,7 +106,7 @@ function lastLabel(isLast: boolean, waiting: boolean): string {
   return waiting ? "Último pregão com leitura" : "Último pregão";
 }
 
-function Sessions({ movement, last, titleAs }: Readonly<{ movement: AssetMovement; last: MovementDay; titleAs: HeadingTag }>) {
+function Sessions({ movement, overdue, last, titleAs }: BodyProps & Readonly<{ last: MovementDay }>) {
   const money = useMoney();
   const top = useRef<HTMLDivElement>(null);
   const { symbol, days, session_state: state, live } = movement;
@@ -126,7 +129,7 @@ function Sessions({ movement, last, titleAs }: Readonly<{ movement: AssetMovemen
   return (
     <>
       <output className="sr-only">{text}</output>
-      {isLast && moment && live && <MovementLive movement={movement} live={live} moment={moment} money={money} />}
+      {isLast && moment && live && <MovementLive movement={movement} live={live} moment={moment} money={money} overdue={overdue} />}
       <div ref={top} tabIndex={-1} className="movement-section__top">
         <div className="movement-section__when">
           <p className="eyebrow">{lastLabel(isLast, moment !== null)}</p>

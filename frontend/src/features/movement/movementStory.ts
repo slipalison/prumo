@@ -575,13 +575,39 @@ export function liveClosingText(state: SessionState, live: MovementLive, moment:
   return before + READING_TONIGHT;
 }
 
+/** O preço de hoje a caminho: a tela pergunta rápido, já passou a perguntar com calma, ou não há o que esperar. */
+export type PriceStep = "waiting" | "overdue" | "settled";
+
+export function livePriceStep(live: MovementLive, overdue: boolean): PriceStep {
+  if (live.status !== "not_tracked") return "settled";
+  return overdue ? "overdue" : "waiting";
+}
+
+/**
+ * O pregão que o molde do bloco mede enquanto o preço não chega: os números do
+ * papel que já se sabem, com meio dia de negócios. As frases saem do tamanho de
+ * sempre; os algarismos não aparecem (`blankDigits`).
+ */
+export function expectedLive(live: MovementLive): MovementLive {
+  const { previous_close: close, normal_quantity: quantity, normal_issued_share_percent: issued } = live;
+  return { ...live, status: "live", price: close ?? 0, change_percent: 1, quantity: quantity === null ? null : Math.round(quantity / 2), issued_share_percent: issued };
+}
+
+/** "R$ 42,57" vira "R$ 00,00": a mesma largura (algarismos tabulares), sem número nenhum escrito. */
+export function blankDigits(text: string): string {
+  return text.replaceAll(/\d/g, "0");
+}
+
 /** O bloco de hoje sem preço para mostrar. */
-export function liveGapText(symbol: string, state: SessionState, live: MovementLive, money: Money): string | null {
+export function liveGapText(symbol: string, state: SessionState, live: MovementLive, money: Money, overdue = false): string | null {
   if (live.status === "no_trade") {
     const last = live.previous_session === null || live.previous_close === null ? "" : ` O último foi em ${shortDay(live.previous_session, state.today)}, a ${money.brl(live.previous_close)}.`;
     return `O Prumo não recebeu nenhum negócio de ${symbol} hoje.${last}`;
   }
-  if (live.status === "not_tracked") return `O Prumo começou a acompanhar ${symbol} agora; o preço de hoje aparece em instantes.`;
+  if (live.status === "not_tracked") {
+    if (!overdue) return `Buscando o preço de hoje de ${symbol}…`;
+    return `O preço de hoje de ${symbol} ainda não chegou, e isso não quer dizer que ele não negociou. Esta página pergunta de novo a cada minuto.`;
+  }
   if (live.status !== "offline") return null;
   // Sem negócio hoje não há preço de hoje embaixo: só a falta de conexão.
   const shown = live.as_of !== null && live.change_percent !== null ? ` O que está aqui é das ${clockText(live.as_of)}.` : "";

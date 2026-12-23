@@ -2,7 +2,10 @@
 //!
 //! O mercado é a **mediana** dos retornos do grupo, não um índice: metade dos
 //! papéis andou mais, metade andou menos. O índice que pesa pelo tamanho diz
-//! o que fizeram meia dúzia de papéis grandes.
+//! o que fizeram meia dúzia de papéis grandes. O volume segue a mesma regra:
+//! a mediana do volume de cada papel contra o normal dele. Na soma em reais,
+//! um negócio só, num papel que quase não negocia, faria o setor inteiro
+//! parecer agitado.
 
 use super::{median, ratio, usual_swing, PaperDay, Reading, Series, FIRM_TRADES, WINDOW};
 
@@ -26,6 +29,9 @@ struct CrowdSession {
     /// costume, e os dos outros.
     liquid: Vec<f64>,
     thin: Vec<f64>,
+    /// O volume do dia em vezes o normal de cada papel, na mesma divisão.
+    liquid_volume: Vec<f64>,
+    thin_volume: Vec<f64>,
     /// O volume de todos os papéis, em reais.
     value: f64,
     counts: Counts,
@@ -112,8 +118,10 @@ pub struct CrowdDay {
     pub change: Option<f64>,
     /// Quantas oscilações normais dele mesmo isso foi (com sinal).
     pub z: Option<f64>,
-    /// O volume do dia, em reais, e quantas vezes o normal.
+    /// O volume do dia, em reais.
     pub value: f64,
+    /// Quantas vezes o normal dele o papel do meio negociou; vazio com menos
+    /// de 5 papéis.
     pub value_ratio: Option<f64>,
     pub counts: Counts,
 }
@@ -185,11 +193,20 @@ impl Crowd {
         }
     }
 
-    /// Conta os dias de um papel já lido.
+    /// Conta os dias de um papel já lido, com o volume dele contra o normal.
     pub fn count(&mut self, days: &[PaperDay]) {
         for day in days {
-            if let Some(session) = self.sessions.get_mut(day.session) {
-                session.counts.add(day);
+            let Some(session) = self.sessions.get_mut(day.session) else {
+                continue;
+            };
+            session.counts.add(day);
+            let Some(volume) = day.value_ratio else {
+                continue;
+            };
+            if day.usual_trades.is_some_and(|trades| trades >= FIRM_TRADES) {
+                session.liquid_volume.push(volume);
+            } else {
+                session.thin_volume.push(volume);
             }
         }
     }
@@ -205,18 +222,14 @@ impl Crowd {
                 let change = moves.get(at).copied().flatten();
                 let before = at.checked_sub(WINDOW).map(|start| start..at);
                 let usual_move = before
-                    .clone()
                     .and_then(|w| moves.get(w))
                     .and_then(|w| usual_swing(w.iter().copied().flatten()));
-                let usual_value = before
-                    .and_then(|w| self.sessions.get(w))
-                    .and_then(|w| median(&mut w.iter().map(|s| s.value).collect::<Vec<_>>()));
                 CrowdDay {
                     session: at,
                     change,
                     z: change.and_then(|c| ratio(c, usual_move)),
                     value: session.value,
-                    value_ratio: ratio(session.value, usual_value),
+                    value_ratio: middle(&mut session.liquid_volume.clone(), &session.thin_volume).0,
                     counts: session.counts,
                 }
             })
@@ -341,9 +354,6 @@ mod tests {
     #[test]
     fn the_day_of_the_crowd_compares_with_its_own_sixty() {
         let mut crowd = Crowd::new(61);
-        for session in &mut crowd.sessions {
-            session.value = 10.0;
-        }
         crowd.sessions[60].value = 25.0;
         crowd.count(&[PaperDay {
             session: 60,
@@ -358,8 +368,47 @@ mod tests {
         let day = crowd.days(&moves, 60)[0];
         assert_eq!((day.session, day.change), (60, Some(-0.025_066)));
         assert!((day.z.unwrap() + 2.0).abs() < 1e-9);
-        assert_eq!((day.value, day.value_ratio), (25.0, Some(2.5)));
+        // O volume em reais é a soma; com um papel só, não há papel do meio.
+        assert_eq!((day.value, day.value_ratio), (25.0, None));
         assert_eq!(day.counts.papers, 1);
+    }
+
+    #[test]
+    fn one_block_in_an_idle_paper_does_not_make_the_volume_of_the_crowd() {
+        let traded = |value_ratio, usual_trades| PaperDay {
+            session: 0,
+            value: Some(1_000.0),
+            value_ratio,
+            usual_trades,
+            ..with_last(|_| ())
+        };
+        let volume = |papers: &[PaperDay]| {
+            let mut crowd = Crowd::new(1);
+            for paper in papers {
+                crowd.count(&[*paper]);
+            }
+            crowd.days(&[None], 0)[0].value_ratio
+        };
+        // Um bloco de 94 mil vezes o normal, num papel de dois negócios por
+        // dia, não entra enquanto houver dez papéis com negócios de sobra.
+        let mut papers = vec![traded(Some(0.5), Some(FIRM_TRADES)); 6];
+        papers.extend([traded(Some(1.5), Some(5_000.0)); 4]);
+        papers.extend([traded(Some(94_238.0), Some(2.0)); 9]);
+        assert_eq!(volume(&papers), Some(0.5));
+        // Sem os dez, a mediana é a de todos: o bloco conta como um papel.
+        let few = [
+            traded(Some(0.5), Some(5_000.0)),
+            traded(Some(0.8), Some(99.0)),
+            traded(Some(1.0), None),
+            traded(Some(1.2), Some(5.0)),
+            traded(Some(94_238.0), Some(2.0)),
+        ];
+        assert_eq!(volume(&few), Some(1.0));
+        // O papel sem volume normal não diz quantas vezes; com quatro que
+        // dizem, o setor fica sem número.
+        let mut unknown = few;
+        unknown[0].value_ratio = None;
+        assert_eq!(volume(&unknown), None);
     }
 
     #[test]

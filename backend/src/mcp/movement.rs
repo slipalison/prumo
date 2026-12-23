@@ -116,8 +116,10 @@ pub(super) fn tools() -> Vec<Tool> {
                  unit e FII, comparado com o normal do próprio papel nos 60 pregões anteriores. \
                  As leituras: {READINGS_GUIDE}. Traz o resumo por grupo (quanto o mercado \
                  andou, quantos fora do comum para cima e para baixo, e quantos são num pregão \
-                 típico) e por setor, e a lista. Sem filtro, a lista é a dos fora do comum no \
-                 último pregão, do mais afastado do normal para o menos. ETF, BDR, Fiagro, \
+                 típico) e por setor, e a lista. Em groups e sectors, a variação e volume_ratio \
+                 são os do papel do meio (mediana), não soma nem média. Sem filtro, a lista é a \
+                 dos fora do comum no último pregão, do mais afastado do normal para o menos. \
+                 ETF, BDR, Fiagro, \
                  cripto e papel dos EUA não têm leitura (owned conta os da pessoa). A leitura \
                  descreve o dia: não prevê e não recomenda, e fora do comum não é oportunidade \
                  nem alerta de venda. Com a pessoa, use os nomes em português."

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NEWS_POLL_LIMIT, NEWS_POLL_MS, NEWS_SLOW_POLL_MS, newsPoll } from "../../api/movement";
+import { NEWS_SLOW_POLL_MS, newsPoll, SEARCH_POLL_LIMIT, SEARCH_POLL_MS } from "../../api/movement";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { failMovement, MOVEMENT_SCENARIOS, movementRequests, setMovementScenario } from "../../test/movementHandlers";
 import { daysOf, LAST_SESSION } from "../../test/movementFake";
@@ -167,16 +167,30 @@ describe("Movimento do preço: os comunicados do FII", () => {
 
   it("a busca que demora é perguntada com calma, e a que terminou não é mais", () => {
     const news = fakeMovementNews({ symbol: "FAKE11", session: "2026-12-22", scope: "asset", window: "near" }, "documents-searching");
-    expect(newsPoll(news, 1)).toBe(NEWS_POLL_MS);
-    expect(newsPoll(news, NEWS_POLL_LIMIT)).toBe(NEWS_SLOW_POLL_MS);
+    expect(newsPoll(news, 1)).toBe(SEARCH_POLL_MS);
+    expect(newsPoll(news, SEARCH_POLL_LIMIT)).toBe(NEWS_SLOW_POLL_MS);
     expect(newsPoll({ ...news, documents: { ...news.documents, status: "ready" } }, 1)).toBe(false);
     expect(newsPoll(undefined, 0)).toBe(false);
   });
 });
 
+describe("Movimento do preço: o papel que ninguém segue", () => {
+  it("pergunta de novo até o preço chegar, e o leitor de tela ouve a frase dele uma vez", async () => {
+    setMovementScenario("comecou-agora");
+    await open("FORT3");
+    const block = section().querySelector(".movement-live");
+    expect(block).toHaveTextContent("Buscando o preço de hoje de FORT3…");
+    expect(spoken().join("")).toBe("");
+    await waitFor(() => expect(block?.querySelector(".movement-live__wait")).toBeNull(), { timeout: 9_000 });
+    expect(movementRequests.asset).toEqual(["FORT3", "FORT3", "FORT3"]);
+    expect(block?.querySelector(".movement-live__price")).toHaveTextContent(/^FORT3 sobe 1,35% agora/);
+    expect(spoken().filter((text) => /^FORT3 sobe 1,35% agora/.test(text ?? ""))).toHaveLength(1);
+  }, 15_000);
+});
+
 describe("Movimento do preço: o que a seção diz", () => {
   it("o bloco de hoje nunca leva o nome de uma leitura", async () => {
-    for (const name of ["andamento", "andamento-acima", "sem-negocio-hoje", "sem-conexao", "comecou-agora", "a-caminho", "atrasado"] as const) {
+    for (const name of ["andamento", "andamento-acima", "sem-negocio-hoje", "sem-conexao", "comecou-agora", "preco-nao-chega", "a-caminho", "atrasado"] as const) {
       for (const symbol of ["FORT3", "FAKE11", "DELT3"]) {
         setMovementScenario(name);
         const { unmount } = await open(symbol);

@@ -6474,6 +6474,8 @@ prefixo de carteira vale para `in_portfolio` e `owned`.
   ou mais com o dobro do volume, entre os `strong_base` papéis com 100 negócios ou mais;
   não descontam o mercado. `typical_unusual` é a mediana dos fora do comum por pregão nos
   guardados.
+- `volume_ratio` de `groups` e `sectors` é a mediana do volume de cada papel contra o
+  normal dele, não a soma; `null` com menos de 5 papéis que tenham volume normal.
 - `sectors`: os do pregão, por grupo. `change_percent` é `null` com menos de 5 papéis.
 - `rows`: todo papel com negócio no pregão, em ordem de ticker, mais os da carteira e os
   seguidos que não negociaram (`no_trade`).

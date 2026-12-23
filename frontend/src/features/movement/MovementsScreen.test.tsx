@@ -223,6 +223,81 @@ describe("Movimentos: a página", () => {
   });
 });
 
+describe("Movimentos: o dia em palavras", () => {
+  const details = () => [...part("#movimentos-dia").querySelectorAll<HTMLElement>(".day-histogram__detail")];
+
+  it("o volume diz que é o do papel do meio, e o termo leva a marca só no primeiro desenho", async () => {
+    const { user } = await open();
+    expect(details()).toHaveLength(2);
+    for (const detail of details()) expect(detail).toHaveTextContent(/^Metade (subiu|caiu) [\d,]+% ou mais · volume do papel do meio: [\d,]+ vez(es)? o normal dele · alta forte com volume \d+%, queda \d+%$/);
+    const terms = within(part("#movimentos-dia")).getAllByRole("button", { name: "volume do papel do meio" });
+    expect(terms).toHaveLength(1);
+    expect(details()[0]).toContainElement(terms[0] ?? null);
+    await user.click(terms[0] as HTMLElement);
+    expect(part("#movimentos-dia")).toHaveTextContent("um negócio enorme num papel só quase não mexe no número.");
+  });
+
+  it("o ⓘ fica colado na última palavra da frase dele", async () => {
+    await open();
+    for (const detail of details()) {
+      const glue = within(detail).getByRole("button", { name: "O que é alta forte com volume" }).closest(".term-glue");
+      expect(glue?.textContent).toMatch(/^\d+%$/);
+    }
+  });
+
+  it("apontar uma coluna fala por cima do detalhe, que continua no lugar", async () => {
+    await open();
+    const [histogram] = [...part("#movimentos-dia").querySelectorAll<HTMLElement>(".day-histogram")];
+    if (!histogram) throw new Error("Sem o desenho das ações");
+    const slider = within(histogram).getByRole("slider");
+    const text = histogram.querySelector(".day-histogram__text");
+    expect(text).not.toHaveAttribute("data-away");
+    act(() => slider.focus());
+    const readout = histogram.querySelector(".day-histogram__readout");
+    expect(readout).toHaveTextContent(/pap(el|éis) (subiu|subiram) 10% ou mais/);
+    expect(slider).toHaveAttribute("aria-valuetext", readout?.textContent ?? "");
+    expect(text).toHaveAttribute("data-away");
+    expect(text).toHaveTextContent("volume do papel do meio");
+    act(() => slider.blur());
+    expect(histogram.querySelector(".day-histogram__readout")).toBeNull();
+    expect(text).not.toHaveAttribute("data-away");
+  });
+
+  it("a legenda do desenho concorda: um papel caiu, dois caíram, e ninguém “ficou igual”", async () => {
+    await open();
+    for (const caption of part("#movimentos-dia").querySelectorAll("figcaption")) {
+      expect(caption).toHaveTextContent(/papéis não mudaram de preço/);
+      expect(caption).not.toHaveTextContent(/igual|papéis (caiu|subiu|não mudou)|1 papel (caíram|subiram|não mudaram)|(^|\. )Nenhum/);
+    }
+  });
+});
+
+describe("Movimentos: o volume por setor", () => {
+  const NOTE = "Volume com “—”: menos de 5 papéis do setor têm um volume normal para comparar.";
+
+  it("a coluna e o ⓘ do painel dizem que é o do papel do meio", async () => {
+    const { user } = await open();
+    const sectors = within(part("#movimentos-setores"));
+    await user.click(sectors.getAllByRole("button", { name: "Volume" })[0] as HTMLElement);
+    expect(part("#movimentos-setores")).toHaveTextContent("Volume do papel do meio");
+    expect(sectors.getByRole("button", { name: "Como se calcula o número do setor" })).toBeInTheDocument();
+    expect(part("#movimentos-setores")).not.toHaveTextContent(NOTE);
+  });
+
+  it("setor com variação e sem volume: o traço, com o motivo embaixo só do grupo dele", async () => {
+    setMovementScenario("setor-sem-volume");
+    await open();
+    const [stocks, funds] = [...part("#movimentos-setores").querySelectorAll<HTMLElement>(".sector-moves__group")];
+    const row = [...(stocks?.querySelectorAll("tbody tr") ?? [])].find((node) => node.textContent?.includes("Comunicações"));
+    expect(row?.querySelector('td[data-label="Andou"]')).toHaveTextContent(/^[+−]\d+,\d{2}%$/);
+    expect(row?.querySelector('td[data-label="Volume"]')).toHaveTextContent("—");
+    // No celular, a linha do setor só perde o trecho do volume.
+    expect(row?.querySelector(".sector-moves__line")).toHaveTextContent(/^(\d+|nenhum) fora do comum/);
+    expect(stocks).toHaveTextContent(NOTE);
+    expect(funds).not.toHaveTextContent(NOTE);
+  });
+});
+
 describe("Movimentos: os setores no celular", () => {
   it("cada setor diz o volume e os fora do comum; as fortes, só quando há, sem o lado que é zero", async () => {
     setMovementScenario("extremo");

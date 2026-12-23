@@ -1,4 +1,5 @@
 import type { AssetMovement, MovementDay, MovementRow, Reading } from "../../api/movementTypes";
+import { plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { commonBand, marketLabel, sectorGapText, whySteps, type TimelineMeasure, type WhyStepId } from "./movementStory";
 import { changeText, countText, ISSUED_GAP_SHORT, issuedText, isUnusual } from "./movementText";
@@ -202,13 +203,36 @@ export function dayBins(rows: readonly MovementRow[], step: number): DayBin[] {
   return [...bins.values()];
 }
 
-/** O que a coluna conta: "caiu de 1% a 2%", "subiu 10% ou mais", "ficou igual". */
-export function binText(at: number, step: number): string {
-  if (at === 0) return "ficou igual";
-  const did = at < 0 ? "caiu" : "subiu";
+/** "Nenhum papel", "1 papel", "29 papéis". */
+function papersOf(count: number): string {
+  return count === 0 ? "Nenhum papel" : `${countText(count)} ${plural(count, ["papel", "papéis"])}`;
+}
+
+/** Quanto a coluna andou: "10% ou mais", "até 1%", "de 1% a 2%". */
+function binRange(at: number, step: number): string {
   const top = Math.abs(at);
-  if (top > BIN_EDGE) return `${did} ${BIN_EDGE * step}% ou mais`;
-  return top === 1 ? `${did} até ${step}%` : `${did} de ${(top - 1) * step}% a ${top * step}%`;
+  if (top > BIN_EDGE) return `${BIN_EDGE * step}% ou mais`;
+  return top === 1 ? `até ${step}%` : `de ${(top - 1) * step}% a ${top * step}%`;
+}
+
+/** O que a coluna conta: "1 papel caiu até 1%", "5 papéis caíram de 1% a 2%", "Nenhum papel subiu 10% ou mais". */
+export function binText(at: number, step: number, count: number): string {
+  const papers = papersOf(count);
+  if (at === 0) return count === 0 ? `${papers} ficou no mesmo preço` : `${papers} não ${plural(count, ["mudou", "mudaram"])} de preço`;
+  // "Nenhum papel" pede o verbo no singular, como "1 papel".
+  const did = plural(Math.max(count, 1), at < 0 ? ["caiu", "caíram"] : ["subiu", "subiram"]);
+  return `${papers} ${did} ${binRange(at, step)}`;
+}
+
+/**
+ * A coluna em palavras, para quem aponta e para quem ouve. Quando todos são
+ * fora do comum, a frase diz "todos": "3 papéis…; 3 fora do comum" parece somar 6.
+ */
+export function binReadout({ at, total, unusual }: DayBin, step: number): string {
+  const papers = binText(at, step, total);
+  if (unusual === 0) return papers;
+  if (unusual < total) return `${papers}; ${countText(unusual)} fora do comum`;
+  return `${papers}, ${plural(total, ["fora do comum", "todos fora do comum"])}`;
 }
 
 /* ---------- Os 60 pregões do mercado ---------- */

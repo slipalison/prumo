@@ -56,7 +56,9 @@ fn reason_name(day: &PaperDay) -> &'static str {
     }
 }
 
-/// As colunas de número, com as casas do arquivo.
+/// As colunas de número, com as casas do arquivo. Fica de fora o volume do
+/// mercado: a pesquisa o dava pela soma em reais, em que um bloco só manda, e
+/// a regra usa a mediana dos papéis.
 fn numbers(day: &PaperDay, market: &CrowdDay) -> Vec<(&'static str, i32, Option<f64>)> {
     let based = |value: f64| day.z.map(|_| value);
     let (week, month) = (day.short_period.moved, day.long_period.moved);
@@ -77,7 +79,6 @@ fn numbers(day: &PaperDay, market: &CrowdDay) -> Vec<(&'static str, i32, Option<
         ("per20_z", 3, month.map(|p| p.z)),
         ("per20_rv", 3, month.map(|p| p.value_ratio)),
         ("merc_z", 3, market.z),
-        ("merc_rv", 3, market.value_ratio),
         ("merc_altas", 4, share(market.counts.strong_up, market)),
         ("merc_quedas", 4, share(market.counts.strong_down, market)),
     ]

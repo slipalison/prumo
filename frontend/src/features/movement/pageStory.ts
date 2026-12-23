@@ -38,6 +38,9 @@ import {
  * que a pessoa vê, nunca o sinal contra o mercado.
  */
 
+/** Entre uma medida e outra: o "·" fica no fim da linha de cima, nunca no começo da de baixo. */
+export const PART_BREAK = "\u00a0· ";
+
 /** O recorte da página: os dois grupos ou um. */
 export type GroupFilter = "all" | MovementGroup;
 
@@ -166,21 +169,23 @@ export function directionCounts(rows: readonly MovementRow[]): DirectionCounts {
   return counts;
 }
 
-/** "Ações: 168 subiram, 129 caíram e 13 ficaram igual". */
+/** "Ações: 168 subiram, 129 caíram e 13 não mudaram"; sem nenhum parado, a última parte sai. */
 export function dayTitle(group: MovementGroup, { up, down, flat }: DirectionCounts): string {
-  const rose = `${countText(up)} ${plural(up, ["subiu", "subiram"])}`;
-  const fell = `${countText(down)} ${plural(down, ["caiu", "caíram"])}`;
-  const same = `${countText(flat)} ${plural(flat, ["ficou", "ficaram"])} igual`;
-  return `${GROUP_LABEL[group]}: ${rose}, ${fell} e ${same}`;
+  const parts = [`${countText(up)} ${plural(up, ["subiu", "subiram"])}`, `${countText(down)} ${plural(down, ["caiu", "caíram"])}`];
+  if (flat > 0) parts.push(`${countText(flat)} não ${plural(flat, ["mudou", "mudaram"])}`);
+  return `${GROUP_LABEL[group]}: ${joinNames(parts)}`;
 }
 
-/** "Metade subiu 0,41% ou mais · volume 1,1 vez o normal". */
+/** O volume do grupo é o do papel do meio, não a soma: o termo diz de quem é o número. */
+export const MIDDLE_VOLUME = { word: "volume do papel do meio", id: "volume-do-meio" } as const;
+
+/** "Metade subiu 0,41% ou mais · volume do papel do meio: 1,1 vez o normal dele". */
 export function dayDetail(summary: MovementGroupSummary): string {
   const market = summary.market_change_percent;
   const parts: string[] = [];
   if (market !== null) parts.push(isFlat(market) ? "O papel do meio da fila ficou no mesmo lugar" : `Metade ${movedBy(market)} ou mais`);
-  if (summary.volume_ratio !== null) parts.push(`volume ${timesText(summary.volume_ratio)} o normal`);
-  return parts.join(" · ");
+  if (summary.volume_ratio !== null) parts.push(`${MIDDLE_VOLUME.word}: ${timesText(summary.volume_ratio)} o normal dele`);
+  return parts.join(PART_BREAK);
 }
 
 /** "alta forte com volume 4%, queda 1%": as contagens do servidor em % do grupo. */
@@ -254,6 +259,9 @@ export function sectorsTitle(sectors: readonly MovementSector[]): string {
   const what = top.group === "funds" ? "o tipo de FII" : "o setor";
   return `${top.name} foi ${what} que mais ${top.change_percent < 0 ? "caiu" : "subiu"}: ${changeText(top.change_percent)}`;
 }
+
+/** Setor com variação e sem volume: há 5 papéis para a primeira conta e menos para a segunda. */
+export const NO_SECTOR_VOLUME = "Volume com “—”: menos de 5 papéis do setor têm um volume normal para comparar.";
 
 /**
  * As medidas do setor em texto, para o celular, uma por trecho. A parte das
