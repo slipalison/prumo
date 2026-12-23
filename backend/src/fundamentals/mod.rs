@@ -70,8 +70,9 @@ pub const FIRST_ANNUAL_YEAR: i32 = 2010;
 /// O primeiro informe mensal e trimestral de FII dos dados abertos.
 pub const FIRST_FUND_YEAR: i32 = 2016;
 /// A versão do leitor de DFP: a 1 guarda também os proventos da DVA (o
-/// payout). Arquivo lido por versão menor é lido de novo, inteiro.
-pub const ANNUAL_READER_VERSION: i32 = 1;
+/// payout); a 2 não lê a consolidada em branco como zero. Arquivo lido por
+/// versão menor é lido de novo, inteiro.
+pub const ANNUAL_READER_VERSION: i32 = 2;
 /// A versão do leitor do Formulário de Referência.
 pub const REFERENCE_READER_VERSION: i32 = 1;
 /// A versão do leitor do cadastro: a 1 guarda a data de constituição e a
@@ -953,7 +954,7 @@ mod tests {
             attempted_at: failed.or(checked).map(|ago| now - ago),
             checked_at: checked.map(|ago| now - ago),
             last_error: failed.map(|_| "fora".to_owned()),
-            reader_version: 1,
+            reader_version: ANNUAL_READER_VERSION,
         }
     }
 

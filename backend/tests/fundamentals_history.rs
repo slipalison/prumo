@@ -29,7 +29,7 @@ use prumo::fundamentals::download::Validators;
 use prumo::fundamentals::reference::{
     CapitalRow, DeclaredStake, HolderPosition, ReferenceForm, TickerRow,
 };
-use prumo::fundamentals::FundamentalsService;
+use prumo::fundamentals::{FundamentalsService, ANNUAL_READER_VERSION};
 use prumo::quotes::Quote;
 use prumo::store::fundamentals::FundVacancy;
 use prumo::store::{NewAsset, Store};
@@ -1016,10 +1016,10 @@ async fn a_round_reads_the_old_filings_the_forms_and_the_old_fund_reports() {
     assert_eq!(report.updated, 5, "{report:?}");
 
     let states = db.store.cvm_source_states().await.unwrap();
-    assert_eq!(states["annual:2012"].reader_version, 1);
+    assert_eq!(states["annual:2012"].reader_version, ANNUAL_READER_VERSION);
     assert_eq!(states["reference_form:2026"].reader_version, 1);
     // O ano que não existe (404) também fica com a versão: não é pedido de novo.
-    assert_eq!(states["annual:2011"].reader_version, 1);
+    assert_eq!(states["annual:2011"].reader_version, ANNUAL_READER_VERSION);
     // A DFP de 2012 trouxe os proventos da DVA.
     let inputs = db.store.company_inputs("INDU").await.unwrap().unwrap();
     let lines = &inputs.filings[0].lines;
@@ -1082,5 +1082,5 @@ async fn a_round_reads_the_old_filings_the_forms_and_the_old_fund_reports() {
     let again = service.round(NOW + time::Duration::hours(1)).await;
     assert_eq!(again.updated, 1, "{again:?}");
     let states = db.store.cvm_source_states().await.unwrap();
-    assert_eq!(states["annual:2012"].reader_version, 1);
+    assert_eq!(states["annual:2012"].reader_version, ANNUAL_READER_VERSION);
 }
