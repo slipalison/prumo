@@ -150,8 +150,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
- * não tem. Mesma regra das pendentes da pessoa. Hoje: as do movimento do preço
- * que dependem da carteira (o que é da pessoa, no pregão e no bloco do dia).
+ * não tem. Mesma regra das pendentes da pessoa. Hoje: nenhuma.
  */
 export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [];
 
