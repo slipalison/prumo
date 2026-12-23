@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SEAL_GRADES, SEAL_LEVELS, SEAL_NONE_REASONS, SEAL_NOTES, SEAL_REASONS, SEAL_SOURCES, SEAL_STATES, type SealFact } from "../../api/sealTypes";
 import { createMoney } from "../../lib/money";
@@ -6,6 +7,9 @@ import { ADVICE } from "../../test/riskPages";
 import { setSealScenario } from "../../test/sealFake";
 import * as text from "./sealText";
 
+// `import.meta.url` com o caminho numa variável: escrito direto, o Vite o trocaria pelo endereço do arquivo.
+const DOC = "../../../../docs/selo.md";
+const doc = readFileSync(new URL(DOC, import.meta.url), "utf8");
 const money = createMoney(false);
 const closed = createMoney(true);
 const fact = (label: string, value: string | null, unit = "percent"): SealFact => ({ label, value, unit, key: false });
@@ -28,8 +32,10 @@ describe("todo código do contrato tem texto próprio, e o desconhecido tem rese
   it("níveis e estados", () => {
     for (const level of SEAL_LEVELS) expect(text.levelText(level, null)).not.toBe("");
     expect(new Set(SEAL_LEVELS.map((level) => text.LEVEL_TEXT[level])).size).toBe(SEAL_LEVELS.length);
-    for (const state of SEAL_STATES) expect(text.stateText("debt", state)).toBe(text.STATE_TEXT[state]);
-    expect(text.stateText("segment", "missing")).toBe("Falta a sua nota");
+    for (const state of SEAL_STATES) expect(text.stateText(bare("debt", state))).toBe(text.STATE_TEXT[state]);
+    // Só o que a pessoa pode responder falta "a ela"; o que o Prumo ainda não leu é falta de dado.
+    expect(text.stateText(bare("segment", "missing", { reason: "segment_not_graded" }))).toBe("Falta a sua nota");
+    expect(text.stateText(bare("segment", "missing", { reason: "stability_not_read" }))).toBe("Sem dado");
     expect(text.levelText("none", "pending")).toBe("Selo em cálculo");
     expect(text.levelText("none", "etf")).toBe("Sem selo");
     expect(text.levelListText("none", "pending").text).toBe("Selo em cálculo");
@@ -81,29 +87,44 @@ describe("todo código do contrato tem texto próprio, e o desconhecido tem rese
   });
 });
 
-describe("a nota de segmento: os textos aprovados, letra por letra (docs/selo.md)", () => {
+describe("a nota de estabilidade: os textos aprovados, letra por letra (docs/selo.md)", () => {
   it("o nome, as respostas e o significado de cada nota, com o Intermediário sempre no meio", () => {
     expect(SEAL_GRADES.map((grade) => [text.GRADE_TEXT[grade], text.GRADE_ANSWERS[grade], text.GRADE_MEANING[grade]])).toEqual([
-      ["Estável", "sim nas três", "a receita se mantém em qualquer fase da economia"],
-      ["Intermediário", "sim em uma ou duas", "a receita varia com a economia"],
-      ["Instável", "não nas três", "a receita muda muito de uma fase da economia para outra"],
+      ["Estável", "sim nas três", "o negócio dá resultado em qualquer fase da economia"],
+      ["Intermediário", "sim em uma ou duas", "o resultado varia com a economia"],
+      ["Instável", "não nas três", "o resultado muda muito de uma fase da economia para outra"],
     ]);
     expect(text.GRADE_KEY).toBe("Sim nas três: Estável. Sim em uma ou duas: Intermediário. Não nas três: Instável.");
     // "Estável" e "Instável" diferem por três letras: em nenhuma frase ficam vizinhas.
-    for (const sentence of [text.GRADE_KEY, text.CRITERION_INFO.segment.text, text.limitLine(criterionOf("FORT3", "segment"))]) {
+    for (const sentence of [text.GRADE_KEY, text.limitLine(criterionOf("FORT3", "segment"))]) {
       expect(sentence.toLowerCase().match(/estável|intermediário|instável/g)).toEqual(["estável", "intermediário", "instável"]);
     }
   });
 
   it("as três perguntas, os títulos e a linha de opinião", () => {
-    expect(text.GRADE_QUESTIONS_TITLE).toBe("Três perguntas para pensar na nota de segmento");
+    expect(text.GRADE_QUESTIONS_TITLE).toBe("Para pensar na sua nota");
     expect(text.GRADE_QUESTIONS).toEqual([
       "Na crise, os clientes continuam comprando ou alugando?",
       "A receita vem de contrato longo ou de conta de todo mês?",
       "Juros, dólar e matéria-prima pesam pouco no resultado?",
     ]);
-    expect(text.GRADE_ANSWERS_TITLE).toBe("O que cada nota de segmento quer dizer");
-    expect(text.GRADE_OPINION).toBe("As perguntas só ajudam a pensar: a nota de segmento é a sua opinião. O Prumo não sugere nenhuma.");
+    expect(text.GRADE_ANSWERS_TITLE).toBe("O que cada nota quer dizer");
+    expect(text.GRADE_OPINION).toBe("As perguntas só ajudam a pensar: o Prumo não guarda as respostas nem muda a nota por elas.");
+  });
+
+  it("o ⓘ do critério: no FII, a nota é só da pessoa", () => {
+    expect(text.criterionInfo("segment", "company").text).toMatch(/^O Prumo calcula a nota com os balanços desde 2010/);
+    expect(text.criterionInfo("segment", "fund").text).toMatch(/^No FII, a nota é sua/);
+    expect(text.criterionInfo("debt", "fund")).toBe(text.CRITERION_INFO.debt);
+  });
+
+  it("os números do acerto na tela são os do contrato", () => {
+    const { companies, operation, net } = text.GRADE_CHECK;
+    // A prosa do contrato quebra linha onde quer: conta o número de empresas e os seis percentuais, nessa ordem, no mesmo parágrafo.
+    const paragraph = doc.split(/\n\s*\n/).find((p) => p.includes(`${companies} companhias`)) ?? "";
+    const shares = SEAL_GRADES.map((grade) => operation[grade]).concat(SEAL_GRADES.map((grade) => net[grade]));
+    const written = [...paragraph.slice(paragraph.indexOf(`${companies} companhias`)).matchAll(/(\d+)%/g)].map((m) => Number(m[1]));
+    expect(written.slice(0, 6)).toEqual(shares);
   });
 });
 
@@ -214,12 +235,12 @@ describe("neutralidade: o selo informa", () => {
 
   it("“nota” nunca aparece sozinha: a frase diz de que nota fala", () => {
     // "na aba Nota" é o nome da aba do ETF; "sua nota" é a fonte, ao lado do nome do critério.
-    const alone = written().filter((t) => /\bnotas?\b/i.test(t) && !/segmento|setor|aba Nota|nota do ativo|sua nota|sem nota/i.test(t));
+    const alone = written().filter((t) => /\bnotas?\b/i.test(t) && !/estabilidade|calcula a nota|nota calculada|cada nota|muda a nota|aba Nota|nota do ativo|sua nota|sem nota|a nota é sua/i.test(t));
     expect(alone).toEqual([]);
   });
 
-  it("o nome antigo da nota não volta em texto nenhum", () => {
-    expect(written().filter((t) => /perene/i.test(t))).toEqual([]);
+  it("os nomes antigos da nota não voltam em texto nenhum", () => {
+    expect(written().filter((t) => /perene|nota de segmento/i.test(t))).toEqual([]);
   });
 
   it("nenhum texto é só um traço", () => {

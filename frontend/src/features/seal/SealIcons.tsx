@@ -6,8 +6,8 @@ import { Svg } from "../../components/icons";
  * Os ícones do selo. Cada nível e cada estado tem a sua forma: em tons de
  * cinza, sem a cor, continuam sendo seis e cinco desenhos diferentes. Todos na
  * grade de 24 do app; a cor vem de `data-level`/`data-state` (seal.css), só no
- * ícone. As notas de segmento não têm cor: são opinião, e o desenho delas é a
- * linha da receita, na tinta do texto ao lado.
+ * ícone. As notas de estabilidade não têm cor: o desenho delas é a linha do
+ * resultado no tempo, na tinta do texto ao lado.
  */
 
 /** O selo: um círculo de borda recortada, oito gomos (menos some a 14 px; mais vira serrilha). */
@@ -76,10 +76,10 @@ const STATE_MARK: Record<SealState, ReactNode> = {
 const AXIS = "M4 4v16h16.5";
 
 /**
- * A linha da receita em cada nota: reta, em onda, em zigue-zague. As três saem
+ * A linha do resultado em cada nota: reta, em onda, em zigue-zague. As três saem
  * e chegam à mesma altura: muda só o quanto balança, sem dizer que sobe ou desce.
  */
-const REVENUE_LINE: Record<SealGrade, string> = {
+const RESULT_LINE: Record<SealGrade, string> = {
   perennial: "M8 12h12.5",
   intermediate: "M8 12c2.1-4.5 4.2-4.5 6.25 0s4.15 4.5 6.25 0",
   unstable: "M8 12l2.2-7 4.05 11.5L18.3 5l2.2 7",
@@ -108,7 +108,7 @@ export function GradeMark({ grade, size = 16 }: Readonly<MarkProps & { grade: Se
   return (
     <Svg width={size} height={size} strokeWidth="2" className="grade-mark">
       <path d={AXIS} strokeOpacity="0.7" />
-      <path d={REVENUE_LINE[grade]} />
+      <path d={RESULT_LINE[grade]} />
     </Svg>
   );
 }

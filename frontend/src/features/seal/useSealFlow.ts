@@ -29,6 +29,8 @@ export type SealChange = {
   undo: SealPatch;
   /** O valor de antes, como a linha o escreve. */
   before: string;
+  /** O que continua valendo se a gravação falhar, em uma frase ("Continua valendo a calculada (Estável)."). */
+  kept?: string;
   /** O que o leitor de tela ouve depois de os selos se refazerem. */
   announce: (undone: boolean) => string;
 };
@@ -75,7 +77,9 @@ export function useSealFlow(): SealFlow {
         setLine(undoing ? { kind: "undone" } : { kind: "saved", before: change.before, undo: () => void send(change, true) });
       } catch (error) {
         const again = refused(error) ? null : () => void send(change, undoing);
-        const message = again ? "Não consegui gravar agora." : errorMessage(error);
+        // Na falha do Desfazer, o que continua valendo é a nota nova: a frase de antes não serve.
+        const kept = undoing ? "" : (change.kept ?? "");
+        const message = again ? ["Não deu para gravar.", kept].filter(Boolean).join(" ") : errorMessage(error);
         said = message;
         setLine({ kind: "failed", message, retry: again });
       } finally {

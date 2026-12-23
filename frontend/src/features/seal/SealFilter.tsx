@@ -8,7 +8,6 @@ import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { countsHint } from "./sealGrades";
 import { LevelMark } from "./SealIcons";
-import { SEAL_GRADES_HREF } from "./sealLinks";
 import { LEVEL_RULE, LEVEL_TEXT, ruledLevels } from "./sealText";
 import "./seal.css";
 
@@ -27,8 +26,8 @@ type SealFilterProps = {
  * "Pelo Selo Prumo", em Seus critérios: uma ficha por nível, na ordem dos
  * níveis, com quantos papéis há em cada um. Várias ao mesmo tempo; nenhuma
  * marcada não filtra. A ficha zerada fica à vista, desligada: é ela que diz
- * que não há papel naquele nível. A linha embaixo explica o Incompleto enquanto
- * faltar nota de segmento.
+ * que não há papel naquele nível. A linha embaixo diz de onde vem a nota de
+ * estabilidade daquele universo: calculada nas ações, da pessoa nos FIIs.
  */
 export function SealFilter({ universe, facets, chosen, onChange }: Readonly<SealFilterProps>) {
   const titleId = useId();
@@ -55,11 +54,11 @@ export function SealFilter({ universe, facets, chosen, onChange }: Readonly<Seal
       </div>
       <p id={noteId} className="field__hint">
         {hint.text}
-        {hint.toGrades && (
+        {hint.link && (
           <>
             {" "}
-            <a className="link-btn seal-filter__link" href={SEAL_GRADES_HREF}>
-              Dar as notas
+            <a className="link-btn seal-filter__link" href={hint.link.href}>
+              {hint.link.text}
             </a>
           </>
         )}

@@ -3,6 +3,7 @@ import { isoDay } from "../../lib/dates";
 import { formatMultiple, joinNames } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import {
+  awaitsPerson,
   counted,
   CRITERION_IN_TEXT,
   CRITERION_NAME,
@@ -11,7 +12,7 @@ import {
   factOf,
   FORM_READING,
   governanceText,
-  gradeWord,
+  GRADE_TEXT,
   INDEX_ANSWER,
   INDEX_READING,
   levelText,
@@ -70,14 +71,13 @@ function partsText(criteria: readonly SealCriterion[]): string {
   return parts.join(namesInside ? "; " : " e ");
 }
 
-/** O que falta: a nota da pessoa primeiro (é o que ela resolve), depois o dado público. */
+/** O que falta: a nota da pessoa primeiro (é o que ela resolve), depois o dado público, a estabilidade não lida entre eles. */
 function missingSubject(criteria: readonly SealCriterion[]): { text: string; many: boolean } | null {
   const missing = inState(criteria, "missing");
   if (missing.length === 0) return null;
-  const segment = missing.some((c) => c.criterion === "segment");
-  const data = missing.filter((c) => c.criterion !== "segment");
+  const data = missing.filter((c) => !awaitsPerson(c));
   const noun = data.length === 1 ? "o dado de" : "os dados de";
-  const parts = [segment ? "a sua nota de segmento" : "", data.length > 0 ? `${noun} ${namesOf(data)}` : ""].filter(Boolean);
+  const parts = [data.length < missing.length ? "a sua nota de estabilidade" : "", data.length > 0 ? `${noun} ${namesOf(data)}` : ""].filter(Boolean);
   return { text: parts.join(" e "), many: parts.length > 1 || data.length > 1 };
 }
 
@@ -117,20 +117,24 @@ export function statesOf(seal: Seal | SealBrief): Partial<Record<SealCriterionCo
   return Object.fromEntries(seal.criteria.map((c) => [c.criterion, c.state]));
 }
 
-/** "falta o segmento", "falta dado" ou "falta o segmento e dado"; vazio fora do incompleto. */
+/**
+ * "falta a estabilidade", "falta dado" ou "falta a estabilidade e dado"; vazio
+ * fora do incompleto. Serve à nota que só a pessoa dá e à que o Prumo ainda não
+ * leu: a linha do Rastreador não diz qual das duas é.
+ */
 export function incompleteShort(seal: Seal | SealBrief): string {
   if (seal.level !== "incomplete") return "";
   const states = statesOf(seal);
-  const segment = states.segment === "missing";
+  const stability = states.segment === "missing";
   const data = Object.entries(states).some(([criterion, state]) => criterion !== "segment" && state === "missing");
-  if (segment && data) return "falta o segmento e dado";
-  if (segment) return "falta o segmento";
+  if (stability && data) return "falta a estabilidade e dado";
+  if (stability) return "falta a estabilidade";
   return data ? "falta dado" : "";
 }
 
-/** O que falta neste selo é a nota da pessoa? */
+/** O que falta neste selo é a nota da pessoa? A que o Prumo ainda não leu não é tarefa dela. */
 export function needsGrade(seal: Seal | undefined): boolean {
-  return seal !== undefined && seal.level !== "none" && statesOf(seal).segment === "missing";
+  return seal !== undefined && seal.level !== "none" && seal.criteria.some(awaitsPerson);
 }
 
 /* ---------- Cada critério ---------- */
@@ -187,7 +191,7 @@ const VALUE_DETAIL: Partial<Record<SealCriterionCode, string>> = { vacancy: "da 
 
 /** O número grande de cada critério e o que ele mede; `null` quando o motivo entra no lugar. */
 export function figureOf(criterion: SealCriterion): Figure | null {
-  if (criterion.criterion === "segment") return { main: segmentPath(criterion).join(" › "), detail: "" };
+  if (criterion.criterion === "segment") return criterion.grade ? { main: GRADE_TEXT[criterion.grade], detail: "" } : null;
   if (criterion.state === "missing" || criterion.state === "not_applicable") return null;
   if (criterion.criterion === "profit") return profitFigure(criterion);
   if (criterion.criterion === "debt") return debtFigure(criterion);
@@ -339,11 +343,11 @@ export type CompareCell = { state: SealState; label: string; detail: string };
 export function compareCell(seal: Seal, criterion: SealCriterionCode): CompareCell | null {
   const found = seal.criteria.find((c) => c.criterion === criterion);
   if (!found) return null;
-  return { state: found.state, label: stateText(criterion, found.state), detail: compareDetail(found) };
+  return { state: found.state, label: stateText(found), detail: compareDetail(found) };
 }
 
 function compareDetail(criterion: SealCriterion): string {
-  if (criterion.criterion === "segment") return criterion.state === "missing" ? "" : capitalized(gradeWord(criterion.grade));
+  if (criterion.criterion === "segment") return stabilityDetail(criterion);
   if (criterion.state === "missing" || criterion.state === "not_applicable") return REASON_SHORT[criterion.reason ?? ""] ?? "";
   if (criterion.criterion === "profit") return `${criterion.value ?? 0} de ${yearFacts(criterion).length || 10}`;
   const main = figureOf(criterion)?.main ?? "";
@@ -351,7 +355,17 @@ function compareDetail(criterion: SealCriterion): string {
   return main && readsDeclared(criterion) ? `${main}, ${DECLARED_IN}` : main;
 }
 
-const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase("pt-BR") + text.slice(1);
+/**
+ * "Estável, calculada", "Instável, sua" ou, com as duas em desacordo, "Instável,
+ * sua (calculada: Estável)". A que só a pessoa dá não tem motivo: o estado já diz.
+ */
+function stabilityDetail(criterion: SealCriterion): string {
+  const { grade, calculated, source } = criterion;
+  if (!grade) return awaitsPerson(criterion) ? "" : (REASON_SHORT[criterion.reason ?? ""] ?? "");
+  if (source === "calculated") return `${GRADE_TEXT[grade]}, calculada`;
+  const other = calculated && calculated.grade !== grade ? ` (calculada: ${GRADE_TEXT[calculated.grade]})` : "";
+  return `${GRADE_TEXT[grade]}, sua${other}`;
+}
 
 /** O limite no nome da linha de Comparar: a mesma frase da seção, em minúscula. */
 export function compareLimit(seals: readonly Seal[], criterion: SealCriterionCode): string {
@@ -362,15 +376,29 @@ export function compareLimit(seals: readonly Seal[], criterion: SealCriterionCod
 
 /* ---------- Anúncios ---------- */
 
-/** O que o leitor de tela ouve depois de gravar na seção de um ativo. */
-export function savedAnnouncement(symbol: string, seal: Seal | undefined, undone = false): string {
-  const lead = undone ? "Desfeito." : "Gravado.";
-  if (seal?.symbol !== symbol) return lead;
-  return `${lead} O selo de ${symbol} agora: ${levelText(seal.level, seal.reason)}.`;
+/** De onde é a nota para a qual o ativo voltou, quando a pessoa tirou a dela: "à nota calculada, Estável". */
+function backTo({ grade, source, grade_scope: scope }: SealCriterion): string {
+  if (!grade) return "";
+  if (source === "calculated") return `à nota calculada, ${GRADE_TEXT[grade]}`;
+  if (scope === "sector") return `à nota do setor, ${GRADE_TEXT[grade]}`;
+  return scope === "asset" ? "" : `à nota do segmento, ${GRADE_TEXT[grade]}`;
 }
 
-/** O motivo do critério, quando ele ocupa o lugar do número. */
+/**
+ * O que o leitor de tela ouve depois de gravar na seção de um ativo: o nível de
+ * agora e, quando a pessoa tirou a nota, para qual ela voltou.
+ */
+export function savedAnnouncement(symbol: string, seal: Seal | undefined, { undone = false, cleared = false } = {}): string {
+  const lead = undone ? "Desfeito." : "Gravado.";
+  if (seal?.symbol !== symbol) return lead;
+  const level = levelText(seal.level, seal.reason);
+  const segment = segmentOf(seal);
+  const back = cleared && !undone && segment ? backTo(segment) : "";
+  return back ? `${lead} ${symbol} voltou ${back}. O selo agora: ${level}.` : `${lead} O selo de ${symbol} agora: ${level}.`;
+}
+
+/** O motivo do critério, quando ele ocupa o lugar do número. O da estabilidade tem coluna própria na seção. */
 export function reasonLine(criterion: SealCriterion, money: Money): string {
-  if (criterion.criterion === "segment") return criterion.state === "missing" ? reasonText(criterion, money) : "";
+  if (criterion.criterion === "segment") return "";
   return criterion.state === "missing" || criterion.state === "not_applicable" ? reasonText(criterion, money) : "";
 }

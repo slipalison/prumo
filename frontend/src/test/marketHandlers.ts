@@ -14,7 +14,7 @@ import { fakeBrief, fakeFacets, fakeSeal } from "./sealFake";
  * ativo, os seguidos e os filtros guardados. Tickers e números são fictícios.
  */
 
-type Seed = {
+export type MarketSeed = {
   symbol: string;
   kind: MarketKind;
   name: string;
@@ -28,7 +28,7 @@ type Seed = {
   recovery?: boolean;
 };
 
-function row(seed: Seed): MarketRow {
+function row(seed: MarketSeed): MarketRow {
   return {
     symbol: seed.symbol,
     kind: seed.kind,
@@ -53,7 +53,7 @@ const PREVIOUS: Record<string, number | null> = {};
 
 /** O universo fictício: 8 ações (uma unit, um banco, uma em recuperação judicial) e 6 FIIs. */
 export function sampleUniverse(): MarketRow[] {
-  const seeds: Seed[] = [
+  const seeds: MarketSeed[] = [
     {
       symbol: "FORT3",
       kind: "stock",
@@ -347,6 +347,12 @@ export function savedScreens(screens?: SavedScreen[]): SavedScreen[] {
 
 export function setMarketUniverse(rows: MarketRow[]) {
   state.universe = rows;
+}
+
+/** Acrescenta um papel ao universo (a demonstração tem casos que os testes do Rastreador não contam). */
+export function addMarketPaper(seed: MarketSeed) {
+  PREVIOUS[seed.symbol] = seed.previous;
+  state.universe = [...state.universe, row(seed)];
 }
 
 export function marketWithoutCriteria(on: boolean) {

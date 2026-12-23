@@ -119,7 +119,7 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
   });
 
   it("“perene”, o nome antigo da nota, ainda acha a página e o verbete, sem aparecer em nenhum dos dois", () => {
-    expect(labelsOf("perene")).toEqual(expect.arrayContaining(["Selo Prumo", "Nota de segmento"]));
+    expect(labelsOf("perene")).toEqual(expect.arrayContaining(["Selo Prumo", "Nota de estabilidade"]));
     expect(searchGlossary("perene").map((entry) => entry.id)).toEqual(["nota-segmento"]);
     const shown = [...NAV_AREAS.flatMap((area) => area.pages.flatMap((page) => [page.label, page.description])), ...GLOSSARY.flatMap((entry) => [entry.term, entry.what, entry.how])];
     expect(shown.filter((text) => /perene/i.test(text))).toEqual([]);

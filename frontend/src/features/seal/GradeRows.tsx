@@ -1,22 +1,17 @@
-import { SealGradeRow } from "./SealGradeRow";
-import type { GradeIndex, GradeRow } from "./sealGrades";
-import type { SealGrade } from "../../api/sealTypes";
-import type { SealFlow } from "./useSealFlow";
+import { SealGradeRow, type RowShared } from "./SealGradeRow";
+import type { GradeRow } from "./sealGrades";
 
-export type GradeRowsProps = {
+export type GradeRowsProps = RowShared & {
   rows: readonly GradeRow[];
   /** As linhas que são da pessoa, decididas ao abrir a página: nada muda de grupo enquanto ela toca. */
   mine: ReadonlySet<string>;
-  /** Os nomes dos dois grupos ("Da sua carteira e dos seguidos", "Os outros setores"). */
+  /** O nome do segundo grupo ("Os outros setores"). */
   others: string;
   /** O nome do grupo único, quando não deu para ler os ativos da pessoa. */
   all?: string;
   /** As linhas com ativo da pessoa ainda sem nota nenhuma. */
   missing: ReadonlySet<string>;
-  index: GradeIndex;
-  flow: SealFlow;
-  onGrade: (row: GradeRow, grade: SealGrade | null) => void;
-  /** Os setores abertos. */
+  /** Os setores com todos os segmentos à vista. */
   open?: ReadonlySet<string>;
   onToggle?: (row: GradeRow) => void;
 };

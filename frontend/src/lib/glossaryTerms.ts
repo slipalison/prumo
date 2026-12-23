@@ -1340,7 +1340,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     id: "selo-prumo",
     term: "Selo Prumo",
-    what: "O resumo de quatro critérios de uma ação ou de um FII da B3: três de dado público e a sua nota de segmento, com limites que você escolhe.",
+    what: "O resumo de quatro critérios de uma ação ou de um FII da B3, com limites que você escolhe. Todos saem de dado público; nos FIIs, a estabilidade é a sua nota.",
     how: "Vai de “Atende a tudo” a “Não atende”; “Incompleto” quer dizer que falta um critério que pode mudar o nível. Não olha o preço.",
     group: "fundamentos",
     aliases: ["selo"],
@@ -1348,13 +1348,31 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: "nota-segmento",
-    term: "Nota de segmento",
-    what: "A sua opinião sobre quanto a receita de um setor ou segmento muda com a economia: Estável, Intermediário ou Instável.",
-    how: "Três perguntas ajudam a escolher, e a nota é sua. Vale a mais específica: a do ativo, depois a do segmento, depois a do setor. Não é a nota do checklist, que reparte o aporte.",
+    term: "Nota de estabilidade",
+    what: "Se o negócio dá resultado em qualquer fase da economia: Estável, Intermediário ou Instável. Nas ações, o Prumo calcula, e a sua nota vale no lugar se você der uma. Nos FIIs, a nota é sua.",
+    how: "Das suas notas, vale primeiro a do ativo, depois a do segmento, depois a do setor. Não é a nota do checklist, que reparte o aporte.",
     group: "fundamentos",
     auto: false,
-    // "perene" é o nome antigo: continua achando o verbete, sem aparecer na tela.
-    search: ["estável", "intermediário", "instável", "estabilidade", "perene"],
+    // "nota de segmento" e "perene" são os nomes antigos: continuam achando o verbete, sem aparecer na tela.
+    search: ["estável", "intermediário", "instável", "estabilidade", "nota de segmento", "perene"],
+  },
+  {
+    id: "prejuizo-da-operacao",
+    term: "Prejuízo da operação",
+    what: "O negócio em si perdeu dinheiro no ano, antes de contar juros e impostos.",
+    how: "Uma empresa pode ganhar na operação e fechar o ano no prejuízo por causa da dívida: por isso este número pode ser diferente do Lucro.",
+    group: "fundamentos",
+    auto: false,
+    search: ["resultado operacional", "EBIT", "prejuízo operacional"],
+  },
+  {
+    id: "servico-essencial",
+    term: "Serviço essencial",
+    what: "Aquilo em que o gasto da família muda menos que a renda, e que caiu menos que a economia nas crises de 2015–2016 e de 2020, pelas contas do IBGE.",
+    how: "Entra na nota de estabilidade das ações: num serviço essencial, como luz e água, o segmento é Estável até a média da bolsa, e não só até a metade dela.",
+    group: "fundamentos",
+    auto: false,
+    search: ["IBGE", "essencial", "luz e água"],
   },
   {
     id: "alavancagem-fii",

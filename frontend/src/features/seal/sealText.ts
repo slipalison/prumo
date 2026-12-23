@@ -18,8 +18,8 @@ import type { Money } from "../../lib/money";
  * O texto do Selo Prumo (docs/selo.md): cada nível, estado, motivo, observação
  * e fonte com a sua frase, e uma de reserva para código que esta versão da tela
  * não conhece. O selo informa: nenhuma frase diz bom, ruim, melhor nem o que
- * fazer. "Nota", aqui, é sempre "nota de segmento": a nota do Prumo é outra
- * (a do checklist, que reparte o aporte).
+ * fazer. "Nota", aqui, é sempre "nota de estabilidade": a outra nota do Prumo é
+ * a do checklist, que reparte o aporte. "Segmento" é só o lugar da empresa na B3.
  */
 
 /* ---------- Níveis ---------- */
@@ -77,9 +77,15 @@ export const STATE_TEXT: Record<SealState, string> = {
   not_applicable: "Não se aplica",
 };
 
-/** O estado de um critério; o segmento sem nota não é falta de dado, é a vez da pessoa. */
-export function stateText(criterion: SealCriterionCode, state: SealState): string {
-  return criterion === "segment" && state === "missing" ? "Falta a sua nota" : STATE_TEXT[state];
+export const GRADE_MISSING = "Falta a sua nota";
+
+/** Quem falta é a pessoa (FII e empresa sem classificação), e não a leitura do Prumo? */
+export const awaitsPerson = ({ criterion, state, reason }: Pick<SealCriterion, "criterion" | "state" | "reason">) =>
+  criterion === "segment" && state === "missing" && reason === "segment_not_graded";
+
+/** O estado de um critério; a estabilidade que só a pessoa responde não é falta de dado, é a vez dela. */
+export function stateText(criterion: Pick<SealCriterion, "criterion" | "state" | "reason">): string {
+  return awaitsPerson(criterion) ? GRADE_MISSING : STATE_TEXT[criterion.state];
 }
 
 /* ---------- Critérios ---------- */
@@ -88,7 +94,7 @@ export const CRITERION_NAME: Record<SealCriterionCode, string> = {
   profit: "Lucro",
   debt: "Dívida líquida/EBITDA",
   tag_along: "Tag along",
-  segment: "Segmento",
+  segment: "Estabilidade",
   vacancy: "Vacância física",
   properties: "Imóveis",
   leverage: "Alavancagem",
@@ -99,7 +105,7 @@ export const CRITERION_IN_TEXT: Record<SealCriterionCode, string> = {
   profit: "lucro",
   debt: "dívida líquida/EBITDA",
   tag_along: "tag along",
-  segment: "segmento",
+  segment: "estabilidade",
   vacancy: "vacância",
   properties: "imóveis",
   leverage: "alavancagem",
@@ -140,10 +146,21 @@ export const CRITERION_INFO: Record<SealCriterionCode, { label: string; text: st
     text: "O que o fundo ainda deve pelos imóveis a prazo e pelos recebíveis que antecipou (securitização), dividido pelo patrimônio líquido, no informe mensal.",
   },
   segment: {
-    label: "Como funciona a nota de segmento",
-    text: "Você diz se a receita do segmento se mantém em qualquer fase da economia (Estável), varia com ela (Intermediário) ou muda muito de uma fase para outra (Instável). As três perguntas só ajudam a pensar. Vale a mais específica: a do ativo, depois a do segmento, depois a do setor. O Prumo não sugere nenhuma.",
+    label: "Como funciona a nota de estabilidade",
+    text: "O Prumo calcula a nota com os balanços desde 2010: em quantos anos a operação das empresas do segmento deu prejuízo, se o segmento é um serviço essencial e o histórico da própria empresa. Se você der a sua, ela vale no lugar: primeiro a do ativo, depois a do segmento, depois a do setor.",
   },
 };
+
+/** No FII a estabilidade é só da pessoa: o ⓘ é outro. */
+const FUND_STABILITY_INFO = {
+  label: CRITERION_INFO.segment.label,
+  text: "No FII, a nota é sua: os dados públicos não bastam para calcular uma. Vale primeiro a do ativo, depois a do segmento. As três perguntas ajudam a pensar.",
+};
+
+/** O ⓘ do critério neste tipo de ativo. */
+export function criterionInfo(criterion: SealCriterionCode, kind: SealKind | null): { label: string; text: string } {
+  return criterion === "segment" && kind === "fund" ? FUND_STABILITY_INFO : CRITERION_INFO[criterion];
+}
 
 /* ---------- Sem selo ---------- */
 
@@ -334,7 +351,9 @@ export const REASON_TEXT: Record<string, ReasonText> = {
   tag_along_conflict: conflictText,
   no_governance_report: noReportText,
   tag_along_not_read: notReadText,
-  segment_not_graded: "Só você responde: é a sua opinião sobre o segmento.",
+  // A estabilidade sem nota diz o porquê na coluna do meio da seção, por extenso (`WhyNoGrade`).
+  segment_not_graded: "Aqui a nota de estabilidade é sua.",
+  stability_not_read: "O Prumo ainda não leu os balanços de todos os anos desde 2010.",
   debt_may_be_elsewhere: elsewhereText,
   no_quarterly_report: "Não há informe trimestral recente deste fundo na CVM.",
   no_properties: (criterion) =>
@@ -367,6 +386,7 @@ export const REASON_SHORT: Record<string, string> = {
   tag_along_conflict: "fontes não combinam",
   no_governance_report: "sem informe para conferir",
   tag_along_not_read: "ainda não lido",
+  stability_not_read: "ainda não lido",
   debt_may_be_elsewhere: "pode haver dívida em “outros valores a pagar”",
   no_quarterly_report: "sem informe trimestral",
   no_properties: "sem imóvel no informe",
@@ -433,14 +453,22 @@ export const SEAL_SOURCE_TEXT: Record<string, string> = {
   cvm_fund_quarterly: "informe trimestral do fundo na CVM",
   cvm_fund_monthly: "informe mensal do fundo na CVM",
   person: "sua nota",
+  calculated: "balanços anuais da CVM e IBGE",
 };
 
 /** "2021–2025 · balanços anuais da CVM"; fonte desconhecida deixa só o período. */
 export function sourceLine(criterion: SealCriterion): string {
   const { source } = criterion;
+  if (criterion.criterion === "segment") return stabilitySource(criterion);
   const base = SEAL_SOURCE_TEXT[source ?? ""] ?? "";
   const text = source === "cvm_annual" && criterion.criterion === "profit" ? `${base}; tempo em bolsa, CVM e B3` : base;
   return [periodText(criterion.period), text].filter(Boolean).join(" · ");
+}
+
+/** A estabilidade: com a calculada, a fonte é a conta dela, valha qual valer; sem nota nenhuma, nenhuma fonte. */
+function stabilitySource({ calculated, grade }: SealCriterion): string {
+  if (calculated) return `${periodText(calculated.period)} · ${SEAL_SOURCE_TEXT.calculated}`;
+  return grade ? (SEAL_SOURCE_TEXT.person ?? "") : "";
 }
 
 /* ---------- Limites por extenso ---------- */
@@ -527,7 +555,7 @@ export const INDEX_ANSWER: Record<string, ReadingAnswer> = {
   not_read: { word: "Ainda não lida", rest: "" },
 };
 
-/* ---------- Nota de segmento ---------- */
+/* ---------- Nota de estabilidade ---------- */
 
 /*
  * Os nomes, as respostas, os significados e as perguntas são os mesmos no
@@ -537,7 +565,7 @@ export const INDEX_ANSWER: Record<string, ReadingAnswer> = {
 
 export const GRADE_TEXT: Record<SealGrade, string> = { perennial: "Estável", intermediate: "Intermediário", unstable: "Instável" };
 
-export const GRADE_QUESTIONS_TITLE = "Três perguntas para pensar na nota de segmento";
+export const GRADE_QUESTIONS_TITLE = "Para pensar na sua nota";
 
 /** As perguntas que ajudam a escolher; "sim" puxa sempre para Estável. Só orientam: nada guarda a resposta. */
 export const GRADE_QUESTIONS: readonly string[] = [
@@ -546,7 +574,7 @@ export const GRADE_QUESTIONS: readonly string[] = [
   "Juros, dólar e matéria-prima pesam pouco no resultado?",
 ];
 
-export const GRADE_ANSWERS_TITLE = "O que cada nota de segmento quer dizer";
+export const GRADE_ANSWERS_TITLE = "O que cada nota quer dizer";
 
 /** As respostas às perguntas que costumam levar a cada nota. */
 export const GRADE_ANSWERS: Record<SealGrade, string> = {
@@ -562,10 +590,13 @@ export const GRADE_MEANING: Record<SealGrade, string> = {
   unstable: "o resultado muda muito de uma fase da economia para outra",
 };
 
-/** As três notas numa frase só, para o balão. */
+/** As respostas e a nota a que costumam levar, numa frase só. */
 export const GRADE_KEY = "Sim nas três: Estável. Sim em uma ou duas: Intermediário. Não nas três: Instável.";
 
-export const GRADE_OPINION = "As perguntas só ajudam a pensar: a nota de segmento é a sua opinião. O Prumo não sugere nenhuma.";
+export const GRADE_OPINION = "As perguntas só ajudam a pensar: o Prumo não guarda as respostas nem muda a nota por elas.";
+
+/** Por que o FII não tem calculada: na seção dele e no painel dos segmentos. */
+export const FUND_GRADE_NOTE = "O FII não tem nota calculada: os dados públicos não bastam para uma. Vale só a sua.";
 
 export const NO_SEGMENT = "Sem segmento declarado";
 
@@ -577,7 +608,7 @@ export function gradeWord(grade: SealGrade | null | undefined): string {
 /* ---------- O que vale nas telas todas ---------- */
 
 export const PANEL_INFO =
-  "Quatro critérios com os seus limites. Três saem de dado público; o quarto é a sua nota de segmento. É outra coisa que os Seus critérios, que são as perguntas do checklist.";
+  "Quatro critérios, cada um com o seu limite, todos de dado público. Nos FIIs, a estabilidade é a sua nota. É outra coisa que os Seus critérios, que são as perguntas do checklist.";
 
 export const COMPARE_INFO =
   "Cada coluna é um ativo e cada linha, um critério do selo, com os seus limites. Não há ordem nem destaque: a tabela não diz qual escolher.";
@@ -596,6 +627,23 @@ const TIME = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digi
 function stampText(iso: string): string {
   return `${formatDay(iso)} ${TIME.format(new Date(iso))}`;
 }
+
+/* ---------- O quanto a nota calculada acerta ---------- */
+
+/**
+ * A conferência da regra, fixa: a nota calculada só com 2010 a 2017 e os anos
+ * no prejuízo de 2018 a 2025, em % dos anos. São os números de docs/selo.md
+ * ("O quanto ela acerta"), e um teste compara os dois.
+ */
+export const GRADE_CHECK: {
+  companies: number;
+  operation: Record<SealGrade, number>;
+  net: Record<SealGrade, number>;
+} = {
+  companies: 291,
+  operation: { perennial: 5, intermediate: 17, unstable: 30 },
+  net: { perennial: 15, intermediate: 24, unstable: 40 },
+};
 
 /** Os dois limites de um critério, pela chave (`listed_*` e `profit_*` são os do lucro). */
 export const LIMIT_PAIRS: ReadonlyArray<{ criterion: SealCriterionCode; kind: SealKind; met: SealLimitKey; caution: SealLimitKey }> = [
