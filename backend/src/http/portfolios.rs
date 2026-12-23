@@ -57,9 +57,13 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/assets/{symbol}",
     "/market/assets/{symbol}/fundamentals",
     "/market/us/{symbol}",
+    // O que saiu perto de um pregão, do papel e do setor, é do mercado.
+    "/market/assets/{symbol}/movement/news",
     // O cadastro de qualquer papel é do mercado.
     "/market/assets/{symbol}/profile",
     "/market/us/{symbol}/profile",
+    // Os 60 pregões de um papel são do mercado.
+    "/market/assets/{symbol}/movement",
     "/market/follows",
     "/market/follows/{symbol}",
     "/market/screens",
@@ -110,6 +114,9 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/portfolio/stream"),
     ("GET", "/portfolio/month"),
     ("GET", "/portfolio/day-reference"),
+    ("GET", "/portfolio/movement"),
+    // A lista do mercado marca os que estão na carteira.
+    ("GET", "/market/movements"),
     ("GET", "/assets/{id}/references"),
     ("GET", "/assets/{id}/us-treasury"),
     // As referências de qualquer papel: em "Todas" vêm sem o teto (o teto é

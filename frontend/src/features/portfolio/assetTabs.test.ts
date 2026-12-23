@@ -9,11 +9,12 @@ const asset = (over: Partial<Target>): Target => ({ asset_class: "br_stocks", sy
 
 describe("abas da folha do ativo", () => {
   it("cada ativo tem Posição, Nota e Lançamentos; o resto, onde a parte tem fonte", () => {
-    expect(assetTabs(asset({}))).toEqual(["posicao", "nota", "lancamentos", "selo", "fundamentos", "proventos", "noticias"]);
+    expect(assetTabs(asset({}))).toEqual(["posicao", "nota", "lancamentos", "movimento", "selo", "fundamentos", "proventos", "noticias"]);
     expect(assetTabs(asset({ asset_class: "br_reits", symbol: "KNRI11" }))).toEqual([
       "posicao",
       "nota",
       "lancamentos",
+      "movimento",
       "selo",
       "fundamentos",
       "proventos",

@@ -445,6 +445,25 @@ os nomes (`perennial` é Estável) e avisar que uma nota de setor ou de segmento
 no lugar das calculadas de todas as empresas dele. A calculada é dado: ele a diz, com
 os motivos.
 
+### Movimentos
+
+Mercado › Movimentos e a seção Movimento do preço da página do ativo, pelas mesmas
+funções das rotas ([api.md](api.md#movimentos)); a regra está em
+[movimento.md](movimento.md). A descrição das duas ferramentas e a `note` de cada
+resposta dizem que a leitura descreve o dia: não prevê, não recomenda, e Euforia e
+Pânico são nomes de alta e de queda com muito volume. Os nomes que a tela usa vão na
+descrição, para o assistente não traduzir `backed` por conta própria.
+
+| Ferramenta | Entrada | Saída |
+| --- | --- | --- |
+| `get_movements` | `portfolio?`, `session?` (AAAA-MM-DD, um dos últimos 60; padrão: o último com leitura), `group?` (`stocks` ou `funds`), `period?` (`day`, `5` ou `20`), `readings?` (padrão, no dia: as cinco fora do comum), `side?` (`up` ou `down`), `sector?` (o nome, sem diferença de maiúscula), `only_mine?`, `sort?` (`times_usual`, `change`, `volume_ratio`, `volume`, `trades`, `issued_share`), `direction?` (padrão `desc`), `limit?` (1 a 100, padrão 30) | O corpo de `/market/movements` já filtrado, ordenado e cortado: `session`, `sessions` (o primeiro e o último guardados), `groups` (o mercado do dia, com os fora do comum para cima e para baixo e quantos são num pregão típico), `sectors`, `rows`, `rows_total`, `truncated` e `owned` (os da pessoa com leitura e os sem, por tipo). Com `period` 5 ou 20, a lista é a dos que saíram do comum no período, cada linha traz o `period`, a ordem e o lado são os dele, e `readings` filtra pela leitura do dia. Quem não tem o número da ordem fica por último nos dois sentidos. |
+| `get_asset_movement` | `symbol`, `session?`, `news?` (`asset` ou `sector`), `news_window?` (`near`, o padrão, ou `30d`; só com `news`) | Um pregão do papel em `day` (o mesmo objeto de `days` na rota: a leitura, o porquê, o mercado, o setor, o outro papel da empresa e os períodos), `history` (quantos dias em cada leitura nos 60 e os fora do comum, um a um) e `live`, o pregão de hoje em andamento, sem leitura. Com `news`, as manchetes e os comunicados perto do pregão (`/movement/news`), até 30 de cada, com o `total` e o `status` de cada lista: com `searching`, a busca acabou de ser pedida e vale perguntar de novo. Papel fora da tabela do mercado vem com `news: null`, e a leitura não depende disso. Tipo sem leitura responde com o tipo em `coverage` e `day: null`. |
+
+`get_movements` só lê o banco. `get_asset_movement` é `open_world`: durante o pregão,
+perguntar faz o papel ser acompanhado ao vivo por 3 minutos, e `news` pede em segundo
+plano o que falta, como a tela faz. Nome, setor, manchete e comunicado são texto de fora:
+saem curtos, numa linha, e link só com até 300 caracteres e sem espaço.
+
 ### Declaração anual
 
 `get_tax_return` lê a página Impostos › Declaração anual: o que vai no programa
@@ -1017,7 +1036,7 @@ sozinho, então só sirva-o a quem pode agir como ela.
 `backend/tests/mcp.rs`, com Postgres de verdade, um JWKS falso e uma carteira
 fictícia: sem configuração, `404 mcp_disabled`; o token do site é recusado no
 `/mcp` e o do MCP na `/api`; o cookie não vale no `/mcp`; outro `Host` é
-recusado; o catálogo tem as sessenta e uma ferramentas na ordem, com a
+recusado; o catálogo tem as sessenta e três ferramentas na ordem, com a
 leitura marcada, destrutivas só as que trocam uma escolha ou apagam e, das
 treze do PR 2 e do `set_seal`, idempotentes só as `set_*` e
 `adopt_auto_answers`; o interruptor desligado recusa também as ferramentas
@@ -1113,6 +1132,13 @@ a tela recusa ele recusa; o Desfazer volta tudo, passa quando a pessoa mexeu em
 outra chave, pula com `changed_later` na mesma (e a mais velha espera a mais
 nova), nunca inverte os dois limites e devolve a nota de um segmento que saiu do
 catálogo; `screen_assets` filtra pelo nível.
+
+`backend/tests/mcp_movement.rs` cobre os movimentos, numa bolsa inventada com a rodada
+da tarefa feita: `get_movements` sem filtro dá os fora do comum do mais afastado para o
+menos, com os números da tela; cada filtro, a ordem nos dois sentidos, o período e o
+pregão pedido; o que não existe é recusado com os valores que valem. `get_asset_movement`
+dá o mesmo dia da rota, a contagem dos 60, o ETF sem leitura e sem falhar, e as notícias
+só quando pedidas, cortadas, numa linha e sem link torto.
 
 `backend/tests/mcp_b3_import.rs` cobre a importação, com planilhas fictícias
 montadas no teste: a mesma Negociação por arquivo e transcrita dá o mesmo plano

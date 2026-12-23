@@ -1,4 +1,5 @@
 import { jumpToSection } from "../../lib/jumpTo";
+import "./assetPage.css";
 
 export type IndexItem = {
   /** O `id` do bloco (é o que recebe o foco). */

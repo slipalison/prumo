@@ -17,13 +17,17 @@ use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use prumo::auth::{Authenticator, Identity};
 use prumo::error::ApiError;
+use prumo::live::reading::{LiveStatus, Tracking};
 use prumo::live::yahoo::YahooStreamer;
-use prumo::live::{LiveQuotes, Tick};
+use prumo::live::{DayVolume, LiveQuotes, Tick};
 use prumo::quotes::Quote;
+use prumo::store::live::{Watch, WatchRules};
+use prumo::store::Store;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
-use time::OffsetDateTime;
+use time::macros::{date, datetime};
+use time::{Date, OffsetDateTime};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
@@ -197,6 +201,7 @@ fn tick(symbol: &str, price: Decimal, seconds: i64) -> Tick {
         symbol: symbol.to_owned(),
         price,
         traded_at: at(seconds),
+        volume: None,
     }
 }
 
@@ -294,6 +299,114 @@ async fn the_newest_trade_wins_whichever_way_it_came() {
     );
 }
 
+/// Um preço com o volume do dia até aquela hora.
+fn traded(symbol: &str, price: Decimal, shares: i64, traded_at: OffsetDateTime) -> Tick {
+    Tick {
+        symbol: symbol.to_owned(),
+        price,
+        traded_at,
+        volume: DayVolume::new(shares, traded_at),
+    }
+}
+
+/// O volume gravado de FORT3 em `day`: os títulos e a hora.
+async fn volume_of(store: &Store, day: Date) -> Option<(i64, OffsetDateTime)> {
+    let found = store
+        .day_volumes(&["FORT3.SA".into(), "BETA3.SA".into()], day)
+        .await
+        .unwrap();
+    assert!(!found.contains_key("BETA3.SA"), "{found:?}");
+    found.get("FORT3.SA").map(|v| (v.shares, v.at))
+}
+
+#[tokio::test]
+async fn the_day_volume_only_grows_and_a_new_day_starts_over() {
+    let db = database().await;
+    let store = &db.store;
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    let day = date!(2026 - 12 - 22);
+    let start = datetime!(2026-12-22 13:05:24 UTC);
+    let after = |seconds: i64| start + time::Duration::seconds(seconds);
+    let now = OffsetDateTime::now_utc();
+    for symbol in ["FORT3.SA", "BETA3.SA"] {
+        let quote = Quote {
+            traded_at: Some(start),
+            ..quote(symbol, dec!(10), "BRL", None)
+        };
+        store.upsert_quote(&quote, now).await.unwrap();
+    }
+    assert_eq!(volume_of(store, day).await, None);
+    let apply = |tick: Tick| async move { store.apply_ticks(&[tick], now).await.unwrap() };
+    // A linha inteira, com a versão dela (`xmin`): se não mudou, nada foi gravado.
+    let row = || async {
+        let (row,): (String,) = sqlx::query_as(
+            "select xmin::text || row_to_json(q)::text from quotes q where symbol = 'FORT3.SA'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        row
+    };
+
+    // Papel parado: a mensagem traz o mesmo negócio que o `chart` já gravou. O
+    // volume entra, o preço fica, e ninguém é avisado.
+    assert!(apply(traded("FORT3.SA", dec!(9), 500, start))
+        .await
+        .is_empty());
+    assert_eq!(volume_of(store, day).await, Some((500, start)));
+    let stored = &store.quotes(&["FORT3.SA".into()]).await.unwrap()["FORT3.SA"];
+    assert_eq!((stored.price, stored.traded_at), (dec!(10), Some(start)));
+    // A mesma mensagem de novo, ou outra do mesmo negócio: nenhuma gravação.
+    let before = row().await;
+    assert!(apply(traded("FORT3.SA", dec!(9), 900, start))
+        .await
+        .is_empty());
+    assert_eq!(row().await, before);
+
+    // Volume maior com o mesmo preço: grava junto da hora do negócio, sem aviso.
+    assert!(apply(traded("FORT3.SA", dec!(10), 700, after(4)))
+        .await
+        .is_empty());
+    assert_eq!(volume_of(store, day).await, Some((700, after(4))));
+    // Preço novo sem o campo, ou com um número menor: o maior fica, com a hora
+    // dele, e o aviso é o do preço.
+    let moved = apply(Tick {
+        volume: None,
+        ..traded("FORT3.SA", dec!(11), 1, after(8))
+    })
+    .await;
+    assert_eq!(moved, set(&["FORT3.SA"]));
+    let moved = apply(traded("FORT3.SA", dec!(12), 100, after(12))).await;
+    assert_eq!(moved, set(&["FORT3.SA"]));
+    assert_eq!(volume_of(store, day).await, Some((700, after(4))));
+    // Negócio mais velho: nada, nem com volume maior.
+    let before = row().await;
+    assert!(apply(traded("FORT3.SA", dec!(1), 9_999, after(6)))
+        .await
+        .is_empty());
+    assert_eq!(row().await, before);
+
+    // Dia novo: recomeça, mesmo menor; o do dia anterior não vale para hoje.
+    let next = datetime!(2026-12-23 13:01:00 UTC);
+    apply(traded("FORT3.SA", dec!(12), 40, next)).await;
+    assert_eq!(
+        volume_of(store, date!(2026 - 12 - 23)).await,
+        Some((40, next))
+    );
+    assert_eq!(volume_of(store, day).await, None);
+
+    // O `chart` não traz volume e não apaga o que há.
+    let closing = Quote {
+        traded_at: Some(next + time::Duration::hours(1)),
+        ..quote("FORT3.SA", dec!(13), "BRL", None)
+    };
+    store.upsert_quote(&closing, now).await.unwrap();
+    assert_eq!(
+        volume_of(store, date!(2026 - 12 - 23)).await,
+        Some((40, next))
+    );
+}
+
 #[tokio::test]
 async fn the_hub_batches_ticks_and_follows_the_assets() {
     let db = database().await;
@@ -333,6 +446,7 @@ async fn the_hub_batches_ticks_and_follows_the_assets() {
                 symbol: "KNRI11.SA".into(),
                 price,
                 traded_at: OffsetDateTime::now_utc() + time::Duration::seconds(second),
+                volume: None,
             })
             .await
             .unwrap();
@@ -364,6 +478,163 @@ async fn the_hub_batches_ticks_and_follows_the_assets() {
     )
     .await
     .unwrap();
+}
+
+/// Conta as vezes que o papel foi pedido à fonte pela página.
+async fn asked_quotes(quotes: &FakeQuotes, at_least: usize) -> usize {
+    within("cotacao da pagina", async {
+        while *quotes.calls.lock().unwrap() < at_least {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    *quotes.calls.lock().unwrap()
+}
+
+#[tokio::test]
+async fn the_paper_of_an_open_page_joins_the_live_price_while_the_page_asks() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let quotes = FakeQuotes::with_market();
+    quotes
+        .prices
+        .lock()
+        .unwrap()
+        .insert("FORT3.SA".into(), (dec!(4.14), "BRL", "Forte"));
+    let now = OffsetDateTime::now_utc();
+    *quotes.traded_at.lock().unwrap() = Some(now);
+    // Duas réplicas, com o mesmo banco e a mesma fonte.
+    let [first, second] = [(); 2].map(|()| {
+        app(
+            &db.store,
+            "pagina@prumo.test",
+            Arc::clone(&quotes),
+            &dir.path(),
+        )
+    });
+    let asset = json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 1 });
+    assert_eq!(
+        post(&first.router, "/api/v1/assets", asset).await.status,
+        StatusCode::CREATED
+    );
+    let service = &first.state.quotes;
+    let mut lists = [&first, &second].map(|app| app.state.quotes.live().symbols());
+    let before = *quotes.calls.lock().unwrap();
+
+    // Ninguém tem FORT3 nem o segue: sem a página, não é acompanhado.
+    let reading = service.live_reading("FORT3", now).await.unwrap();
+    assert_eq!(reading.status, LiveStatus::NotTracked);
+
+    // A página abriu: as duas réplicas assinam, e a fonte é ouvida uma vez só.
+    assert_eq!(
+        service.watch("FORT3", now).await.unwrap(),
+        Watch::Watching { ask: true }
+    );
+    assert_eq!(
+        second.state.quotes.watch("FORT3", now).await.unwrap(),
+        Watch::Watching { ask: false }
+    );
+    for list in &mut lists {
+        within(
+            "assinatura com o papel da pagina",
+            list.wait_for(|s| *s == set(&["FORT3.SA", "KNRI11.SA"])),
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(asked_quotes(&quotes, before + 1).await, before + 1);
+
+    // O preço de agora: ouvindo o streamer, ao vivo; sem ninguém ouvindo, não.
+    let offline = service.live_reading("FORT3", now).await.unwrap();
+    assert_eq!(offline.status, LiveStatus::Offline);
+    service.live().connection().set(true);
+    let live = service.live_reading("FORT3", now).await.unwrap();
+    assert_eq!(live.status, LiveStatus::Live);
+    assert_eq!(live.price, Some(dec!(4.14)));
+    assert_eq!(live.volume, None);
+    let at = now + time::Duration::seconds(1);
+    db.store
+        .apply_ticks(&[traded("FORT3.SA", dec!(4.20), 20_600, at)], at)
+        .await
+        .unwrap();
+    let live = service.live_reading("FORT3", at).await.unwrap();
+    assert_eq!(live.price, Some(dec!(4.20)));
+    assert_eq!(live.volume.map(|v| v.shares), Some(20_600));
+
+    // O da carteira é acompanhado de todo modo e não ocupa lugar.
+    assert_eq!(service.watch("KNRI11", now).await.unwrap(), Watch::Always);
+    assert_eq!(db.store.watched_symbols(now).await.unwrap(), ["FORT3"]);
+
+    // A página fechou: vence sozinho, sai da assinatura e o da carteira fica.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update live_watches set until = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for list in &mut lists {
+        within(
+            "assinatura sem o papel da pagina",
+            list.wait_for(|s| *s == set(&["KNRI11.SA"])),
+        )
+        .await
+        .unwrap();
+    }
+    let later = OffsetDateTime::now_utc() + time::Duration::seconds(5);
+    let closed = service.live_reading("FORT3", later).await.unwrap();
+    assert_eq!(closed.status, LiveStatus::NotTracked);
+}
+
+#[tokio::test]
+async fn the_open_pages_have_a_limit_and_each_one_ends_alone() {
+    let db = database().await;
+    let store = &db.store;
+    let start = datetime!(2026-12-23 14:00 -3);
+    let rules = WatchRules {
+        lasts: time::Duration::minutes(3),
+        limit: 2,
+        ask_again: time::Duration::minutes(3),
+    };
+    let after = |minutes: i64| start + time::Duration::minutes(minutes);
+    let watch = |symbol: &'static str, at| store.watch_symbol(symbol, at, rules);
+    let asking = Watch::Watching { ask: true };
+    let waiting = Watch::Watching { ask: false };
+
+    assert_eq!(watch("FORT3", start).await.unwrap(), asking);
+    assert_eq!(watch("BETA3", after(1)).await.unwrap(), asking);
+    // Cheio: o terceiro espera, e quem já está continua.
+    assert_eq!(watch("GAMA11", after(1)).await.unwrap(), Watch::Full);
+    assert_eq!(watch("FORT3", after(2)).await.unwrap(), waiting);
+    assert_eq!(
+        store.watched_symbols(after(2)).await.unwrap(),
+        ["BETA3", "FORT3"]
+    );
+    // BETA3 vence (a página fechou) e deixa o lugar.
+    assert_eq!(store.watched_symbols(after(4)).await.unwrap(), ["FORT3"]);
+    assert_eq!(watch("GAMA11", after(4)).await.unwrap(), asking);
+    // A cotação que não chegou é pedida de novo depois do intervalo...
+    assert_eq!(watch("FORT3", after(4)).await.unwrap(), asking);
+    // ...e a que chegou, não.
+    store
+        .upsert_quote(&quote("GAMA11.SA", dec!(10), "BRL", None), after(6))
+        .await
+        .unwrap();
+    assert_eq!(watch("GAMA11", after(6)).await.unwrap(), waiting);
+    assert_eq!(watch("GAMA11", after(8)).await.unwrap(), waiting);
+    // O papel seguido por alguém não ocupa lugar.
+    let user = store.ensure_user("segue@prumo.test").await.unwrap();
+    store
+        .follow_symbol(user, "HOLD4", start, 10, None)
+        .await
+        .unwrap();
+    assert_eq!(watch("HOLD4", after(8)).await.unwrap(), Watch::Always);
+    let followed = store.live_paper("HOLD4", after(8)).await.unwrap();
+    assert_eq!(followed.tracking, Tracking::Always);
+    let opened = store.live_paper("GAMA11", after(8)).await.unwrap();
+    assert_eq!(opened.tracking, Tracking::Since(after(4)));
+    assert_eq!(
+        store.live_paper("BETA3", after(8)).await.unwrap().tracking,
+        Tracking::No
+    );
 }
 
 /// Lê eventos de uma resposta SSE.
@@ -492,6 +763,7 @@ async fn the_portfolio_streams_new_prices_as_they_arrive() {
             symbol: "KNRI11.SA".into(),
             price: dec!(150),
             traded_at: soon(),
+            volume: None,
         })
         .await
         .unwrap();
@@ -527,6 +799,7 @@ async fn the_portfolio_streams_new_prices_as_they_arrive() {
             symbol: "USDBRL=X".into(),
             price: dec!(6),
             traded_at: soon(),
+            volume: None,
         })
         .await
         .unwrap();

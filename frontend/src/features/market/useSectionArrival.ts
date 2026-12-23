@@ -1,17 +1,20 @@
 import { useEffect } from "react";
 import { jumpToSection } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
+import { MOVEMENT_SECTION_ID } from "../movement/movementLinks";
 import { SEAL_SECTION_ID } from "../seal/sealLinks";
 import { REFERENCES_SECTION_ID } from "./referencesText";
 
 /**
  * As seções a que um link de fora leva direto, pelo nome que o link usa: os
- * critérios ("Estudar"), as referências (o teto mudado pelo assistente) e o
- * Selo Prumo (Seguidos, Comparar e as notas de um ativo).
+ * critérios ("Estudar"), as referências (o teto mudado pelo assistente), o
+ * movimento do preço (Movimentos e Carteira) e o Selo Prumo (Seguidos, Comparar
+ * e as notas de um ativo).
  */
 const ARRIVALS: Readonly<Record<string, string>> = {
   "seus-criterios": "seus-criterios",
   [REFERENCES_SECTION_ID]: REFERENCES_SECTION_ID,
+  [MOVEMENT_SECTION_ID]: MOVEMENT_SECTION_ID,
   selo: SEAL_SECTION_ID,
 };
 

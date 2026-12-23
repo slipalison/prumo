@@ -3,6 +3,8 @@
 //! consultar, a conferência de cada um (`b3_history_yahoo`) e os eventos,
 //! guardados no cache que o Prumo já tem (`price_splits`, migração 0030).
 
+use std::collections::HashMap;
+
 use rust_decimal::Decimal;
 use time::{Date, OffsetDateTime};
 
@@ -48,6 +50,9 @@ pub struct YahooWindows {
     /// Depois de quantas horas a consulta que falhou é tentada de novo.
     pub retry_hours: i32,
 }
+
+/// A conferência de um papel e os desdobramentos da lista lida.
+pub type YahooSplits = (YahooCheck, Vec<YahooSplit>);
 
 type CheckRow = (String, String, String, Option<i32>, Option<OffsetDateTime>);
 
@@ -149,21 +154,31 @@ impl Store {
     }
 
     pub async fn b3_history_yahoo(&self, isin: &str) -> Result<Option<YahooCheck>, StoreError> {
-        let row: Option<CheckRow> = sqlx::query_as(
-            "select isin, symbol, status, splits, checked_at from b3_history_yahoo where isin = $1",
+        Ok(self
+            .yahoo_checks(&[isin.to_owned()])
+            .await?
+            .into_iter()
+            .next())
+    }
+
+    async fn yahoo_checks(&self, isins: &[String]) -> Result<Vec<YahooCheck>, StoreError> {
+        let rows: Vec<CheckRow> = sqlx::query_as(
+            "select isin, symbol, status, splits, checked_at
+               from b3_history_yahoo where isin = any($1)",
         )
-        .bind(isin)
-        .fetch_optional(&self.pool)
+        .bind(isins)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(
-            row.map(|(isin, symbol, status, splits, checked_at)| YahooCheck {
+        Ok(rows
+            .into_iter()
+            .map(|(isin, symbol, status, splits, checked_at)| YahooCheck {
                 isin,
                 symbol,
                 status,
                 splits,
                 checked_at,
-            }),
-        )
+            })
+            .collect())
     }
 
     /// A conferência do papel e os desdobramentos do Yahoo dele, quando a
@@ -171,23 +186,38 @@ impl Store {
     pub async fn b3_history_yahoo_splits(
         &self,
         isin: &str,
-    ) -> Result<Option<(YahooCheck, Vec<YahooSplit>)>, StoreError> {
-        let Some(check) = self
-            .b3_history_yahoo(isin)
+    ) -> Result<Option<YahooSplits>, StoreError> {
+        Ok(self
+            .b3_history_yahoo_splits_of(&[isin.to_owned()])
             .await?
-            .filter(|c| c.checked_at.is_some())
-        else {
-            return Ok(None);
-        };
-        let symbol = yahoo_symbol(&check.symbol);
-        let splits = self
-            .price_splits(std::slice::from_ref(&symbol))
+            .remove(isin))
+    }
+
+    /// O mesmo de [`Store::b3_history_yahoo_splits`], de vários papéis: só os
+    /// de lista lida.
+    pub async fn b3_history_yahoo_splits_of(
+        &self,
+        isins: &[String],
+    ) -> Result<HashMap<String, YahooSplits>, StoreError> {
+        let checks: Vec<YahooCheck> = self
+            .yahoo_checks(isins)
             .await?
-            .remove(&symbol)
-            .unwrap_or_default()
             .into_iter()
-            .map(|(ex_date, factor)| YahooSplit { ex_date, factor })
+            .filter(|c| c.checked_at.is_some())
             .collect();
-        Ok(Some((check, splits)))
+        let symbols: Vec<String> = checks.iter().map(|c| yahoo_symbol(&c.symbol)).collect();
+        let splits = self.price_splits(&symbols).await?;
+        Ok(checks
+            .into_iter()
+            .map(|check| {
+                let events = splits
+                    .get(&yahoo_symbol(&check.symbol))
+                    .into_iter()
+                    .flatten()
+                    .map(|&(ex_date, factor)| YahooSplit { ex_date, factor })
+                    .collect();
+                (check.isin.clone(), (check, events))
+            })
+            .collect())
     }
 }

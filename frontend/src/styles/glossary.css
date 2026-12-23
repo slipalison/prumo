@@ -22,10 +22,14 @@
   background-color: transparent;
 }
 
-/* O ⓘ: 16 px à vista, 44 px de alvo de toque (o ::after não empurra nada). */
+/* O ⓘ: 16 px à vista, 44 px de alvo de toque (o ::after não empurra nada). A
+   largura é escrita, e não a do conteúdo, porque o título conta com ela. */
 .info-tip {
   position: relative;
   display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: var(--info-tip);
   padding: 2px;
   border: 0;
   border-radius: var(--r-pill);
@@ -36,7 +40,7 @@
 .info-tip::after {
   content: "";
   position: absolute;
-  inset: -12px;
+  inset: calc((var(--info-tip) - var(--touch)) / 2);
 }
 
 .info-tip:hover,

@@ -11,6 +11,11 @@
 //! - O dólar só sai como `BRL=X`. `USDBRL=X`, o símbolo do `chart`, não
 //!   recebe nada pelo streamer.
 //!
+//! A mensagem também traz o volume acumulado do dia (`day_volume`), com o mesmo
+//! atraso do preço. Nas gravações, ele vem na ação e na cota de FII da B3; às
+//! vezes a mensagem vem sem ele, e o papel sem negócio não manda mensagem. O número
+//! de negócios e o preço médio não vêm.
+//!
 //! O streamer não diz moeda nem nome das ações: ele só atualiza o preço de um
 //! símbolo que o `chart` já cotou (moeda e nome vêm de lá).
 
@@ -28,7 +33,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{self, Bytes, Message};
 
-use super::Tick;
+use super::{Connection, DayVolume, Tick};
 
 pub const YAHOO_STREAMER: &str = "wss://streamer.finance.yahoo.com/?version=2";
 
@@ -38,6 +43,11 @@ const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// Uma conexão que durou isto volta a reconectar rápido na próxima queda.
 const STABLE: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// O tipo do papel (`quote_type`) da criptomoeda, na gravação do `BTC-USD`: o
+/// "volume do dia" dela é o das últimas 24 horas, em dólares, e não títulos
+/// negociados num pregão.
+const CRYPTOCURRENCY: i32 = 41;
 
 /// Os campos de `PricingData` que o Prumo usa. A mensagem tem mais de 30; o
 /// protobuf pula os que não estão aqui.
@@ -50,6 +60,11 @@ struct PricingData {
     /// Hora do negócio, em milissegundos desde 1970.
     #[prost(sint64, tag = "3")]
     time: i64,
+    #[prost(int32, tag = "6")]
+    quote_type: i32,
+    /// Quantos títulos negociaram no dia até aqui.
+    #[prost(sint64, optional, tag = "9")]
+    day_volume: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -67,8 +82,9 @@ pub fn stream_name(provider_symbol: &str) -> &str {
     }
 }
 
-/// Uma mensagem de texto do streamer → `(nome no streamer, preço, hora)`.
-fn decode(text: &str) -> Option<(String, Decimal, OffsetDateTime)> {
+/// Uma mensagem de texto do streamer → o preço, ainda com o nome do streamer no
+/// lugar do símbolo.
+fn decode(text: &str) -> Option<Tick> {
     let envelope: Envelope = serde_json::from_str(text).ok()?;
     if envelope.kind != "pricing" {
         return None;
@@ -83,7 +99,16 @@ fn decode(text: &str) -> Option<(String, Decimal, OffsetDateTime)> {
     let price = price_from(data.price)?;
     let traded_at =
         OffsetDateTime::from_unix_timestamp_nanos(i128::from(data.time) * 1_000_000).ok()?;
-    Some((data.id, price, traded_at))
+    let volume = data
+        .day_volume
+        .filter(|_| data.quote_type != CRYPTOCURRENCY)
+        .and_then(|shares| DayVolume::new(shares, traded_at));
+    Some(Tick {
+        symbol: data.id,
+        price,
+        traded_at,
+        volume,
+    })
 }
 
 /// `f32` → o decimal mais curto que volta ao mesmo `f32`: `41.26`, e não
@@ -128,6 +153,7 @@ enum SessionEnd {
 pub struct YahooStreamer {
     url: String,
     heartbeat: Duration,
+    connection: Connection,
 }
 
 impl Default for YahooStreamer {
@@ -141,7 +167,14 @@ impl YahooStreamer {
         Self {
             url: url.to_owned(),
             heartbeat: Duration::from_secs(30),
+            connection: Connection::default(),
         }
+    }
+
+    /// Onde dizer se a conexão está de pé.
+    pub fn with_connection(mut self, connection: Connection) -> Self {
+        self.connection = connection;
+        self
     }
 
     /// De quanto em quanto tempo mandar `ping`. Três intervalos sem nenhum
@@ -169,7 +202,9 @@ impl YahooStreamer {
                 continue;
             }
             let started = Instant::now();
-            match self.session(&mut symbols, &ticks).await {
+            let end = self.session(&mut symbols, &ticks).await;
+            self.connection.set(false);
+            match end {
                 SessionEnd::Stopped => return,
                 SessionEnd::Dropped(reason) => {
                     metrics::counter!("quote_stream_reconnects_total").increment(1);
@@ -201,6 +236,7 @@ impl YahooStreamer {
         if let Err(error) = resubscribe(&mut ws, &mut subscribed, &mut names, &wanted).await {
             return SessionEnd::Dropped(error.to_string());
         }
+        self.connection.set(true);
         tracing::info!(symbols = subscribed.len(), "streamer de precos conectado");
 
         let mut heartbeat =
@@ -217,13 +253,13 @@ impl YahooStreamer {
                     last_seen = Instant::now();
                     match frame {
                         Message::Text(text) => {
-                            let Some((name, price, traded_at)) = decode(text.as_str()) else {
+                            let Some(tick) = decode(text.as_str()) else {
                                 continue;
                             };
-                            let Some(symbol) = names.get(&name) else {
+                            let Some(symbol) = names.get(&tick.symbol) else {
                                 continue;
                             };
-                            let tick = Tick { symbol: symbol.clone(), price, traded_at };
+                            let tick = Tick { symbol: symbol.clone(), ..tick };
                             if ticks.send(tick).await.is_err() {
                                 return SessionEnd::Stopped;
                             }
@@ -292,6 +328,7 @@ where
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+    use time::macros::date;
 
     // Mensagens reais do streamer, gravadas em 25/11/2026.
     const PETR4: &str = r#"{"type":"pricing","message":"CghQRVRSNC5TQRWPwiRCGLCwy8bCaCoDU0FPMAg4AUWiBco/SLCF2jNlANcjP7AByAHYAQT1AgDXIz/9AqIFyj8="}"#;
@@ -300,15 +337,60 @@ mod tests {
 
     #[test]
     fn decodes_recorded_messages() {
-        let (name, price, at) = decode(PETR4).unwrap();
-        assert_eq!((name.as_str(), price), ("PETR4.SA", dec!(41.19)));
-        assert_eq!(at.unix_timestamp(), 1_795_638_783);
+        let stock = decode(PETR4).unwrap();
+        assert_eq!(
+            (stock.symbol.as_str(), stock.price),
+            ("PETR4.SA", dec!(41.19))
+        );
+        assert_eq!(stock.traded_at.unix_timestamp(), 1_795_638_783);
 
-        let (name, price, _) = decode(DOLLAR).unwrap();
-        assert_eq!((name.as_str(), price), ("BRL=X", dec!(5.8225)));
+        let dollar = decode(DOLLAR).unwrap();
+        assert_eq!(
+            (dollar.symbol.as_str(), dollar.price),
+            ("BRL=X", dec!(5.8225))
+        );
 
-        let (name, price, _) = decode(BITCOIN).unwrap();
-        assert_eq!((name.as_str(), price), ("BTC-USD", dec!(59988.96)));
+        let bitcoin = decode(BITCOIN).unwrap();
+        assert_eq!(
+            (bitcoin.symbol.as_str(), bitcoin.price),
+            ("BTC-USD", dec!(59988.96))
+        );
+    }
+
+    #[test]
+    fn the_day_volume_comes_with_the_price_of_a_listed_paper() {
+        // O pregão inteiro da PETR4 em 25/11/2026: o campo 9, em zigue-zague.
+        let stock = decode(PETR4).unwrap();
+        assert_eq!(
+            stock.volume,
+            Some(DayVolume {
+                day: date!(2026 - 11 - 25),
+                shares: 54_215_000,
+                at: stock.traded_at,
+            })
+        );
+        // A moeda não tem volume, e o da criptomoeda (que vem no mesmo campo) não
+        // conta títulos.
+        assert_eq!(decode(DOLLAR).unwrap().volume, None);
+        assert_eq!(decode(BITCOIN).unwrap().volume, None);
+
+        // A mensagem sem o campo (vista na cota de FII em 23/12/2026) vale pelo
+        // preço.
+        let message = |day_volume| {
+            let bytes = PricingData {
+                id: "FAKE11.SA".into(),
+                price: 147.45,
+                time: 1_798_031_128_000,
+                quote_type: 8,
+                day_volume,
+            }
+            .encode_to_vec();
+            let message = base64::engine::general_purpose::STANDARD.encode(bytes);
+            decode(&format!(r#"{{"type":"pricing","message":"{message}"}}"#)).unwrap()
+        };
+        assert_eq!(message(Some(3_915)).volume.map(|v| v.shares), Some(3_915));
+        assert_eq!(message(None).volume, None);
+        assert_eq!(message(None).price, dec!(147.45));
     }
 
     #[test]
@@ -321,7 +403,7 @@ mod tests {
             PricingData {
                 id: String::new(),
                 price: 1.0,
-                time: 0,
+                ..Default::default()
             }
             .encode_to_vec(),
         );

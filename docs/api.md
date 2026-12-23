@@ -954,6 +954,9 @@ retry: 3000
   de atraso (tempo real na B3 exige licença paga de distribuidor), EUA e
   câmbio com 1–2 s, cripto a cada ~5 s. Nos EUA o streamer inclui o pré e o
   pós-mercado.
+- O streamer traz também o volume do dia de cada papel, gravado com a cotação
+  ([mercado.md](mercado.md#o-volume-do-dia-ao-vivo)). Ele não sai neste fluxo e
+  não provoca evento.
 
 ### `PUT /api/v1/goals`
 
@@ -6171,6 +6174,10 @@ dia do fechamento ou mais nova; então P/L, P/VP, DY e valor de mercado em
 série **antes** do dia da cotação. Senão `source: "close"`, com a variação entre
 os dois últimos fechamentos.
 
+Mais o movimento do último pregão: `movement` é `{ "session": "2026-12-22",
+"reading": "fragile" }`, ou `null` para o papel sem leitura, e `session_state` diz se há
+pregão em andamento ([Movimentos](#movimentos)).
+
 ### `GET /api/v1/market/assets/{symbol}/fundamentals?class=br_stocks`
 
 Os fundamentos de um papel pelo símbolo, da carteira ou não (a seção da folha
@@ -6307,6 +6314,191 @@ para a pessoa, e com prefixo de carteira estas rotas são `404`. Tudo sai do ban
 No Rastreador, a linha traz `seal`, os critérios aceitam `seals` e `facets.seals`
 conta cada nível ([`POST /market/screen`](#post-apiv1marketscreen)).
 
+## Movimentos
+
+De quantos negócios e de quanto volume saiu o preço de um papel num pregão, comparado
+com o normal do próprio papel. A regra, os nomes e os limites estão em
+[movimento.md](movimento.md). Descreve o dia: não prevê e não recomenda.
+
+Percentual vai em pontos, em campo terminado em `_percent` (`-8.4` é −8,40%); razão
+("vezes o normal"), sem sufixo; dinheiro em reais. `times_usual` e
+`market_times_usual` vão sem sinal. O que falta é `null`, com o motivo no campo ao
+lado: nunca zero no lugar. Tudo sai da última rodada da tarefa; só o bloco `live`
+vem do preço ao vivo.
+
+**`session_state`**, em toda resposta daqui e em `GET /market/assets/{symbol}`:
+
+```json
+{ "state": "open", "today": "2026-12-23", "closure": null,
+  "last_session": "2026-12-22", "computing": null }
+```
+
+- `state`: `open` (pregão de hoje em andamento, das 10h às 18h de Brasília),
+  `awaiting_file` (fechou, e a leitura de hoje ainda não saiu) ou `idle` (sem pregão
+  hoje, antes da abertura, ou a leitura de hoje já saiu).
+- `closure`: por que hoje não tem pregão (`weekend` ou o código do feriado, os mesmos
+  da [Agenda](#agenda)); `null` em dia de pregão.
+- `last_session`: o último pregão com leitura.
+- `computing`: `{ "sessions_read": 34, "sessions_needed": 60 }` antes da primeira
+  leitura (aí `last_session` é `null` e as listas vêm vazias); depois, `null`.
+
+**As leituras** (`reading`): `euphoria`, `panic`, `backed`, `few_trades` e `fragile`
+são as fora do comum; `with_market` e `common`, não; `no_reading` negociou e falta
+base para comparar; `no_trade` não negociou. `reasons`: em `fragile`,
+`few_trades_under_20` e/ou `close_far_from_average`; em `no_reading`,
+`no_prior_trade`, `short_history`, `corporate_event` ou `zero_normal_volume`; vazio
+nas outras.
+
+### `GET /api/v1/market/assets/{symbol}/movement`
+
+Os últimos 60 pregões de um papel, do mais velho ao mais novo, com os sem leitura e
+os sem negócio. `200` também para o tipo sem regra, com o tipo em `coverage` e `days`
+vazio; `404` só para o símbolo que o app não conhece (não está no histórico da B3, não
+é ativo da pessoa e a SEC não o lista). Sem prefixo de carteira. Fictício, com um dia:
+
+```json
+{
+  "symbol": "BETA3", "coverage": "covered", "group": "stocks", "kind": "stock",
+  "share_class": "ON", "session_state": { "state": "open", "…": "…" },
+  "sector": { "name": "Bens Industriais", "papers": 31 },
+  "sibling": { "symbol": "BETA4" },
+  "judicial_recovery": false,
+  "typical_unusual_days": 6,
+  "days": [{
+    "session": "2026-12-22", "reading": "fragile",
+    "reasons": ["few_trades_under_20", "close_far_from_average"],
+    "last_trade_session": "2026-12-21", "sessions_since_trade": 1,
+    "last_trade_price": 4.76, "valid_days": 58,
+    "close": 4.36, "average_price": 4.70, "previous_close": 4.76, "adjusted_close": 4.36,
+    "change_percent": -8.4034, "average_change_percent": -1.2605,
+    "market_change_percent": 0.41, "market_times_usual": 0.5,
+    "beyond_market_percent": -8.8134, "usual_move_percent": 2.4, "times_usual": 3.6722,
+    "follow_through": 0.1895,
+    "trades": 14, "normal_trades": 35,
+    "volume": 38070, "normal_volume": 61000, "volume_ratio": 0.6241,
+    "quantity": 8100, "normal_quantity": 12900,
+    "issued_share_percent": 0.02, "normal_issued_share_percent": 0.03, "issued_gap": null,
+    "sector_change_percent": -0.35, "sector_papers": 30,
+    "sibling": { "change_percent": -0.9, "reading": "common" },
+    "periods": {
+      "5":  { "from": "2026-12-15", "change_percent": -10.2, "beyond_market_percent": -11.3,
+              "times_usual": 2.1, "unusual": true, "volume_ratio": 0.9, "gap": null },
+      "20": { "from": "2026-11-24", "change_percent": null, "beyond_market_percent": null,
+              "times_usual": null, "unusual": null, "volume_ratio": null,
+              "gap": "corporate_event" }
+    },
+    "notes": [{ "type": "ex_income", "amount": 0.8 }]
+  }],
+  "live": null
+}
+```
+
+- `coverage`: `covered`, `etf`, `bdr`, `fiagro`, `crypto`, `us` ou `other`. Fora de
+  `covered`, `group`, `kind`, `share_class`, `sector` e `sibling` são `null`.
+- `group`: `stocks` (ações e units) ou `funds` (FIIs), o grupo cuja mediana é o
+  mercado do papel. `kind`: `stock`, `unit` ou `fund`. `share_class`: a espécie da
+  ação (`ON`, `PN`, `PNA`...).
+- `sector.papers`: os papéis do setor que negociaram no último pregão. `sibling`: o
+  outro papel mais negociado da mesma empresa.
+- `typical_unusual_days`: quantos dias fora do comum o papel típico do grupo teve nos
+  60 pregões.
+- Do dia: `change_percent` é o retorno de quem tinha o papel, já sem o provento e o
+  evento em ações que entraram na abertura (`notes`); `previous_close` é o fechamento
+  cru do negócio anterior, só em dia com negócio; `adjusted_close` põe o dia na base
+  do último. `valid_days`: quantos dos 60 pregões anteriores contam na oscilação
+  normal. `follow_through`: quanto do movimento o preço médio do dia mostra (1: foi
+  todo junto).
+- `issued_gap`: por que falta a parte dos títulos emitidos: `unit`, `share_class` (PNA
+  e PNB) ou `unknown`.
+- `sector_change_percent` é `null` com menos de 5 papéis do setor no pregão; `sibling`,
+  sem negócio do outro papel.
+- `periods`: os 5 e os 20 pregões até o dia. `from` é o pregão de partida, `null` quando
+  não há um (dia sem leitura, ou o papel não negociou perto do começo). `unusual`: 2
+  vezes o que o papel costuma andar num período desse tamanho, ou mais. `gap`:
+  `corporate_event`, `few_sessions` ou `short_history`.
+- `notes[].type`: `ex_income` (com `amount`, em reais por título), `split`,
+  `reverse_split` ou `bonus`.
+
+**`live`**, só com `state` `open` ou `awaiting_file` e `coverage` `covered`. Pedir a
+rota nesse período faz o papel ser [acompanhado ao vivo](mercado.md#o-papel-da-página-aberta)
+por 3 minutos:
+
+```json
+{ "status": "live", "as_of": "2026-12-23T17:32:00Z", "price": 4.14,
+  "change_percent": -5.0459, "previous_close": 4.36, "previous_session": "2026-12-22",
+  "quantity": 20600, "normal_quantity": 12900, "usual_move_percent": 2.4,
+  "issued_share_percent": 0.05, "normal_issued_share_percent": 0.03, "notes": [] }
+```
+
+- `status`: `live` (negociou hoje), `no_trade` (o preço chega, e hoje ainda não houve
+  negócio: `price` e `as_of` são do último), `not_tracked` (acabou de ser pedido, ou
+  há papéis demais: sem preço) ou `offline` (ninguém ouve a fonte).
+- `change_percent` é contra `previous_close`, sem o provento e o evento em ações que
+  entraram hoje (`notes`, como no dia); `null` sem negócio hoje.
+- `quantity` é em **títulos**, os negociados até agora; `normal_quantity`, os de um dia
+  inteiro comum. Não há leitura: ela precisa do número de negócios e do preço médio, que
+  só saem no arquivo da B3, à noite.
+
+### `GET /api/v1/market/movements?session=AAAA-MM-DD`
+
+Um pregão no mercado inteiro, sem teto: filtro, contagem e ordem são da tela. Sem
+`session`, o último com leitura; fora dos 60 guardados, `422 validation_failed`. O
+prefixo de carteira vale para `in_portfolio` e `owned`.
+
+```json
+{
+  "session_state": { "…": "…" }, "session": "2026-12-22",
+  "computed_at": "2026-12-22T23:41:00Z",
+  "sessions": [{ "session": "2026-12-22",
+    "stocks": { "unusual_up": 10, "unusual_down": 8, "unusual_flat": 0, "euphoria": 3, "panic": 1 },
+    "funds":  { "unusual_up": 12, "unusual_down": 15, "unusual_flat": 0, "euphoria": 2, "panic": 2 } }],
+  "groups": [{ "group": "stocks", "papers": 332, "with_reading": 310,
+    "market_change_percent": 0.41, "market_times_usual": 0.5, "volume_ratio": 1.1,
+    "strong_up": 12, "strong_down": 3, "strong_base": 240, "typical_unusual": 18 }],
+  "sectors": [{ "group": "stocks", "name": "Bens Industriais", "papers": 31,
+    "change_percent": -0.35, "volume_ratio": 0.9, "strong_up": 1, "strong_down": 2, "unusual": 4 }],
+  "rows": [{ "symbol": "BETA3", "name": "Beta Indústria", "kind": "stock", "group": "stocks",
+    "sector": "Bens Industriais", "in_portfolio": false, "followed": false,
+    "reading": "fragile", "reasons": ["few_trades_under_20"],
+    "change_percent": -8.4034, "average_change_percent": -1.2605, "times_usual": 3.6722,
+    "trades": 14, "normal_trades": 35, "volume": 38070, "normal_volume": 61000,
+    "volume_ratio": 0.6241, "issued_share_percent": 0.02, "normal_issued_share_percent": 0.03,
+    "issued_gap": null, "periods": { "5": { "…": "…" }, "20": { "…": "…" } } }],
+  "owned": { "covered": 9, "uncovered": [{ "coverage": "etf", "count": 3 }] }
+}
+```
+
+- `sessions`: os pregões guardados, do mais velho ao mais novo. O lado é o da variação
+  do fechamento.
+- `groups`: `strong_up` e `strong_down` são as altas e as quedas de 2 oscilações normais
+  ou mais com o dobro do volume, entre os `strong_base` papéis com 100 negócios ou mais;
+  não descontam o mercado. `typical_unusual` é a mediana dos fora do comum por pregão nos
+  guardados.
+- `sectors`: os do pregão, por grupo. `change_percent` é `null` com menos de 5 papéis.
+- `rows`: todo papel com negócio no pregão, em ordem de ticker, mais os da carteira e os
+  seguidos que não negociaram (`no_trade`).
+- `owned`: quantos ativos do alcance têm leitura e quantos são de cada tipo sem ela. O
+  mesmo papel em duas carteiras conta uma vez.
+
+### `GET /api/v1/portfolio/movement`
+
+O último pregão nos ativos da carteira, com o prefixo dela.
+
+```json
+{ "session_state": { "…": "…" }, "session": "2026-12-22",
+  "covered": 9, "uncovered": [{ "coverage": "etf", "count": 3 }], "with_market": 0,
+  "market": [{ "group": "stocks", "change_percent": 0.41, "times_usual": 0.5 }],
+  "items": [{ "asset_id": "…", "symbol": "BETA3", "reading": "fragile",
+              "change_percent": -8.4034, "times_usual": 3.6722 }] }
+```
+
+`items` traz só os fora do comum, do mais afastado do normal para o menos; em "Todas",
+o papel de duas carteiras vem uma vez, com o ativo da primeira. `with_market` conta os
+que foram junto com o mercado.
+
+As notícias e os comunicados perto de um pregão são outra rota:
+[`/movement/news`](#get-apiv1marketassetssymbolmovementnewssessionaaaa-mm-ddscopeassetsectorwindownear30d).
+
 ## Página do ativo: cadastro e referências de preço
 
 O que a página de qualquer ativo (B3 e EUA) mostra além do mercado: o cadastro
@@ -6325,6 +6517,82 @@ Datas em `aaaa-mm-dd`; instantes em RFC 3339. Campo que a fonte não traz vem
 `null` (a tela diz "Não informado" se a fonte foi lida e "Não lido" se não foi,
 `sources[].status`), nunca vazio nem inventado. Os códigos são estáveis; o texto
 que a pessoa lê é da tela.
+
+### `GET /api/v1/market/assets/{symbol}/movement/news?session=AAAA-MM-DD&scope=asset|sector&window=near|30d`
+
+O que saiu perto de um pregão, do papel ou do setor dele: as manchetes e os
+comunicados, em duas listas ([agenda.md](agenda.md#9-o-que-saiu-perto-de-um-pregão)).
+Vale para ação, unit e FII da tabela do mercado (`404` fora dela). Fictício:
+
+```json
+{
+  "from": "2026-12-21", "to": "2026-12-29",
+  "headlines": {
+    "status": "ready", "kept_since": "2026-11-08",
+    "checked_at": "2026-12-23T17:30:00Z", "peers": [],
+    "items": [
+      { "published_at": "2026-12-22T14:40:00Z", "title": "Beta Indústria (BETA3) cai",
+        "outlet": "Veículo Fictício", "url": "https://news.google.com/rss/articles/…",
+        "symbols": ["BETA3"], "sessions_from": 0 }
+    ]
+  },
+  "documents": {
+    "status": "ready", "source": "cvm", "published_through": "2026-12-18",
+    "items": [
+      { "date": "2026-12-18", "sessions_from": -1, "type": "material_fact",
+        "title": null, "subject": "Contrato de fornecimento", "symbol": "BETA3",
+        "issuer": "Beta Indústria", "url": "https://www.rad.cvm.gov.br/…",
+        "is_clarification": false }
+    ]
+  }
+}
+```
+
+| Parâmetro | Valores | Sem ele |
+|---|---|---|
+| `session` | um pregão da B3, de 1º de janeiro do ano passado até hoje (`422` fora disso) | o último pregão da tabela do mercado |
+| `scope` | `asset` (o papel) ou `sector` (o setor, sem a empresa dele) | `asset` |
+| `window` | `near` (da véspera a três pregões depois) ou `30d` (os últimos 30 dias, até hoje) | `near` |
+
+- `from` e `to`: a janela, por extenso. O que saiu em dia sem pregão antes de
+  `from` conta em `from` e entra na lista.
+- `sessions_from`: a quantos pregões de `session` o item saiu: −1 na véspera, 0
+  no dia, 1 no pregão seguinte. Dia sem pregão conta no pregão seguinte.
+- **A ordem**: em `near`, do mais perto do dia para o mais longe; em `30d`, do
+  mais novo para o mais velho. No mesmo dia, manchete pela hora e comunicado pelo
+  papel mais negociado. Cada lista tem no máximo 300 itens.
+- **A rota não espera a fonte.** Com `searching`, a busca foi pedida e os itens
+  são os que já havia: peça de novo em alguns segundos.
+
+`headlines.status`:
+
+| Valor | Quando |
+|---|---|
+| `ready` | a busca está em dia; ou a janela inteira é de antes de `kept_since`, e buscar não traria nada |
+| `searching` | a busca de algum dos papéis foi pedida agora |
+| `failed` | a fonte falhou há pouco, pediu espera ou está desligada |
+
+`checked_at` é a busca mais velha entre os papéis (`null` sem nenhuma). `peers`,
+só em `sector`, são os papéis consultados (até 5, os mais negociados do setor);
+com `ready`, só os que responderam.
+
+`documents.status`:
+
+| Valor | Quando |
+|---|---|
+| `ready` | a fonte foi lida até `published_through` |
+| `searching` | só FII: os documentos dele nunca foram lidos, e a busca foi pedida agora |
+| `failed` | a fonte ainda não foi lida para este papel, ou falhou sem nada guardado |
+| `not_linked` | não se sabe o código da companhia na CVM (ou o CNPJ do fundo) |
+
+`documents.source` é `cvm` (ação e unit) ou `fundosnet` (FII).
+`published_through` é o último dia **inteiro** que a fonte cobre: a CVM publica
+uma vez por semana, então os últimos dias costumam faltar. `type` é
+`material_fact`, `market_notice`, `shareholder_notice`, `meeting` ou `results`; em
+`sector`, só `material_fact` e `results`. O resultado aparece uma vez por entrega:
+a versão em inglês e a reapresentação ficam de fora. `is_clarification` marca a
+resposta a um pedido de esclarecimento da B3 ou da CVM, que vem depois do
+movimento. `title` e `subject` são o texto da fonte e podem ser `null`.
 
 ### `GET /api/v1/market/assets/{symbol}/profile`
 

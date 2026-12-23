@@ -15,6 +15,7 @@
 //!   assembleia, com o link do documento original.
 //! - **Sem pregão.** Os dias de semana sem pregão da B3 (`tax::calendar`).
 
+pub mod disclosure;
 pub mod unusual;
 
 use rust_decimal::Decimal;

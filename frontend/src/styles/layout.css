@@ -36,15 +36,41 @@
   min-width: 0;
 }
 
-.page-header__heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.page-header__heading,
+.page-header__title {
+  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
 }
 
 .page-header__title {
-  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
   font-weight: 650;
+}
+
+/* O ⓘ colado no fim do título, também quando o título quebra: em fluxo de
+   texto, o título guarda depois da última palavra o lugar do ⓘ (o recheio
+   dela, que não se separa dela), e o ⓘ volta para dentro desse lugar. Como
+   dois itens de uma caixa flexível, o título que quebrava ia até a borda e o ⓘ
+   ficava solto, longe da última palavra.
+
+   O recuo é exatamente a largura do ⓘ (`--info-tip`, a mesma medida que a caixa
+   dele usa): juntos eles somam zero, e a largura natural do bloco é a do título
+   com o recheio. Um recuo maior que o ⓘ encolhe o bloco, e a última palavra cai
+   para a linha de baixo com espaço de sobra ao lado. */
+.page-header__heading,
+.panel__heading {
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.page-header__heading:has(> .toggletip) > .page-header__title,
+.panel__heading > .panel__title {
+  display: inline;
+  padding-inline-end: calc(var(--space-2) + var(--info-tip));
+}
+
+.page-header__heading > .toggletip,
+.panel__heading > .toggletip {
+  margin-block: -4px;
+  margin-inline-start: calc(var(--info-tip) * -1);
 }
 
 .page-header__summary {
@@ -230,9 +256,8 @@
   row-gap: var(--space-2);
 }
 
-/* No painel mais estreito que o título, ele deixa o lugar do ⓘ na mesma linha. */
-.panel__head:has(> .panel__actions > .segmented) > .panel__title {
-  flex: 1 1 min(16rem, 100% - 44px);
+.panel__head:has(> .panel__actions > .segmented) > :is(.panel__title, .panel__heading) {
+  flex: 1 1 min(16rem, 100%);
   min-width: 0;
 }
 
@@ -518,6 +543,35 @@
 
   .data-table--stack .is-wide-only {
     display: none;
+  }
+}
+
+/* O pé da lista comprida: o próximo trecho, com a conta, e a lista toda. */
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.show-more__next {
+  gap: 0.35em;
+  min-height: var(--touch);
+  padding: 0 var(--space-4);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.show-more__left {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+@container (max-width: 560px) {
+  .show-more__next {
+    flex: 1 1 100%;
   }
 }
 

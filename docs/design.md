@@ -407,6 +407,11 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 - Embaixo do título, o **`subtitle` do `Panel`**: o que se mede, a unidade e o
   período ("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026"). Ele
   descreve a região (`aria-describedby`). Explicação de método continua no ⓘ.
+- **O ⓘ segue a última palavra do título**, em `Panel` e em `PageHeader`: os dois
+  correm no mesmo bloco de texto, e a folga do ⓘ é reservada no fim do título. Quando
+  o título quebra, ele quebra junto; nunca sobra sozinho numa linha. A folga e o
+  recuo do ⓘ são a largura dele, no mesmo token (`--info-tip`): se um dia o ⓘ
+  mudar de tamanho, o título acompanha (`titleTip.test.tsx`).
 - O resumo do desenho para o leitor de tela (`aria-label`) **começa pelo
   título-conclusão** e depois traz os números.
 - Painel que não é gráfico (lista, formulário, tabela de consulta) continua
@@ -563,7 +568,10 @@ por qualquer campo que está escrito na linha.
   volta sozinho ao padrão.
 - **Ordenar por**: sempre à vista, em toda largura, acima da tabela ou da
   lista e no fim da linha dos filtros. Tem um `<select>` com os campos e um
-  botão com o sentido em palavras. A ordem padrão tem nome: é a opção
+  botão com o sentido em palavras. Frase própria comprida leva também a versão
+  curta (`shortPhrases`: "Mais longe" para "Mais longe do comum primeiro"), que
+  é a do botão no celular; o nome lido continua inteiro. A ordem padrão tem
+  nome: é a opção
   "Padrão: …" ou o campo marcado "(padrão)", e é por ela que se volta.
 - **Comparação**: sem dado vai para o fim nos dois sentidos. Empate mantém a
   ordem padrão. Texto em pt-BR, sem acento nem caixa, com números em ordem
@@ -579,6 +587,12 @@ por qualquer campo que está escrito na linha.
   Trocar a ordem pede de novo, sem piscar para vazio. A lista paginada volta
   à primeira página a cada gesto da ordem (`onGesture` do `useSort`): a
   página 3 de outra ordem é outra lista.
+- **Lista comprida que já está inteira no aparelho**: 30 linhas no começo (15 no
+  celular) e, no pé, "Mostrar mais 30 · faltam 295" e "Mostrar todos"
+  (`components/ShowMore.tsx`, `lib/useShowMore.ts`). A ordem e o filtro valem para
+  a lista inteira, e o corte vem depois. Trocar filtro, ordem ou período volta ao
+  começo. O foco vai para a primeira linha nova. O título e a legenda da tabela
+  dizem o total, para o trecho não passar pela lista toda.
 - **Nunca recomenda**: a ordem não numera linhas, não destaca a primeira e não
   diz "melhor".
 - **Fora**: gráficos e legendas (a ordem é a mensagem), rankings ("as 5
@@ -825,15 +839,10 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 | **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Aportes · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/aportes` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
 | **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
 | **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
-| **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Aportes · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/aportes` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
-| **Renda** — quanto a carteira paga? | Proventos | `#/renda` |
-| **Agenda** — o que vem para os meus ativos, e quando? | Agenda | `#/agenda` |
-| **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco | `#/desempenho` · `#/desempenho/risco` |
-| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco · Risco: o que anda junto · Risco: de onde vem | `#/desempenho` · `#/desempenho/risco` · `…/risco-anda-junto` · `…/risco-de-onde-vem` |
-| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Resultados trimestrais | `#/analise` · `#/analise/resultados` |
-| **Mercado** — o que existe na B3, fora da minha carteira? | Rastreador · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
-| **Planejar** — para onde a carteira vai? | Objetivos · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
+| **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
+| **Mercado** — o que existe na B3, e o que se mexeu? | Rastreador · Movimentos: euforia e pânico · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/movimentos` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
+| **Planejar** — para onde a carteira vai? | Objetivos · Estratégias · Cesta · Juros compostos · Reserva de emergência · Renda com proventos · Número mágico | `#/planejar/objetivos` · `…/estrategias` · `…/cesta` · `…/juros-compostos` · `…/reserva-de-emergencia` · `…/renda-com-proventos` · `…/numero-magico` |
 | **Impostos** — quanto devo de imposto, e o que declaro? | Imposto do mês · Declaração anual | `#/impostos` · `#/impostos/declaracao` |
 | **Ajustes** — como o Prumo trabalha para mim? | Metas por classe · Critérios · Regras da análise · Selo Prumo · Alertas · Assistentes de IA · Proventos automáticos | `#/ajustes/metas` · `…/criterios` · `…/analise` · `…/selo` · `…/alertas` · `…/assistentes` · `…/proventos-automaticos` |
 | **Tudo** — o que o Prumo faz, e o que cada termo quer dizer? | Todas as funções · Glossário | `#/tudo` · `#/tudo/glossario` |
@@ -897,8 +906,8 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   (`aria-current="page"` e o traço dourado, que desliza de uma aba à outra e,
   ao trocar de área, nasce no lugar). Estreita, a linha **quebra** em vez
   de rolar de lado (no celular, as cinco páginas de Planejar ocupam três
-  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar,
-  Impostos) não tem a linha. As abas são texto com traço, não pílula
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar)
+  não tem a linha. As abas são texto com traço, não pílula
   cheia: a placa é do trilho e o dourado cheio, do botão principal da tela.
 - **Uma marca por nível.** A área de agora é uma **placa neutra** um passo
   acima (`--surface-raised`, a mesma do escolhido do `Segmented`) com o **fio
@@ -918,9 +927,6 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   da página esmaece embaixo deles (80 px), para o texto que rola não passar
   por trás dos botões. A barra de baixo sobe ao aparecer; o nome das áreas no
   trilho entra de novo quando ele troca de estreito para largo.
-  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar)
-  não tem a linha. As abas são texto com traço, não pílula
-  cheia: o dourado cheio é do trilho e do botão principal da tela.
 - **A primeira página** de uma área de mesmo sentido mora no endereço da área
   (`rootFirst`: `#/carteira` é Posições); nas outras, `#/<área>` abre a primeira
   (`#/ajustes` abre Metas por classe).
@@ -1680,16 +1686,17 @@ pela busca de ticker, pelo rastreador e pelos seguidos
 - **Página do ativo**: logo de 56 px no cabeçalho, eyebrow com tipo, setor e
   segmento; resumo "FORT3 está a R$ 42,00 (…), +5,00% sobre o fechamento de
   …"; ações Seguir/Seguindo (`aria-pressed`), Adicionar à carteira (ou "Na sua
-  carteira"), Comparar; faixa de números (preço, DY, P/L, P/VP, liquidez e, por
-  último, o nível do Selo Prumo com o caminho para a seção dele, § 15).
+  carteira"), Comparar; faixa de números (preço, o movimento do último
+  pregão com o caminho para a seção dele, § 16, DY, P/L, P/VP, liquidez e, por
+  último, o nível do Selo Prumo com o caminho para a dele, § 15).
   Nunca "comprar".
 - **A ordem, do resumo para o detalhe** (`ativo/designer.md` §1): faixa de
   números, o índice **Nesta página** (`PageIndex`, botões que levam à seção e
   põem o foco nela), **A empresa** (ou **O fundo**) ao lado de **Referências
-  de preço** (empilham abaixo de ~60rem), **Selo Prumo** (§ 15), Seus
-  critérios, Indicadores, Histórico anual, Proventos, Notícias, Imóveis (FII) e Rentabilidade. Nos EUA:
-  A empresa, Referências, Seus critérios, Fundamentos, Proventos, Histórico e
-  Rentabilidade. Setor e segmento saíram dos indicadores: estão na
+  de preço** (empilham abaixo de ~60rem), **Movimento do preço** (§ 16), **Selo
+  Prumo** (§ 15), Seus critérios, Indicadores, Histórico anual, Proventos, Notícias, Imóveis (FII) e Rentabilidade. Nos EUA:
+  A empresa, Referências, Movimento do preço (por que fica de fora), Seus critérios,
+  Fundamentos, Proventos, Histórico e Rentabilidade. Setor e segmento saíram dos indicadores: estão na
   classificação de A empresa. A primeira dobra faz até cinco pedidos (ativo,
   cadastro, referências, selo e o índice de logos); as seções de baixo montam perto
   da tela (`NearViewport`, com a altura reservada) e o índice monta a que falta
@@ -4166,6 +4173,134 @@ sempre vale no lugar da calculada. O código mora em `features/seal/`.
 Na demonstração, `?selo=` no fim do endereço troca o estado (`demo/demoSeal.ts`);
 `?selo=tag-along-<n>` põe em HOLD4 um caso do tag along declarado.
 
+### 16. Movimentos: euforia e pânico (Mercado, página do ativo, folha e Carteira)
+
+Regra em [mercado.md](mercado.md) e contrato em [api.md](api.md). Cada pregão, o
+Prumo compara o quanto o papel andou com o que ele costuma andar e diz de quantos
+negócios saiu o preço. É uma **leitura**: um nome e o porquê. Descreve o dia; não
+prevê o que vem depois. O código mora em `features/movement/`.
+
+**O que vale em todas as telas**
+
+1. **Leitura tem palavra e desenho, nunca cor** (`ReadingLabel`, `ReadingMark`).
+   Verde, vermelho e fundo de alerta não aparecem nos desenhos: alta e queda são
+   lado, não juízo. A variação do dia sai em tinta do texto, com o sinal.
+2. **O desenho conta os negócios**: um ponto solto (Preço frágil), três pontos
+   separados (Poucos negócios), o disco cheio (Com lastro). Euforia e Pânico são o
+   cheio com ponta, para cima e para baixo. O que não é fora do comum é traço (um
+   no Dia comum, dois em Com o mercado); sem base, contorno vazio; sem negócio,
+   contorno tracejado. São nove formas, distintas em 14 px e em preto e branco.
+3. **A ordem é fixa**: Euforia, Pânico, Com lastro, Poucos negócios, Preço frágil,
+   Com o mercado, Dia comum, Sem leitura, Não negociou. "Fora do comum" são as cinco
+   primeiras.
+4. **"Euforia" e "Pânico" são nomes de leitura**, com a definição no mesmo bloco,
+   nunca adjetivo. "Não diz se o preço volta" fica à vista junto da leitura.
+5. **"Preço médio do dia"** é nome reservado: nunca "preço médio" sozinho, que na
+   Carteira é o da compra da pessoa. Também não se usam giro, desvio, anormal,
+   exagero nem especulação; a lista está em `test/movementWords.ts` e o teste varre
+   todas as telas em todos os momentos.
+6. **O número à vista nunca contradiz a leitura**: perto de um corte (2 e 3 vezes)
+   entram as casas que faltam. 1,96 vez é dia comum e sai "1,96", nunca "2,0". A
+   diferença para o mercado sai da conta com os números que estão na tela.
+7. **O pregão de hoje não tem leitura antes de o arquivo da B3 sair.** O bloco de
+   hoje diz o preço, quanto já negociou e quando a leitura chega; nenhum nome de
+   leitura aparece nele. O volume só é julgado quando já passou de um dia inteiro. O
+   provento e o evento em ações que entraram na abertura de hoje saem ali, com o
+   texto das notas do dia ("Ficou sem direito ao provento de R$ 0,80 hoje. A variação
+   daqui já desconta isso."). Sem negócio hoje, o preço e a hora são os do último
+   negócio, e o bloco continua a falar de hoje.
+8. **Notícia e comunicado ficam pela data, sem causa.** A frase da base histórica
+   (3 em cada 4 quedas fortes não têm fato relevante nem resultado) aparece também
+   quando há notícia, e nunca em FII.
+
+**Página do ativo › Movimento do preço** (`MovementSection`; a mesma seção é a aba
+Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba abre)
+
+- Ordem: hoje (com pregão em andamento), o seletor de pregão, a frase do dia com a
+  leitura, a régua, o porquê, de onde veio ao lado do período, os 60 pregões, as
+  notícias. Na faixa de números, "Movimento" vem logo depois do Preço.
+- **A régua do dia** (`DayRuler`) desenha a própria regra: a faixa é o dia comum do
+  papel (o mercado, mais ou menos duas vezes o que ele costuma) e o fechamento
+  fora dela é o fora do comum. Em cima, fechamento e preço médio do dia; embaixo,
+  véspera e mercado. Os rótulos são medidos antes de pintar: cada um fica colado na
+  sua marca; se encostam, abrem um para cada lado; se nem assim cabem, o de fora vai
+  para a segunda faixa com o fio até a marca.
+- **O porquê** são cinco perguntas na ordem da regra, com o resultado à direita. Só
+  a que decidiu leva "Definiu a leitura"; a dos títulos emitidos nunca decide. Ao
+  lado, **as barras contra o normal** (`RatioBars`): negócios, volume e emitidos num
+  eixo só, em vezes, com o tracejado em 1. A que decidiu leva a cor da mensagem.
+  Acima de 10 vezes a barra é cortada e o número diz o resto.
+- **De onde veio** (`MovementSource`): o papel, o outro da mesma empresa, o setor e o
+  mercado, do zero, na mesma escala.
+- **Os 60 pregões** (`TimelineChart`): dois desenhos com o mesmo eixo de datas, nunca
+  eixo duplo. Em cima, a variação acumulada com a leitura nos dias fora do comum;
+  embaixo, a medida escolhida contra o normal de cada dia. Apontar lê na linha de
+  baixo; tocar escolhe. No teclado, quem escolhe é o seletor e os botões dos dias
+  fora do comum: 60 colunas não viram 60 paradas. Todo número de escala fica na
+  coluna da esquerda, e a linha do pregão escolhido para no vão entre os dois
+  desenhos: nenhum texto fica embaixo dela.
+- **O período** (`MovementPeriods`): a unidade mora no nome da linha ("Além do
+  mercado, em p.p."), para o número não quebrar no celular. Sem número, o traço e o
+  motivo na dica.
+- **Notícias e comunicados** (`MovementNews`): o papel de um lado e o setor do outro,
+  com a distância do pregão escrita ("véspera", "no dia", "1 pregão depois"). Manchete
+  sem veículo começa pela data. O que o
+  servidor ainda procura diz "Buscando manchetes de…" ou "Buscando comunicados de…"
+  (o FII que ninguém leu no Fundos.NET) no lugar da lista, e a tela pergunta de novo
+  até chegar: a cada 2,5 s no começo, a cada 30 s se demorar. A frase só vale enquanto
+  ela pergunta. Lista vazia diz até que dia o arquivo da CVM vai.
+- ETF, BDR, Fiagro, cripto e papel dos EUA têm a seção com o motivo escrito, e não
+  pedem notícia.
+
+**Mercado › Movimentos** (`#/mercado/movimentos`)
+
+- O título é a pergunta ("O que se mexeu fora do comum na bolsa?") e o resumo, a
+  resposta. No dia em que o mercado inteiro andou, ele vem primeiro. O título ocupa
+  a linha inteira em toda largura, e os controles ficam embaixo dele.
+- Três contextos antes da lista: **O dia** (`DayHistogram`, quantos papéis em cada
+  passo da variação, ações e FIIs com a mesma escala), **60 pregões**
+  (`SessionsBars`, altas para cima e quedas para baixo; tocar escolhe o pregão da
+  página) e **Por setor** (tocar no nome filtra a lista). Na cor, o que é notícia:
+  no dia, o fora do comum; nos 60 pregões, Euforia e Pânico. A legenda está escrita
+  em cima de cada desenho.
+- **O passo do dia acompanha o dia** (`dayStep`): 1 ponto num dia comum, com as pontas
+  em 10%; quando mais de um em cada dez papéis de um dos grupos cairia na ponta, o
+  passo alarga (2, 3, 5 ou 10 pontos), igual nos dois, até caber. A legenda diz
+  "Cada barra: 3 pontos de variação".
+- **A escala dos 60 pregões é a dos dias comuns** (`sessionsTop`): o dia que passa de
+  três vezes o pregão do meio sai cortado, com a marca de corte e o número na ponta
+  da barra. Números de dias vizinhos descem em degraus, cada um com o fio até a barra
+  dele; num grupo de mais de três, os três maiores levam o número. Num dia cortado, a
+  parte de Euforia ou Pânico guarda a proporção.
+- **Por setor abre do que mais andou para o que menos** ("Andou", pelo tamanho, sem
+  olhar o sinal): a primeira linha é o setor do título. No celular, cada setor são
+  duas linhas: nome, barra e percentual; embaixo, "volume 1,1 vez · 2 fora do comum",
+  e as fortes só quando há ("2 altas fortes"), sem o lado que é zero.
+- **Os papéis**: abre em "Fora do comum" e diz quantos ficaram de fora, por motivo,
+  com "Ver todos". Cada filtro mostra quantos papéis traria com os outros como
+  estão. Em 5 e em 20 pregões não há leitura: as fichas viram faixas de volume. A
+  busca procura em todas as leituras. A lista aparece de 30 em 30 (15 no celular),
+  com a conta do que falta. Da segunda tela em diante, uma barra presa leva de volta
+  aos filtros.
+- O recorte mora no endereço (`pregao`, `periodo`, `ver`, `meus`, `lado`, `leitura`,
+  `grupo` e `setor`, este repetido porque há setor da B3 com vírgula no nome). O
+  aparelho só lembra o grupo e a ordem: filtro esquecido engana.
+- As leituras e as regras fecham a página, em lista de definição.
+
+**Carteira › Altas e baixas de hoje** (`OwnMovements`): os até três ativos que mais
+se afastaram do que costumam no último pregão lido, com o dia no título, porque o
+painel em volta é o preço de agora. Sem nenhum, o bloco continua e diz quantos foram
+olhados.
+
+**Como aparecem.** Barra e traço crescem do zero ou da véspera; marca e rótulo
+esmaecem depois da barra deles. Trocar de pregão desenha tudo de novo, porque é
+outro dia; ordenar e filtrar não redesenham. Com menos movimento, tudo nasce pronto.
+
+Na demonstração, `?movimento=` no fim do endereço troca o momento
+(`demo/demoMovement.ts`): `calmo`, `extremo`, `andamento`, `a-caminho`, `atrasado`,
+`sabado`, `primeiro-uso`, `ninguem`, `meus-oito`, `erro` e os outros de
+`MOVEMENT_SCENARIOS`.
+
 ### Histórico
 
 Carteira › Aportes (§ 2.1): o livro dos aportes, um por dia × carteira, com os
@@ -4626,3 +4761,30 @@ muda.
 | Nas tabelas, a nota vai em cima e a origem embaixo, menor e mais apagada (`CellPair`); o histórico também ("2 de 16 anos" e "não muda"). O leitor de tela ouve a frase inteira. | A quebra é sempre no mesmo lugar, no ritmo do código e do nome do ativo, e não onde a largura da coluna mandar. |
 | No gráfico por ano, o número fica em cima da barra dele quando ela é a mais alta por perto. Nos outros casos (negativa ou com vizinha mais alta), vai para uma faixa entre as barras e os anos, colado no ano dele, que ganha a mesma tinta e nunca some na coluna estreita. | O número é mais largo que a barra: em cima da vizinha ele a cobria e, no alto do desenho, parecia o valor dela. Um número errado para a barra certa é pior que um número sobreposto. |
 | Nome comprido de ativo quebra em vez de cortar. | Numa tabela, o texto cortado ainda pede a largura inteira e empurra as outras colunas. |
+
+### 2026-12-23 — Movimentos: euforia e pânico (frente movimento-tela)
+
+Estrutura e texto do designer. Conferido por teste e por conta; a conferência na
+tela fica com quem integra.
+
+| Decisão | Motivo |
+|---|---|
+| As leituras não têm cor; o desenho é mais cheio quanto mais negócios houve. | Cor de alarme transformaria a descrição em veredito. A forma já diz de quantos negócios saiu o preço. |
+| Nos desenhos, uma cor só: a da mensagem no que decide a leitura, cinza no resto. | Verde e vermelho em histograma, barras e linha seriam três códigos na mesma tela. O lado já está na posição. |
+| Os rótulos da régua são medidos e colocados antes de pintar, com segunda faixa e fio quando não cabem. | Número longe da marca dele, ou em cima da vizinha, é número errado. |
+| A linha dos 60 pregões e a medida de baixo são dois desenhos com o mesmo eixo de datas. | Com eixo duplo, o cruzamento das linhas depende da escala, não do dado. |
+| Os desenhos são figura com legenda para o leitor de tela, que começa pela conclusão. | Os números estão no porquê ou na tabela; o desenho não precisa ser lido coluna a coluna. |
+| "Como a leitura é feita" é lista de definição, não tabela. | Cada linha é um nome e a regra dele. Não há o que comparar nem ordenar. |
+| Com filtro ligado, "Fora desta lista" dá lugar a "Os filtros deixaram X de Y". | A conta por leitura só fecha sem filtro. |
+| Tocar num setor abre a lista em "Todos" e, se preciso, troca o grupo. | A pessoa quer ver o setor, não só os fora do comum dele; e tipo de FII não existe em "Ações". |
+| O setor vai repetido no endereço. | "Petróleo, Gás e Biocombustíveis" quebraria uma lista separada por vírgula. |
+| A tabela não desliza ao ordenar acima de 50 linhas, e a busca não espera a tabela. | São até 617 linhas: o movimento custaria o quadro em que a pessoa clicou. |
+| Um pregão que saiu dos 60 mostra o erro com "Ver o último pregão". | Link guardado envelhece; "Tentar de novo" sozinho falharia sempre. |
+| O dia extremo é cortado e leva o número; a escala é a dos dias comuns. | Um dia de 325 papéis deixava os outros 59 num risco, e o desenho existe para comparar os dias. |
+| O passo do histograma alarga quando mais de 10% de um grupo cairia na ponta. | Com 279 ações numa barra só, o desenho não dizia o tamanho da queda. |
+| "Por setor" abre pelo tamanho do movimento. | O setor do título era a última linha: título e tabela contavam histórias diferentes. |
+| O ⓘ entra no fluxo do texto do título, em todo `Panel` e `PageHeader`. | Numa caixa ao lado, ele ficava longe do fim do texto quando o título quebrava. |
+| No celular, a medida que ordena vai alinhada à direita, sem o ponto de separação. | Separador que cai no começo da linha parece sujeira. |
+| O recuo do ⓘ e a caixa dele saem do mesmo token (`--info-tip`). | Com o recuo 2 px maior que o ⓘ, o bloco do título ficava estreito demais e a última palavra caía, em todo o app. |
+| A lista aparece de 30 em 30, com a conta no botão, e a ordem vale para ela inteira. | Com 45 papéis a página tinha 9.400 px no celular; num dia extremo são 325, e 617 em "Todos". |
+| No celular, o setor não diz "0 altas e 0 quedas". | Três linhas de texto miúdo para dizer que não houve nada escondiam os setores em que houve. |

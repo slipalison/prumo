@@ -31,8 +31,8 @@ const NEWS_MAX: usize = 100;
 /// Quantos proventos fora do comum a agenda devolve.
 const UNUSUAL_MAX: usize = 25;
 /// O texto de fora numa linha.
-const TITLE_MAX: usize = 160;
-const OUTLET_MAX: usize = 60;
+pub(super) const TITLE_MAX: usize = 160;
+pub(super) const OUTLET_MAX: usize = 60;
 const NAME_MAX: usize = 120;
 /// O maior link de fora que a resposta leva.
 const URL_MAX: usize = 300;
@@ -119,7 +119,7 @@ fn clean_symbol(raw: Option<&str>) -> Option<String> {
 
 /// Um link de fora: só até [`URL_MAX`] caracteres e sem espaço ou controle;
 /// senão, nada.
-fn safe_url(url: &str) -> Option<String> {
+pub(super) fn safe_url(url: &str) -> Option<String> {
     let url = url.trim();
     let clean = !url.is_empty()
         && url.chars().count() <= URL_MAX

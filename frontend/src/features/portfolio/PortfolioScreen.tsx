@@ -147,7 +147,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         title={all ? "Como está a soma das carteiras?" : "A carteira está na meta?"}
         summary={all ? <AllAnswer assets={portfolio.assets} /> : goalAnswer(portfolio.classes)}
         infoLabel="Sobre a Carteira"
-        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Selo, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
+        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Movimento, Selo, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
         actions={
           <>
             {portfolio.total_value > 0 && <ShareCardAction portfolio={portfolio} />}
