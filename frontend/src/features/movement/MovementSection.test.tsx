@@ -241,6 +241,15 @@ describe("Movimento do preço: o que a seção diz", () => {
     }
   });
 
+  it("a manchete sem veículo começa pela data, sem separador solto", async () => {
+    await open("BETA3");
+    await waitFor(() => expect(section().querySelectorAll(".movement-news__meta").length).toBeGreaterThan(2));
+    const metas = [...section().querySelectorAll(".movement-news__meta")].map((node) => node.textContent ?? "");
+    expect(metas.filter((meta) => /^\d{2}\/\d{2} \d+h\d*$/.test(meta))).toHaveLength(1);
+    expect(metas.some((meta) => /^Jornal Fictício · \d{2}\/\d{2} /.test(meta))).toBe(true);
+    for (const meta of metas) expect(meta).not.toMatch(/null|undefined|^ ?·|· ?·|· ?$/);
+  });
+
   it("nenhum papel e nenhum momento tem palavra proibida, nem “preço médio” sozinho", async () => {
     for (const symbol of SYMBOLS) {
       const { unmount } = await open(symbol);

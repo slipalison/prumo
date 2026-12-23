@@ -1805,7 +1805,13 @@ renderizadas ainda não foi medida no navegador.
 - **Lista no celular** (até 560 px de contêiner): duas linhas por papel, com 56 px no
   mínimo: ticker, leitura e variação; embaixo, negócios, volume e, se for outra, a
   medida que ordena, à direita. A linha inteira é o link. As que estão fora da tela não são
-  desenhadas (`content-visibility`): são até 325 no dia extremo e 617 em "Todos".
+  desenhadas (`content-visibility`).
+- **Pé da lista** (`.show-more`): 30 papéis por vez, 15 até 640 px de janela. Dois
+  botões de 44 px no centro; no celular, "Mostrar mais" na largura toda e "Mostrar
+  todos" embaixo.
+- **Por setor no celular**: duas linhas por setor, cerca de 57 px. A célula do nome
+  cobre as duas e usa a grade da linha (`subgrid`): o texto de baixo ocupa a largura
+  toda, e a linha inteira é o botão.
 - **Seção do ativo**. Porquê, origem e notícias em duas colunas onde o painel tem
   lugar, uma na folha e no celular. Régua: 48 px de desenho e uma faixa de rótulo de
   20 px em cada beira, duas quando os rótulos se encostam. Barras de 14 px, com o nome

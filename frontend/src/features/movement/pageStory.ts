@@ -255,6 +255,18 @@ export function sectorsTitle(sectors: readonly MovementSector[]): string {
   return `${top.name} foi ${what} que mais ${top.change_percent < 0 ? "caiu" : "subiu"}: ${changeText(top.change_percent)}`;
 }
 
+/**
+ * As medidas do setor em texto, para o celular, uma por trecho. A parte das
+ * fortes só existe quando há alguma, e só com o lado que tem.
+ */
+export function sectorParts({ volume_ratio, unusual, strong_up, strong_down }: MovementSector): string[] {
+  const parts = [unusual === 0 ? "nenhum fora do comum" : `${countText(unusual)} fora do comum`];
+  if (volume_ratio !== null) parts.unshift(`volume ${timesText(volume_ratio)}`);
+  if (strong_up > 0) parts.push(`${countText(strong_up)} ${plural(strong_up, ["alta forte", "altas fortes"])}`);
+  if (strong_down > 0) parts.push(`${countText(strong_down)} ${plural(strong_down, ["queda forte", "quedas fortes"])}`);
+  return parts;
+}
+
 /* ---------- A lista ---------- */
 
 export type PeriodChoice = "day" | PeriodDays;

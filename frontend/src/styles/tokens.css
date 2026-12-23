@@ -61,6 +61,9 @@
   --gap-stack: var(--space-3);
   --row-height: 40px;
   --touch: 44px;
+  /* A caixa do ⓘ: o ícone de 16 px e 2 px de cada lado. O título que leva um ⓘ
+     guarda este mesmo lugar no fim do texto dele. */
+  --info-tip: 20px;
   /* Onde um cabeçalho preso ao rolar para no celular: abaixo da marca e dos
      botões que flutuam no topo (14 px + 44 px), com um respiro. */
   --sticky-top-mobile: 64px;

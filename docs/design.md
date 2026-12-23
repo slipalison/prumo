@@ -409,7 +409,9 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
   descreve a região (`aria-describedby`). Explicação de método continua no ⓘ.
 - **O ⓘ segue a última palavra do título**, em `Panel` e em `PageHeader`: os dois
   correm no mesmo bloco de texto, e a folga do ⓘ é reservada no fim do título. Quando
-  o título quebra, ele quebra junto; nunca sobra sozinho numa linha.
+  o título quebra, ele quebra junto; nunca sobra sozinho numa linha. A folga e o
+  recuo do ⓘ são a largura dele, no mesmo token (`--info-tip`): se um dia o ⓘ
+  mudar de tamanho, o título acompanha (`titleTip.test.tsx`).
 - O resumo do desenho para o leitor de tela (`aria-label`) **começa pelo
   título-conclusão** e depois traz os números.
 - Painel que não é gráfico (lista, formulário, tabela de consulta) continua
@@ -585,6 +587,12 @@ por qualquer campo que está escrito na linha.
   Trocar a ordem pede de novo, sem piscar para vazio. A lista paginada volta
   à primeira página a cada gesto da ordem (`onGesture` do `useSort`): a
   página 3 de outra ordem é outra lista.
+- **Lista comprida que já está inteira no aparelho**: 30 linhas no começo (15 no
+  celular) e, no pé, "Mostrar mais 30 · faltam 295" e "Mostrar todos"
+  (`components/ShowMore.tsx`, `lib/useShowMore.ts`). A ordem e o filtro valem para
+  a lista inteira, e o corte vem depois. Trocar filtro, ordem ou período volta ao
+  começo. O foco vai para a primeira linha nova. O título e a legenda da tabela
+  dizem o total, para o trecho não passar pela lista toda.
 - **Nunca recomenda**: a ordem não numera linhas, não destaca a primeira e não
   diz "melhor".
 - **Fora**: gráficos e legendas (a ordem é a mensagem), rankings ("as 5
@@ -4235,7 +4243,8 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
   mercado, em p.p."), para o número não quebrar no celular. Sem número, o traço e o
   motivo na dica.
 - **Notícias e comunicados** (`MovementNews`): o papel de um lado e o setor do outro,
-  com a distância do pregão escrita ("véspera", "no dia", "1 pregão depois"). O que o
+  com a distância do pregão escrita ("véspera", "no dia", "1 pregão depois"). Manchete
+  sem veículo começa pela data. O que o
   servidor ainda procura diz "Buscando manchetes de…" ou "Buscando comunicados de…"
   (o FII que ninguém leu no Fundos.NET) no lugar da lista, e a tela pergunta de novo
   até chegar: a cada 2,5 s no começo, a cada 30 s se demorar. A frase só vale enquanto
@@ -4264,12 +4273,15 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
   dele; num grupo de mais de três, os três maiores levam o número. Num dia cortado, a
   parte de Euforia ou Pânico guarda a proporção.
 - **Por setor abre do que mais andou para o que menos** ("Andou", pelo tamanho, sem
-  olhar o sinal): a primeira linha é o setor do título.
+  olhar o sinal): a primeira linha é o setor do título. No celular, cada setor são
+  duas linhas: nome, barra e percentual; embaixo, "volume 1,1 vez · 2 fora do comum",
+  e as fortes só quando há ("2 altas fortes"), sem o lado que é zero.
 - **Os papéis**: abre em "Fora do comum" e diz quantos ficaram de fora, por motivo,
   com "Ver todos". Cada filtro mostra quantos papéis traria com os outros como
   estão. Em 5 e em 20 pregões não há leitura: as fichas viram faixas de volume. A
-  busca procura em todas as leituras. Da segunda tela em diante, uma barra presa
-  leva de volta aos filtros.
+  busca procura em todas as leituras. A lista aparece de 30 em 30 (15 no celular),
+  com a conta do que falta. Da segunda tela em diante, uma barra presa leva de volta
+  aos filtros.
 - O recorte mora no endereço (`pregao`, `periodo`, `ver`, `meus`, `lado`, `leitura`,
   `grupo` e `setor`, este repetido porque há setor da B3 com vírgula no nome). O
   aparelho só lembra o grupo e a ordem: filtro esquecido engana.
@@ -4773,3 +4785,6 @@ tela fica com quem integra.
 | "Por setor" abre pelo tamanho do movimento. | O setor do título era a última linha: título e tabela contavam histórias diferentes. |
 | O ⓘ entra no fluxo do texto do título, em todo `Panel` e `PageHeader`. | Numa caixa ao lado, ele ficava longe do fim do texto quando o título quebrava. |
 | No celular, a medida que ordena vai alinhada à direita, sem o ponto de separação. | Separador que cai no começo da linha parece sujeira. |
+| O recuo do ⓘ e a caixa dele saem do mesmo token (`--info-tip`). | Com o recuo 2 px maior que o ⓘ, o bloco do título ficava estreito demais e a última palavra caía, em todo o app. |
+| A lista aparece de 30 em 30, com a conta no botão, e a ordem vale para ela inteira. | Com 45 papéis a página tinha 9.400 px no celular; num dia extremo são 325, e 617 em "Todos". |
+| No celular, o setor não diz "0 altas e 0 quedas". | Três linhas de texto miúdo para dizer que não houve nada escondiam os setores em que houve. |

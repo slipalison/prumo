@@ -1,14 +1,17 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { MarketMovements, MovementRow } from "../../api/movementTypes";
 import { HowToRead } from "../../components/HowToRead";
 import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
+import { ShowMore } from "../../components/ShowMore";
 import { SortBar } from "../../components/SortBar";
 import { useViewSwapHost, ViewSwapProvider } from "../../components/viewSwap";
 import { isoDay } from "../../lib/dates";
 import { jumpToSection } from "../../lib/jumpTo";
-import type { SortSpec } from "../../lib/sort";
+import { orderKey, type SortSpec } from "../../lib/sort";
+import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useShowMore } from "../../lib/useShowMore";
 import { useSort, useStableOrder } from "../../lib/useSort";
 import { filterCounts, filterRows, hasFilters, NO_FILTERS, periodStart, standsOut, type MovementFilters } from "./movementFilter";
 import { DAY_SORT, periodSort } from "./movementSort";
@@ -25,6 +28,10 @@ const PERIODS: ReadonlyArray<SegmentedOption<PeriodChoice>> = [
 ];
 
 const SORTS: Record<PeriodChoice, SortSpec<MovementRow>> = { day: DAY_SORT, "5": periodSort("5"), "20": periodSort("20") };
+
+/** Quantos papéis a lista mostra de cada vez. No celular, metade: cada um ocupa duas linhas. */
+const LIST_STEP = 30;
+const LIST_STEP_NARROW = 15;
 
 /** A lista rolou mais de uma tela para além dos filtros: hora de o caminho de volta aparecer. */
 function useFarFrom(ref: RefObject<HTMLElement | null>): boolean {
@@ -125,7 +132,7 @@ type MovementsListProps = {
   busy: boolean;
 };
 
-/** Os papéis do pregão: filtros com contagem, a tabela inteira e, da segunda tela em diante, o caminho de volta. */
+/** Os papéis do pregão: filtros com contagem, a tabela aos poucos e, da segunda tela em diante, o caminho de volta. */
 export function MovementsList({ id, data, group, period, filters, onPeriod, onFilters, busy }: Readonly<MovementsListProps>) {
   const controls = useRef<HTMLDivElement>(null);
   const far = useFarFrom(controls);
@@ -140,7 +147,21 @@ export function MovementsList({ id, data, group, period, filters, onPeriod, onFi
   const sort = useSort(spec, { count: base.length });
   const ordered = useStableOrder(rows, (row) => row.symbol, spec, sort.state);
   const everyone = wanted.everyone || wanted.search.trim() !== "";
+  const body = useRef<HTMLDivElement>(null);
+  const focusItem = useCallback((index: number) => {
+    // Sem rolar: a primeira linha nova nasce onde estava o botão que a pediu.
+    body.current?.querySelectorAll<HTMLElement>(".movements-table__link")[index]?.focus({ preventScroll: true });
+  }, []);
+  const narrow = useMediaQuery("(max-width: 640px)");
+  const list = useShowMore({
+    total: ordered.length,
+    step: narrow ? LIST_STEP_NARROW : LIST_STEP,
+    resetKey: JSON.stringify([session, group, period, wanted, orderKey(sort.state)]),
+    focusItem,
+  });
   const title = listTitle({ count: rows.length, filter: group, everyone, mine: wanted.mine, period });
+  // O título diz o total; o nome da tabela, quantas dessas linhas ela tem agora.
+  const caption = list.shown < list.total ? `${title}: os ${list.shown} primeiros da ordem` : title;
   const setFilters = (next: MovementFilters) => onFilters(next);
   return (
     <Panel
@@ -165,7 +186,7 @@ export function MovementsList({ id, data, group, period, filters, onPeriod, onFi
           </MovementsFilter>
         </div>
       </ViewSwapProvider>
-      <div className="movements-list__body panel__body" data-swap={phase}>
+      <div ref={body} className="movements-list__body panel__body" data-swap={phase}>
         <div className="movements-list__pin" aria-hidden={!far || undefined}>
           {far && (
             <div className="movements-list__bar">
@@ -181,7 +202,18 @@ export function MovementsList({ id, data, group, period, filters, onPeriod, onFi
             <EmptyList data={data} filters={wanted} group={group} onFilters={setFilters} />
           </output>
         ) : (
-          <MovementsTable rows={ordered} session={session} today={state.today} period={period} caption={title} sort={sort} busy={busy} />
+          <>
+            <MovementsTable
+              rows={ordered.slice(0, list.shown)}
+              session={session}
+              today={state.today}
+              period={period}
+              caption={caption}
+              sort={sort}
+              busy={busy}
+            />
+            <ShowMore control={list} />
+          </>
         )}
         {filters.mine && <Uncovered uncovered={data.owned.uncovered} />}
       </div>
