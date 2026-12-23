@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { Seal } from "../../api/sealTypes";
-import { gradesLeft, noticeText, taskFromSeals } from "./sealGrades";
-import { SEAL_GRADES_HREF } from "./sealLinks";
+import { gradesLeft, noticeText, taskFromSeals, taskHref } from "./sealGrades";
 import "../../styles/autoAnswers.css";
 import "./seal.css";
 
@@ -25,8 +24,9 @@ function saveHidden(): void {
 }
 
 /**
- * Na Carteira: que notas de segmento faltam para os ativos da pessoa, com o
- * caminho direto para elas. Só existe enquanto falta alguma.
+ * Na Carteira: que notas de estabilidade só a pessoa pode dar aos ativos dela
+ * (as dos FIIs e as das ações sem classificação), com o caminho direto. Só existe
+ * enquanto falta alguma: quem só tem ações classificadas nunca o vê.
  */
 export function SealNotice({ seals }: Readonly<{ seals: Readonly<Record<string, Seal>> }>) {
   const [hidden, setHidden] = useState(readHidden);
@@ -34,10 +34,10 @@ export function SealNotice({ seals }: Readonly<{ seals: Readonly<Record<string, 
   const left = gradesLeft(task);
   if (hidden || left === 0) return null;
   return (
-    <section className="auto-notice seal-notice" aria-label="Notas de segmento que faltam">
+    <section className="auto-notice seal-notice" aria-label="Notas de estabilidade que faltam">
       <p className="seal-notice__text">{noticeText(task)}</p>
       <p className="seal-notice__actions">
-        <a className="link-btn" href={SEAL_GRADES_HREF}>
+        <a className="link-btn" href={taskHref(task)}>
           {left === 1 ? "Dar a nota" : "Dar as notas"}
         </a>
         <button

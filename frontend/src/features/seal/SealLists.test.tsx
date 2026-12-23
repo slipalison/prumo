@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { followSymbols, marketWithoutSeal, savedScreens, screenRequests } from "../../test/marketHandlers";
 import { renderApp } from "../../test/render";
-import { gradeEverything, setSealGrade } from "../../test/sealFake";
+import { gradeEverything, setSealGrade, setSealScenario } from "../../test/sealFake";
 import { failSeal, sealRequests } from "../../test/sealHandlers";
 import { getDb } from "../../test/server";
 
@@ -21,7 +21,7 @@ const sortNames = () => [
 ];
 
 describe("Carteira", () => {
-  const notice = () => screen.queryByRole("region", { name: "Notas de segmento que faltam" });
+  const notice = () => screen.queryByRole("region", { name: "Notas de estabilidade que faltam" });
   const row = (symbol: string) => screen.getByRole("button", { name: new RegExp(symbol) });
 
   async function open(level = "Incompleto") {
@@ -49,8 +49,8 @@ describe("Carteira", () => {
 
   it("o aviso diz o que falta e leva às notas; “Agora não” some de vez", async () => {
     const { user, unmount } = await open();
-    expect(notice()).toHaveTextContent(/^Selo Prumo: faltam \d notas de segmento na sua carteira, em \d setor(es)? e \d segmentos de FII\./);
-    expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
+    expect(notice()).toHaveTextContent(/^Selo Prumo: faltam \d notas de estabilidade na sua carteira, em \d segmentos de FII\./);
+    expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=fiis");
     await user.click(within(notice() as HTMLElement).getByRole("button", { name: "Agora não" }));
     expect(notice()).toBeNull();
     expect(window.localStorage.getItem(STORAGE_ID)).toBe("1");
@@ -61,10 +61,22 @@ describe("Carteira", () => {
 
   it("falta uma nota só: o aviso diz qual, e o link está no singular", async () => {
     gradeEverything();
-    setSealGrade("sector", "Financeiro", null);
+    setSealGrade("fund_segment", "Logística", null);
     await open("Com ressalva");
-    expect(notice()).toHaveTextContent(/^Selo Prumo: falta 1 nota de segmento na sua carteira, a do setor Financeiro\./);
-    expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar a nota" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
+    expect(notice()).toHaveTextContent(/^Selo Prumo: falta 1 nota de estabilidade na sua carteira, a de Logística, nos FIIs\./);
+    expect(within(notice() as HTMLElement).getByRole("link", { name: "Dar a nota" })).toHaveAttribute("href", "#/ajustes/selo?secao=fiis");
+  });
+
+  it("carteira só de ações nunca mostra o aviso, com a calculada pronta ou ainda não lida", async () => {
+    getDb().assets = getDb().assets.filter((a) => a.asset_class !== "br_reits");
+    const first = renderApp("carteira");
+    await waitFor(() => expect(levelIn(row("ITSA4"))).toHaveTextContent("Incompleto"));
+    expect(notice()).toBeNull();
+    first.unmount();
+    setSealScenario("stability-not-read");
+    renderApp("carteira");
+    await waitFor(() => expect(levelIn(row("ITSA4"))).toHaveTextContent("Incompleto"));
+    expect(notice()).toBeNull();
   });
 
   it("sem nota faltando, não há aviso", async () => {
@@ -102,8 +114,10 @@ describe("Seguidos", () => {
   it("o selo diz o que falta e leva à seção do selo na página do ativo", async () => {
     followSymbols(["ALFA4", "BETA3", "FAKE11"]);
     renderApp("mercado/seguidos");
-    const link = await screen.findByRole("link", { name: /^ALFA4: ver o Selo Prumo\. Selo Prumo: Incompleto · falta o segmento$/ });
-    expect(link).toHaveAttribute("href", "#/mercado/ativo/ALFA4?secao=selo");
+    const link = await screen.findByRole("link", { name: /^FAKE11: ver o Selo Prumo\. Selo Prumo: Incompleto · falta a estabilidade$/ });
+    expect(link).toHaveAttribute("href", "#/mercado/ativo/FAKE11?secao=selo");
+    // A ação já tem a calculada: nenhuma pede nota.
+    expect(screen.getByRole("link", { name: /^ALFA4: ver o Selo Prumo\. Selo Prumo: Atende Com ressalva$/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^BETA3: ver o Selo Prumo\. Selo Prumo: Não atende$/ })).toBeInTheDocument();
     expect(sealRequests.many).toHaveLength(1);
     expect(screen.getByRole("columnheader", { name: /Ativo/ })).toHaveTextContent("Ativo · Selo");
@@ -128,25 +142,35 @@ describe("Comparar", () => {
     [...(within(table).getByRole("rowheader", { name: row }).closest("tr")?.querySelectorAll("td") ?? [])].map((td) => td.textContent);
 
   it("empresa e FII em blocos separados, com o limite no nome da linha e sem maior nem menor", async () => {
-    setSealGrade("sector", "Utilidade Pública", "perennial");
+    setSealGrade("asset", "DELT3", "unstable");
     renderApp("mercado/comparar?ativos=ALFA4,DELT3,KNRI11");
     const seal = await panel("Selo Prumo lado a lado");
     const company = await within(seal).findByRole("region", { name: "Selo Prumo: Empresas" });
     expect(cells(within(seal).getByRole("region", { name: "Selo Prumo: Nível do selo" }), /^Nível/)).toEqual([
       "Atende com ressalva",
-      "Incompletofalta o segmento",
-      "Incompletofalta o segmento",
+      "Pede atenção",
+      "Incompletofalta a estabilidade",
     ]);
     expect(within(company).getByRole("rowheader", { name: /Dívida líquida\/EBITDA/ })).toHaveTextContent("atende até 2×; atenção até 3×");
     expect(cells(company, /Dívida líquida/)).toEqual(["Atenção2,40×", "Não se aplicabanco ou seguradora", "não é empresa"]);
-    expect(cells(company, /^Segmento/)).toEqual(["AtendeEstável", "Falta a sua notaDar a nota de segmento de DELT3", "não é empresa"]);
-    expect(within(company).getByRole("rowheader", { name: /^Segmento/ })).toHaveTextContent("estável atende; intermediário, atenção; instável, não atende");
-    expect(seal.innerHTML).not.toMatch(/perene/i);
-    expect(within(company).getByRole("link", { name: "Dar a nota de segmento de DELT3" })).toHaveAttribute("href", "#/mercado/ativo/DELT3?secao=selo");
+    expect(cells(company, /^Estabilidade/)).toEqual(["AtendeEstável, calculada", "Não atendeInstável, sua (calculada: Estável)", "não é empresa"]);
+    expect(within(company).queryByRole("link", { name: /^Dar a nota/ })).toBeNull();
+    expect(within(company).getByRole("rowheader", { name: /^Estabilidade/ })).toHaveTextContent("estável atende; intermediário, atenção; instável, não atende");
+    expect(seal.innerHTML).not.toMatch(/perene|nota de segmento/i);
     const funds = within(seal).getByRole("region", { name: "Selo Prumo: Fundos imobiliários" });
+    expect(cells(funds, /^Estabilidade/)[2]).toBe("Falta a sua notaDar a nota de estabilidade de KNRI11");
+    expect(within(funds).getByRole("link", { name: "Dar a nota de estabilidade de KNRI11" })).toHaveAttribute("href", "#/mercado/ativo/KNRI11?secao=selo");
     expect(cells(funds, /Vacância/)).toEqual(["não é fundo imobiliário", "não é fundo imobiliário", "Atende4,2%"]);
     expect(seal).not.toHaveTextContent(/\bmaior(?! dos)|\bmenor\b/);
     expect(sealRequests.many).toHaveLength(1);
+  });
+
+  it("a estabilidade que o Prumo ainda não leu é falta de dado: ninguém é chamado a dar a nota", async () => {
+    setSealScenario("stability-not-read");
+    renderApp("mercado/comparar?ativos=ALFA4,SOLO3");
+    const seal = await panel("Selo Prumo lado a lado");
+    const company = await within(seal).findByRole("region", { name: "Selo Prumo: Empresas" });
+    expect(cells(company, /^Estabilidade/)).toEqual(["Sem dadoainda não lido", "Falta a sua notaDar a nota de estabilidade de SOLO3"]);
   });
 
   it("um ativo só: o título sem “lado a lado”; só o bloco do tipo dele", async () => {
@@ -194,24 +218,34 @@ describe("Rastreador", () => {
     return rendered;
   }
 
-  it("com zero notas, o filtro explica por que quase tudo está Incompleto, com o link", async () => {
+  const link = () => within(filter()).queryByRole("link");
+
+  it("ações: a nota é calculada, com o caminho para ver; os que a B3 não classifica são contados", async () => {
     await open();
-    await waitFor(() => expect(filter()).toHaveTextContent("Sem a sua nota de segmento, o selo só chega a Incompleto ou a Não atende."));
-    expect(within(filter()).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
-    expect(chip(/^Atende a tudo, 0 papéis$/)).toBeDisabled();
+    await waitFor(() => expect(filter()).toHaveTextContent("A nota de estabilidade é calculada; a sua, quando há, vale no lugar. 2 não têm segmento na B3 e dependem da sua nota. Ver as notas"));
+    expect(link()).toHaveAttribute("href", "#/ajustes/selo?secao=comparar");
     expect(within(filter()).getAllByRole("button", { name: /papé(is|l)$|papel$/ })).toHaveLength(6);
   });
 
-  it("com parte das notas, a linha diz quantos papéis ainda estão sem; com todas, só o que se conta", async () => {
-    setSealGrade("sector", "Financeiro", "perennial");
-    const { unmount } = await open();
-    await waitFor(() => expect(filter()).toHaveTextContent(/antes dos outros filtros\. Dos \d+ que podem ter selo, \d+ estão sem a sua nota de segmento e só chegam a Incompleto ou a Não atende\. Dar as notas$/));
-    expect(within(filter()).getByRole("link", { name: "Dar as notas" })).toHaveAttribute("href", "#/ajustes/selo?secao=notas");
-    unmount();
-    gradeEverything();
+  it("ações com a conta ainda não lida: diz por que quase tudo está Incompleto, sem pedir nota", async () => {
+    setSealScenario("stability-not-read");
     await open();
-    await waitFor(() => expect(filter()).toHaveTextContent(/antes dos outros filtros\.$/));
-    expect(within(filter()).queryByRole("link", { name: "Dar as notas" })).toBeNull();
+    await waitFor(() => expect(filter()).toHaveTextContent("A nota de estabilidade das ações ainda está em cálculo: sem ela, o selo só chega a Incompleto ou a Não atende."));
+    expect(link()).toBeNull();
+    expect(chip(/^Atende a tudo, 0 papéis$/)).toBeDisabled();
+  });
+
+  it("FIIs: a nota é da pessoa, com o caminho para dar; com todas dadas, só o que se conta", async () => {
+    const first = await open();
+    await first.user.click(screen.getByRole("button", { name: /^FIIs/ }));
+    await waitFor(() => expect(filter()).toHaveTextContent("Sem a sua nota de estabilidade, o selo do FII só chega a Incompleto ou a Não atende."));
+    expect(link()).toHaveAttribute("href", "#/ajustes/selo?secao=fiis");
+    first.unmount();
+    gradeEverything();
+    const second = await open();
+    await second.user.click(screen.getByRole("button", { name: /^FIIs/ }));
+    await waitFor(() => expect(filter()).toHaveTextContent(/em todos os FIIs, antes dos outros filtros\.$/));
+    expect(link()).toBeNull();
   });
 
   it("várias fichas ao mesmo tempo filtram; “Limpar os critérios” limpa", async () => {

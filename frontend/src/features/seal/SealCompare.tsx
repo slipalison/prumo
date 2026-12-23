@@ -3,6 +3,7 @@ import { errorMessage } from "../../api/client";
 import { useSeals } from "../../api/sealQueries";
 import { COMPANY_CRITERIA, FUND_CRITERIA, type Seal, type SealCriterionCode, type SealKind } from "../../api/sealTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
+import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
@@ -10,8 +11,8 @@ import { TermById } from "../../components/TermText";
 import { cx } from "../../lib/cx";
 import { LevelMark, StateMark } from "./SealIcons";
 import { sealHref } from "./sealLinks";
-import { compareCell, compareLimit, incompleteShort } from "./sealStory";
-import { COMPARE_INFO, CRITERION_NAME, CRITERION_TERM, levelText, noneText } from "./sealText";
+import { compareCell, compareLimit, incompleteShort, segmentOf } from "./sealStory";
+import { awaitsPerson, COMPARE_INFO, criterionInfo, CRITERION_NAME, CRITERION_TERM, levelText, noneText } from "./sealText";
 import "./seal.css";
 
 type RowId = "level" | SealCriterionCode;
@@ -89,7 +90,7 @@ function OnlyNone({ seals }: Readonly<{ seals: readonly Seal[] }>) {
 function columnsOf(block: Block, seals: readonly Seal[]): Array<DataColumn<RowId>> {
   const own = block.kind ? seals.filter((seal) => seal.kind === block.kind) : seals;
   return [
-    { key: "criterion", label: "Critério", rowHeader: true, width: "15rem", cell: (row) => <RowName row={row} seals={own} /> },
+    { key: "criterion", label: "Critério", rowHeader: true, width: "15rem", cell: (row) => <RowName row={row} seals={own} kind={block.kind} /> },
     ...seals.map(
       (seal): DataColumn<RowId> => ({
         key: seal.symbol,
@@ -100,13 +101,15 @@ function columnsOf(block: Block, seals: readonly Seal[]): Array<DataColumn<RowId
   ];
 }
 
-/** O critério com o limite da pessoa embaixo, uma vez por linha. */
-function RowName({ row, seals }: Readonly<{ row: RowId; seals: readonly Seal[] }>) {
+/** O critério com o limite da pessoa embaixo, uma vez por linha; a estabilidade explica de quem é a nota neste tipo de ativo. */
+function RowName({ row, seals, kind }: Readonly<{ row: RowId; seals: readonly Seal[]; kind: SealKind | null }>) {
   if (row === "level") return <>Nível</>;
   const limit = compareLimit(seals, row);
+  const info = row === "segment" ? criterionInfo(row, kind) : null;
   return (
     <span className="seal-compare__name">
       <TermById id={CRITERION_TERM[row]}>{CRITERION_NAME[row]}</TermById>
+      {info && <InfoTip label={info.label}>{info.text}</InfoTip>}
       {limit && <span className="compare-row-label__context">{limit}</span>}
     </span>
   );
@@ -134,7 +137,8 @@ function CriterionCell({ seal, criterion, kind }: Readonly<CriterionCellProps>) 
   const cell = seal.kind === kind ? compareCell(seal, criterion) : null;
   // A coluna é do ativo em todos os blocos: no do outro tipo ela fica vazia, com o porquê para o leitor de tela.
   if (!cell) return <span className="sr-only seal-compare__other">{seal.level === "none" || !kind ? "sem selo" : OTHER_KIND[kind]}</span>;
-  const missingGrade = criterion === "segment" && cell.state === "missing";
+  const segment = criterion === "segment" ? segmentOf(seal) : undefined;
+  const missingGrade = segment !== undefined && awaitsPerson(segment);
   return (
     <span className="seal-compare__cell">
       <span className="seal-compare__state">
@@ -144,7 +148,7 @@ function CriterionCell({ seal, criterion, kind }: Readonly<CriterionCellProps>) 
       {cell.detail && <span className="seal-compare__detail">{cell.detail}</span>}
       {missingGrade && (
         <a className="link-btn seal-compare__grade" href={sealHref(seal.symbol)}>
-          Dar a nota<span className="sr-only"> de segmento de {seal.symbol}</span>
+          Dar a nota<span className="sr-only"> de estabilidade de {seal.symbol}</span>
         </a>
       )}
     </span>
