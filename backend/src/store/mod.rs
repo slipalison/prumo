@@ -64,7 +64,7 @@ use crate::domain::ledger::{check_for_unit, Kind, LedgerError};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::questionnaire::Choice;
 use crate::domain::tax_book::TaxInstrument;
-use crate::live::Tick;
+use crate::live::{DayVolume, Tick};
 use crate::quotes::Quote;
 
 mod job_lease;
@@ -1319,6 +1319,13 @@ impl Store {
     /// Grava um lote de preços do streamer e devolve os símbolos cujo preço
     /// mudou. Só atualiza símbolo que já tem cotação (a moeda vem do `chart`)
     /// e só com negócio mais novo que o gravado. Um símbolo por lote.
+    ///
+    /// O volume do dia vai na mesma linha e na mesma escrita: vale o do dia mais
+    /// novo e, no mesmo dia, o maior ([`DayVolume`]), e ele nunca conta como
+    /// mudança de preço. Uma exceção à regra do negócio mais novo: o papel que
+    /// ainda não tem o volume daquele dia aceita o da mensagem do mesmo negócio
+    /// que o `chart` já gravou (o papel parado mandaria um só até o próximo
+    /// negócio), sem tocar no preço. É no máximo uma escrita por papel e por dia.
     pub async fn apply_ticks(
         &self,
         ticks: &[Tick],
@@ -1330,22 +1337,37 @@ impl Store {
         let symbols: Vec<&str> = ticks.iter().map(|t| t.symbol.as_str()).collect();
         let prices: Vec<Decimal> = ticks.iter().map(|t| t.price).collect();
         let traded: Vec<OffsetDateTime> = ticks.iter().map(|t| t.traded_at).collect();
+        let days: Vec<Option<Date>> = ticks.iter().map(|t| t.volume.map(|v| v.day)).collect();
+        let shares: Vec<Option<i64>> = ticks.iter().map(|t| t.volume.map(|v| v.shares)).collect();
+        let counted: Vec<Option<OffsetDateTime>> =
+            ticks.iter().map(|t| t.volume.map(|v| v.at)).collect();
         // Todos os pedaços de um `with` leem a mesma foto do banco: `before`
         // enxerga o preço de antes do `update`.
         let moved: Vec<(String,)> = sqlx::query_as(
             "with batch as (
-                 select * from unnest($1::text[], $2::numeric[], $3::timestamptz[])
-                     as b (symbol, price, traded_at)
+                 select * from unnest($1::text[], $2::numeric[], $3::timestamptz[], $5::date[],
+                                      $6::bigint[], $7::timestamptz[])
+                     as b (symbol, price, traded_at, volume_day, day_volume, volume_at)
              ),
              before as (
                  select q.symbol, q.price from quotes q join batch b on b.symbol = q.symbol
              ),
              updated as (
                  update quotes q
-                    set price = b.price, traded_at = b.traded_at, fetched_at = $4
+                    set price = case when b.traded_at = q.traded_at then q.price else b.price end,
+                        traded_at = b.traded_at, fetched_at = $4,
+                        (volume_day, day_volume, volume_at) = (
+                            select v.day, v.shares, v.at
+                              from (values (q.volume_day, q.day_volume, q.volume_at),
+                                           (b.volume_day, b.day_volume, b.volume_at))
+                                   as v (day, shares, at)
+                             order by v.day desc nulls last, v.shares desc, v.at desc
+                             limit 1)
                    from batch b
                   where q.symbol = b.symbol
-                    and (q.traded_at is null or b.traded_at > q.traded_at)
+                    and (q.traded_at is null or b.traded_at > q.traded_at
+                         or (b.traded_at = q.traded_at
+                             and b.volume_day > coalesce(q.volume_day, '-infinity')))
                  returning q.symbol, q.price
              )
              select updated.symbol from updated
@@ -1356,9 +1378,37 @@ impl Store {
         .bind(&prices)
         .bind(&traded)
         .bind(fetched_at)
+        .bind(&days)
+        .bind(&shares)
+        .bind(&counted)
         .fetch_all(&self.pool)
         .await?;
         Ok(moved.into_iter().map(|(symbol,)| symbol).collect())
+    }
+
+    /// O volume acumulado do pregão de `day` de cada símbolo do `chart`
+    /// (`FAKE3.SA`), com a hora do negócio que o trouxe. Só tem o papel que o
+    /// streamer assina (os das carteiras e os seguidos, [`LiveQuotes`]) e que
+    /// negociou nesse dia: ausência não é volume zero.
+    ///
+    /// [`LiveQuotes`]: crate::live::LiveQuotes
+    pub async fn day_volumes(
+        &self,
+        symbols: &[String],
+        day: Date,
+    ) -> Result<HashMap<String, DayVolume>, StoreError> {
+        let rows: Vec<(String, i64, OffsetDateTime)> = sqlx::query_as(
+            "select symbol, day_volume, volume_at from quotes
+              where symbol = any($1) and volume_day = $2",
+        )
+        .bind(symbols)
+        .bind(day)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(symbol, shares, at)| (symbol, DayVolume { day, shares, at }))
+            .collect())
     }
 
     /// Mercado e símbolo de todos os ativos cotáveis, de todas as carteiras.
