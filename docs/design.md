@@ -3990,8 +3990,9 @@ independente e "Todas" é a soma, só de leitura.
 ### 15. Selo Prumo (Ajustes, página do ativo, folha e listas)
 
 Regra e contrato em [selo.md](selo.md). O selo é o resumo de quatro critérios de
-uma ação ou de um FII da B3: três de dado público e a **nota de segmento** da
-pessoa. O código mora em `features/seal/`.
+uma ação ou de um FII da B3. Três saem de dado público; o quarto é a **nota de
+estabilidade**: a da ação o Prumo calcula, a do FII é da pessoa, e a da pessoa
+sempre vale no lugar da calculada. O código mora em `features/seal/`.
 
 **O que vale em todas as telas**
 
@@ -4001,9 +4002,10 @@ pessoa. O código mora em `features/seal/`.
 2. **Nenhuma lista ordena por ele**: não está em "Ordenar por", não tem seta nem
    `aria-sort`. O nível junta falta de dado com opinião da pessoa; ordenar por
    ele viraria um ranking.
-3. **"Nota" no selo é sempre "nota de segmento"**: a nota do Prumo é outra, a do
-   checklist, que reparte o aporte. O selo não aparece no Aportar, na Cesta nem
-   na aba Nota.
+3. **"Nota" no selo é sempre "nota de estabilidade"**, e o critério se chama
+   "Estabilidade" (o código `segment` da API não muda): a nota do Prumo é outra, a
+   do checklist, que reparte o aporte. "Segmento" é só o lugar da empresa na B3.
+   O selo não aparece no Aportar, na Cesta nem na aba Nota.
 4. **A cor fica só no ícone**; a palavra é tinta do texto, e cada nível e estado
    tem forma própria (`SealIcons`: o selo de gomos para os níveis; círculo,
    triângulo e traço para os estados). Sem dourado (é dinheiro), sem fundo de
@@ -4013,65 +4015,89 @@ pessoa. O código mora em `features/seal/`.
    só depois de 300 ms); na falha o controle volta e a linha oferece tentar de
    novo. A altura dessa linha está sempre guardada: nada desce, e quem dá várias
    notas em seguida não erra o alvo. O leitor de tela ouve o resultado uma vez.
-6. **O Prumo não sugere nota nem limite.** As três pílulas (`GradePicker`) são
-   neutras, e nenhuma tela diz que nível sairia com cada uma. A ordem é fixa em
-   todo lugar, também nas frases: Estável, Intermediário, Instável, com o
-   Intermediário sempre entre as duas palavras parecidas. Antes da palavra, um
-   desenho sem cor (`GradeMark`): a linha da receita num eixo em L, reta, em onda
-   ou em zigue-zague. Ele descreve a receita, não diz certo nem errado; as três
-   linhas saem e chegam à mesma altura, para nenhuma parecer que sobe ou desce.
-   O nome da pílula é só a palavra; a resposta e o significado são a descrição
-   dela para o leitor de tela.
+6. **O Prumo calcula a nota da ação e mostra a conta; não sugere que nota nem que
+   limite a pessoa deve dar.** Nenhuma tela diz que nível sairia com cada nota. As
+   três pílulas (`GradePicker`) são neutras, sem cor: **cheia é a nota da pessoa;
+   tracejada, a que vale sem ela ter escolhido** (a calculada ou a de um escopo
+   mais amplo), e a origem vem sempre escrita. A ordem é fixa em todo lugar, também
+   nas frases: Estável, Intermediário, Instável, com o Intermediário sempre entre
+   as duas palavras parecidas. Antes da palavra, um desenho sem cor (`GradeMark`):
+   a linha do resultado num eixo em L, reta, em onda ou em zigue-zague. Ele
+   descreve o quanto o resultado balança, não diz certo nem errado; as três linhas
+   saem e chegam à mesma altura, para nenhuma parecer que sobe ou desce. O nome da
+   pílula é só a palavra; a resposta e o significado são a descrição dela para o
+   leitor de tela.
 7. Sem número, o motivo no lugar dele (`sealText.ts`), nunca "—" sozinho; código
    que a tela não conhece tem frase de reserva. O número à vista nunca contradiz
    o estado por arredondamento (2,004× com limite 2× sai "2,004×").
 8. **A contagem é de ações e de FIIs, não de empresas**: o servidor conta papéis,
    e a ON e a PN da mesma empresa valem dois. "Empresa" fica só no que é da
-   empresa: o nome dos painéis ("Empresas, por setor") e "setores de empresa".
+   empresa: o histórico dela e as "empresas na conta" de um segmento.
 9. **Nenhuma frase promete o selo completo**: com todas as notas dadas ainda há
    ativo Incompleto por falta de dado público. O que falta é sempre "nota de
-   segmento", nunca só "nota".
+   estabilidade", nunca só "nota", e só falta onde só a pessoa pode dar: FII e ação
+   que a B3 não classifica. Balanço ainda não lido (`stability_not_read`) não é
+   tarefa de ninguém.
 10. O limite mínimo é "a partir de", na seção, em Comparar e em Ajustes ("com 10"
     pode ser lido como exatamente 10). No lucro, "com 10 de 10" fica: é o máximo.
-11. **As três perguntas que ajudam a escolher a nota** (`GradeGuide`) ficam
-    escritas onde a nota se dá, nunca recolhidas, com o que cada nota quer dizer.
-    São texto numerado: sem caixa de marcar, sem Sim e Não, sem contador, porque
-    um controle prometeria que o Prumo calcula. Em todas, "sim" puxa para Estável.
-    Os textos são os mesmos no assistente ([selo.md](selo.md#as-escolhas-da-pessoa)).
+11. **As três perguntas** (`GradeGuide`, "Para pensar na sua nota") ajudam a
+    discordar; não explicam de onde a nota vem, que é papel da conta. Ficam
+    escritas onde só a pessoa pode dar a nota (o FII e a ação sem classificação) e
+    ao lado do controle da ação; nas tabelas de Ajustes, no ⓘ do título. São texto
+    numerado: sem caixa de marcar, sem Sim e Não, sem contador. Em todas, "sim"
+    puxa para Estável. Os textos são os mesmos no assistente
+    ([selo.md](selo.md#as-escolhas-da-pessoa)).
+12. **"Prejuízo" vem sempre com "da operação"** na conta da estabilidade: o
+    critério Lucro mostra o lucro final, e os dois podem divergir.
 
 **Ajustes › Selo Prumo** (`#/ajustes/selo`)
 
-- O título do primeiro painel é o tamanho da tarefa ("Faltam 7 notas de segmento
-  para os seus 14 ativos"), muda a cada nota e, no fim, é só a frase "Os seus 14
-  ativos têm nota de segmento". A barra de progresso é neutra.
-- O mesmo painel tem uma segunda faixa, a ajuda: as três perguntas e o que cada
-  nota quer dizer (`GradeGuide` completo), lado a lado em tela larga, e a linha
-  "a nota de segmento é a sua opinião". Ela é texto fixo e aparece escrita desde o
-  carregamento. Perto de cada lista em que se dá nota, o ⓘ do título repete as
-  perguntas: é reforço para quem já rolou, não o lugar principal.
+- Ordem da página: o que falta, os ativos da pessoa, os FIIs (ao lado deles a
+  partir de 1.200 px), as ações, como a nota é calculada, os limites e os níveis.
+- O título do primeiro painel é o tamanho da tarefa ("Faltam 2 notas de
+  estabilidade para os seus 14 ativos"), muda a cada nota e, no fim, é só a frase
+  "Os seus 14 ativos têm nota de estabilidade". A barra em partes diz de quem são
+  as notas: cheia clara, calculada; cheia forte, da pessoa; vazada, sem nota. O
+  rótulo de cada parte é escrito embaixo, com a mesma amostra. O botão principal
+  só existe quando falta, e leva à primeira linha sem nota. Ao lado, o que cada
+  nota quer dizer (`GradeMeanings`), escrito desde o carregamento.
+- **Os seus ativos** (`OwnGradesTable`, `DataTable` que ordena): a nota que vale e
+  de quem é, a do segmento e o que o histórico da empresa fez com ela. "Ver e
+  trocar" abre a linha de baixo com a conta à esquerda e as pílulas à direita; um
+  aberto não fecha o outro. O que a busca acha entra no topo, já aberto, e quem
+  perde a nota não some até a pessoa sair da página: é nele que está o Desfazer.
+- **FIIs, por segmento**, com as três perguntas escritas, e **Ações, por setor**
+  (`GradeRows`): os que têm ativo da carteira ou dos seguidos vêm primeiro, com os
+  códigos na linha; os grupos se decidem ao abrir e nenhuma linha muda de lugar
+  enquanto a pessoa toca. O segmento com ativo da pessoa está sempre à vista; os
+  outros abrem num botão com nome e número ("Ver os outros 5 segmentos"). Sob o
+  setor, quantos segmentos têm cada calculada; com nota da pessoa, a quantos ela
+  se aplica e quem tem nota própria e fica de fora. Título e linhas saem da mesma
+  conta (`taskFromGrades`, `missingRows`).
+- **"Voltar todas as ações às calculadas"** só existe com nota da pessoa em ação:
+  tira todas num pedido (em lotes de 200) e o Desfazer regrava as mesmas. Quem
+  tinha dado nota a todos os setores antes da calculada abre a página com todas
+  elas cobertas.
+- **Comparar segmentos** (`SegmentCompare`, a outra visão das ações): barras dentro
+  da própria tabela, com o mesmo eixo desde o zero e o valor na ponta. A média da
+  bolsa e a metade dela são duas linhas tracejadas que atravessam as linhas, com o
+  nome no cabeçalho. Barra cinza; dourada no segmento que tem ativo da pessoa, com
+  o código sempre escrito. Nenhuma cor por nota. Em largura média, "Empresas na
+  conta", "Essencial" e "Ações" vão para a linha aberta; a que ordena fica.
+- **Como a nota é calculada** (`GradeMethod`) é texto fixo e não depende da API: os
+  quatro passos, o quanto ela acerta (tabela de verdade, com barras no mesmo eixo)
+  e o que ela não acerta. Sem a média da bolsa, os cortes saem em palavras.
 - As pílulas medem o seu conteúdo e repartem a sobra: "Intermediário" com o
   desenho não caberia num terço. Em tela de 360 px o desenho vai para cima da
-  palavra.
-- A linha que falta diz qual é: com ativo da pessoa ainda sem nota nenhuma, ela
-  diz "Falta a sua nota" embaixo das pílulas, na altura já guardada para o
-  resultado, com o mesmo círculo aberto do critério sem nota na página do ativo.
-  Título e linhas saem da mesma conta (`segmentTask`, `missingRows`); a ação sem
-  classificação na B3 conta no título e não tem linha de setor (a dela é a de "só
-  para um ativo"). O ativo com nota só dele sai marcado: "seus: ITSA4 (nota
-  própria)".
-- Duas listas lado a lado, empresas por setor e FIIs por segmento. Os que têm
-  ativo da carteira ou dos seguidos vêm primeiro, com os códigos na linha; os
-  grupos se decidem ao abrir e nenhuma linha muda de lugar enquanto a pessoa
-  toca. Os segmentos de um setor abrem a pedido: a nota herdada do setor fica
-  tracejada, e a própria vence.
-- "Nota só para um ativo", para quem foge do segmento dele. A lista tem 52 rem no
-  máximo e não guarda a coluna do botão dos segmentos: as pílulas ficam perto do
-  ativo. Nos segmentos dentro de um setor essa coluna fica, vazia: é ela que põe
-  as pílulas deles na vertical das do setor.
+  palavra. Embaixo delas há um lugar só, da altura do botão de voltar
+  (`GradeControl`): dar e tirar a nota não empurra o que vem depois.
 - Os limites em três linhas por critério (atende, atenção, não atende), com o
   padrão sempre escrito. O par é a unidade de gravação: invertido, espera o
   outro número e diz qual falta ajustar.
-- `?secao=notas`, `?secao=limites` e `?setor=<nome>` levam ao lugar, com o foco.
+- `?secao=` leva à seção, com o foco: `notas`, `ativos`, `fiis`, `acoes`,
+  `comparar` (abre a visão nesta visita, sem mudar a lembrada no aparelho),
+  `calculo` e `limites`. `?setor=<nome>` abre "Por setor" com ele aberto e o foco
+  na primeira pílula dele.
 
 **Página do ativo e folha** (`SealSection`; `?secao=selo` e `?aba=selo`)
 
@@ -4080,15 +4106,22 @@ pessoa. O código mora em `features/seal/`.
   dele, o período e a fonte. Nome, estado, número e o começo do desenho ficam na
   mesma altura dos vizinhos (subgrid de quatro faixas); a sobra de quem diz menos
   fica no fim da coluna. Entre um critério e outro, espaço e um fio no topo.
-- O **Segmento tem a linha dele embaixo dos três**: é a opinião da pessoa, não
-  dado público. As perguntas (`GradeGuide` curto: o significado fica no ⓘ e na
-  descrição da pílula) vêm antes das pílulas, na tela e na leitura. Pela largura
-  do painel: de 1.000 px, três colunas nas mesmas verticais de cima (nome e
-  caminho, perguntas, nota); de 720 a 999 px, duas (nome, caminho e perguntas;
-  nota), que é também a folha aberta no desktop; abaixo disso, tudo numa coluna,
-  com o botão "Dar a nota de segmento" no topo. O salto dele para com o título
-  das perguntas logo abaixo da faixa fixa do alto; se as perguntas e as pílulas
-  não cabem juntas na tela, as pílulas vencem. É seco, sem rolagem suave.
+- A **Estabilidade tem a linha dela embaixo dos três** (`StabilityCriterion`), em
+  três blocos sempre abertos, nesta ordem: a **resposta** (estado, nota, de quem
+  ela é, o que quer dizer e onde a empresa está na B3), o **porquê** e a **nota da
+  pessoa**. De 1.000 px, uma coluna cada, nas mesmas verticais de cima; de 720 a
+  999 px, resposta e porquê à esquerda e a nota à direita, que é também a folha
+  aberta no desktop; abaixo disso, tudo numa coluna.
+- O porquê (`StabilityWhy`) é uma conta de três linhas numeradas: o segmento,
+  serviço essencial e o histórico da empresa. O resultado de cada uma fica à
+  direita e a frase com os números, embaixo: lendo só a direita, a conta fecha
+  ("Intermediário · Não · Sobe um degrau"). Na primeira, a régua (`GradeScale`)
+  põe o segmento entre metade da média da bolsa e a média; a empresa não entra
+  nela, porque os cortes dela são outros. Com a nota da pessoa valendo, a conta
+  continua ali e o título diz de qual nota ela é.
+- Sem calculada, o bloco do meio diz por quê: no FII, as perguntas e a frase de que
+  os dados não bastam; na ação sem classificação, que a B3 não a classifica; com
+  os balanços por ler, que a leitura continua sozinha (`WhyNoGrade`).
 - O desenho: as barras do lucro (as mesmas do histórico, sem o dourado do
   destaque) e a **régua de faixas** (`BandScale`) nos critérios com dois
   limites: só a faixa em que o ativo está ganha cor, no ícone.
@@ -4104,8 +4137,10 @@ pessoa. O código mora em `features/seal/`.
 - **A data do número declarado fica colada nele, em todas as telas**: "declarado
   em 2022 e conferido em 2026" embaixo do número, "100%, declarado em 2022" no
   Comparar. O ano é o do formulário, texto fixo; o dia da entrega vai na fonte.
-- A nota de segmento se dá ali mesmo: para onde vale (Setor, Segmento, Só o
-  ativo), quantas ações ou FIIs alcança e as três pílulas.
+- A nota se dá ali mesmo: para onde vale (Setor, Segmento, Só o ativo), quantas
+  ações ou FIIs alcança, as três pílulas e "Voltar à calculada (…)" com o destino
+  escrito. Na ação abre em **"Só" ela**, o menor efeito: a de setor apaga o degrau
+  de todas as outras empresas. No FII abre no segmento.
 - Na faixa de números, o nível é a última caixa, em tamanho de texto (é palavra,
   não número), com o caminho para a seção.
 
@@ -4113,17 +4148,19 @@ pessoa. O código mora em `features/seal/`.
 
 - Carteira: um pedido por tela (`POST /seals`), só para as duas classes da B3; a
   linha guarda a altura enquanto ele não chega, e a falha é uma frase só, junto
-  do "Ordenar por". Enquanto falta nota de segmento, um aviso diz quantas e onde
-  (com uma só, qual: "a do setor Financeiro") e leva a elas; "Agora não" o tira
-  deste aparelho de vez.
+  do "Ordenar por". Enquanto falta nota de estabilidade que só a pessoa pode dar,
+  um aviso diz quantas e onde (com uma só, qual: "a de Logística, nos FIIs") e leva
+  a elas; "Agora não" o tira deste aparelho de vez. Quem só tem ações com
+  calculada nunca o vê.
 - Seguidos: o selo é um link para a seção na página do ativo e diz o que falta.
 - Comparar: "Selo Prumo lado a lado", com o nível e um bloco por tipo de ativo;
-  o limite vai no nome da linha, e não há "maior" nem "menor".
+  o limite vai no nome da linha, e não há "maior" nem "menor". Na Estabilidade, a
+  nota vem com a origem e, quando a da pessoa diverge, com a calculada entre
+  parênteses.
 - Rastreador: "Pelo Selo Prumo", uma ficha por nível com a contagem, várias ao
-  mesmo tempo. A linha embaixo explica o Incompleto enquanto faltar nota de
-  segmento, não só no começo: com zero, por que quase tudo está ali; com parte,
-  quantos dos papéis que podem ter selo ainda estão sem; com todas, só o que as
-  contagens contam.
+  mesmo tempo. A linha embaixo muda com o universo: nas ações, que a nota é
+  calculada e a da pessoa vale no lugar; nos FIIs, quantos ainda dependem da nota
+  da pessoa e por isso só chegam a Incompleto ou a Não atende.
 
 Na demonstração, `?selo=` no fim do endereço troca o estado (`demo/demoSeal.ts`);
 `?selo=tag-along-<n>` põe em HOLD4 um caso do tag along declarado.
@@ -4560,3 +4597,29 @@ Inter) e por teste; a conferência na tela fica com quem integra.
 | D7. Nenhuma linha da lista leva ícone. | O ícone de estado é um só, no alto da coluna. Três a mais pareceriam três critérios. |
 | "Formulário de Referência" leva a marca do glossário na linha da fonte quando não está na lista. | Com número, a fonte é o único lugar em que o nome aparece, e é o caso mais comum. |
 | O motivo do conflito ocupa duas linhas na coluna de 1.440 px e até quatro na de 820 px. | Quatro é o que o motivo de antes e o da holding já ocupavam ali: a linha do número não cresce. |
+
+### 2026-12-23 — Nota de estabilidade calculada (frente selo-nota-tela)
+
+Estrutura e texto do designer; D1 a D10 são dele. Medido por conta de CSS e por
+teste; a conferência na tela fica com quem integra. O código `segment` da API não
+muda.
+
+| Decisão | Motivo |
+|---|---|
+| D1. O critério passa de "Segmento" a "Estabilidade", e "nota de segmento" a "nota de estabilidade". | Com o histórico, a empresa pode ser Estável num segmento Intermediário: a mesma palavra teria dois valores na mesma tela. |
+| D2. Na página do ativo, a ordem é resposta, porquê, controle. | Quem abre quer a nota; quem duvida lê o porquê; só quem discorda mexe. As três partes ficam abertas. |
+| D3. O porquê é uma conta de três linhas, com o resultado à direita. | É a ordem da regra, e lendo só a direita ela fecha. |
+| D4. Tracejado é a nota que não é escolha da pessoa; cheio, a da pessoa. | É a gramática que as pílulas e as respostas automáticas já tinham. A origem vem sempre escrita. |
+| D5. Na ação, "Dar a nota para" abre em "Só" ela. | A nota de setor apaga em silêncio o degrau das outras empresas: o padrão é o de menor efeito. |
+| D6. O porquê e o controle dizem o que a calculada diria, também quando vale a da pessoa. | Discordar bem exige ver do que se discorda, e voltar precisa de destino à vista. |
+| D7. Em Ajustes, uma página com três visões da mesma nota: por ativo, por setor e a comparação dos segmentos. | Cada uma responde a uma pergunta: como estão os meus, quero mudar um setor, quem dá mais prejuízo. |
+| D8. As três perguntas viram "Para pensar na sua nota". Revê o "sempre abertas" de 2026-12-22 nas tabelas de ações. | Elas ajudam a discordar; já não explicam de onde vem a nota. |
+| D9. As notas continuam sem cor; a cor fica no ícone do estado e no dourado dos segmentos com ativo da pessoa. | Nota é classificação, não alarme. |
+| D10. Nenhuma tela diz que nível sairia com cada nota. | Empurraria a escolha pelo resultado. |
+| O lugar embaixo das pílulas é um só, da altura do botão de voltar: ali fica a frase da tracejada ou o "Voltar à calculada". | Dar e tirar a nota é o gesto da seção; o que vem embaixo não pode pular. |
+| "Prejuízo da operação" e "Serviço essencial" levam a marca do glossário, em vez de um ⓘ ao lado. | É como o resto do app explica uma palavra no meio da frase; mais dois círculos por conta seriam ruído. |
+| Até quatro anos de prejuízo, a frase diz quais ("2 de 16 anos: 2015 e 2020") e a parte dos anos vai na frase seguinte. | Quatro anos cabem na leitura; com mais, a lista esconderia o percentual, que é o que decide. |
+| Na barra do topo, "2 sem nota", não "2 faltam". | Ao lado de "9 calculadas" e "3 suas", o rótulo descreve notas; o verbo mudava de assunto. |
+| Na comparação, cada célula desenha o seu pedaço das duas linhas da bolsa, de fio a fio, só com CSS e no mesmo eixo; a barra entra por escala e nada mais se move. | Linha a linha, viram uma reta só pela tabela inteira, sem medir nada por código: mais de 60 segmentos rolam e se reordenam sem custo. |
+| Em largura média, três colunas da comparação vão para a linha aberta; a que ordena fica. | Sem isso a barra, que é a comparação, teria a menor coluna da tabela. |
+| Nome comprido de ativo quebra em vez de cortar. | Numa tabela, o texto cortado ainda pede a largura inteira e empurra as outras colunas. |
