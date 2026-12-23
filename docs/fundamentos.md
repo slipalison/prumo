@@ -27,6 +27,10 @@ Os resultados trimestrais e a série mensal dos FIIs, que saem dos mesmos
 arquivos, estão em [resultados.md](resultados.md).
 Os imóveis de cada FII e a vacância por trimestre têm módulo próprio (ver
 [Imóveis do FII](#imóveis-do-fii)).
+O resultado da operação de todas as companhias, para a nota de estabilidade do
+[Selo Prumo](selo.md#a-nota-calculada), sai das mesmas DFP noutra leitura
+([seção própria](#o-resultado-da-operação-de-todas-as-companhias)): o leitor em
+`fundamentals/operating.rs` e o banco em `store/stability.rs` (migração 0092).
 
 ## Fontes
 
@@ -34,8 +38,8 @@ Conferidas em 26/11/2026 (todas respondem 200, sem login nem chave):
 
 | Arquivo | Endereço | O que o Prumo usa |
 |---|---|---|
-| Cadastro das companhias | `dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv` | código CVM, CNPJ, nome, `SIT`, `SIT_EMISSOR`, setor |
-| DFP (anual) | `.../CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_<ANO>.zip` | BPA, BPP, DRE, DFC (MD e MI), DVA; consolidada e individual |
+| Cadastro das companhias | `dados.cvm.gov.br/dados/CIA_ABERTA/CAD/DADOS/cad_cia_aberta.csv` | código CVM, CNPJ, nome, `SIT`, `SIT_EMISSOR`, setor, data de constituição, controle, categoria do registro (`CATEG_REG`) e mercado (`TP_MERC`) |
+| DFP (anual) | `.../CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_<ANO>.zip` | BPA, BPP, DRE, DFC (MD e MI), DVA; consolidada e individual. Numa segunda leitura, só as duas DRE, de [todas as companhias](#o-resultado-da-operação-de-todas-as-companhias) |
 | ITR (trimestral) | `.../CIA_ABERTA/DOC/ITR/DADOS/itr_cia_aberta_<ANO>.zip` | o mesmo, com o acumulado do ano |
 | Informe mensal de FII | `.../FII/DOC/INF_MENSAL/DADOS/inf_mensal_fii_<ANO>.zip` | `geral` (ISIN, nome), `complemento` (patrimônio líquido, cotas emitidas e o rendimento do mês sobre o valor patrimonial, de cada mês) e `ativo_passivo` (o [caixa e as dívidas](#fii) do informe mais novo) |
 | Informe trimestral de FII | `.../FII/DOC/INF_TRIMESTRAL/DADOS/inf_trimestral_fii_<ANO>.zip` | `geral` (o informe de cada trimestre), `imovel` (cada imóvel: nome, endereço, área, vacância, inadimplência e parte da receita) e `terreno`; os fundamentos leem o informe mais novo, e os [imóveis](#imóveis-do-fii) guardam todos os trimestres |
@@ -143,7 +147,10 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   a de 2010 (17 arquivos; de 9 a 13 MB cada, ~180 MB ao todo); ITR do ano
   corrente e do anterior (~30 MB cada); FRE e FCA do ano corrente e do
   anterior; informes de FII de **2016 em diante** (de 60 KB a 2 MB cada). Os
-  anos mais novos vêm primeiro na rodada. Arquivo do ano que ainda não existe
+  anos mais novos vêm primeiro na rodada. Por último, depois do que alguma tela
+  usa, as mesmas DFP pelo resultado da operação de todas as companhias: outra
+  leitura, com o estado dela (`operating:<ano>`), e mais ~180 MB na primeira
+  rodada. Arquivo do ano que ainda não existe
   (janeiro) responde 404 e é conferido de novo no dia seguinte.
 - **Os arquivos antigos quase nunca mudam** (as DFP de 2010 a 2019 têm a mesma
   data desde agosto de 2024): a conferência diária deles é um 304 sem corpo.
@@ -193,6 +200,8 @@ as tem na mesma escala incerta); a diferença costuma ficar abaixo de 1%.
   é gravada junto com a última passada, lida inteira e da mesma versão do
   arquivo: passada que falha ou arquivo trocado no meio deixam a versão de
   antes (as companhias já gravadas ficam, e a próxima rodada relê o arquivo).
+  O cadastro está na versão 2 (a categoria do registro e o mercado) e o
+  resultado da operação, na 1.
 - **O tamanho no banco** (medido nos arquivos de 30/11/2026, com as contas que
   `keeps_line` guarda, a consolidada ou a individual, as duas colunas): as 336
   companhias listadas com DFP de 2025 dão 17.276 linhas (51 por companhia); a
@@ -233,6 +242,54 @@ de entrega de cada documento é da Agenda: `cvm_filing_receipts`.)
   documento fica sem números, e a tela diz que falta o dado.
 - **ITR:** o resultado vem duas vezes (o trimestre e o acumulado do ano); fica
   o acumulado.
+- **Cadastro:** a companhia com mais de uma linha fica com a ativa; entre
+  iguais, com a de situação mais recente; e, no empate, com a da bolsa. O
+  arquivo repete a companhia por mercado (`BALCÃO ORGANIZADO` numa linha,
+  `BOLSA` na outra) com o resto igual: são 107 em 22/12/2026, e a ordem das
+  linhas não quer dizer nada. Quem está nos dois está na bolsa.
+
+### O resultado da operação de todas as companhias
+
+A nota de estabilidade do [Selo Prumo](selo.md#a-nota-calculada) pergunta quantas
+vezes a operação de um tipo de negócio dá prejuízo, e a resposta precisa da bolsa
+inteira, inclusive de quem saiu. Os balanços acima são só das companhias da
+carteira e do universo; aqui é o contrário: **todas** as do arquivo, e de cada uma
+um número por exercício.
+
+Lê só as duas DRE do `.zip` da DFP (`fundamentals/operating.rs`):
+
+- as contas de nível 1 (`3.NN`) e a primeira filha de cada uma (`3.NN.01`), só da
+  coluna `ÚLTIMO`;
+- só o exercício inteiro, de 360 a 371 dias. O de companhia nova, ou o de quem
+  mudou a data de fechamento, é mais curto e não conta;
+- a maior `VERSAO` de cada companhia em cada quadro;
+- quadro todo em zero, ou sem a linha do lucro ou prejuízo do período, é quadro
+  não preenchido. A consolidada preenchida substitui a individual, mesmo quando
+  não diz o resultado da operação: o da individual é só o da controladora.
+
+O número é a conta de nível 1 "antes do resultado financeiro" (3.05 no plano
+comercial). Sem ela (banco, seguradora), a "antes dos tributos" ou "antes da
+tributação". É também a de quem vive de juros: receitas financeiras maiores que a
+receita de vendas (3.01) no ano. Se mais de uma conta tem o texto, vale a de
+código maior. Resultado zero não entra.
+
+O que fica em `cvm_operating_results` (migração 0092): a companhia, o ano em que o
+exercício termina, o ano do arquivo e o resultado em reais. Cada leitura troca as
+linhas do arquivo, numa transação só; a linha que não mudou não é regravada, e o
+`updated_at` dela não anda, porque a CVM regera os arquivos com o mesmo conteúdo e
+o selo recalcula tudo quando a impressão do dado muda.
+
+Arquivo sem uma das DRE, ou sem companhia nenhuma com resultado, é falha: o motivo
+fica em `cvm_sources.last_error`, e o que se leu antes continua valendo.
+
+Medido nos arquivos de 22/12/2026: as 16 DFP de 2010 a 2025 (175 MB) dão **10.345
+linhas**, de 591 a 732 companhias por ano, em ~1 MB de tabela com o índice.
+Lidas uma atrás da outra, o processo inteiro não passou de 26 MB de memória.
+Conferido contra a pesquisa que validou a regra (outro programa, os mesmos
+arquivos): as 10.345 companhias-ano são iguais em sinal e em valor, e as outras 270
+do painel dela não entram em nenhum dos dois (246 sem nenhuma das linhas do
+resultado e 24 com zero). A conferência é o teste ignorado de
+`backend/tests/operating_results.rs`.
 
 ## Contas e fórmulas
 
