@@ -79,12 +79,23 @@ pub struct RegisteredCompany {
     pub market: Option<String>,
 }
 
-/// Se os arquivos de DFP lidos (`file_years`) bastam para a conta em `today`: os
-/// de todos os anos desde [`FIRST_YEAR`]. O do ano passado só é obrigatório
-/// depois de março, quando vence o prazo de entrega; o do corrente, nunca.
-pub fn read_in_full(file_years: &BTreeSet<i32>, today: Date) -> bool {
-    let closed = if today.month() > Month::March { 1 } else { 2 };
-    (FIRST_YEAR..=today.year() - closed).all(|year| file_years.contains(&year))
+/// O último ano que a bolsa já fechou em `today`: o passado, depois de março,
+/// quando vence o prazo de entrega da DFP; até lá, o anterior. O arquivo do ano
+/// corrente já traz quem fecha o exercício no meio do ano, mas não a bolsa.
+pub fn last_closed_year(today: Date) -> i32 {
+    today.year() - if today.month() > Month::March { 1 } else { 2 }
+}
+
+/// Se o que se leu da CVM basta para a conta até `last_year`: a DFP de todos os
+/// anos desde [`FIRST_YEAR`] (`file_years`), e o cadastro já com o mercado de cada
+/// companhia. Sem ele, quem saiu da bolsa ficaria de fora sem ninguém saber.
+pub fn read_in_full(
+    file_years: &BTreeSet<i32>,
+    registered: &[RegisteredCompany],
+    last_year: i32,
+) -> bool {
+    registered.iter().any(|c| c.market.is_some())
+        && (FIRST_YEAR..=last_year).all(|year| file_years.contains(&year))
 }
 
 fn counted(n: usize) -> u32 {
@@ -132,8 +143,8 @@ pub struct Stability {
     pub measured_years: u32,
     /// Os exercícios das crises estão entre os medidos.
     pub through_crises: bool,
-    /// O primeiro e o último exercício da conta.
-    pub first_year: i32,
+    /// O último exercício que a bolsa já fechou ([`last_closed_year`]). O de uma
+    /// companhia que fecha no meio do ano pode ser mais novo, e conta.
     pub last_year: i32,
 }
 
@@ -183,8 +194,9 @@ impl Stability {
         }
     }
 
+    /// Os exercícios que a conta cobre.
     pub fn period(&self) -> Option<Period> {
-        Period::years(self.first_year, self.last_year)
+        Period::years(FIRST_YEAR, self.last_year)
     }
 }
 
@@ -324,17 +336,18 @@ pub struct LossRates {
     groups: HashMap<Levels, Group>,
     /// A média da bolsa.
     market: Decimal,
-    first_year: i32,
     last_year: i32,
 }
 
 impl LossRates {
     /// A conta, com o segmento de cada companhia que está na bolsa hoje
-    /// (`listed`, pelo código da CVM). `None`: nenhuma companhia medida.
+    /// (`listed`, pelo código da CVM) e o último ano fechado (`last_year`).
+    /// `None`: nenhuma companhia medida.
     pub fn of(
         results: &[OperatingYear],
         registered: &[RegisteredCompany],
         listed: &BTreeMap<i32, Classification>,
+        last_year: i32,
     ) -> Option<Self> {
         let mut records: HashMap<i32, Record> = HashMap::new();
         for found in results
@@ -345,12 +358,10 @@ impl LossRates {
             record.0.insert(found.year, found.result < Decimal::ZERO);
         }
         let mut groups: HashMap<Levels, Group> = HashMap::new();
-        let mut years: BTreeSet<i32> = BTreeSet::new();
         for (code, levels) in placed(registered, listed) {
             let Some(record) = records.get(&code).filter(|r| r.measured() >= MEASURED_MIN) else {
                 continue;
             };
-            years.extend(record.0.keys());
             let losses = percent(counted(record.losses().len()), record.measured());
             for depth in 0..=levels.len() {
                 let group = groups.entry(levels[..depth].to_vec()).or_default();
@@ -360,8 +371,7 @@ impl LossRates {
         let all = groups.get(&Levels::new())?;
         Some(Self {
             market: all.percents / Decimal::from(all.companies),
-            first_year: *years.first()?,
-            last_year: *years.last()?,
+            last_year,
             records,
             groups,
         })
@@ -404,7 +414,6 @@ impl LossRates {
             measured_years: record.map_or(0, Record::measured),
             through_crises: record
                 .is_some_and(|r| CRISES.iter().all(|year| r.0.contains_key(year))),
-            first_year: self.first_year,
             last_year: self.last_year,
         })
     }

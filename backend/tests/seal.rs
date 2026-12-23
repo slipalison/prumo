@@ -1,13 +1,13 @@
 //! O Selo Prumo contra um Postgres de verdade: a rodada que calcula os fatos a
 //! partir do que as outras tarefas guardaram (CVM e B3), a nota de estabilidade
 //! calculada, as rotas dos limites, das notas e dos selos, e o filtro do
-//! Rastreador. Companhias, fundos, CNPJs,
-//! códigos e números são inventados.
+//! Rastreador. Companhias, fundos, CNPJs, códigos e números são inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 use std::time::Duration as StdDuration;
 
 use axum::http::{Method, StatusCode};
@@ -24,6 +24,7 @@ use prumo::domain::portfolio::PortfolioId;
 use prumo::domain::seal::facts::ShareType;
 use prumo::domain::seal::tag_along::{DeclaredLine, GovernanceReport, PracticeAnswer};
 use prumo::domain::sector::{FundComposition, SectorSource};
+use prumo::domain::stability::{last_closed_year, OperatingYear};
 use prumo::fund_properties::cvm::QuarterFile;
 use prumo::fundamentals::b3::IssuerInfo;
 use prumo::fundamentals::download::Validators;
@@ -817,41 +818,86 @@ async fn the_first_session_is_a_floor_while_the_series_is_incomplete() {
 const GAMA: i32 = 99903;
 const LEFT: i32 = 99902;
 
-/// O resultado da operação de uma companhia de 2010 a `last`, cada exercício no
-/// arquivo do ano dele, com prejuízo nos `losses` primeiros.
-async fn operated(pool: &PgPool, cvm_code: i32, last: i32, losses: i32) {
-    sqlx::query(
-        "insert into cvm_operating_results (cvm_code, fiscal_year, file_year, result)
-         select $1, y, y, case when y < 2010 + $3 then -100 else 100 end
-           from generate_series(2010, $2) y",
-    )
-    .bind(cvm_code)
-    .bind(last)
-    .bind(losses)
-    .execute(pool)
-    .await
-    .unwrap();
+/// As DFP de `years` na leitura do resultado da operação, com as três companhias:
+/// `FORT` deu prejuízo em 2010 e entregou até 2020; `GAMA`, prejuízo nenhum; a que
+/// saiu da bolsa, prejuízo em todos os anos até 2019.
+async fn operated(store: &Store, years: RangeInclusive<i32>, now: OffsetDateTime) {
+    for year in years {
+        let rows: Vec<OperatingYear> =
+            [(FORTE, 2020, 2010), (GAMA, year, 2009), (LEFT, 2019, 2019)]
+                .into_iter()
+                .filter(|(_, last, _)| year <= *last)
+                .map(|(cvm_code, _, losses_to)| OperatingYear {
+                    cvm_code,
+                    year,
+                    result: if year <= losses_to {
+                        dec!(-100)
+                    } else {
+                        dec!(100)
+                    },
+                })
+                .collect();
+        store
+            .save_operating_results(
+                &format!("operating:{year}"),
+                year,
+                &rows,
+                &Validators::default(),
+                now,
+            )
+            .await
+            .unwrap();
+    }
 }
 
-/// Mais duas companhias de energia no cadastro da CVM: `GAMA` no Rastreador, e
-/// uma que saiu da bolsa, com prejuízo em todos os anos.
-async fn the_power_companies(store: &Store, pool: &PgPool, now: OffsetDateTime) {
-    let last = today().year() - 1;
-    sqlx::query(
-        "insert into cvm_companies (cvm_code, cnpj, name, status, sector, updated_at)
-         values ($1, '33', 'GAMA FICTICIA S.A.', 'ATIVO', 'Energia Elétrica', now()),
-                ($2, '44', 'SAIU FICTICIA S.A.', 'CANCELADA',
-                 'Emp. Adm. Part. - Energia Elétrica', now())",
-    )
-    .bind(GAMA)
-    .bind(LEFT)
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query("update cvm_companies set category = 'Categoria A', market = 'BOLSA'")
-        .execute(pool)
+/// O cadastro da CVM com as três companhias de energia. `left` é o mercado da que
+/// saiu; `None`: o cadastro de antes da categoria e do mercado, sem os de ninguém.
+async fn registry(store: &Store, left: Option<&str>, now: OffsetDateTime) {
+    let companies: Vec<Registration> = [
+        (
+            FORTE,
+            "11.111.111/0001-11",
+            "ATIVO",
+            "Energia Elétrica",
+            "BOLSA",
+        ),
+        (
+            GAMA,
+            "33.333.333/0001-33",
+            "ATIVO",
+            "Energia Elétrica",
+            "BOLSA",
+        ),
+        (
+            LEFT,
+            "44.444.444/0001-44",
+            "CANCELADA",
+            "Emp. Adm. Part. - Energia Elétrica",
+            left.unwrap_or_default(),
+        ),
+    ]
+    .into_iter()
+    .map(|(cvm_code, cnpj, status, activity, market)| Registration {
+        cvm_code,
+        cnpj: cnpj.into(),
+        name: format!("COMPANHIA FICTICIA {cvm_code} S.A."),
+        status: status.into(),
+        issuer_status: None,
+        sector: Some(activity.into()),
+        constituted_on: None,
+        share_control: None,
+        category: left.map(|_| "Categoria A".into()),
+        market: left.map(|_| market.into()),
+    })
+    .collect();
+    store
+        .save_registry("registry", &companies, &Validators::default(), now)
         .await
         .unwrap();
+}
+
+/// `GAMA` no Rastreador, no mesmo segmento de `FORT`.
+async fn gama_listed(store: &Store, pool: &PgPool, now: OffsetDateTime) {
     let info = IssuerInfo {
         cvm_code: Some(GAMA),
         total_shares: Some(dec!(1000)),
@@ -866,21 +912,18 @@ async fn the_power_companies(store: &Store, pool: &PgPool, now: OffsetDateTime) 
     .execute(pool)
     .await
     .unwrap();
-    // `FORT`: um ano em onze no prejuízo; `GAMA`, nenhum; a que saiu, os dez.
-    operated(pool, FORTE, 2020, 1).await;
-    operated(pool, GAMA, last, 0).await;
-    operated(pool, LEFT, 2019, 10).await;
 }
 
-/// Do resultado da operação no banco à nota no selo: ela espera a DFP de todos
-/// os anos, conta quem saiu da bolsa, e a carteira de ninguém muda o número.
+/// Do resultado da operação no banco à nota no selo: ela espera a DFP de todos os
+/// anos e o mercado das companhias no cadastro, conta quem saiu da bolsa, e a
+/// carteira de ninguém muda o número.
 #[tokio::test]
 async fn the_calculated_grade_waits_for_every_year_and_counts_who_left() {
     let db = database().await;
     let pool = PgPool::connect(&db.url).await.unwrap();
     let now = OffsetDateTime::now_utc();
     let user = raw_market(&db, &pool, "selo-calculada@prumo.test", now).await;
-    the_power_companies(&db.store, &pool, now).await;
+    gama_listed(&db.store, &pool, now).await;
     let router = api(&db, "selo-calculada@prumo.test");
     let task = service(&db.store);
     let mut at = now;
@@ -895,33 +938,34 @@ async fn the_calculated_grade_waits_for_every_year_and_counts_who_left() {
         }
     };
 
-    // O arquivo de 2012 ainda não foi lido: a conta seria de meia bolsa.
-    sqlx::query("update cvm_operating_results set file_year = 2011 where file_year = 2012")
-        .execute(&pool)
-        .await
-        .unwrap();
+    // O cadastro de antes da categoria e do mercado, e um arquivo por ler.
+    let closed = last_closed_year(today());
+    registry(&db.store, None, now).await;
+    operated(&db.store, 2010..=2011, now).await;
+    operated(&db.store, 2013..=today().year(), now).await;
     let [share, _, fund] = round().await;
     assert_eq!(share["reason"], "stability_not_read", "{share}");
     assert_eq!(share["source"], "calculated");
     assert_eq!(share["calculated"], Value::Null);
     assert_eq!(fund["reason"], "segment_not_graded");
 
-    sqlx::query(
-        "update cvm_operating_results set file_year = 2012, updated_at = now() + interval '1 s'
-          where fiscal_year = 2012",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    // Todos os arquivos, e o cadastro ainda sem o mercado: a que saiu ficaria de
+    // fora da conta, que sairia errada.
+    operated(&db.store, 2012..=2012, now + Duration::seconds(1)).await;
+    let [share, ..] = round().await;
+    assert_eq!(share["reason"], "stability_not_read", "{share}");
+
+    let later = now + Duration::seconds(2);
+    registry(&db.store, Some("BOLSA"), later).await;
     let [share, unit, fund] = round().await;
     // A bolsa: (1/11 + 0 + 100%) ÷ 3 = 36,4%, e as três são do mesmo segmento.
-    let last = (today().year() - 1).to_string();
+    // O exercício do ano corrente de `GAMA` conta, e não estica o período.
     assert_eq!(
         share["calculated"],
         json!({ "grade": "perennial", "segment_grade": "perennial", "history": "mixed",
                 "segment_loss_percent": 36.3636, "market_loss_percent": 36.3636,
                 "segment_companies": 3, "essential": true, "loss_years": 1,
-                "loss_year_list": [2010], "measured_years": 11, "period": { "from": "2010", "to": last } })
+                "loss_year_list": [2010], "measured_years": 11, "period": { "from": "2010", "to": closed.to_string() } })
     );
     assert_eq!(
         (&share["state"], &share["reason"], &share["grade"]),
@@ -957,11 +1001,8 @@ async fn the_calculated_grade_waits_for_every_year_and_counts_who_left() {
     assert_eq!(after["calculated"], share["calculated"]);
 
     // Fora do cadastro como companhia de bolsa, ela deixa a conta.
-    sqlx::query("update cvm_companies set market = null, updated_at = now() where cvm_code = $1")
-        .bind(LEFT)
-        .execute(&pool)
-        .await
-        .unwrap();
+    let later = now + Duration::seconds(3);
+    registry(&db.store, Some("BALCÃO ORGANIZADO"), later).await;
     let [alone, ..] = round().await;
     assert_eq!(alone["calculated"]["segment_companies"], 2);
     assert_eq!(alone["calculated"]["market_loss_percent"], 4.5455);

@@ -19,23 +19,25 @@ use std::collections::{BTreeMap, HashMap};
 use prumo::domain::seal::facts::Classification;
 use prumo::domain::seal::grades::Grade;
 use prumo::domain::stability::{History, LossRates, OperatingYear, RegisteredCompany, Stability};
+use prumo::fundamentals::cvm::parse_registry;
 use rust_decimal::Decimal;
 
 type Row = HashMap<String, String>;
 
-/// As linhas de um CSV do ambiente, pelo nome da coluna; `latin`: ISO-8859-1.
-fn table(variable: &str, delimiter: u8, latin: bool) -> Vec<Row> {
+/// O último ano dos arquivos da pesquisa.
+const LAST: i32 = 2025;
+
+fn file(variable: &str) -> Vec<u8> {
     let path = std::env::var(variable).unwrap_or_else(|_| panic!("defina {variable}"));
-    let bytes = std::fs::read(path).unwrap();
-    let text: String = if latin {
-        bytes.into_iter().map(char::from).collect()
-    } else {
-        String::from_utf8(bytes).unwrap()
-    };
-    let mut reader = csv::ReaderBuilder::new()
-        .delimiter(delimiter)
-        .from_reader(text.as_bytes());
-    reader.deserialize().map(Result::unwrap).collect()
+    std::fs::read(path).unwrap()
+}
+
+/// As linhas de um CSV do ambiente, pelo nome da coluna.
+fn table(variable: &str) -> Vec<Row> {
+    csv::Reader::from_reader(file(variable).as_slice())
+        .deserialize()
+        .map(Result::unwrap)
+        .collect()
 }
 
 fn text(row: &Row, column: &str) -> Option<String> {
@@ -59,33 +61,18 @@ fn operated(rows: &[Row]) -> Vec<OperatingYear> {
         .collect()
 }
 
-/// A CVM repete a companhia, uma linha por mercado: vale a da situação de hoje (a
-/// ativa, senão a mais nova), e ela é de bolsa se uma das linhas dessa situação
-/// for.
-fn registered(rows: &[Row]) -> Vec<RegisteredCompany> {
-    let situation = |row: &Row| (row["SIT"] == "ATIVO", row["DT_INI_SIT"].clone());
-    let mut chosen: BTreeMap<i32, ((bool, String), RegisteredCompany)> = BTreeMap::new();
-    for row in rows {
-        let (cvm_code, key) = (code(row, "CD_CVM"), situation(row));
-        let company = RegisteredCompany {
-            cvm_code,
-            activity: text(row, "SETOR_ATIV"),
-            category: text(row, "CATEG_REG"),
-            market: text(row, "TP_MERC"),
-        };
-        match chosen.get_mut(&cvm_code) {
-            Some((kept, _)) if *kept > key => {}
-            Some((kept, known)) if *kept == key => {
-                if company.market.as_deref() == Some("BOLSA") {
-                    known.market = company.market;
-                }
-            }
-            _ => {
-                chosen.insert(cvm_code, (key, company));
-            }
-        }
-    }
-    chosen.into_values().map(|(_, company)| company).collect()
+/// O cadastro da CVM, pelo leitor que o grava no banco.
+fn registered() -> Vec<RegisteredCompany> {
+    parse_registry(file("PRUMO_REGISTRY").as_slice())
+        .unwrap()
+        .into_iter()
+        .map(|r| RegisteredCompany {
+            cvm_code: r.cvm_code,
+            activity: r.sector,
+            category: r.category,
+            market: r.market,
+        })
+        .collect()
 }
 
 fn class(row: &Row) -> Classification {
@@ -139,20 +126,22 @@ fn ours(found: &Stability) -> String {
 #[test]
 #[ignore = "le os arquivos da CVM e da pesquisa que nao ficam no repositorio"]
 fn the_real_files_give_the_grades_of_the_research() {
-    let papers = table("PRUMO_PAPERS", b',', false);
-    let registry = registered(&table("PRUMO_REGISTRY", b';', true));
+    let papers = table("PRUMO_PAPERS");
+    let registry = registered();
     let listed: BTreeMap<i32, Classification> =
         papers.iter().map(|p| (code(p, "cvm"), class(p))).collect();
-    let results = operated(&table("PRUMO_PANEL", b',', false));
-    let rates = LossRates::of(&results, &registry, &listed).unwrap();
-    let today = LossRates::of(&results, &[], &listed).unwrap().companies();
+    let results = operated(&table("PRUMO_PANEL"));
+    let rates = LossRates::of(&results, &registry, &listed, LAST).unwrap();
+    let today = LossRates::of(&results, &[], &listed, LAST)
+        .unwrap()
+        .companies();
     println!(
         "{} companhias na conta: {today} na bolsa hoje e {} que sairam",
         rates.companies(),
         rates.companies() - today
     );
 
-    let expected: HashMap<String, Row> = table("PRUMO_GRADES", b',', false)
+    let expected: HashMap<String, Row> = table("PRUMO_GRADES")
         .into_iter()
         .map(|row| (row["symbol"].clone(), row))
         .collect();

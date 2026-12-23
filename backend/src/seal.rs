@@ -45,7 +45,7 @@ use crate::domain::seal::tag_along::{
 };
 use crate::domain::seal::{seal, NoSeal, Seal, SealKind};
 use crate::domain::sector::{reference_key, FundType};
-use crate::domain::stability::{read_in_full, LossRates};
+use crate::domain::stability::{last_closed_year, read_in_full, LossRates};
 use crate::itag;
 use crate::market::income::class_of;
 use crate::store::seal::{ListedPaper, SealRun};
@@ -234,7 +234,8 @@ struct Reference {
     itag: IndexPortfolioState,
     /// Os arquivos do tag along que já foram lidos.
     read: FilesRead,
-    /// A conta da nota calculada; `None`: falta ler a DFP de algum ano.
+    /// A conta da nota calculada; `None`: falta ler a DFP de algum ano, ou o
+    /// mercado das companhias no cadastro.
     loss_rates: Option<LossRates>,
 }
 
@@ -300,20 +301,24 @@ impl Reference {
 }
 
 /// A conta da nota calculada, com o resultado da operação da bolsa toda; `None`
-/// enquanto a DFP de algum ano fechado não foi lida (seria a de meia bolsa).
+/// enquanto a DFP de algum ano fechado, ou o mercado de cada companhia no
+/// cadastro, não foi lido (seria a conta de meia bolsa).
 async fn loss_rates(
     store: &Store,
     subjects: &[SealSubject],
     today: Date,
 ) -> Result<Option<LossRates>, StoreError> {
-    if !read_in_full(&store.operating_file_years().await?, today) {
+    let last_year = last_closed_year(today);
+    let registered = store.registered_companies().await?;
+    if !read_in_full(&store.operating_file_years().await?, &registered, last_year) {
         return Ok(None);
     }
     let listed = listed_companies(store, subjects).await?;
     Ok(LossRates::of(
         &store.operating_results().await?,
-        &store.registered_companies().await?,
+        &registered,
         &listed,
+        last_year,
     ))
 }
 

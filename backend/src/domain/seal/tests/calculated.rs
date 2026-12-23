@@ -17,7 +17,6 @@ fn numbers(losses: i32) -> Stability {
         loss_years: (2010..2010 + losses).collect(),
         measured_years: 16,
         through_crises: true,
-        first_year: 2010,
         last_year: 2025,
     }
 }

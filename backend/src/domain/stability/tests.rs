@@ -19,6 +19,9 @@ const PIPES: [&str; 3] = [
     "Artefatos de Aço",
 ];
 
+/// O último ano fechado das contas daqui.
+const LAST: i32 = 2025;
+
 fn class(levels: &[&str]) -> Classification {
     let level = |n: usize| levels.get(n).map(|name| (*name).to_owned());
     Classification {
@@ -60,7 +63,7 @@ fn listed_only(companies: &[(i32, usize, &[&str])]) -> LossRates {
         .iter()
         .map(|(code, _, levels)| (*code, class(levels)))
         .collect();
-    LossRates::of(&years, &[], &listed).unwrap()
+    LossRates::of(&years, &[], &listed, LAST).unwrap()
 }
 
 /// Os números de uma companhia sem histórico, com o segmento e a bolsa dados.
@@ -73,29 +76,56 @@ fn numbers(segment: Decimal, market: Decimal, essential: bool) -> Stability {
         loss_years: Vec::new(),
         measured_years: 0,
         through_crises: false,
-        first_year: 2010,
-        last_year: 2025,
+        last_year: LAST,
     }
 }
 
 // ---------------------------------------------------- quando ela existe --
 
 #[test]
-fn the_count_waits_for_every_closed_year() {
-    let read = |last: i32| (2010..=last).collect::<BTreeSet<i32>>();
+fn the_year_closes_with_the_deadline_of_the_filings() {
     // Até março, o arquivo do ano passado pode ainda não existir.
-    assert!(read_in_full(&read(2024), date!(2026 - 03 - 31)));
-    assert!(!read_in_full(&read(2024), date!(2026 - 04 - 01)));
-    assert!(read_in_full(&read(2025), date!(2026 - 04 - 01)));
-    assert!(!read_in_full(&read(2023), date!(2026 - 01 - 01)));
-    // O do corrente nunca é preciso, e um buraco no meio não passa.
-    assert!(read_in_full(&read(2026), date!(2026 - 12 - 31)));
-    for missing in [2010, 2017, 2024] {
-        let mut years = read(2025);
+    assert_eq!(last_closed_year(date!(2026 - 01 - 01)), 2024);
+    assert_eq!(last_closed_year(date!(2026 - 03 - 31)), 2024);
+    assert_eq!(last_closed_year(date!(2026 - 04 - 01)), 2025);
+    assert_eq!(last_closed_year(date!(2026 - 12 - 31)), 2025);
+}
+
+#[test]
+fn the_count_waits_for_every_closed_year() {
+    let registry = [registered(1, "Extração Mineral")];
+    let read = |years: &BTreeSet<i32>| read_in_full(years, &registry, 2025);
+    let all: BTreeSet<i32> = (2010..=2025).collect();
+    assert!(read(&all));
+    // O do ano corrente nunca é preciso, e um buraco no meio não passa.
+    assert!(read(&(2010..=2026).collect()));
+    for missing in [2010, 2017, 2025] {
+        let mut years = all.clone();
         years.remove(&missing);
-        assert!(!read_in_full(&years, date!(2026 - 12 - 31)), "{missing}");
+        assert!(!read(&years), "{missing}");
     }
-    assert!(!read_in_full(&BTreeSet::new(), date!(2026 - 02 - 01)));
+    assert!(!read(&BTreeSet::new()));
+}
+
+/// O cadastro de antes do mercado: as que saíram ficariam de fora, e a conta
+/// sairia errada sem aviso.
+#[test]
+fn the_count_waits_for_the_market_of_the_registry() {
+    let years: BTreeSet<i32> = (2010..=2025).collect();
+    let before = RegisteredCompany {
+        category: None,
+        market: None,
+        ..registered(1, "Extração Mineral")
+    };
+    assert!(!read_in_full(&years, &[], 2025));
+    assert!(!read_in_full(
+        &years,
+        &[before.clone(), before.clone()],
+        2025
+    ));
+    // Nem toda companhia tem o mercado no arquivo: uma já diz que ele foi lido.
+    let one = registered(2, "Extração Mineral");
+    assert!(read_in_full(&years, &[before, one], 2025));
 }
 
 // ------------------------------------------------------------- a nota --
@@ -141,6 +171,7 @@ fn a_rounding_of_the_division_is_not_a_difference() {
         .concat(),
         &[],
         &BTreeMap::from([(1, class(&MINING)), (2, class(&STEEL)), (3, class(&PIPES))]),
+        LAST,
     )
     .unwrap();
     for (code, levels) in [(1, MINING), (2, STEEL), (3, PIPES)] {
@@ -279,7 +310,7 @@ fn only_measured_years_from_2010_count() {
     // Cinco exercícios: não entra na conta, mas o histórico dela aparece.
     years.extend(results(2, 2012..=2016, 5));
     let listed = BTreeMap::from([(1, class(&MINING)), (2, class(&MINING))]);
-    let rates = LossRates::of(&years, &[], &listed).unwrap();
+    let rates = LossRates::of(&years, &[], &listed, LAST).unwrap();
     assert_eq!(rates.companies(), 1);
     let first = rates.stability(1, &class(&MINING)).unwrap();
     assert_eq!((first.losses(), first.measured_years), (0, 6));
@@ -288,15 +319,15 @@ fn only_measured_years_from_2010_count() {
         first.period(),
         Some(Period {
             from: "2010".into(),
-            to: "2015".into()
+            to: "2025".into()
         })
     );
     let second = rates.stability(2, &class(&MINING)).unwrap();
     assert_eq!((second.losses(), second.measured_years), (5, 5));
     assert_eq!(second.loss_years, [2012, 2013, 2014, 2015, 2016]);
     // Sem companhia medida não há conta.
-    assert!(LossRates::of(&years[..5], &[], &listed).is_none());
-    assert!(LossRates::of(&[], &[], &listed).is_none());
+    assert!(LossRates::of(&years[..5], &[], &listed, LAST).is_none());
+    assert!(LossRates::of(&[], &[], &listed, LAST).is_none());
 }
 
 #[test]
@@ -307,7 +338,7 @@ fn the_crises_are_three_years() {
             .filter(|r| Some(r.year) != missing)
             .collect();
         let listed = BTreeMap::from([(1, class(&MINING))]);
-        let rates = LossRates::of(&years, &[], &listed).unwrap();
+        let rates = LossRates::of(&years, &[], &listed, LAST).unwrap();
         rates.stability(1, &class(&MINING)).unwrap().history()
     };
     assert_eq!(crossed(None), History::Clean);
@@ -315,6 +346,22 @@ fn the_crises_are_three_years() {
     for crisis in [2015, 2016, 2020] {
         assert_eq!(crossed(Some(crisis)), History::Short, "{crisis}");
     }
+}
+
+/// Quem fecha o exercício no meio do ano já entregou o do ano corrente: ele conta,
+/// mas a bolsa segue no último ano fechado.
+#[test]
+fn a_newer_year_counts_without_stretching_the_period() {
+    let mut years = results(1, 2010..=2026, 0);
+    years[16].result = dec!(-3);
+    let listed = BTreeMap::from([(1, class(&MINING))]);
+    let rates = LossRates::of(&years, &[], &listed, LAST).unwrap();
+    let found = rates.stability(1, &class(&MINING)).unwrap();
+    assert_eq!(
+        (found.loss_years.as_slice(), found.measured_years),
+        (&[2026][..], 17)
+    );
+    assert_eq!(found.period(), Period::years(2010, 2025));
 }
 
 /// Os anos no prejuízo são os do balanço, em ordem, venham como vierem.
@@ -328,7 +375,7 @@ fn the_loss_years_come_in_order() {
     }
     years.reverse();
     let listed = BTreeMap::from([(1, class(&MINING))]);
-    let rates = LossRates::of(&years, &[], &listed).unwrap();
+    let rates = LossRates::of(&years, &[], &listed, LAST).unwrap();
     let found = rates.stability(1, &class(&MINING)).unwrap();
     assert_eq!(found.loss_years, [2013, 2020]);
     assert_eq!((found.losses(), found.measured_years), (2, 16));
@@ -348,7 +395,7 @@ fn with_one_that_left(peers: [&str; 3], left: RegisteredCompany) -> LossRates {
         .collect();
     registry.push(left);
     let listed = BTreeMap::from([(1, class(&MINING)), (2, class(&MINING)), (3, class(&STEEL))]);
-    LossRates::of(&years, &registry, &listed).unwrap()
+    LossRates::of(&years, &registry, &listed, LAST).unwrap()
 }
 
 /// Quantas companhias há em cada degrau da mineração, com a bolsa.
@@ -444,7 +491,7 @@ fn a_listed_company_without_a_class_counts_only_in_the_market() {
     let years = [1, 2, 9].map(|code| results(code, 2010..=2019, 0)).concat();
     let registry = [1, 2, 9].map(|code| registered(code, ore));
     let listed = BTreeMap::from([(1, class(&MINING)), (2, Classification::default())]);
-    let rates = LossRates::of(&years, &registry, &listed).unwrap();
+    let rates = LossRates::of(&years, &registry, &listed, LAST).unwrap();
     // A 9 tem uma só listada classificada do ramo: não basta.
     assert_eq!(along_mining(&rates), [3, 1, 1, 1]);
 }

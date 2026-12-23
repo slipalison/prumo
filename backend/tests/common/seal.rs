@@ -180,7 +180,6 @@ fn stability(
         loss_years: (2010..2010 + losses).collect(),
         measured_years,
         through_crises: measured_years >= 10,
-        first_year: 2010,
         last_year: 2025,
     }
 }
