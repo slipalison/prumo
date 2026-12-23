@@ -18,6 +18,7 @@ import {
   pageMomentText,
   periodRangeText,
   readingCounts,
+  sectorParts,
   sectorsTitle,
   sessionReadout,
   sessionsTitle,
@@ -102,6 +103,14 @@ describe("os outros títulos", () => {
     expect(sectorsTitle([sector("Saúde", 0.4), sector("Financeiro", -2.31)])).toBe("Financeiro foi o setor que mais caiu: −2,31%");
     expect(sectorsTitle([sector("Papel", 0.9, "funds")])).toBe("Papel foi o tipo de FII que mais subiu: +0,90%");
     expect(sectorsTitle([sector("Outros", null)])).toBe("Nenhum setor com papéis bastantes para comparar");
+  });
+
+  it("as medidas do setor em texto: a parte das fortes só com o lado que tem", () => {
+    const base = { group: "stocks" as const, name: "Saúde", papers: 8, change_percent: 0.4, volume_ratio: 1.1, unusual: 2, strong_up: 0, strong_down: 0 };
+    expect(sectorParts(base)).toEqual(["volume 1,1 vez", "2 fora do comum"]);
+    expect(sectorParts({ ...base, strong_up: 2 })).toEqual(["volume 1,1 vez", "2 fora do comum", "2 altas fortes"]);
+    expect(sectorParts({ ...base, strong_down: 1 })).toEqual(["volume 1,1 vez", "2 fora do comum", "1 queda forte"]);
+    expect(sectorParts({ ...base, volume_ratio: null, unusual: 0 })).toEqual(["nenhum fora do comum"]);
   });
 
   it("os movimentos fortes com volume, em % do grupo", () => {

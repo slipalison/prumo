@@ -36,7 +36,14 @@ const newestFirst = <T extends { sessions_from: number }>(items: readonly T[]): 
 function assetHeadlines(symbol: string, session: string, many: boolean): MovementHeadline[] {
   const company = capital(paperOf(symbol).name);
   const titles = [`${company} muda a data da reunião com investidores`, `${company} (${symbol}) anuncia novo diretor financeiro`, `O que muda para ${company} com a nova tarifa`];
-  if (!many) return titles.slice(0, 2).map((title, index) => headline(title, session, index === 0 ? 0 : -1, symbol, index));
+  // A segunda manchete da BETA3 veio sem o veículo, como a fonte às vezes manda.
+  const outletOf = (item: MovementHeadline, index: number) => (symbol === "BETA3" && index === 1 ? null : item.outlet);
+  if (!many) {
+    return titles.slice(0, 2).map((title, index) => {
+      const item = headline(title, session, index === 0 ? 0 : -1, symbol, index);
+      return { ...item, outlet: outletOf(item, index) };
+    });
+  }
   return Array.from({ length: 22 }, (_, index) => headline(`${titles[index % titles.length] ?? ""} · parte ${index + 1}`, session, (index % 5) - 1, symbol, index));
 }
 

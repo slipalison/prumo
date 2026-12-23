@@ -159,8 +159,8 @@ type MovementsTableProps = {
 const keyOf = (row: MovementRow) => row.symbol;
 
 /**
- * Os papéis do pregão, inteiros: 325 linhas no maior dia. No celular, duas
- * linhas por papel, e a linha inteira é o caminho para ele.
+ * Os papéis do pregão que a lista mostra agora, já na ordem dela inteira. No
+ * celular, duas linhas por papel, e a linha inteira é o caminho para ele.
  */
 export function MovementsTable({ rows, session, today, period, caption, sort, busy }: Readonly<MovementsTableProps>) {
   const money = useMoney();

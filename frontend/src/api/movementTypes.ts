@@ -145,7 +145,8 @@ export type NewsWindow = "near" | "30d";
 
 export type MovementHeadline = {
   title: string;
-  outlet: string;
+  /** O veículo; `null` quando a fonte não diz. */
+  outlet: string | null;
   url: string;
   published_at: string;
   symbols: string[];

@@ -1,15 +1,15 @@
+import { Fragment } from "react";
 import type { MovementGroup, MovementSector } from "../../api/movementTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { InfoTip } from "../../components/InfoTip";
 import { SortBar } from "../../components/SortBar";
 import { TermById } from "../../components/TermText";
 import { cx } from "../../lib/cx";
-import { plural } from "../../lib/format";
 import { useSort, useStableOrder, type SortControl } from "../../lib/useSort";
 import { diverging, type Diverging } from "./movementDrawing";
 import { SECTOR_SORT } from "./movementSort";
 import { changeText, countText, GROUP_LABEL, timesText, TIP } from "./movementText";
-import { inGroup, type GroupFilter } from "./pageStory";
+import { inGroup, sectorParts, type GroupFilter } from "./pageStory";
 import "./movement.css";
 import "./movements.css";
 
@@ -19,9 +19,9 @@ type Known = MovementSector & { change_percent: number };
 const isKnown = (sector: MovementSector): sector is Known => sector.change_percent !== null;
 const keyOf = (sector: MovementSector) => `${sector.group}|${sector.name}`;
 
-/** O nome do setor, que filtra a lista; no celular, as outras medidas numa linha embaixo dele. */
+/** O nome do setor, que filtra a lista; no celular, as outras medidas embaixo dele, na largura toda da linha. */
 function SectorName({ sector, onPick }: Readonly<{ sector: MovementSector; onPick: Pick }>) {
-  const volume = sector.volume_ratio === null ? "" : `volume ${timesText(sector.volume_ratio)} · `;
+  const parts = sectorParts(sector);
   return (
     <span className="sector-moves__name">
       <button type="button" className="link-btn sector-moves__pick" onClick={() => onPick(sector.name, sector.group)}>
@@ -29,9 +29,14 @@ function SectorName({ sector, onPick }: Readonly<{ sector: MovementSector; onPic
         <span className="sr-only"> (ver os papéis)</span>
       </button>
       <span className="sector-moves__line">
-        {volume}
-        {countText(sector.unusual)} fora do comum · fortes com volume: {countText(sector.strong_up)} {plural(sector.strong_up, ["alta", "altas"])} e {countText(sector.strong_down)}{" "}
-        {plural(sector.strong_down, ["queda", "quedas"])}
+        {parts.map((part, index) => (
+          <Fragment key={part}>
+            <span className="sector-moves__part">
+              {part}
+              {index < parts.length - 1 && " ·"}
+            </span>{" "}
+          </Fragment>
+        ))}
       </span>
     </span>
   );

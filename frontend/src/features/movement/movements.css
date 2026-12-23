@@ -300,6 +300,11 @@
   line-height: 1.45;
 }
 
+/* Quebra entre uma medida e outra, com o "·" no fim da linha de cima. */
+.sector-moves__part {
+  white-space: nowrap;
+}
+
 .sector-moves__moved {
   display: grid;
   grid-template-columns: minmax(3.5rem, 1fr) 4.5em;
@@ -337,27 +342,60 @@
   color: var(--text-muted);
 }
 
+/* No toque, o nome do setor alcança 44 px sem crescer a linha da tabela. */
+@media (pointer: coarse) {
+  .sector-moves__table .sector-moves__pick::after {
+    inset: -12px 0;
+  }
+
+  .sector-moves__small > .sector-moves__pick {
+    min-height: var(--touch);
+  }
+}
+
+/* No celular, duas linhas por setor: o nome com a barra e o percentual ao lado;
+   embaixo, na largura toda, o volume e os fora do comum. O texto mora na célula
+   do nome, que cobre as duas linhas e empresta a grade da linha. Ele já diz a
+   medida que ordena, então a célula dela não repete. A linha inteira é o botão. */
 @container (max-width: 560px) {
   .sector-moves__table.data-table--stack tbody tr {
-    grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 40%);
+    position: relative;
+    grid-template: auto auto / minmax(0, 1fr) minmax(8.5rem, 40%);
     align-items: center;
     padding-inline: 0;
   }
 
-  .sector-moves__table.data-table--stack tbody th {
-    grid-column: 1;
+  .sector-moves__table.data-table--stack :is(tbody th, .sector-moves__name) {
+    display: grid;
+    grid-template: subgrid / subgrid;
+    grid-area: 1 / 1 / -1 / -1;
+  }
+
+  .sector-moves__table.data-table--stack .sector-moves__pick {
+    position: static;
+  }
+
+  .sector-moves__table.data-table--stack .sector-moves__pick::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .sector-moves__table.data-table--stack .sector-moves__line {
+    display: block;
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .sector-moves__table.data-table--stack td[data-label="Andou"] {
+    grid-area: 1 / 2;
   }
 
   .sector-moves__table.data-table--stack td[data-label="Andou"]::before {
     content: none;
   }
 
-  .sector-moves__table.data-table--stack td.is-wide-only {
-    grid-column: 1 / -1;
-  }
-
-  .sector-moves__line {
-    display: block;
+  .sector-moves__table.data-table--stack td:not([data-label="Andou"]) {
+    display: none;
   }
 }
 

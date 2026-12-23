@@ -15,6 +15,8 @@ function part(selector: string): HTMLElement {
 }
 const list = () => part("#movimentos-papeis");
 const rowsOf = (region: HTMLElement) => [...region.querySelectorAll("tbody tr")] as HTMLElement[];
+/** Quantos papéis a lista tem, à vista ou não: o número do título dela. */
+const total = () => Number(/^\d+/.exec(within(list()).getByRole("heading", { level: 2 }).textContent ?? "")?.[0]);
 const symbols = () => rowsOf(list()).map((row) => row.querySelector(".market-asset__symbol")?.textContent ?? "");
 const answer = () => document.querySelector(".movements-answer")?.textContent ?? "";
 
@@ -42,28 +44,74 @@ describe("Movimentos: a página", () => {
 
   it("a lista abre fora do comum e diz quem ficou de fora; Ver todos mostra", async () => {
     const { user } = await open();
-    const before = rowsOf(list()).length;
+    const before = total();
     expect(list()).toHaveTextContent(/Fora desta lista: .*de dia comum/);
     await user.click(within(list()).getByRole("button", { name: "Ver todos" }));
-    await waitFor(() => expect(rowsOf(list()).length).toBeGreaterThan(before));
+    await waitFor(() => expect(total()).toBeGreaterThan(before));
     expect(window.location.hash).toContain("ver=todos");
     expect(within(list()).getByRole("button", { name: "Limpar filtros" })).toBeInTheDocument();
   });
 
   it("a maior página ordena por qualquer coluna, sem perder linha", async () => {
     const { user } = await open(`${PATH}?ver=todos&grupo=acoes`);
-    const count = rowsOf(list()).length;
+    const count = total();
     expect(count).toBeGreaterThan(300);
     const heads = within(list()).getAllByRole("columnheader");
     expect(heads).toHaveLength(8);
     for (const head of heads) expect(within(head).getAllByRole("button").length, head.textContent ?? "").toBeGreaterThan(0);
     await user.click(within(list()).getByRole("button", { name: /^Ativo/ }));
-    await waitFor(() => {
-      const now = symbols();
-      expect(now).toHaveLength(count);
-      expect(now).toEqual([...now].sort((a, b) => a.localeCompare(b, "pt-BR")));
-    });
+    await waitFor(() => expect(symbols()[0]).toBe("AERF3"));
+    // A ordem é a da lista inteira: o trecho à vista continua igual quando o resto aparece.
+    const first = symbols();
+    expect(first).toHaveLength(30);
+    await user.click(within(list()).getByRole("button", { name: "Mostrar todos" }));
+    await waitFor(() => expect(symbols()).toHaveLength(count));
+    const everyone = symbols();
+    expect(everyone.slice(0, 30)).toEqual(first);
+    expect(everyone).toEqual([...everyone].sort((a, b) => a.localeCompare(b, "pt-BR")));
   }, 20_000);
+
+  it("a lista comprida aparece de 30 em 30, com a conta e o foco na primeira linha nova", async () => {
+    const { user } = await open(`${PATH}?ver=todos&grupo=acoes`);
+    const count = total();
+    const more = (left: number) => within(list()).getByRole("button", { name: `Mostrar mais 30 · faltam ${left}` });
+    expect(rowsOf(list())).toHaveLength(30);
+    expect(within(list()).getByRole("table", { name: /: os 30 primeiros da ordem/ })).toBeInTheDocument();
+    await user.click(more(count - 30));
+    await waitFor(() => expect(rowsOf(list())).toHaveLength(60));
+    expect(within(rowsOf(list())[30] as HTMLElement).getByRole("link")).toHaveFocus();
+    expect(more(count - 60)).toBeInTheDocument();
+  }, 20_000);
+
+  it("filtro, ordem e período voltam a lista ao começo", async () => {
+    const { user } = await open(`${PATH}?ver=todos&grupo=acoes`);
+    const button = (name: string | RegExp) => within(list()).getByRole("button", { name });
+    const gestures: ReadonlyArray<[string, () => Promise<void>]> = [
+      ["ordem", () => user.click(button(/^Ativo/))],
+      ["filtro", () => user.click(button(/^Quedas · /))],
+      ["período", () => user.click(button("5 pregões"))],
+    ];
+    for (const [name, gesture] of gestures) {
+      await user.click(button(/^Mostrar mais 30/));
+      await waitFor(() => expect(rowsOf(list()), name).toHaveLength(60));
+      await gesture();
+      await waitFor(() => expect(rowsOf(list()), name).toHaveLength(30));
+    }
+  }, 30_000);
+
+  it("no celular, de 15 em 15", async () => {
+    const narrow = (query: string) => ({ matches: query === "(max-width: 640px)", media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList;
+    vi.spyOn(window, "matchMedia").mockImplementation(narrow);
+    await open(`${PATH}?ver=todos&grupo=acoes`);
+    expect(rowsOf(list())).toHaveLength(15);
+    expect(within(list()).getByRole("button", { name: `Mostrar mais 15 · faltam ${total() - 15}` })).toBeInTheDocument();
+  }, 20_000);
+
+  it("a lista que cabe não tem pé", async () => {
+    await open(`${PATH}?meus=1&ver=todos`);
+    expect(rowsOf(list()).length).toBeGreaterThan(1);
+    expect(within(list()).queryByRole("button", { name: /^Mostrar/ })).toBeNull();
+  });
 
   it("a ficha de leitura filtra, com a contagem dela", async () => {
     const { user } = await open();
@@ -105,7 +153,7 @@ describe("Movimentos: a página", () => {
     const above = within(bands).getByRole("button", { name: /^Acima/ });
     const count = Number(/\d+/.exec(above.textContent ?? "")?.[0]);
     await user.click(above);
-    await waitFor(() => expect(rowsOf(list())).toHaveLength(count));
+    await waitFor(() => expect(total()).toBe(count));
     await user.click(screen.getByRole("button", { name: "FIIs" }));
     await waitFor(() => expect(answer()).toMatch(/FIIs/));
     expect(window.location.hash).not.toContain("grupo");
@@ -172,6 +220,20 @@ describe("Movimentos: a página", () => {
     const mine = within(list()).getByRole("button", { name: /^Só os meus ativos/ });
     expect(mine).toBeDisabled();
     expect(mine).toHaveAccessibleDescription("Você ainda não tem ações nem FIIs na carteira.");
+  });
+});
+
+describe("Movimentos: os setores no celular", () => {
+  it("cada setor diz o volume e os fora do comum; as fortes, só quando há, sem o lado que é zero", async () => {
+    setMovementScenario("extremo");
+    await open();
+    const lines = [...part("#movimentos-setores").querySelectorAll(".sector-moves__line")].map((line) => (line.textContent ?? "").trim());
+    expect(lines.length).toBeGreaterThan(10);
+    for (const line of lines) {
+      expect(line).toMatch(/^volume [\d,]+ vez(es)? · (\d+|nenhum) fora do comum( · \d+ altas? fortes?)?( · \d+ quedas? fortes?)?$/);
+      expect(line).not.toMatch(/(^|\D)0 (altas|quedas|fora)/);
+    }
+    expect(lines.some((line) => line.includes("queda"))).toBe(true);
   });
 });
 

@@ -57,9 +57,13 @@ function Entries({ entries, window, today, label, more }: EntriesProps) {
   );
 }
 
+/** O que a fonte não diz sai sem deixar o separador. */
+const isWritten = (text: string | null) => text !== null && text !== "";
+
 function headlineEntry(item: MovementHeadline, today: string, withSymbols: boolean): Entry {
   const day = dayOfInstant(item.published_at);
-  const who = withSymbols && item.symbols.length > 0 ? `${item.symbols.join(", ")} · ` : "";
+  const when = `${shortDay(day, today)} ${clockText(item.published_at)}`;
+  const about = [withSymbols ? item.symbols.join(", ") : null, item.outlet, when].filter(isWritten).join(" · ");
   return {
     key: `${item.url}|${item.published_at}`,
     day,
@@ -69,10 +73,7 @@ function headlineEntry(item: MovementHeadline, today: string, withSymbols: boole
         <ExternalLink href={item.url} className="movement-news__title">
           {item.title}
         </ExternalLink>
-        <span className="movement-news__meta">
-          {who}
-          {item.outlet} · {shortDay(day, today)} {clockText(item.published_at)}
-        </span>
+        <span className="movement-news__meta">{about}</span>
       </>
     ),
   };
