@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { SEAL_GRADES, type SealGrade } from "../../api/sealTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { InfoTip } from "../../components/InfoTip";
@@ -124,7 +124,7 @@ export function SegmentCompare({ sectors, market, index, flow, onGrade }: Readon
         rowKey={keyOf}
         sorting={sort}
         detailId={detailIdOf}
-        detail={(compared) => (open.has(compared.row.id) ? <SegmentDetail compared={compared} market={market} index={index} flow={flow} onGrade={onGrade} /> : null)}
+        detail={detailOf(open, { market, index, flow, onGrade })}
       />
     </div>
   );
@@ -203,7 +203,13 @@ function factsText(row: GradeRow): string {
   return `${counted(companies, ["empresa", "empresas"])} na conta · ${essential ? "serviço essencial" : "não é serviço essencial"} · ${count}`;
 }
 
-type SegmentDetailProps = { compared: Compared; market: number } & Pick<SegmentCompareProps, "index" | "flow" | "onGrade">;
+type SegmentDetailShared = { market: number } & Pick<SegmentCompareProps, "index" | "flow" | "onGrade">;
+type SegmentDetailProps = { compared: Compared } & SegmentDetailShared;
+
+/** A linha de baixo de cada segmento: a conta e as pílulas dos que estão abertos. */
+function detailOf(open: ReadonlySet<string>, shared: SegmentDetailShared): (compared: Compared) => ReactNode {
+  return (compared) => (open.has(compared.row.id) ? <SegmentDetail compared={compared} {...shared} /> : null);
+}
 
 function SegmentDetail({ compared: { row, sector }, market, index, flow, onGrade }: Readonly<SegmentDetailProps>) {
   const own = gradeAt(index, "segment", row.key);
