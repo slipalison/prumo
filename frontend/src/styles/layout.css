@@ -230,8 +230,9 @@
   row-gap: var(--space-2);
 }
 
+/* No painel mais estreito que o título, ele deixa o lugar do ⓘ na mesma linha. */
 .panel__head:has(> .panel__actions > .segmented) > .panel__title {
-  flex: 1 1 16rem;
+  flex: 1 1 min(16rem, 100% - 44px);
   min-width: 0;
 }
 
@@ -244,6 +245,22 @@
 @container (max-width: 560px) {
   .panel__actions .segmented__option {
     padding: 0 var(--space-3);
+  }
+}
+
+/* Na tela de 320 px, ele ocupa a linha inteira do painel e os botões repartem a sobra. */
+@container (max-width: 19rem) {
+  .panel__actions:has(> .segmented) {
+    width: 100%;
+  }
+
+  .panel__actions > .segmented {
+    flex: 1;
+  }
+
+  .panel__actions .segmented__option {
+    flex: auto;
+    padding: 0 var(--space-2);
   }
 }
 
