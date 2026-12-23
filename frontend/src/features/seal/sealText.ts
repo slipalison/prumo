@@ -557,9 +557,9 @@ export const GRADE_ANSWERS: Record<SealGrade, string> = {
 
 /** O que cada nota quer dizer: a definição, não uma sugestão. */
 export const GRADE_MEANING: Record<SealGrade, string> = {
-  perennial: "a receita se mantém em qualquer fase da economia",
-  intermediate: "a receita varia com a economia",
-  unstable: "a receita muda muito de uma fase da economia para outra",
+  perennial: "o negócio dá resultado em qualquer fase da economia",
+  intermediate: "o resultado varia com a economia",
+  unstable: "o resultado muda muito de uma fase da economia para outra",
 };
 
 /** As três notas numa frase só, para o balão. */

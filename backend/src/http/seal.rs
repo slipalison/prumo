@@ -1,5 +1,5 @@
 //! O Selo Prumo (docs/selo.md, contrato em docs/api.md § Selo Prumo): os
-//! limites e as notas de segmento da pessoa (`/seal/settings`), o selo de um ou
+//! limites e as notas de estabilidade da pessoa (`/seal/settings`), o selo de um ou
 //! de vários ativos (`/seals`) e o selo de cada linha do Rastreador.
 //!
 //! Percentual vai em percentual (5 = 5%) em todo o selo. A regra está em
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use axum::extract::State as AppStateOf;
 use axum::Json;
 use rust_decimal::prelude::ToPrimitive;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
@@ -26,6 +26,7 @@ use crate::domain::seal::{
     seal, Choices, Counts, Criterion, CriterionReading, Level, NoSeal, Note, Reason, Seal,
     SealFact, SealKind, SealSource, SealUnit, State,
 };
+use crate::domain::stability::{History, Stability};
 use crate::error::{ApiError, ApiResult};
 use crate::seal::{seals_of, PaperSeal};
 use crate::store::assistant_changes::NewChange;
@@ -44,6 +45,13 @@ const ECHO_TEXT: usize = 60;
 
 fn number(value: Decimal) -> f64 {
     value.to_f64().unwrap_or(0.0)
+}
+
+/// Um percentual da nota calculada, com até quatro casas: com uma só, o segmento e
+/// a bolsa podem ficar iguais numa nota que diz que um passa do outro. Arredondar
+/// para ler é de quem mostra.
+fn four_places(percent: Decimal) -> f64 {
+    number(percent.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero))
 }
 
 fn echo(text: &str) -> String {
@@ -90,9 +98,33 @@ pub struct SegmentDto {
     pub name: Option<String>,
     pub count: u32,
     pub examples: Vec<String>,
+    /// `null` enquanto não há conta.
+    pub calculated: Option<SegmentStabilityDto>,
 }
 
-/// Um segmento de FII: sem o subsetor, que é da B3.
+/// A nota calculada do segmento, sem o histórico de empresa nenhuma.
+#[derive(Debug, Serialize)]
+pub struct SegmentStabilityDto {
+    pub grade: Grade,
+    /// A parte dos anos com prejuízo da operação, em percentual.
+    pub loss_percent: f64,
+    pub essential: bool,
+    /// As companhias do próprio segmento na conta.
+    pub companies: u32,
+}
+
+impl From<Stability> for SegmentStabilityDto {
+    fn from(s: Stability) -> Self {
+        Self {
+            grade: s.segment_grade(),
+            loss_percent: four_places(s.segment_loss_percent),
+            essential: s.essential,
+            companies: s.segment_companies,
+        }
+    }
+}
+
+/// Um segmento de FII: sem o subsetor e a nota calculada, que são da B3.
 #[derive(Debug, Serialize)]
 pub struct FundSegmentDto {
     pub key: String,
@@ -111,6 +143,8 @@ pub struct SectorDto {
 #[derive(Debug, Serialize)]
 pub struct CatalogDto {
     pub sectors: Vec<SectorDto>,
+    /// A parte dos anos com prejuízo da operação na bolsa; `null` sem a conta.
+    pub market_loss_percent: Option<f64>,
     pub fund_segments: Vec<FundSegmentDto>,
 }
 
@@ -118,6 +152,7 @@ pub struct CatalogDto {
 pub struct CoverageDto {
     pub companies: u32,
     pub companies_graded: u32,
+    pub companies_calculated: u32,
     pub funds: u32,
     pub funds_graded: u32,
 }
@@ -138,6 +173,7 @@ impl From<CatalogSegment> for SegmentDto {
             name: s.name,
             count: s.count,
             examples: s.examples,
+            calculated: s.stability.map(Into::into),
         }
     }
 }
@@ -192,6 +228,7 @@ impl SealSettingsDto {
                         segments: s.segments.into_iter().map(SegmentDto::from).collect(),
                     })
                     .collect(),
+                market_loss_percent: catalog.market_loss_percent.map(four_places),
                 fund_segments: catalog
                     .fund_segments
                     .into_iter()
@@ -201,6 +238,7 @@ impl SealSettingsDto {
             coverage: CoverageDto {
                 companies: coverage.companies,
                 companies_graded: coverage.companies_graded,
+                companies_calculated: coverage.companies_calculated,
                 funds: coverage.funds,
                 funds_graded: coverage.funds_graded,
             },
@@ -390,7 +428,42 @@ pub struct ListingDto {
     pub listed_since: Option<String>,
 }
 
-/// O segmento e a nota que valeu (só no critério de segmento).
+/// A nota calculada da empresa e a conta dela.
+#[derive(Debug, Serialize)]
+pub struct StabilityDto {
+    pub grade: Grade,
+    pub segment_grade: Grade,
+    pub history: History,
+    pub segment_loss_percent: f64,
+    pub market_loss_percent: f64,
+    pub segment_companies: u32,
+    pub essential: bool,
+    pub loss_years: u32,
+    /// Quais são os `loss_years`, em ordem crescente.
+    pub loss_year_list: Vec<i32>,
+    pub measured_years: u32,
+    pub period: Option<Period>,
+}
+
+impl From<Stability> for StabilityDto {
+    fn from(s: Stability) -> Self {
+        Self {
+            grade: s.grade(),
+            segment_grade: s.segment_grade(),
+            history: s.history(),
+            segment_loss_percent: four_places(s.segment_loss_percent),
+            market_loss_percent: four_places(s.market_loss_percent),
+            segment_companies: s.segment_companies,
+            essential: s.essential,
+            loss_years: s.losses(),
+            measured_years: s.measured_years,
+            period: s.period(),
+            loss_year_list: s.loss_years,
+        }
+    }
+}
+
+/// O segmento e a nota que valeu (só no critério da estabilidade).
 #[derive(Debug, Serialize)]
 pub struct SegmentReadingDto {
     pub grade: Option<Grade>,
@@ -399,6 +472,8 @@ pub struct SegmentReadingDto {
     pub subsector: Option<String>,
     pub segment: Option<String>,
     pub segment_key: Option<String>,
+    /// Também com a nota da pessoa valendo; `null` onde não há conta.
+    pub calculated: Option<StabilityDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -457,6 +532,7 @@ impl From<CriterionReading> for CriterionDto {
                 subsector: s.subsector,
                 segment: s.segment,
                 segment_key: s.segment_key,
+                calculated: s.calculated.map(Into::into),
             }),
         }
     }

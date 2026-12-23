@@ -11,6 +11,7 @@ use prumo::domain::seal::facts::{
 };
 use prumo::domain::seal::tag_along::{FilesRead, TagAlongReadings};
 use prumo::domain::seal::{NoSeal, SealKind};
+use prumo::domain::stability::Stability;
 use prumo::store::Store;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -87,6 +88,7 @@ fn company(
                 },
                 ..TagAlongReadings::default()
             },
+            stability: None,
         })),
     }
 }
@@ -161,6 +163,59 @@ pub fn papers() -> BTreeMap<String, PaperFacts> {
     .into_iter()
     .map(|(symbol, facts)| (symbol.to_owned(), facts))
     .collect()
+}
+
+/// A conta da nota calculada: o segmento (percentual de anos no prejuízo,
+/// companhias, essencial) contra 20,208% da bolsa, e os anos da empresa no
+/// prejuízo (os primeiros, desde 2010) e medidos.
+fn stability(
+    (loss_percent, companies, essential): (Decimal, u32, bool),
+    (losses, measured_years): (i32, u32),
+) -> Stability {
+    Stability {
+        segment_loss_percent: loss_percent,
+        market_loss_percent: dec!(20.208245),
+        segment_companies: companies,
+        essential,
+        loss_years: (2010..2010 + losses).collect(),
+        measured_years,
+        through_crises: measured_years >= 10,
+        first_year: 2010,
+        last_year: 2025,
+    }
+}
+
+/// Os de [`papers`] com a nota calculada:
+///
+/// - `FORT3`: Estável, com o segmento essencial e nenhum ano no prejuízo.
+/// - `BETA3`: Intermediário; o segmento é o mesmo, e o histórico desce um degrau.
+/// - `GAMA4`: Instável, como o segmento; histórico curto.
+/// - `BANC3`: Intermediário, como o segmento.
+pub fn calculated_papers() -> BTreeMap<String, PaperFacts> {
+    let energy = (dec!(13.864912), 45, true);
+    let mut papers = papers();
+    for (symbol, found) in [
+        ("FORT3", stability(energy, (0, 16))),
+        ("BETA3", stability(energy, (8, 16))),
+        ("GAMA4", stability((dec!(28.0449), 7, false), (3, 9))),
+        ("BANC3", stability((dec!(12.05), 21, false), (1, 16))),
+    ] {
+        if let Reading::Sealed(Figures::Company(facts)) =
+            &mut papers.get_mut(symbol).unwrap().reading
+        {
+            facts.stability = Some(found);
+        }
+    }
+    papers
+}
+
+/// O mercado de [`seed`] depois da rodada que já tem a nota calculada.
+pub async fn seed_calculated(store: &Store, pool: &PgPool, at: OffsetDateTime) {
+    seed(store, pool, at).await;
+    store
+        .save_seal_facts(&calculated_papers(), at)
+        .await
+        .unwrap();
 }
 
 /// Um papel na tabela do Rastreador.

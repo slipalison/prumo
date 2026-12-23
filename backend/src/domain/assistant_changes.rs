@@ -92,7 +92,7 @@ pub enum ChangeAction {
     SetAlerts,
     /// Os ajustes da cesta.
     SetBasketSettings,
-    /// Os limites e as notas de segmento do Selo Prumo.
+    /// Os limites e as notas de estabilidade do Selo Prumo.
     SetSeal,
     /// Um filtro guardado do Rastreador.
     SaveScreen,

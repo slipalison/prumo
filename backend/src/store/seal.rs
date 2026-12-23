@@ -1,6 +1,6 @@
 //! O banco do Selo Prumo (docs/selo.md, migração 0090): os fatos por papel
 //! (dado de mercado, sem nada da pessoa), a rodada que os calcula, e os
-//! limites e as notas de segmento da pessoa.
+//! limites e as notas de estabilidade da pessoa.
 //!
 //! Os fatos ficam em JSON (`domain::seal::facts`), com o setor e o segmento em
 //! colunas: o catálogo das notas lê só elas. Fato que não se lê (de uma versão
@@ -489,8 +489,8 @@ impl Store {
         Ok(rows.into_iter().map(|(symbol,)| symbol).collect())
     }
 
-    /// Os papéis que têm selo, com o setor, o segmento e a liquidez: o catálogo
-    /// das notas.
+    /// Os papéis que têm selo, com o setor, o segmento, a liquidez e a conta da
+    /// nota calculada: o catálogo das notas.
     pub async fn seal_catalog_papers(&self) -> Result<Vec<CatalogPaper>, StoreError> {
         type Row = (
             String,
@@ -499,9 +499,11 @@ impl Store {
             Option<String>,
             Option<String>,
             Option<Decimal>,
+            Option<String>,
         );
         let rows: Vec<Row> = sqlx::query_as(
-            "select f.symbol, f.kind, f.sector, f.subsector, f.segment, m.liquidity
+            "select f.symbol, f.kind, f.sector, f.subsector, f.segment, m.liquidity,
+                    (f.facts->'stability')::text
                from seal_facts f
                left join market_screen m on m.symbol = f.symbol
               where f.reason is null and f.kind is not null
@@ -511,18 +513,21 @@ impl Store {
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|(symbol, kind, sector, subsector, segment, liquidity)| {
-                Some(CatalogPaper {
-                    symbol,
-                    kind: SealKind::parse(&kind)?,
-                    class: Classification {
-                        sector,
-                        subsector,
-                        segment,
-                    },
-                    liquidity,
-                })
-            })
+            .filter_map(
+                |(symbol, kind, sector, subsector, segment, liquidity, stability)| {
+                    Some(CatalogPaper {
+                        symbol,
+                        kind: SealKind::parse(&kind)?,
+                        class: Classification {
+                            sector,
+                            subsector,
+                            segment,
+                        },
+                        liquidity,
+                        stability: stability.and_then(|text| serde_json::from_str(&text).ok()),
+                    })
+                },
+            )
             .collect())
     }
 
@@ -628,8 +633,9 @@ impl Store {
     /// Uma impressão do dado que os fatos leem: o pregão da tabela do
     /// Rastreador, os balanços, o cadastro, o formulário cadastral, os informes
     /// dos fundos, a classificação setorial, o nível de governança e o primeiro
-    /// pregão da série da B3, os papéis das carteiras e as leituras do tag along
-    /// (o declarado, o informe de governança e a carteira do ITAG).
+    /// pregão da série da B3, os papéis das carteiras, as leituras do tag along
+    /// (o declarado, o informe de governança e a carteira do ITAG) e o resultado da
+    /// operação de todas as companhias (só anda quando uma linha muda).
     pub async fn seal_fingerprint(&self) -> Result<String, StoreError> {
         let (print,): (Option<String>,) = sqlx::query_as(
             "select concat_ws('|',
@@ -653,6 +659,7 @@ impl Store {
                 (select count(*)::text from etf_b3_listing),
                 (select concat_ws('/', max(updated_at), count(*)) from cvm_declared_tag_along),
                 (select concat_ws('/', max(updated_at), count(*)) from cvm_governance_answers),
+                (select concat_ws('/', max(updated_at), count(*)) from cvm_operating_results),
                 (select string_agg(concat_ws('/', index_code, listed_on,
                                              md5(array_to_string(symbols, ','))),
                                    ',' order by index_code)

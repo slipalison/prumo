@@ -13,6 +13,11 @@
 //! entre os lotes. Duas réplicas: a rodada é reservada por linha
 //! (`seal_runs`).
 //!
+//! **A nota calculada** (`domain::stability`) sai da bolsa inteira, não de um
+//! lote: a conta dos segmentos é feita uma vez por rodada, só com as companhias
+//! do Rastreador e as que saíram da bolsa (a carteira de ninguém muda o número),
+//! e os números dela ficam nos fatos de cada papel.
+//!
 //! **A leitura** ([`seals_of`]) calcula o estado e o nível na hora, com as
 //! escolhas de quem pede. A regra está em `domain::seal`.
 
@@ -40,6 +45,7 @@ use crate::domain::seal::tag_along::{
 };
 use crate::domain::seal::{seal, NoSeal, Seal, SealKind};
 use crate::domain::sector::{reference_key, FundType};
+use crate::domain::stability::{read_in_full, LossRates};
 use crate::itag;
 use crate::market::income::class_of;
 use crate::store::seal::{ListedPaper, SealRun};
@@ -59,7 +65,7 @@ pub const PAUSE: Duration = Duration::from_millis(200);
 pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
 /// A forma dos fatos: muda quando a conta deles muda, para a versão nova
 /// recalcular na subida.
-const FACTS_VERSION: &str = "2";
+const FACTS_VERSION: &str = "3";
 /// O primeiro ano da série histórica da B3.
 const FIRST_SERIES_YEAR: i32 = 1995;
 
@@ -228,10 +234,16 @@ struct Reference {
     itag: IndexPortfolioState,
     /// Os arquivos do tag along que já foram lidos.
     read: FilesRead,
+    /// A conta da nota calculada; `None`: falta ler a DFP de algum ano.
+    loss_rates: Option<LossRates>,
 }
 
 impl Reference {
-    async fn load(store: &Store, today: Date) -> Result<Self, StoreError> {
+    async fn load(
+        store: &Store,
+        subjects: &[SealSubject],
+        today: Date,
+    ) -> Result<Self, StoreError> {
         let papers = store.seal_listed_papers().await?;
         let loaded: HashSet<i32> = store
             .b3_history_years()
@@ -264,6 +276,7 @@ impl Reference {
             etfs: etf_symbols(store).await?,
             itag: store.index_portfolio(itag::INDEX).await?,
             read: store.tag_along_files_read(first_report_year(today)).await?,
+            loss_rates: loss_rates(store, subjects, today).await?,
         })
     }
 
@@ -284,6 +297,55 @@ impl Reference {
             on,
         })
     }
+}
+
+/// A conta da nota calculada, com o resultado da operação da bolsa toda; `None`
+/// enquanto a DFP de algum ano fechado não foi lida (seria a de meia bolsa).
+async fn loss_rates(
+    store: &Store,
+    subjects: &[SealSubject],
+    today: Date,
+) -> Result<Option<LossRates>, StoreError> {
+    if !read_in_full(&store.operating_file_years().await?, today) {
+        return Ok(None);
+    }
+    let listed = listed_companies(store, subjects).await?;
+    Ok(LossRates::of(
+        &store.operating_results().await?,
+        &store.registered_companies().await?,
+        &listed,
+    ))
+}
+
+/// A classificação de cada companhia do Rastreador, pelo código da CVM.
+async fn listed_companies(
+    store: &Store,
+    subjects: &[SealSubject],
+) -> Result<BTreeMap<i32, Classification>, StoreError> {
+    let companies: Vec<SealSubject> = subjects
+        .iter()
+        .filter(|s| s.isin.is_some() && s.kind() == SealKind::Company)
+        .cloned()
+        .collect();
+    let mut classes = classes(store, &companies).await?;
+    let issuers: Vec<String> = companies.iter().filter_map(SealSubject::issuer).collect();
+    let codes = store.issuer_codes(&issuers).await?;
+    let mut listed: BTreeMap<i32, Classification> = BTreeMap::new();
+    for company in &companies {
+        let code = company
+            .issuer()
+            .and_then(|issuer| codes.get(&issuer)?.cvm_code);
+        let Some(code) = code else {
+            continue;
+        };
+        let class = classes.remove(&company.symbol).unwrap_or_default();
+        let kept = listed.entry(code).or_default();
+        // Dois emissores da mesma companhia: vale o que a B3 classifica.
+        if kept.sector.is_none() {
+            *kept = class;
+        }
+    }
+    Ok(listed)
 }
 
 /// O ano de arquivo mais velho em que um informe de governança ainda vale: o
@@ -435,6 +497,11 @@ impl Batch {
                 })
                 .unwrap_or_default(),
             governance,
+            stability: self
+                .classes
+                .get(&subject.symbol)
+                .zip(reference.loss_rates.as_ref())
+                .and_then(|(class, rates)| rates.stability(code, class)),
         }
     }
 
@@ -571,7 +638,7 @@ impl SealService {
     async fn recompute(&self, now: OffsetDateTime) -> Result<SealReport, StoreError> {
         let today = today_in_brazil(now);
         let subjects = seal_subjects(&self.store).await?;
-        let reference = Reference::load(&self.store, today).await?;
+        let reference = Reference::load(&self.store, &subjects, today).await?;
         for (i, subjects) in subjects.chunks(BATCH).enumerate() {
             if i > 0 && !self.pause.is_zero() {
                 tokio::time::sleep(self.pause).await;
