@@ -1,4 +1,5 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { request } from "./client";
 import type { AssetMovement, MarketMovements, MovementNews, NewsScope, NewsWindow, PortfolioMovement } from "./movementTypes";
 import { scoped } from "./scope";
@@ -7,10 +8,10 @@ const enc = encodeURIComponent;
 
 /** O bloco de hoje pede de novo a cada minuto, com o pregão aberto. */
 export const LIVE_REFRESH_MS = 60_000;
-/** Enquanto o servidor busca as manchetes ou os comunicados, a tela pergunta de novo. */
-export const NEWS_POLL_MS = 2_500;
+/** Enquanto o servidor busca as manchetes, os comunicados ou o preço de um papel que ninguém segue, a tela pergunta de novo. */
+export const SEARCH_POLL_MS = 2_500;
 /** Quantas perguntas seguidas (uns 40 segundos); a busca que demora mais é perguntada com calma. */
-export const NEWS_POLL_LIMIT = 16;
+export const SEARCH_POLL_LIMIT = 16;
 export const NEWS_SLOW_POLL_MS = 30_000;
 /** Sem pregão aberto, a leitura nova chega uma vez por dia: basta olhar de vez em quando. */
 const IDLE_REFRESH_MS = 5 * 60_000;
@@ -38,16 +39,52 @@ function refreshEvery(state: "open" | "awaiting_file" | "idle" | undefined): num
   return state === "open" || state === "awaiting_file" ? LIVE_REFRESH_MS : IDLE_REFRESH_MS;
 }
 
-/** O movimento de um papel: os 60 pregões e o bloco de hoje (com a aba escondida, nada é pedido). */
+/** O papel que ninguém segue: o servidor começou a acompanhá-lo e o preço de hoje ainda não chegou. */
+const awaitsPrice = (movement: AssetMovement | undefined) => movement?.live?.status === "not_tracked";
+
+/** Quantas perguntas seguidas voltaram sem o preço de hoje (`asked`), e até que resposta da consulta a conta foi. */
+export type PriceWait = { symbol: string; answers: number; asked: number };
+
+/**
+ * A conta depois de mais uma resposta, certa ou não. São perguntas seguidas, e
+ * não as da vida inteira da consulta: a marca do servidor vence em 3 minutos
+ * sem pedido, e quem deixa a aba escondida e volta espera do começo.
+ */
+export function countWait(wait: PriceWait, symbol: string, answers: number, movement: AssetMovement | undefined): PriceWait {
+  if (!awaitsPrice(movement)) return { symbol, answers, asked: 0 };
+  const goes = wait.symbol === symbol && wait.asked > 0;
+  return { symbol, answers, asked: goes ? wait.asked + answers - wait.answers : 1 };
+}
+
+/** De quanto em quanto tempo perguntar de novo pelo papel: rápido só enquanto o preço de hoje está a caminho. */
+export function assetPoll(movement: AssetMovement | undefined, asked: number): number {
+  return awaitsPrice(movement) && asked < SEARCH_POLL_LIMIT ? SEARCH_POLL_MS : refreshEvery(movement?.session_state.state);
+}
+
+/** Quantas perguntas da consulta já voltaram, com resposta ou com erro. */
+const answersOf = (state: { dataUpdateCount: number; errorUpdateCount: number } | undefined) => (state?.dataUpdateCount ?? 0) + (state?.errorUpdateCount ?? 0);
+
+/**
+ * O movimento de um papel: os 60 pregões e o bloco de hoje (com a aba
+ * escondida, nada é pedido). `overdue`: o preço de hoje não chegou nas
+ * perguntas rápidas, e daqui em diante a página pergunta a cada minuto.
+ */
 export function useAssetMovement(symbol: string, enabled = true) {
-  return useQuery({
+  const client = useQueryClient();
+  const [wait, setWait] = useState<PriceWait>({ symbol, answers: 0, asked: 0 });
+  const query = useQuery({
     queryKey: movementKeys.asset(symbol),
     queryFn: () => movementApi.asset(symbol),
     enabled: enabled && symbol.length > 0,
     staleTime: 30_000,
-    refetchInterval: (query) => refreshEvery(query.state.data?.session_state.state),
+    refetchInterval: ({ state }) => assetPoll(state.data, wait.asked),
+    // A resposta igual à anterior e a falha também contam: sem isto a tela não redesenha com elas.
+    notifyOnChangeProps: "all",
     retry: false,
   });
+  const answers = answersOf(client.getQueryState(movementKeys.asset(symbol)));
+  if (wait.symbol !== symbol || wait.answers !== answers) setWait(countWait(wait, symbol, answers, query.data));
+  return { query, overdue: wait.asked >= SEARCH_POLL_LIMIT };
 }
 
 const isSearching = (news: MovementNews | undefined) => news?.headlines.status === "searching" || news?.documents.status === "searching";
@@ -55,7 +92,7 @@ const isSearching = (news: MovementNews | undefined) => news?.headlines.status =
 /** De quanto em quanto tempo perguntar de novo: a frase "Buscando…" só vale enquanto a tela pergunta. */
 export function newsPoll(news: MovementNews | undefined, answers: number): number | false {
   if (!isSearching(news)) return false;
-  return answers < NEWS_POLL_LIMIT ? NEWS_POLL_MS : NEWS_SLOW_POLL_MS;
+  return answers < SEARCH_POLL_LIMIT ? SEARCH_POLL_MS : NEWS_SLOW_POLL_MS;
 }
 
 /** As manchetes e os comunicados perto de um pregão; `searching` pergunta de novo até a busca terminar. */
