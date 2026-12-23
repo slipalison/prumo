@@ -16,29 +16,58 @@ function draw(values: ReadonlyArray<number | null>) {
   return { columns, value };
 }
 
-describe("YearBars: o número do ano em destaque nunca cai em cima de uma barra", () => {
-  it("negativo: fica numa faixa própria, embaixo de todas as barras e acima dos anos", () => {
-    const { columns, value } = draw([180, 60, -85, -210, -140]);
-    expect(value).toHaveTextContent("R$ -140 mi");
-    expect(value?.closest(".year-bars__down, .year-bars__bar")).toBeNull();
+describe("YearBars: o número do ano em destaque se lê como dele, sem cobrir barra nem ano", () => {
+  /** O número na faixa entre as barras e os anos, na coluna `at`, em cima do ano dele em destaque. */
+  function expectLane({ columns, value }: ReturnType<typeof draw>, at: number) {
+    expect(columns[at]?.querySelector(".year-bars__lane")).toContainElement(value);
+    expect(value?.nextElementSibling ?? value?.parentElement?.nextElementSibling).toHaveClass("year-bars__year", "is-focus");
+    expect(columns.flatMap((column, i) => (column.querySelector(".year-bars__year.is-focus") ? [i] : []))).toEqual([at]);
     // A faixa existe em todas as colunas: sem isso, cada uma teria a linha do zero numa altura.
-    for (const column of columns) expect([...column.children].map((part) => part.className.split(" ")[0])).toEqual(["year-bars__up", "year-bars__down", "year-bars__lane", "year-bars__year"]);
-    expect(columns.at(-1)?.querySelector(".year-bars__lane")).toContainElement(value);
-    // A faixa não encolhe com as barras e cabe a linha do número.
-    expect(css).toMatch(/\.year-bars__lane \{[^}]*flex: none;\s*height: calc\(1\.5em \+ 2px\);/);
-    expect(css).toMatch(/\.year-bars__value\.is-below \{\s*top: 2px;\s*margin: 0;\s*line-height: 1\.5;/);
+    for (const column of columns) expect([...column.children].slice(-2).map((part) => part.className.split(" ")[0])).toEqual(["year-bars__lane", "year-bars__year"]);
+  }
+
+  it("negativo: na faixa entre as barras e os anos, colado no ano dele", () => {
+    const drawn = draw([180, 60, -85, -210, -140]);
+    expect(drawn.value).toHaveTextContent("R$ -140 mi");
+    expectLane(drawn, 4);
   });
 
-  it("positivo: em cima da barra dele, ou no alto do desenho quando há uma mais alta por perto", () => {
-    expect(draw([50, 60, 80, 90, 100]).value?.style.bottom).toBe("100%");
-    // A mais alta está longe: o número continua junto da barra dele.
-    expect(draw([100, 40, 40, 50]).value?.style.bottom).toBe("50%");
-    expect(draw([100, 40, 80, 50]).value?.style.bottom).toBe("100%");
-    // O último ano sem número: o destaque é o anterior, e o de cima não ganha faixa embaixo.
-    const { columns, value } = draw([100, -20, 40, null]);
-    expect(value).toHaveTextContent("R$ 40 mi");
-    expect(columns.at(-2)).toContainElement(value);
-    expect(document.querySelectorAll(".year-bars__lane")).toHaveLength(0);
+  it("positivo com vizinha mais alta: na mesma faixa, nunca em cima da barra da outra", () => {
+    const lower = draw([40, 60, 160, 200, 90]);
+    expect(lower.value).toHaveTextContent("R$ 90 mi");
+    expectLane(lower, 4);
+    // Por pouco também: em cima das duas, o número pareceria da mais alta.
+    expectLane(draw([40, 60, 160, 200, 190]), 4);
+    // A duas colunas de distância, o número ainda alcança a barra.
+    expectLane(draw([100, 40, 80, 50]), 3);
+    expectLane(draw([50, -40, 120, 30]), 3);
+  });
+
+  it("o maior da vizinhança: em cima da barra dele, sem faixa", () => {
+    for (const [values, bottom] of [
+      [[50, 60, 80, 90, 100], "100%"],
+      [[100, 40, 40, 50], "50%"],
+    ] as const) {
+      const { columns, value } = draw(values);
+      expect(columns.at(-1)?.querySelector(".year-bars__up")).toContainElement(value);
+      expect(value?.style.bottom).toBe(bottom);
+      expect(columns.filter((column) => column.querySelector(".year-bars__lane, .is-focus.year-bars__year"))).toHaveLength(0);
+    }
+  });
+
+  it("o último ano sem número: o destaque é o anterior, e o ano dele não some na coluna estreita", () => {
+    const drawn = draw([100, 90, 40, null]);
+    expect(drawn.value).toHaveTextContent("R$ 40 mi");
+    expectLane(drawn, 2);
+    expect(drawn.columns.map((column) => column.classList.contains("is-minor"))).toEqual([false, true, false, true]);
+    // Sem número nenhum, vale o ano mais novo.
+    expect(draw([null, null, null]).columns.map((column) => column.classList.contains("is-minor"))).toEqual([false, true, false]);
+  });
+
+  it("a faixa não encolhe com as barras, cabe a linha do número e fica mais perto do ano", () => {
+    expect(css).toMatch(/\.year-bars__lane \{[^}]*flex: none;\s*height: calc\(1\.5em \+ 4px\);/);
+    expect(css).toMatch(/\.year-bars__lane > \.year-bars__value \{\s*top: 4px;\s*margin: 0;\s*line-height: 1\.5;/);
+    expect(css).toMatch(/\.year-bars__plot\.has-lane \.year-bars__year \{\s*margin-top: 0;/);
   });
 
   it("os números de todos os anos continuam na tabela do leitor de tela", () => {

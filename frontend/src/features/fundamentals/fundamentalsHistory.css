@@ -125,8 +125,8 @@
   min-width: 0;
 }
 
-/* O número negativo tem faixa própria embaixo: a de cima, que guardava o lugar do
-   positivo, não é usada, e o desenho não cresce. */
+/* Com o número na faixa de baixo, a de cima, que guardava o lugar dele, não é
+   usada, e o desenho não cresce. */
 .year-bars__plot.has-lane {
   padding-top: 0;
 }
@@ -166,12 +166,12 @@
   box-shadow: inset 0 0 0 1px var(--danger); /* o contorno da barra listrada */
 }
 
-/* A faixa entre as barras e os anos, em todas as colunas: é dela que sai o número
-   do ano negativo em destaque, longe das barras vizinhas e dos anos. */
+/* A faixa entre as barras e os anos, em todas as colunas, para o número que em
+   cima da barra dele cairia numa vizinha: mais perto do ano que das barras. */
 .year-bars__lane {
   position: relative;
   flex: none;
-  height: calc(1.5em + 2px);
+  height: calc(1.5em + 4px);
   font-size: var(--text-xs);
 }
 
@@ -200,8 +200,8 @@
   transform: none;
 }
 
-.year-bars__value.is-below {
-  top: 2px;
+.year-bars__lane > .year-bars__value {
+  top: 4px;
   margin: 0;
   line-height: 1.5;
 }
@@ -234,7 +234,17 @@
   text-align: center;
 }
 
-/* Estreito: um ano sim, um não (o mais novo sempre), para não encavalar. */
+/* Com o número na faixa, o ano dele encosta e ganha a mesma tinta: os dois se leem juntos. */
+.year-bars__plot.has-lane .year-bars__year {
+  margin-top: 0;
+}
+
+.year-bars__year.is-focus {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* Estreito: um ano sim, um não (o do número sempre), para não encavalar. */
 @container (max-width: 560px) {
   .year-bars__col.is-minor .year-bars__year {
     visibility: hidden;
