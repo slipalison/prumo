@@ -44,7 +44,7 @@ pub use period::{PeriodGap, PeriodReading};
 pub use reading::{Outlook, PaperDay, Series, StockEvent, TradedDay};
 
 /// A versão da conta: subir quando a conta mudar faz a tarefa refazer tudo.
-pub const RULE_VERSION: i32 = 1;
+pub const RULE_VERSION: i32 = 2;
 
 /// Os pregões da janela do "normal do próprio papel".
 pub const WINDOW: usize = 60;

@@ -102,10 +102,15 @@ ou sem história antes do começo (`short_history`).
 ### O mercado e o setor
 
 De cada grupo e de cada setor, por pregão: a mediana das variações (no setor, com 5 papéis
-ou mais), o volume contra a mediana dos 60 anteriores, quantos papéis saíram do comum para
-cima e para baixo, e as altas e quedas fortes: 2 oscilações normais ou mais com o dobro do
-volume, entre os papéis com 100 negócios ou mais. As fortes **não** descontam o mercado; a
-Euforia desconta.
+ou mais), a mediana do volume de cada papel contra o normal dele, quantos papéis saíram do
+comum para cima e para baixo, e as altas e quedas fortes: 2 oscilações normais ou mais com o
+dobro do volume, entre os papéis com 100 negócios ou mais. As fortes **não** descontam o
+mercado; a Euforia desconta.
+
+As duas medianas saem só dos papéis com 100 negócios ou mais num dia comum, quando há dez
+deles; senão, de todos. O volume não é a soma em reais do setor: em 22/12/2026 um negócio só,
+de R$ 325 milhões, num fundo que quase não negocia, fazia os FIIs híbridos parecerem com 16
+vezes o volume normal.
 
 ### O contador de negócios da B3
 
