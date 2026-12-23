@@ -49,7 +49,11 @@ type TimelineChartProps = {
   money: Money;
 };
 
-/** A variação acumulada, com o desenho da leitura nos dias fora do comum. */
+/**
+ * A variação acumulada, com o desenho da leitura nos dias fora do comum. O
+ * desenho não se lê nem se toca: a legenda da figura diz cada dia e a leitura
+ * dele, e os botões embaixo o escolhem.
+ */
 function PriceLine({ days, frame }: Readonly<{ days: readonly MovementDay[]; frame: SessionFrame }>) {
   const values = accumulated(days);
   const scale = niceScale(
@@ -76,7 +80,7 @@ function PriceLine({ days, frame }: Readonly<{ days: readonly MovementDay[]; fra
       {marked.map(({ day, point }, index) => (
         <g key={day.session} className="timeline__mark chart-pop" style={staggerIndex(index + 4)}>
           <circle className="timeline__halo" cx={point.x} cy={point.y} r={MARK * 0.62} />
-          <svg x={point.x - MARK / 2} y={point.y - MARK / 2} width={MARK} height={MARK} viewBox="0 0 24 24">
+          <svg x={point.x - MARK / 2} y={point.y - MARK / 2} width={MARK} height={MARK} viewBox="0 0 24 24" aria-hidden="true">
             <ReadingGlyph reading={day.reading} />
           </svg>
         </g>

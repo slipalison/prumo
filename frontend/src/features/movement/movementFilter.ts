@@ -138,6 +138,8 @@ export function filterCounts(rows: readonly MovementRow[], filters: MovementFilt
 export type PageAddress = { session: string | null; group: GroupFilter | null; period: PeriodChoice; filters: MovementFilters };
 
 const list = (value: string | null) => (value ? value.split(",").filter(Boolean) : []);
+/** O endereço é texto de fora: leitura que não existe não entra. */
+const isReading = (value: string): value is Reading => (READINGS as readonly string[]).includes(value);
 
 const GROUP_PARAM: Record<string, GroupFilter> = { acoes: "stocks", fiis: "funds", todos: "all" };
 const SIDE_PARAM: Record<string, Side> = { altas: "up", quedas: "down" };
@@ -155,7 +157,7 @@ export function readAddress(query: URLSearchParams): PageAddress {
       everyone: query.get("ver") === "todos",
       mine: query.get("meus") === "1",
       side: SIDE_PARAM[query.get("lado") ?? ""] ?? "both",
-      readings: list(query.get("leitura")).filter((value): value is Reading => READINGS.some((reading) => reading === value)),
+      readings: list(query.get("leitura")).filter(isReading),
       // Um por setor, não separados por vírgula: há setor da B3 com vírgula no nome.
       sectors: query.getAll("setor").filter(Boolean),
     },

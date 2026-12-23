@@ -250,6 +250,14 @@ describe("Movimento do preço: o que a seção diz", () => {
     for (const meta of metas) expect(meta).not.toMatch(/null|undefined|^ ?·|· ?·|· ?$/);
   });
 
+  it("o desenho dos 60 pregões não é lido: a legenda diz os dias fora do comum, com a leitura", async () => {
+    await open("BETA3");
+    const figure = section().querySelector<HTMLElement>(".timeline");
+    expect(figure?.querySelectorAll(".timeline__mark svg").length).toBeGreaterThan(0);
+    expect(figure?.querySelectorAll('svg:not([aria-hidden="true"])')).toHaveLength(0);
+    expect(figure?.querySelector("figcaption")).toHaveTextContent(/22\/12, −8,40%, Preço frágil/);
+  });
+
   it("nenhum papel e nenhum momento tem palavra proibida, nem “preço médio” sozinho", async () => {
     for (const symbol of SYMBOLS) {
       const { unmount } = await open(symbol);

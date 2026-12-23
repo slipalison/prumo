@@ -230,7 +230,7 @@ export function sessionsTop(highs: readonly number[]): number {
   const highest = sorted.at(-1) ?? 0;
   const typical = sorted[Math.floor(sorted.length / 2)] ?? 0;
   const limit = Math.max(typical, FEW_PAPERS) * EXTREME_DAY;
-  const common = sorted.filter((high) => high <= limit).at(-1) ?? 0;
+  const common = sorted.findLast((high) => high <= limit) ?? 0;
   return Math.max(1, Math.min(highest, common * CUT_ROOM));
 }
 
@@ -269,8 +269,8 @@ function crowds(marks: readonly CountMark[]): CountMark[][] {
  */
 export function placeCounts(width: number, marks: readonly CountMark[]): CountPlace[] {
   return crowds(marks).flatMap((crowd) => {
-    const largest = [...crowd].sort((a, b) => b.value - a.value).slice(0, COUNT_LANES);
-    const kept = crowd.filter((mark) => largest.includes(mark));
+    const largest = new Set([...crowd].sort((a, b) => b.value - a.value).slice(0, COUNT_LANES));
+    const kept = crowd.filter((mark) => largest.has(mark));
     return kept.map((mark, lane) => {
       const centered = Math.min(mark.x - mark.width / 2, width - mark.width);
       const next = kept[lane + 1];
