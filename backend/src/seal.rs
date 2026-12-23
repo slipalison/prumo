@@ -65,7 +65,7 @@ pub const PAUSE: Duration = Duration::from_millis(200);
 pub const CLAIM_FOR: time::Duration = time::Duration::minutes(30);
 /// A forma dos fatos: muda quando a conta deles muda, para a versão nova
 /// recalcular na subida.
-const FACTS_VERSION: &str = "3";
+const FACTS_VERSION: &str = "4";
 /// O primeiro ano da série histórica da B3.
 const FIRST_SERIES_YEAR: i32 = 1995;
 
