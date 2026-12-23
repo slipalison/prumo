@@ -250,6 +250,7 @@ Documentos:
 - [`docs/resultados.md`](docs/resultados.md) — resultados trimestrais: como sai cada trimestre, a variação com prejuízo, FIIs e "não se aplica"
 - [`docs/desempenho.md`](docs/desempenho.md) — rentabilidade por cotas, índices e fontes
 - [`docs/selo.md`](docs/selo.md) — Selo Prumo: os critérios, os limites, as notas de estabilidade, de onde sai cada dado e o contrato
+- [`docs/movimento.md`](docs/movimento.md) — o movimento do preço: de quantos negócios ele saiu, a regra, a prova, os limites e o que a tarefa grava
 - [`docs/comparador.md`](docs/comparador.md) — comparar até 5 ativos: indicadores lado a lado e rentabilidade comparada
 - [`docs/risco.md`](docs/risco.md) — volatilidade, queda máxima, correlação e parte do risco: fórmulas, séries e limites
 - [`deploy/README.md`](deploy/README.md) — como o app chega ao cluster

@@ -567,6 +567,9 @@ caíram no último pregão.
 
 ## Página de qualquer ativo
 
+O movimento do preço (de quantos negócios e de quanto volume saiu o preço de cada um
+dos últimos 60 pregões) está em [movimento.md](movimento.md).
+
 O que saiu perto de um pregão, do papel e do setor (`GET
 /market/assets/{symbol}/movement/news`), está em
 [agenda.md](agenda.md#9-o-que-saiu-perto-de-um-pregão).
