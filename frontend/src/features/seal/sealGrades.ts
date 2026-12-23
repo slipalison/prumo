@@ -165,10 +165,12 @@ export function besideCalculatedText(valid: ValidGrade, calculated: SealCalculat
  * sua", "Instável, sua, pelo setor". `at` é o escopo da linha: a nota dada nele
  * mesmo não repete onde foi dada.
  */
-export function gradeWithOrigin(valid: ValidGrade, at: SealScope): string {
-  const grade = GRADE_TEXT[valid.grade];
-  if (valid.scope === "calculated") return `${grade}, calculada`;
-  return valid.scope === at ? `${grade}, sua` : `${grade}, sua, pelo ${SCOPE_WORD[valid.scope]}`;
+export const gradeWithOrigin = (valid: ValidGrade, at: SealScope) => `${GRADE_TEXT[valid.grade]}, ${originWord(valid, at)}`;
+
+/** Só a origem: "calculada", "sua" ou "sua, pelo setor". */
+export function originWord(valid: ValidGrade, at: SealScope): string {
+  if (valid.scope === "calculated") return "calculada";
+  return valid.scope === at ? "sua" : `sua, pelo ${SCOPE_WORD[valid.scope]}`;
 }
 
 /** O que continua valendo quando a gravação falha: "Continua valendo a calculada (Estável)." */
@@ -318,7 +320,10 @@ export function taskTitle(task: SegmentTask): string {
   const whose = yourAssets(task.assets);
   const left = gradesLeft(task);
   if (left === 0) return `${sentence(whose)} ${plural(task.assets, ["tem", "têm"])} nota de estabilidade`;
-  return `${plural(left, ["Falta", "Faltam"])} ${counted(left, NOTE_FORMS)} para ${whose}`;
+  const lead = `${plural(left, ["Falta", "Faltam"])} ${counted(left, NOTE_FORMS)}`;
+  // As notas são por segmento e a barra embaixo conta ativos: os dois números, para um não parecer erro do outro.
+  const { missing } = task.owners;
+  return missing < task.assets ? `${lead}, para ${missing} dos seus ${task.assets} ativos` : `${lead} para ${whose}`;
 }
 
 /** A linha embaixo do título: de quem são as notas. */

@@ -1,13 +1,14 @@
 import type { SealCalculated, SealScope } from "../../api/sealTypes";
+import { CellPair } from "./CellPair";
 import { GradeMark } from "./SealIcons";
-import { besideCalculatedText, gradeOriginText, gradeWithOrigin, type ValidGrade } from "./sealGrades";
+import { besideCalculatedText, gradeOriginText, gradeWithOrigin, originWord, type ValidGrade } from "./sealGrades";
 import { GRADE_TEXT } from "./sealText";
 import "./seal.css";
 
 type GradeOriginProps = {
   valid: ValidGrade;
   calculated: SealCalculated | null | undefined;
-  /** `figure`: a resposta da seção do ativo; `row`: a célula de uma tabela, numa linha ("Instável, sua, pelo setor"). */
+  /** `figure`: a resposta da seção do ativo; `row`: a célula de uma tabela, com a nota em cima e a origem embaixo ("Instável" e "sua, pelo setor"). */
   size: "figure" | "row";
   /** O escopo da linha: a nota dada nele mesmo não repete onde foi dada. */
   at?: SealScope;
@@ -16,12 +17,7 @@ type GradeOriginProps = {
 /** A nota que vale, com o desenho dela e a origem: a do Prumo ou a da pessoa, e o que a outra diz. */
 export function GradeOrigin({ valid, calculated, size, at = "asset" }: Readonly<GradeOriginProps>) {
   if (size === "row") {
-    return (
-      <span className="grade-origin grade-origin--row">
-        <GradeMark grade={valid.grade} />
-        <span>{gradeWithOrigin(valid, at)}</span>
-      </span>
-    );
+    return <CellPair icon={<GradeMark grade={valid.grade} />} lead={GRADE_TEXT[valid.grade]} detail={originWord(valid, at)} spoken={gradeWithOrigin(valid, at)} />;
   }
   const beside = besideCalculatedText(valid, calculated);
   return (

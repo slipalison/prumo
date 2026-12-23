@@ -30,9 +30,15 @@ const funds = () => screen.getByRole("region", { name: "FIIs, por segmento" });
 const stocks = () => screen.getByRole("region", { name: "Ações, por setor e segmento" });
 const rowNames = (panel: HTMLElement) => [...panel.querySelectorAll(".grade-rows > .grade-row > .grade-row__main > .grade-row__name")].map((n) => n.textContent);
 const sectorRow = (name: string) => picker(name).closest(".grade-row") as HTMLElement;
+/** O que o leitor de tela lê numa célula: sem o desenho em duas linhas, que repete a frase. */
+function heard(cell: Element) {
+  const copy = cell.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
+  return copy.textContent;
+}
 /** A linha de um ativo na tabela dele, com as células em texto. */
 const assetRow = (symbol: string) => within(own()).getByRole("link", { name: symbol }).closest("tr") as HTMLElement;
-const assetCells = (symbol: string) => [...assetRow(symbol).querySelectorAll("td")].slice(0, 3).map((td) => td.textContent);
+const assetCells = (symbol: string) => [...assetRow(symbol).querySelectorAll("td")].slice(0, 3).map(heard);
 const symbols = () => [...own().querySelectorAll(".own-grades__symbol")].map((n) => n.textContent);
 const openAsset = (symbol: string) => within(own()).getByRole("button", { name: new RegExp(` a nota de ${symbol}$`) });
 const field = (name: RegExp | string) => screen.getByRole<HTMLInputElement>("textbox", { name });
@@ -63,15 +69,18 @@ afterEach(() => vi.restoreAllMocks());
 describe("Ajustes › Selo Prumo: o tamanho do que falta", () => {
   it("só os FIIs são tarefa: N segmentos, N toques, e o título e a barra respondem a cada um", async () => {
     const { user } = await open();
-    expect(title()).toMatch(/^Faltam 4 notas de estabilidade para os seus \d+ ativos$/);
+    expect(title()).toMatch(/^Faltam 4 notas de estabilidade, para \d+ dos seus \d+ ativos$/);
     expect(task()).toHaveTextContent("As das ações já vêm calculadas; as dos FIIs são suas.");
     expect(within(task()).getByText(/^Dos seus \d+ ativos, 4 têm a nota calculada e \d estão sem nota\.$/)).toBeInTheDocument();
     expect(task()).toHaveTextContent("Na B3 inteira: 337 de 339 ações têm a calculada e nenhuma tem a sua. Dos 209 FIIs, nenhum tem a sua.");
+    // O número de ativos do título é o da barra embaixo dele.
+    const without = /para (\d+) dos seus/.exec(title() ?? "")?.[1];
+    expect(task().querySelector(".task-bar__labels")).toHaveTextContent(`${without} sem nota`);
     for (const [i, name] of ["Lajes Corporativas", "Logística", "Multicategoria", "Sem segmento declarado"].entries()) {
       expect(lineOf(name)).toHaveTextContent(/^Falta a sua nota$/);
       await user.click(pill(name, "Estável"));
       const left = 3 - i;
-      const next = { 0: /^Os seus \d+ ativos têm nota de estabilidade$/, 1: /^Falta 1 nota de estabilidade para os seus/ }[left] ?? new RegExp(`^Faltam ${left} notas de estabilidade`);
+      const next = { 0: /^Os seus \d+ ativos têm nota de estabilidade$/, 1: /^Falta 1 nota de estabilidade, para 1 dos seus/ }[left] ?? new RegExp(`^Faltam ${left} notas de estabilidade`);
       await waitFor(() => expect(title()).toMatch(next));
     }
     await waitFor(() => expect(sealRequests.patches).toHaveLength(4));
@@ -128,12 +137,18 @@ describe("Ajustes › Selo Prumo: os seus ativos", () => {
     setSealGrade("asset", "ALFA4", "unstable");
     await open();
     expect(own().querySelector("h2")).toHaveTextContent(/^Os seus \d+ ativos: 1 Estável, 1 Intermediário, 2 Instável e \d sem nota$/);
-    expect(assetCells("FORT3")).toEqual(["Estável, calculadaUm degrau acima do segmento (Intermediário), pelo histórico", "Intermediário", "0 de 16 anos · sobe um degrau"]);
-    expect(assetCells("ALFA4")).toEqual(["Instável, suaA calculada é Estável", "Estável", "2 de 16 anos · não muda"]);
+    expect(assetCells("FORT3")).toEqual(["Estável, calculadaUm degrau acima do segmento (Intermediário), pelo histórico", "Intermediário", "0 de 16 anos, sobe um degrau"]);
+    expect(assetCells("ALFA4")).toEqual(["Instável, suaA calculada é Estável", "Estável", "2 de 16 anos, não muda"]);
     expect(assetCells("ITSA4")[0]).toMatch(/^Instável, sua, pelo setor/);
     expect(assetCells("TIJO11")).toEqual(["Falta a sua nota", "—", "—"]);
     expect(openAsset("TIJO11")).toHaveAccessibleName("Dar a nota de TIJO11");
     expect(within(own()).getByRole("link", { name: "FORT3" })).toHaveAttribute("href", "#/mercado/ativo/FORT3?secao=selo");
+    // À vista, a quebra é escolhida: a nota em cima, a origem embaixo; o mesmo no histórico.
+    const pairs = [...assetRow("FORT3").querySelectorAll(".cell-pair__words")].map((pair) => [pair.firstChild?.textContent, pair.lastChild?.textContent]);
+    expect(pairs).toEqual([
+      ["Estável", "calculada"],
+      ["0 de 16 anos", "sobe um degrau"],
+    ]);
   });
 
   it("a linha abre com a conta e as pílulas; trocar grava, avisa o que valia antes e volta à calculada", async () => {

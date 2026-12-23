@@ -8,7 +8,7 @@ import {
   cutsText,
   gradeCounts,
   historyShare,
-  historyShort,
+  historyParts,
   lossAgainstMarket,
   lossAxis,
   lossText,
@@ -181,11 +181,11 @@ describe("a régua do segmento", () => {
 
 describe("nas tabelas", () => {
   it("o histórico em poucas palavras, e o que ordena por ele", () => {
-    expect(historyShort(calculatedOf("FORT3"))).toBe("0 de 16 anos · sobe um degrau");
-    expect(historyShort(calculatedOf("ALFA4"))).toBe("2 de 16 anos · não muda");
-    expect(historyShort(calculatedOf("BETA3"))).toBe("5 de 16 anos · continua Instável");
-    expect(historyShort(calculatedOf("NOVA3"))).toBe("6 anos · não entra na conta");
-    expect(historyShort(calculatedOf("AERF3"))).toBe("nenhum ano · não entra na conta");
+    expect(historyParts(calculatedOf("FORT3"))).toEqual({ count: "0 de 16 anos", effect: "sobe um degrau" });
+    expect(historyParts(calculatedOf("ALFA4"))).toEqual({ count: "2 de 16 anos", effect: "não muda" });
+    expect(historyParts(calculatedOf("BETA3"))).toEqual({ count: "5 de 16 anos", effect: "continua Instável" });
+    expect(historyParts(calculatedOf("NOVA3"))).toEqual({ count: "6 anos", effect: "não entra na conta" });
+    expect(historyParts(calculatedOf("AERF3"))).toEqual({ count: "nenhum ano", effect: "não entra na conta" });
     expect(historyShare(calculatedOf("ALFA4"))).toBe(0.125);
     // O curto não é zero prejuízo: vai para o fim nas duas direções.
     expect(historyShare(calculatedOf("NOVA3"))).toBeNull();

@@ -196,13 +196,13 @@ export function whyTitle(calculated: SealGrade, ownGrade: boolean): string {
 
 /* ---------- Na linha de uma tabela ---------- */
 
-/** "2 de 16 anos · não muda", "6 anos · não entra na conta". */
-export function historyShort(calculated: SealCalculated): string {
+/** Na linha da tabela, o que o histórico conta e, embaixo, o que ele faz com a nota do segmento: "2 de 16 anos" e "não muda". */
+export function historyParts(calculated: SealCalculated): { count: string; effect: string } {
   const { history, loss_years: losses, measured_years: measured } = calculated;
-  const effect = history === "mixed" ? "Não muda" : historyEffect(calculated);
-  const what = effect.charAt(0).toLowerCase() + effect.slice(1);
-  if (history !== "short") return `${losses} de ${counted(measured, YEAR_FORMS)} · ${what}`;
-  return `${measured === 0 ? "nenhum ano" : counted(measured, YEAR_FORMS)} · ${what}`;
+  const what = history === "mixed" ? "Não muda" : historyEffect(calculated);
+  const effect = what.charAt(0).toLowerCase() + what.slice(1);
+  if (history !== "short") return { count: `${losses} de ${counted(measured, YEAR_FORMS)}`, effect };
+  return { count: measured === 0 ? "nenhum ano" : counted(measured, YEAR_FORMS), effect };
 }
 
 /** A parte dos anos no prejuízo, para ordenar; `null` quando o histórico não entra na conta (vai para o fim). */

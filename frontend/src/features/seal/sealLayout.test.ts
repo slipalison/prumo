@@ -13,6 +13,8 @@ const settings = read("./sealSettings.css");
 const market = read("../market/market.css");
 const portfolio = read("../../styles/portfolio.css");
 const tokens = read("../../styles/tokens.css");
+const layout = read("../../styles/layout.css");
+const components = read("../../styles/components.css");
 const navigation = read("../../styles/navigation.css");
 
 /** O corpo da primeira regra que começa em `selector {`. */
@@ -84,6 +86,26 @@ describe("nada do selo empurra a página para o lado", () => {
       const boxes = fixed.filter((width) => !css.includes(`(min-width: ${width}px)`));
       expect(Math.max(0, ...boxes)).toBeLessThanOrEqual(ROOM);
     }
+  });
+
+  it("o corte da régua perto da ponta esquerda escreve da borda para dentro, não para fora dela", () => {
+    // Uma linha que não cabe na caixa alinhada ao fim passa pelo fim, nunca pelo começo.
+    const end = block(seal, '.band-scale__tick[data-side="end"]');
+    expect(end).toMatch(/left: 0;\s*width: calc\(var\(--at\) - 2px\);\s*text-align: end;\s*translate: none;\s*white-space: nowrap;/);
+  });
+
+  it("a coluna do nome de cada nota é da largura da maior palavra", () => {
+    expect(seal).toMatch(/\n\.grade-meanings \{\s*grid-template-columns: max-content minmax\(0, 1fr\);/);
+    expect(block(seal, ".grade-meanings__item")).toContain("grid-template-columns: subgrid;");
+  });
+
+  it("em 320 px, o seletor de visão ocupa a linha do painel e o ⓘ fica com o título", () => {
+    const narrow = /@container \(max-width: 19rem\) \{([\s\S]*?)\n\}/.exec(layout)?.[1];
+    expect(narrow).toMatch(/\.panel__actions > \.segmented \{\s*flex: 1;/);
+    expect(narrow).toMatch(/\.segmented__option \{\s*flex: auto;\s*padding: 0 var\(--space-2\);/);
+    // As duas palavras na Inter a 13,6 px e peso 600, o recheio delas e o da cápsula, no painel de uma tela de 320 px.
+    expect(56 + 136 + 4 * 8 + 2 * 4).toBeLessThanOrEqual(320 - 2 * 16 - 2 * 16);
+    expect(layout).toContain("flex: 1 1 min(16rem, 100% - 44px);");
   });
 
   it("a faixa da marca parte de fora, à esquerda: não sobra para a direita em lugar nenhum da régua", () => {
@@ -182,6 +204,7 @@ describe("alvos de toque de 44 px", () => {
     [seal, "stability__link"],
     [settings, "grade-toggle"],
     [settings, "grade-row__toggle"],
+    [components, "segmented__option"],
   ] as const)("%#: o botão sozinho na linha dele cresce para o alvo do toque", (css, name) => {
     expect(touch(css)).toMatch(new RegExp(`\\.${name} \\{\\s*min-height: var\\(--touch\\);`));
   });

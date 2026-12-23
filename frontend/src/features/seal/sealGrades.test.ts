@@ -197,7 +197,7 @@ describe("quanto falta: só o que a pessoa pode dar", () => {
     });
     expect(taskFromGrades(ownAssets(seals), grades())).toEqual(task);
     expect(gradesLeft(task)).toBe(3);
-    expect(taskTitle(task)).toBe("Faltam 3 notas de estabilidade para os seus 7 ativos");
+    expect(taskTitle(task)).toBe("Faltam 3 notas de estabilidade, para 4 dos seus 7 ativos");
     expect(taskSubtitle(task)).toBe("As das ações já vêm calculadas; as dos FIIs são suas.");
     expect(noticeText(task)).toBe("Selo Prumo: faltam 3 notas de estabilidade na sua carteira, em 2 segmentos de FII e 1 ação sem classificação na B3.");
     expect(taskHref(task)).toBe(SEAL_GRADES_HREF);
@@ -235,7 +235,7 @@ describe("quanto falta: só o que a pessoa pode dar", () => {
   it("pelas notas da tela, o título e a barra respondem no toque", () => {
     const own = ownAssets(sealsOf("ALFA4", "FORT3", "FAKE11"));
     const before = taskFromGrades(own, grades());
-    expect(taskTitle(before)).toBe("Falta 1 nota de estabilidade para os seus 3 ativos");
+    expect(taskTitle(before)).toBe("Falta 1 nota de estabilidade, para 1 dos seus 3 ativos");
     expect(taskParts(before).map(({ label }) => label)).toEqual(["2 calculadas", "1 sem nota"]);
     expect(taskSummary(before)).toBe("Dos seus 3 ativos, 2 têm a nota calculada e 1 está sem nota.");
     const done = taskFromGrades(own, grades({ scope: "fund_segment", key: "Logística", grade: "perennial" }));
@@ -244,6 +244,16 @@ describe("quanto falta: só o que a pessoa pode dar", () => {
     const all = taskFromGrades(own, grades({ scope: "fund_segment", key: "Logística", grade: "perennial" }, sector("unstable"), only("unstable", "ALFA4")));
     expect(taskSubtitle(all)).toBe("3 suas.");
     expect(taskParts(all).map(({ label }) => label)).toEqual(["3 suas"]);
+  });
+
+  it("o título diz as notas e os ativos: uma nota de segmento vale para vários, e a barra conta os ativos", () => {
+    const left = (missing: number, assets: number, fundSegments: string[]) =>
+      taskTitle({ assets, owners: { calculated: assets - missing, person: 0, waiting: 0, missing }, fundSegments, unclassified: [] });
+    expect(left(8, 18, ["Logística", "Lajes Corporativas", "Shoppings", "Híbrido", "none"])).toBe("Faltam 5 notas de estabilidade, para 8 dos seus 18 ativos");
+    expect(left(1, 18, ["Logística"])).toBe("Falta 1 nota de estabilidade, para 1 dos seus 18 ativos");
+    expect(left(3, 18, ["Logística"])).toBe("Falta 1 nota de estabilidade, para 3 dos seus 18 ativos");
+    // Todos sem nota: "3 dos seus 3" não diria nada a mais.
+    expect(left(3, 3, ["Logística", "none"])).toBe("Faltam 2 notas de estabilidade para os seus 3 ativos");
   });
 
   it("um ativo só e nenhum", () => {

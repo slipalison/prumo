@@ -377,6 +377,27 @@
   line-height: 1.35;
 }
 
+/* A célula em duas linhas escolhidas: o que se lê primeiro e, embaixo, a origem
+   ou o efeito. `relative`: a frase inteira do leitor de tela mora aqui dentro. */
+.cell-pair {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.35;
+}
+
+.cell-pair__words {
+  display: grid;
+  white-space: nowrap;
+}
+
+.cell-pair__detail {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
 /* De quem é a nota: a tinta do texto, a segunda coisa que se lê. */
 .grade-origin__source {
   font-size: var(--text-sm);
@@ -613,8 +634,15 @@
   translate: -50% 0;
 }
 
+/* Termina no corte. Se o texto é maior que o trecho até ele, começa na borda da
+   régua e passa do corte, em vez de sair para a esquerda (é o que o alinhamento
+   ao fim faz com a linha que não cabe). */
 .band-scale__tick[data-side="end"] {
-  translate: calc(-100% - 2px) 0;
+  left: 0;
+  width: calc(var(--at) - 2px);
+  text-align: end;
+  translate: none;
+  white-space: nowrap;
 }
 
 .band-scale__tick[data-side="start"] {
@@ -760,7 +788,7 @@
 
 .grade-back {
   min-height: 36px;
-  padding: 0 14px;
+  padding: 8px 14px;
   border: 0;
   border-radius: var(--r-pill);
   background: var(--surface-raised);
@@ -769,6 +797,7 @@
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.25;
+  text-wrap: balance;
   transition:
     background var(--dur-fast) var(--ease-out),
     transform var(--dur-instant) var(--ease-out);
@@ -859,11 +888,17 @@
   font-weight: 600;
 }
 
+/* A coluna do nome é da largura da maior palavra, qualquer que seja o tamanho do texto. */
+.grade-meanings {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+
 .grade-meanings__item {
   display: grid;
-  grid-template-columns: 7.25rem minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: start;
-  gap: var(--space-2);
 }
 
 .grade-meanings dt {

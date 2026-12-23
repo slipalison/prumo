@@ -8,6 +8,7 @@ import { Skeleton } from "../../components/Skeleton";
 import type { SortSpec } from "../../lib/sort";
 import { useSort, useStableOrder } from "../../lib/useSort";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
+import { CellPair } from "./CellPair";
 import { DetailToggle, GradeDetail } from "./GradeDetail";
 import { GradeQuestionsTip } from "./GradeGuide";
 import { GradeOrigin } from "./GradeOrigin";
@@ -33,7 +34,7 @@ import { sealHref } from "./sealLinks";
 import { pickerIdOf } from "./sealRowIds";
 import { GRADE_MISSING, GRADE_QUESTIONS_TITLE, GRADE_TEXT, noneText } from "./sealText";
 import { StabilityWhy } from "./StabilityWhy";
-import { accountOf, besideSegment, historyShare, historyShort, whySteps, whyTitle } from "./stabilityStory";
+import { accountOf, besideSegment, historyParts, historyShare, whySteps, whyTitle } from "./stabilityStory";
 import type { SealFlow } from "./useSealFlow";
 import { WhyNoGrade } from "./WhyNoGrade";
 import "./sealSettings.css";
@@ -197,7 +198,7 @@ function columnsOf(names: Readonly<Record<string, string>>, open: ReadonlySet<st
           Em quantos anos a operação da empresa deu prejuízo, dos que o Prumo mediu desde 2010, e o que isso faz com a nota do segmento.
         </InfoTip>
       ),
-      cell: ({ asset }) => (asset.criterion.calculated ? historyShort(asset.criterion.calculated) : "—"),
+      cell: ({ asset }) => <HistoryCell calculated={asset.criterion.calculated} />,
     },
     {
       key: "action",
@@ -257,6 +258,13 @@ function SegmentGradeCell({ asset }: Readonly<{ asset: OwnAsset }>) {
       <span>{GRADE_TEXT[calculated.segment_grade]}</span>
     </span>
   );
+}
+
+/** O que o histórico da empresa conta e o que ele faz com a nota do segmento. */
+function HistoryCell({ calculated }: Readonly<{ calculated: OwnAsset["criterion"]["calculated"] }>) {
+  if (!calculated) return <>—</>;
+  const { count, effect } = historyParts(calculated);
+  return <CellPair lead={count} detail={effect} spoken={`${count}, ${effect}`} />;
 }
 
 type OwnDetailProps = { asset: OwnAsset } & Pick<OwnGradesTableProps, "settings" | "index" | "flow" | "onGrade">;

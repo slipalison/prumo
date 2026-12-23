@@ -438,11 +438,17 @@
 
 /* Tirar de uma vez as notas em ações: a frase, o botão e, depois, a volta. */
 .back-all {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
   padding-bottom: var(--space-1);
+}
+
+/* Vazia, ela só guarda o foco do toque: a frase e o botão saem quando ela fala. */
+.back-all > .seal-line:empty {
+  position: absolute;
 }
 
 .back-all__text {
@@ -472,6 +478,10 @@
   font-weight: 650;
   line-height: 1.3;
   text-wrap: balance;
+}
+
+.segment-compare__title + .seal-settings__note {
+  margin-top: var(--space-1);
 }
 
 .segment-compare__name {
@@ -662,6 +672,11 @@
   display: grid;
   gap: var(--space-2);
   padding-left: 1.1rem;
+  list-style: disc;
+}
+
+.grade-method__limits ::marker {
+  color: var(--text-subtle);
 }
 
 .grade-method__title:not(:first-child) {
