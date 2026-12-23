@@ -825,7 +825,10 @@ async fn the_ipe_of_the_whole_market_is_stored_and_the_agenda_stays_with_the_por
         .await
         .unwrap()
         .is_empty());
-    assert_eq!(db.store.company_documents_until(FORT).await.unwrap(), None);
+    assert_eq!(
+        db.store.companies_documents_until(&[FORT]).await.unwrap(),
+        None
+    );
 
     // O universo do mercado entra: o mesmo arquivo é lido de novo, só para as
     // companhias que faltam.
@@ -918,12 +921,15 @@ async fn the_ipe_of_the_whole_market_is_stored_and_the_agenda_stays_with_the_por
         .unwrap()
         .is_empty());
     assert_eq!(
-        db.store.company_documents_until(OUTSIDE).await.unwrap(),
+        db.store
+            .companies_documents_until(&[OUTSIDE])
+            .await
+            .unwrap(),
         None
     );
     // Gerado agora: o arquivo cobre até ontem, ou até a entrega mais nova.
     assert_eq!(
-        db.store.company_documents_until(FORT).await.unwrap(),
+        db.store.companies_documents_until(&[FORT]).await.unwrap(),
         Some(day.min(days(-1)))
     );
 }
@@ -1002,12 +1008,15 @@ async fn a_republished_ipe_changes_only_what_changed_and_an_old_reader_is_read_a
     .execute(&pool)
     .await
     .unwrap();
-    assert_eq!(db.store.company_documents_until(FORT).await.unwrap(), None);
+    assert_eq!(
+        db.store.companies_documents_until(&[FORT]).await.unwrap(),
+        None
+    );
     let soon = week + Duration::minutes(5);
     assert_eq!(service.round(soon).await.updated, 1);
     assert!(db
         .store
-        .company_documents_until(FORT)
+        .companies_documents_until(&[FORT])
         .await
         .unwrap()
         .is_some());
@@ -1022,9 +1031,13 @@ async fn a_republished_ipe_changes_only_what_changed_and_an_old_reader_is_read_a
     );
 }
 
-/// Abre a página de um papel e devolve o que ela respondeu.
+/// Abre as notícias da página de um papel.
 async fn open_page(router: &axum::Router, symbol: &str) {
-    let page = get(router, &format!("/api/v1/market/assets/{symbol}")).await;
+    let page = get(
+        router,
+        &format!("/api/v1/market/assets/{symbol}/movement/news"),
+    )
+    .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
 }
 
@@ -1096,8 +1109,8 @@ async fn opening_the_page_of_a_fund_nobody_holds_fetches_its_documents_once_a_da
     let agenda = agenda_screens(&ana).await;
     assert!(of_type(agenda[0]["events"].as_array().unwrap(), "material_fact").is_empty());
 
-    // Um dia depois, a página aberta de novo busca de novo.
-    open_page(&routers[0], "FUNR11").await;
+    // Um dia depois, o pedido busca de novo.
+    replicas[0].ask_fund("FUNR");
     assert_eq!(
         replicas[0]
             .asked_round(now + Duration::hours(21))

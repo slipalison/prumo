@@ -5,13 +5,15 @@
 //! transação curta com `pg_advisory_xact_lock`; nenhuma conexão fica presa
 //! durante a rede.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use sqlx::FromRow;
 use time::OffsetDateTime;
 
-use super::{decode_error, Store, StoreError};
+use super::{decode_error, last_fetches, Store, StoreError};
 use crate::domain::asset_class::{AssetClass, Market};
+use crate::domain::last_fetch::LastFetch;
+use crate::domain::market::Universe;
 use crate::domain::news::{clean_symbol, searchable_name, Headline};
 
 /// Uma notícia guardada, ligada a um ticker.
@@ -23,6 +25,14 @@ pub struct StoredNews {
     pub outlet: Option<String>,
     pub published_at: OffsetDateTime,
     pub url: String,
+}
+
+/// Um papel do Rastreador que responde pela empresa (ou pelo fundo) dele.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct SectorPaper {
+    pub symbol: String,
+    pub issuer: String,
+    pub name: String,
 }
 
 #[derive(FromRow)]
@@ -208,7 +218,46 @@ impl Store {
         .await?)
     }
 
-    /// As linhas das `limit` manchetes mais novas desde `since`, na ordem de
+    /// Os outros papéis do setor `sector` entre os do mesmo grupo (`universe`), do
+    /// mais negociado para o menos: um por emissor, o mais negociado dele, sem o
+    /// emissor `except` (o outro papel da mesma empresa não é o setor).
+    pub async fn sector_papers(
+        &self,
+        sector: &str,
+        universe: Universe,
+        except: &str,
+    ) -> Result<Vec<SectorPaper>, StoreError> {
+        Ok(sqlx::query_as(
+            "select symbol, issuer, name
+               from (select distinct on (issuer) symbol, issuer, name, liquidity
+                       from market_screen
+                      where sector = $1 and kind = any($2) and issuer <> $3
+                      order by issuer, liquidity desc nulls last, symbol) p
+              order by liquidity desc nulls last, symbol",
+        )
+        .bind(sector)
+        .bind(universe.kinds())
+        .bind(except)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// A última busca das manchetes de cada ticker.
+    pub async fn news_fetches(
+        &self,
+        symbols: &[String],
+    ) -> Result<HashMap<String, LastFetch>, StoreError> {
+        last_fetches(
+            &self.pool,
+            "select symbol, fetched_at, attempted_at, last_error is not null
+               from news_fetches where symbol = any($1)",
+            symbols,
+        )
+        .await
+    }
+
+    /// As linhas das `limit` manchetes mais novas de `since` até antes de `until`
+    /// (`None`: até agora), na ordem de
     /// [`Store::news_for`]. A manchete é a matéria (mesmo `url` e
     /// `published_at`): a que cita dois tickers conta uma vez e vem com as
     /// linhas dos dois. É o corte de juntar a janela inteira e ficar com as
@@ -219,6 +268,7 @@ impl Store {
         &self,
         symbols: &[String],
         since: OffsetDateTime,
+        until: Option<OffsetDateTime>,
         limit: i64,
     ) -> Result<Vec<StoredNews>, StoreError> {
         if symbols.is_empty() {
@@ -229,6 +279,7 @@ impl Store {
                  select url, published_at
                    from news_items
                   where symbol = any($1) and published_at >= $2
+                    and ($4::timestamptz is null or published_at < $4)
                   group by url, published_at
                   order by published_at desc, min(array[item_id, symbol])
                   limit $3
@@ -242,6 +293,7 @@ impl Store {
         .bind(symbols)
         .bind(since)
         .bind(limit)
+        .bind(until)
         .fetch_all(&self.pool)
         .await?)
     }

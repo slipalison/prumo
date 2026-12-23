@@ -19,11 +19,12 @@ use sqlx::{FromRow, Postgres, Transaction};
 use time::{Date, OffsetDateTime};
 
 use super::fundamentals::{lock, mark_checked, set_reader_version};
-use super::{decode_error, Store, StoreError};
+use super::{decode_error, last_fetches, Store, StoreError};
 use crate::agenda::cvm::{CompanyDocument, FilingReceipt};
 use crate::agenda::fundos_net::FundDocument;
 use crate::domain::agenda::{Document, DocumentCategory, DocumentSource};
 use crate::domain::fundamentals::FilingKind;
+use crate::domain::last_fetch::LastFetch;
 use crate::fundamentals::download::Validators;
 
 /// De quem é um documento.
@@ -401,18 +402,40 @@ impl Store {
             .map_err(StoreError::from)
     }
 
-    /// Até que dia de entrega a CVM publicou os documentos da companhia
-    /// `cvm_code`. A fonte é semanal: depois desse dia não se sabe se houve fato,
-    /// e a tela diz até quando vai. `None`: o arquivo ainda não foi lido para ela.
-    pub async fn company_documents_until(&self, cvm_code: i32) -> Result<Option<Date>, StoreError> {
+    /// Até que dia de entrega a CVM publicou os documentos das companhias
+    /// `codes`: o de quem vai menos longe, entre as que o arquivo já foi lido. A
+    /// fonte é semanal: depois desse dia não se sabe se houve fato, e a tela diz
+    /// até quando vai. `None`: o arquivo ainda não foi lido para nenhuma.
+    pub async fn companies_documents_until(
+        &self,
+        codes: &[i32],
+    ) -> Result<Option<Date>, StoreError> {
         let (until,): (Option<Date>,) = sqlx::query_as(
-            "select max(covered_until) from cvm_sources
-              where source like 'documents:%' and $1 = any(scanned_codes)",
+            "select min(until)
+               from (select max(s.covered_until) as until
+                       from unnest($1::int[]) c (code)
+                       join cvm_sources s
+                         on s.source like 'documents:%' and c.code = any(s.scanned_codes)
+                      group by c.code) d",
         )
-        .bind(cvm_code)
+        .bind(codes)
         .fetch_one(&self.pool)
         .await?;
         Ok(until)
+    }
+
+    /// A última busca dos documentos de cada fundo de `cnpjs` no Fundos.NET.
+    pub async fn fund_document_fetches(
+        &self,
+        cnpjs: &[String],
+    ) -> Result<HashMap<String, LastFetch>, StoreError> {
+        last_fetches(
+            &self.pool,
+            "select cnpj, fetched_at, attempted_at, last_error is not null
+               from fund_document_fetches where cnpj = any($1)",
+            cnpjs,
+        )
+        .await
     }
 
     /// Grava a entrega de cada ITR ou DFP lida do índice. Uma versão menor

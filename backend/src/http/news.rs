@@ -126,7 +126,7 @@ pub struct NewsDto {
 
 /// Junta as linhas da mesma matéria (mesmo `url` e `published_at`) numa
 /// manchete só, com os tickers dela, na ordem em que a primeira linha veio.
-fn merged<'a>(rows: impl IntoIterator<Item = &'a StoredNews>) -> Vec<NewsItemDto> {
+pub(super) fn merged<'a>(rows: impl IntoIterator<Item = &'a StoredNews>) -> Vec<NewsItemDto> {
     let mut items: Vec<NewsItemDto> = Vec::new();
     let mut seen: HashMap<(&'a str, OffsetDateTime), usize> = HashMap::new();
     for row in rows {
@@ -226,7 +226,7 @@ pub(crate) async fn news_dto(
     let items = match NewsReading::of(order, limit) {
         NewsReading::Rows(limit) => merged(&store.news_for(&symbols, since, Some(limit)).await?),
         NewsReading::NewestHeadlines(limit) => {
-            merged(&store.newest_headlines(&symbols, since, limit).await?)
+            merged(&store.newest_headlines(&symbols, since, None, limit).await?)
         }
         NewsReading::Window(order) => {
             let window = store.news_for(&symbols, since, None).await?;

@@ -640,9 +640,7 @@ pub(super) fn valid_symbol(raw: &str) -> ApiResult<String> {
     }
 }
 
-/// `GET /market/assets/{symbol}`: a página de qualquer ação ou FII da B3. Abrir
-/// a de um FII pede os documentos dele à tarefa da Agenda, que os busca no máximo
-/// uma vez por dia; a resposta não espera.
+/// `GET /market/assets/{symbol}`: a página de qualquer ação ou FII da B3.
 pub async fn asset(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -654,9 +652,6 @@ pub async fn asset(
         .market_screen_rows(std::slice::from_ref(&symbol))
         .await?;
     let row = found.remove(&symbol).ok_or_else(ApiError::not_found)?;
-    if row.kind == Kind::Fund {
-        state.agenda.ask_fund(&row.issuer);
-    }
     let run = state.store.market_screen_run().await?;
     let (followed, held) = marks(&state.store, user.id).await?;
     let (row, now) = priced(&state.store, vec![row])

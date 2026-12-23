@@ -32,7 +32,7 @@ pub mod market;
 pub mod market_income;
 pub mod market_returns;
 pub mod market_snapshot;
-mod news;
+pub mod news;
 pub mod portfolios;
 pub mod profiles;
 pub mod results;
@@ -61,6 +61,7 @@ use crate::domain::assistant_changes::{ceiling_value, decimal_text, targets_code
 use crate::domain::auto_answers::{rule_for_prompt, AutoRule};
 use crate::domain::ceiling::{CeilingChoice, CeilingMethod};
 use crate::domain::defaults;
+use crate::domain::last_fetch::LastFetch;
 use crate::domain::ledger::{check_for_unit, Kind, LedgerError};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::questionnaire::Choice;
@@ -404,6 +405,28 @@ pub use ledger::{
 /// editada nem apagada por esta versão, que nem a mostra.
 fn known_checklists() -> Vec<&'static str> {
     Checklist::ALL.iter().map(|c| c.as_str()).collect()
+}
+
+/// A última busca de cada item de `keys` numa fonte sob demanda. `query` devolve
+/// a chave, a última que deu certo, a última tentativa e se ela falhou.
+async fn last_fetches(
+    pool: &PgPool,
+    query: &'static str,
+    keys: &[String],
+) -> Result<HashMap<String, LastFetch>, StoreError> {
+    type Row = (String, Option<OffsetDateTime>, Option<OffsetDateTime>, bool);
+    let rows: Vec<Row> = sqlx::query_as(query).bind(keys).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(key, fetched_at, attempted_at, failed)| {
+            let last = LastFetch {
+                fetched_at,
+                attempted_at,
+                failed,
+            };
+            (key, last)
+        })
+        .collect())
 }
 
 fn decode_error(what: &str) -> sqlx::Error {

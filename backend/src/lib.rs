@@ -200,6 +200,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     let fundamentals = spawn_fundamentals(&config, &background, &http);
     spawn_public_data(&config, &background, &http, &fundamentals, &history);
     let agenda = spawn_agenda(&config, &background, &http);
+    let news = spawn_news(&config, &background, &http);
     let icons = spawn_icons(&config, &background)?;
     spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
@@ -221,6 +222,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_history_provider(history)
     .with_us_treasury_service(us_treasury)
     .with_agenda_service(agenda)
+    .with_news_service(news)
     .with_mcp(mcp_settings(&config, &http));
     serve(&config, state).await
 }
@@ -472,7 +474,7 @@ fn spawn_public_data(
         spawn_cvm_and_b3(background, http, fundamentals, history);
     }
     if config.quotes_enabled {
-        spawn_yahoo_and_news(background, http);
+        spawn_etf_questionnaire(background, http);
     }
     // Fundamentos dos EUA: a SEC (EDGAR) das empresas e REITs americanos da
     // carteira, dos seguidos e dos abertos na página do ativo. Sem
@@ -564,17 +566,24 @@ fn spawn_cvm_and_b3(
     Arc::new(seal::SealService::new(background.clone())).spawn(seal::CHECK_EVERY);
 }
 
-/// As rodadas na chave das cotações (`QUOTES_ENABLED`).
-fn spawn_yahoo_and_news(background: &Store, http: &reqwest::Client) {
-    // Noticias dos ativos (so titulo, veiculo, data e link), do RSS publico do
-    // Google Noticias: so o ticker sai do app.
-    Arc::new(NewsService::new(
+/// Notícias (só título, veículo, data e link), do RSS público do Google Notícias:
+/// só o ticker sai do app. As dos ativos das carteiras e as dos papéis cuja página
+/// alguém abriu. Na chave das cotações (`QUOTES_ENABLED`).
+fn spawn_news(config: &Config, background: &Store, http: &reqwest::Client) -> Arc<NewsService> {
+    if !config.quotes_enabled {
+        return Arc::new(NewsService::disabled(background.clone()));
+    }
+    let news = Arc::new(NewsService::new(
         background.clone(),
         Arc::new(GoogleNews::new(http.clone())),
-    ))
-    .spawn(news::CHECK_EVERY);
-    // Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no
-    // Yahoo. A lista de ETFs da B3 vem dos dados de ETF.
+    ));
+    Arc::clone(&news).spawn(news::CHECK_EVERY);
+    news
+}
+
+/// Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no Yahoo. A
+/// lista de ETFs da B3 vem dos dados de ETF.
+fn spawn_etf_questionnaire(background: &Store, http: &reqwest::Client) {
     let instruments: Arc<dyn etf::InstrumentSource> =
         Arc::new(etf::YahooInstruments::new(http.clone()));
     Arc::new(etf::EtfService::new(background.clone(), Some(instruments))).spawn(etf::CHECK_EVERY);

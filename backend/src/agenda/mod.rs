@@ -50,6 +50,7 @@ use crate::domain::fundamentals::{coverage, Coverage, FilingKind};
 use crate::domain::income::estimate::{b3_unit_payments, yahoo_unit_payments};
 use crate::domain::income::{today_in_brazil, DividendPoint, IncomeKind};
 use crate::domain::income_auto::{cash_kind, ex_date_after, CashAnnouncement};
+use crate::domain::last_fetch::Pace;
 use crate::domain::portfolio::Scope;
 use crate::domain::tax::calendar::{covered_years, trading_closures};
 use crate::fundamentals::download::{self, Download, FetchError, Opened, Validators};
@@ -64,6 +65,11 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 pub const FUND_TTL: time::Duration = time::Duration::hours(20);
 /// Depois de uma falha no Fundos.NET, espera isto antes de tentar o mesmo fundo.
 pub const FUND_RETRY: time::Duration = time::Duration::hours(6);
+/// O ritmo da busca de um fundo, para dizer em que pé ela está.
+pub const FUND_PACE: Pace = Pace {
+    ttl: FUND_TTL,
+    retry: FUND_RETRY,
+};
 /// Pausa entre duas requisições ao Fundos.NET.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Quanto a Agenda guarda para trás: dois anos e pouco (a tela mostra até 400
@@ -479,6 +485,11 @@ impl AgendaService {
             "documentos das companhias gravados"
         );
         Ok(())
+    }
+
+    /// Se há de onde buscar os documentos de um fundo.
+    pub fn searches_funds(&self) -> bool {
+        self.funds.is_some()
     }
 
     /// Alguém abriu a página do FII de emissor `issuer`: os documentos dele serão

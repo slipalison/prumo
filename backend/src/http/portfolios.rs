@@ -57,6 +57,8 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/market/assets/{symbol}",
     "/market/assets/{symbol}/fundamentals",
     "/market/us/{symbol}",
+    // O que saiu perto de um pregão, do papel e do setor, é do mercado.
+    "/market/assets/{symbol}/movement/news",
     // O cadastro de qualquer papel é do mercado.
     "/market/assets/{symbol}/profile",
     "/market/us/{symbol}/profile",
