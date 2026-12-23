@@ -8,23 +8,24 @@ import { GRADE_TEXT } from "./sealText";
 import "./seal.css";
 
 type GradePickerProps = {
-  /** O que recebe a nota: "Financeiro", "Bancos", "só AAAA4". */
+  /** O que recebe a nota: "Financeiro", "Bancos", "AAAA4". */
   name: string;
   /** A nota própria; `null` sem ela. */
   value: SealGrade | null;
-  /** A nota que vem do setor ou do segmento, com a frase que a explica. */
+  /** A nota que vale aqui sem a pessoa ter escolhido (a calculada, a do setor ou a do segmento), com a frase que a explica. */
   inherited?: { grade: SealGrade; text: string } | null;
   onChange: (grade: SealGrade | null) => void;
-  /** A âncora do grupo (o salto de `?setor=` e de "Dar a nota de segmento" põe o foco na primeira pílula). */
+  /** A âncora do grupo (o salto de `?setor=` e de "Dar a nota de estabilidade" põe o foco na primeira pílula). */
   id?: string;
 };
 
 /**
  * Estável, Intermediário ou Instável, no desenho das pílulas do checklist. As
- * três são neutras, sem cor; o ícone descreve a receita, não julga: a escolha é
- * opinião, não certo nem errado. Tocar na marcada tira a nota. A que vem do setor
- * fica tracejada (não é escolha daqui) e sem `aria-pressed`; tocar nela grava a
- * mesma como própria.
+ * três são neutras, sem cor; o ícone descreve o quanto o resultado balança, não
+ * julga: nenhuma é certa nem errada. Cheia é a da pessoa; tracejada, a que vale
+ * sem ela ter escolhido (a calculada ou a de um escopo mais amplo), sem
+ * `aria-pressed`: tocar nela grava a mesma como da pessoa. Tocar na cheia tira a
+ * nota.
  *
  * O nome da pílula é só a palavra, a que se diz por voz. Como "estável" e
  * "instável" soam quase iguais, a descrição é a linha da nota no `GradeGuide`
@@ -34,7 +35,7 @@ export function GradePicker({ name, value, inherited = null, onChange, id }: Rea
   const knob = useSlidingMark(String(value), name);
   const noteId = useId();
   return (
-    <fieldset id={id} className="grade-picker" aria-label={`Nota de segmento: ${name}`} aria-describedby={inherited ? noteId : undefined}>
+    <fieldset id={id} className="grade-picker" aria-label={`Nota de estabilidade: ${name}`} aria-describedby={inherited ? noteId : undefined}>
       <div className="answer__pills grade-picker__pills">
         {SEAL_GRADES.map((grade) => {
           const active = value === grade;

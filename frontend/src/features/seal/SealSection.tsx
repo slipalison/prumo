@@ -1,6 +1,6 @@
 import { useId, type ReactElement } from "react";
 import { errorMessage } from "../../api/client";
-import { useSeal, useSealSettings } from "../../api/sealQueries";
+import { useSeal } from "../../api/sealQueries";
 import type { Seal, SealCriterion } from "../../api/sealTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
@@ -13,15 +13,13 @@ import { useMoney } from "../../lib/privacy";
 import { YearBars } from "../fundamentals/YearBars";
 import "../fundamentals/fundamentalsHistory.css";
 import { BandScale } from "./BandScale";
-import { GradeField } from "./GradeField";
-import { GradeGuide } from "./GradeGuide";
 import { SealLevel } from "./SealLevel";
 import { SealLive } from "./SealLive";
 import { StateMark } from "./SealIcons";
-import { effectiveGrade, gradeIndex, gradeOriginText, scopesOf } from "./sealGrades";
-import { SEAL_GRADES_HREF, SEAL_LIMITS_HREF, SEAL_SECTION_ID } from "./sealLinks";
+import { SEAL_LIMITS_HREF, SEAL_SECTION_ID } from "./sealLinks";
 import { debtYears, figureOf, needsGrade, profitSummary, reasonLine, sealHeadline, tagAlongReadings, yearFacts } from "./sealStory";
 import { CRITERION_INFO, CRITERION_NAME, CRITERION_TERM, footerText, limitLine, noteText, PANEL_INFO, readsDeclared, sourceLine, stateText } from "./sealText";
+import { StabilityCriterion } from "./StabilityCriterion";
 import { useSealFlow, type SealFlow } from "./useSealFlow";
 import "./seal.css";
 
@@ -33,11 +31,11 @@ type SealSectionProps = {
 
 /**
  * O Selo Prumo de um ativo, com a conta aberta (docs/selo.md): o nível, a frase
- * que diz por quê, os três critérios de dado público lado a lado e, embaixo, o
- * segmento numa linha só dele, cada um com o estado, o número, o limite da
- * pessoa, o período e a fonte. A nota de segmento se dá aqui mesmo, ao lado das
- * três perguntas que ajudam a pensar nela, e grava no toque. A mesma seção serve
- * à Página do ativo e à aba Selo da folha.
+ * que diz por quê, os três critérios de dado público lado a lado e, embaixo, a
+ * estabilidade numa linha só dela, cada um com o estado, o número, o limite da
+ * pessoa, o período e a fonte. A nota da pessoa se dá aqui mesmo, ao lado da
+ * calculada, e grava no toque. A mesma seção serve à Página do ativo e à aba
+ * Selo da folha.
  */
 export function SealSection({ symbol, sheet = false }: Readonly<SealSectionProps>) {
   const query = useSeal(symbol);
@@ -93,18 +91,22 @@ function SealBody({ symbol, seal, flow }: Readonly<{ symbol: string; seal: Seal;
       <div className="seal-summary">
         <SealLevel seal={seal} size="title" />
         <p className="seal-summary__line">{sealHeadline(seal)}</p>
-        {/* Numa coluna só, o segmento é o último de quatro: o botão leva direto a ele. */}
+        {/* Numa coluna só, a estabilidade é a última de quatro: o botão leva direto a ela, só quando a nota é da pessoa. */}
         {needsGrade(seal) && (
           <MagneticButton variant="soft" magnetic={false} className="seal-summary__jump" onClick={toPicker}>
-            Dar a nota de segmento
+            Dar a nota de estabilidade
           </MagneticButton>
         )}
       </div>
       {seal.criteria.length > 0 && (
         <ul className="seal-criteria">
-          {seal.criteria.map((criterion) => (
-            <Criterion key={criterion.criterion} symbol={symbol} seal={seal} criterion={criterion} flow={flow} pickerId={pickerId} />
-          ))}
+          {seal.criteria.map((criterion) =>
+            criterion.criterion === "segment" ? (
+              <StabilityCriterion key="segment" symbol={symbol} seal={seal} criterion={criterion} flow={flow} pickerId={pickerId} />
+            ) : (
+              <Criterion key={criterion.criterion} criterion={criterion} />
+            ),
+          )}
         </ul>
       )}
       <p className="seal-section__footer">{footerText(seal.criteria.length > 0 ? seal.computed_at : null)}</p>
@@ -112,36 +114,31 @@ function SealBody({ symbol, seal, flow }: Readonly<{ symbol: string; seal: Seal;
   );
 }
 
-type CriterionProps = { symbol: string; seal: Seal; criterion: SealCriterion; flow: SealFlow; pickerId: string };
-
 /**
- * Um critério: nome, estado, número, desenho, limite e fonte, sempre nesta ordem;
- * até o começo do desenho, na mesma altura dos vizinhos. No segmento, as
- * perguntas vêm antes das pílulas, na tela e na leitura; são texto fixo, à vista
- * mesmo enquanto as notas da pessoa não chegam.
+ * Um critério de dado público: nome, estado, número, desenho, limite e fonte,
+ * sempre nesta ordem; até o começo do desenho, na mesma altura dos vizinhos.
  */
-function Criterion({ symbol, seal, criterion, flow, pickerId }: Readonly<CriterionProps>) {
+function Criterion({ criterion }: Readonly<{ criterion: SealCriterion }>) {
   const money = useMoney();
   const { criterion: code, state } = criterion;
   const info = CRITERION_INFO[code];
   const figure = figureOf(criterion);
   const reason = reasonLine(criterion, money);
   const note = noteText(criterion, money);
-  const segment = code === "segment";
   // No tag along declarado, cada termo leva a marca uma vez: a do nome do critério já conta.
   const seen = readsDeclared(criterion) ? new Set(["tag-along"]) : undefined;
   return (
-    <li className={cx("seal-criterion", segment && "seal-criterion--segment")} data-criterion={code}>
+    <li className="seal-criterion" data-criterion={code}>
       <div className="seal-criterion__name">
         <TermById id={CRITERION_TERM[code]}>{CRITERION_NAME[code]}</TermById>
         <InfoTip label={info.label}>{info.text}</InfoTip>
       </div>
       <p className="seal-criterion__state">
         <StateMark state={state} />
-        {stateText(code, state)}
+        {stateText(criterion)}
       </p>
       <div className="seal-criterion__figure">
-        {figure && <p className={cx("seal-criterion__value", segment && "seal-criterion__value--path")}>{figure.main}</p>}
+        {figure && <p className="seal-criterion__value">{figure.main}</p>}
         {figure?.detail && (
           <p className="seal-criterion__detail">
             <TermText>{figure.detail}</TermText>
@@ -149,14 +146,12 @@ function Criterion({ symbol, seal, criterion, flow, pickerId }: Readonly<Criteri
         )}
         {reason && <p className="seal-criterion__reason">{reason}</p>}
       </div>
-      {segment && <GradeGuide density="short" />}
       <div className="seal-criterion__body">
         <CriterionDrawing criterion={criterion} money={money} />
         <TagAlongReadings criterion={criterion} seen={seen} />
-        {segment && <SegmentGrade symbol={symbol} seal={seal} criterion={criterion} flow={flow} pickerId={pickerId} />}
         {note && <p className="seal-criterion__note">{note}</p>}
         {state !== "not_applicable" && <p className="seal-criterion__limit">{limitLine(criterion)}</p>}
-        {segment ? <GradeOrigin symbol={symbol} seal={seal} criterion={criterion} /> : <CriterionSource criterion={criterion} seen={seen} />}
+        <CriterionSource criterion={criterion} seen={seen} />
       </div>
     </li>
   );
@@ -239,36 +234,5 @@ function TagAlongReadings({ criterion, seen }: Marked) {
         ))}
       </dl>
     </div>
-  );
-}
-
-/** As pílulas da nota: esperam as notas da pessoa (é delas que sai o que está marcado). */
-function SegmentGrade({ symbol, seal, criterion, flow, pickerId }: Readonly<CriterionProps>) {
-  const settings = useSealSettings();
-  if (settings.isPending) return <Skeleton height={176} radius={16} />;
-  if (!settings.data) {
-    return (
-      <p className="seal-line">
-        <span className="seal-line__part">Não consegui ler as suas notas agora.</span>
-        <button type="button" className="link-btn seal-line__action" onClick={() => void settings.refetch()}>
-          Tentar de novo
-        </button>
-      </p>
-    );
-  }
-  return <GradeField symbol={symbol} seal={seal} criterion={criterion} settings={settings.data} flow={flow} pickerId={pickerId} />;
-}
-
-/** De onde vem a nota que vale, e o caminho para todas elas. */
-function GradeOrigin({ symbol, seal, criterion }: Readonly<{ symbol: string; seal: Seal; criterion: SealCriterion }>) {
-  const settings = useSealSettings();
-  const valid = settings.data ? effectiveGrade(scopesOf(symbol, criterion, seal.kind), gradeIndex(settings.data.grades)) : null;
-  return (
-    <p className="seal-criterion__source seal-criterion__source--grade">
-      {valid && <span>{gradeOriginText(valid)}</span>}
-      <a className="link-btn seal-line__action" href={SEAL_GRADES_HREF}>
-        Ver todas as notas
-      </a>
-    </p>
   );
 }
