@@ -1,8 +1,10 @@
 import {
   COMPANY_CRITERIA,
   FUND_CRITERIA,
+  SEAL_GRADES,
   type Seal,
   type SealBrief,
+  type SealCalculated,
   type SealCoverage,
   type SealCriterion,
   type SealCriterionCode,
@@ -11,6 +13,7 @@ import {
   type SealFundSegment,
   type SealGrade,
   type SealGradeEntry,
+  type SealHistory,
   type SealKind,
   type SealLevelCode,
   type SealLimit,
@@ -18,6 +21,7 @@ import {
   type SealPatch,
   type SealScope,
   type SealSector,
+  type SealSegmentStability,
   type SealSettings,
   type SealState,
 } from "../api/sealTypes";
@@ -26,7 +30,9 @@ import {
  * O Selo Prumo do banco falso (docs/selo.md): os fatos de cada papel são
  * INVENTADOS; o estado, o nível e a nota saem dos limites e das notas em
  * memória, pela regra do contrato. Mudar um limite ou uma nota muda os selos
- * na leitura seguinte, como no servidor.
+ * na leitura seguinte, como no servidor. A nota de estabilidade calculada sai
+ * da mesma regra, sobre uma bolsa inventada (20,16% dos anos com prejuízo da
+ * operação) e os anos de cada papel.
  */
 
 const COMPUTED_AT = "2026-12-22T21:00:00Z";
@@ -68,6 +74,15 @@ export const TAG_ALONG_CASES = {
   "13b": { declared: 100, report: "not_read", itag: "not_read" },
 } as const satisfies Record<string, TagAlongSeed>;
 
+/** Os anos da empresa na conta da estabilidade. */
+export type StabilitySeed = {
+  /** Os anos com prejuízo da operação. */
+  lossYears: number[];
+  measuredYears: number;
+  /** Falta algum dos anos das crises (2015, 2016 e 2020)? Então o histórico não conta. */
+  crisisMissing?: boolean;
+};
+
 export type CompanySeed = {
   kind: "company";
   /** Lucro dos controladores por exercício (R$ mi), do mais velho ao mais novo; `null` sem o número. */
@@ -80,6 +95,8 @@ export type CompanySeed = {
   /** Sem elas, o selo é de antes de o Prumo ler o declarado: os três fatos não vêm. */
   tagAlong?: TagAlongSeed;
   place: { sector: string; subsector: string; segment: string } | null;
+  /** Sem ela: 16 anos medidos, nenhum com prejuízo da operação. */
+  stability?: StabilitySeed;
 };
 
 export type FundSeed = {
@@ -102,7 +119,7 @@ const GOOD_PROFITS = steady(620);
 const place = (sector: string, subsector: string, segment: string) => ({ sector, subsector, segment });
 
 const SEEDS: Record<string, Seed> = {
-  // Atende nos três dados públicos: só falta a nota da pessoa.
+  // Atende a tudo: o segmento é Intermediário, e o histórico limpo sobe a nota um degrau.
   FORT3: {
     kind: "company",
     profits: GOOD_PROFITS,
@@ -121,6 +138,7 @@ const SEEDS: Record<string, Seed> = {
     governance: "level_2",
     share: "preferred",
     place: place("Utilidade Pública", "Energia Elétrica", "Energia Elétrica"),
+    stability: { lossYears: [2015, 2020], measuredYears: 16 },
   },
   // Dois que não atendem: prejuízos e um ano sem geração de caixa.
   BETA3: {
@@ -131,6 +149,7 @@ const SEEDS: Record<string, Seed> = {
     governance: "novo_mercado",
     share: "common",
     place: place("Consumo Cíclico", "Tecidos, Vestuário e Calçados", "Vestuário"),
+    stability: { lossYears: [2015, 2016, 2020, 2021, 2024], measuredYears: 16 },
   },
   // Banco: a dívida não se aplica; ON fora do Novo Mercado tem o mínimo da lei.
   DELT3: {
@@ -150,6 +169,7 @@ const SEEDS: Record<string, Seed> = {
     governance: "level_2",
     share: "unit",
     place: place("Utilidade Pública", "Energia Elétrica", "Energia Elétrica"),
+    stability: { lossYears: [2014, 2015, 2016, 2020], measuredYears: 16 },
   },
   // PN do Nível 1: o tag along depende do declarado, e as fontes não combinam.
   HOLD4: {
@@ -172,6 +192,7 @@ const SEEDS: Record<string, Seed> = {
     governance: null,
     share: "common",
     place: place("Consumo Cíclico", "Construção Civil", "Incorporações"),
+    stability: { lossYears: [2014, 2015, 2016, 2017, 2020], measuredYears: 13 },
   },
   // Seis anos em bolsa, com lucro em tudo o que a CVM tem.
   NOVA3: {
@@ -182,6 +203,39 @@ const SEEDS: Record<string, Seed> = {
     governance: "novo_mercado",
     share: "common",
     place: place("Tecnologia da Informação", "Programas e Serviços", "Programas e Serviços"),
+    stability: { lossYears: [], measuredYears: 6, crisisMissing: true },
+  },
+  // Onze anos medidos, sem os de 2015 e 2016: o histórico não entra na conta.
+  CURT3: {
+    kind: "company",
+    profits: steady(310),
+    listedYears: 16,
+    debt: [1.1, 1.4, 0.9, 1.2, 1.3],
+    governance: "novo_mercado",
+    share: "common",
+    place: place("Materiais Básicos", "Siderurgia e Metalurgia", "Siderurgia"),
+    stability: { lossYears: [2012], measuredYears: 11, crisisMissing: true },
+  },
+  // Nenhuma empresa do segmento na conta e nenhum ano medido dela.
+  AERF3: {
+    kind: "company",
+    profits: [55, 70, 82],
+    listedYears: 3,
+    debt: [0.8, 0.6, 0.5],
+    governance: "novo_mercado",
+    share: "common",
+    place: place("Bens Industriais", "Material de Transporte", "Material Aeronáutico e de Defesa"),
+    stability: { lossYears: [], measuredYears: 0, crisisMissing: true },
+  },
+  // A B3 não classifica: sem segmento não há conta, e só a nota da pessoa vale.
+  SOLO3: {
+    kind: "company",
+    profits: steady(95),
+    listedYears: 12,
+    debt: [0.7, 0.9, 1.1, 1, 0.8],
+    governance: "novo_mercado",
+    share: "common",
+    place: null,
   },
   ITSA4: {
     kind: "company",
@@ -213,67 +267,94 @@ const SEEDS: Record<string, Seed> = {
 
 /* ---------- O catálogo ---------- */
 
-const segments = (sector: string, list: ReadonlyArray<[subsector: string, name: string, count: number, ...examples: string[]]>): SealSector => ({
+/** A parte dos anos com prejuízo da operação na bolsa inventada (na tela, 20,2%; a metade, 10,1%). */
+export const MARKET_LOSS_PERCENT = 20.16;
+
+/** A conta de um segmento: a parte dos anos no prejuízo, quantas empresas entraram e se é essencial. */
+type Stats = [lossPercent: number, companies: number, essential?: "essential"];
+
+/** A nota do segmento, pela regra de docs/selo.md ("A nota do segmento"). */
+function segmentGrade(loss: number, essential: boolean): SealGrade {
+  if (loss > MARKET_LOSS_PERCENT) return "unstable";
+  return loss <= MARKET_LOSS_PERCENT / 2 || essential ? "perennial" : "intermediate";
+}
+
+function stabilityOf([loss_percent, companies, mark]: Stats): SealSegmentStability {
+  const essential = mark === "essential";
+  return { grade: segmentGrade(loss_percent, essential), loss_percent, essential, companies };
+}
+
+const segments = (sector: string, list: ReadonlyArray<[subsector: string, name: string, count: number, stats: Stats, ...examples: string[]]>): SealSector => ({
   name: sector,
   count: list.reduce((sum, [, , count]) => sum + count, 0),
-  segments: list.map(([subsector, name, count, ...examples]) => ({ key: `${sector}|${subsector}|${name}`, subsector, name, count, examples })),
+  segments: list.map(([subsector, name, count, stats, ...examples]) => ({
+    key: `${sector}|${subsector}|${name}`,
+    subsector,
+    name,
+    count,
+    examples,
+    calculated: stabilityOf(stats),
+  })),
 });
 
 const SECTORS: SealSector[] = [
   segments("Bens Industriais", [
-    ["Máquinas e Equipamentos", "Motores, Compressores e Outros", 6, "FORT3"],
-    ["Máquinas e Equipamentos", "Máquinas e Equipamentos Industriais", 9, "MAQF3", "INDF4"],
-    ["Transporte", "Transporte Ferroviário", 5, "TREF3"],
-    ["Transporte", "Exploração de Rodovias", 11, "RODF3", "VIAF3"],
-    ["Construção e Engenharia", "Construção Pesada", 8, "OBRF3"],
-    ["Material de Transporte", "Material Aeronáutico e de Defesa", 2, "AERF3"],
+    ["Máquinas e Equipamentos", "Motores, Compressores e Outros", 6, [14.2, 3], "FORT3"],
+    ["Máquinas e Equipamentos", "Máquinas e Equipamentos Industriais", 9, [16.4, 11], "MAQF3", "INDF4"],
+    ["Transporte", "Transporte Ferroviário", 5, [8.9, 4], "TREF3"],
+    ["Transporte", "Exploração de Rodovias", 11, [7.4, 12], "RODF3", "VIAF3"],
+    ["Construção e Engenharia", "Construção Pesada", 8, [24.6, 15], "OBRF3"],
+    ["Material de Transporte", "Material Aeronáutico e de Defesa", 2, [17.3, 0], "AERF3"],
   ]),
   segments("Comunicações", [
-    ["Telecomunicações", "Telecomunicações", 7, "TELF3", "FONF4"],
-    ["Mídia", "Publicidade e Propaganda", 3, "PUBF3"],
+    ["Telecomunicações", "Telecomunicações", 7, [21.7, 16], "TELF3", "FONF4"],
+    ["Mídia", "Publicidade e Propaganda", 3, [18.1, 1], "PUBF3"],
   ]),
   segments("Consumo Cíclico", [
-    ["Tecidos, Vestuário e Calçados", "Vestuário", 9, "BETA3"],
-    ["Construção Civil", "Incorporações", 28, "RECU3", "LARF3"],
-    ["Comércio", "Eletrodomésticos", 4, "CASF3"],
-    ["Diversos", "Serviços Educacionais", 7, "EDUF3"],
-    ["Viagens e Lazer", "Viagens e Turismo", 5, "VOAF3"],
+    ["Tecidos, Vestuário e Calçados", "Vestuário", 9, [22.6, 13], "BETA3"],
+    ["Construção Civil", "Incorporações", 28, [29.6, 31], "RECU3", "LARF3"],
+    ["Comércio", "Eletrodomésticos", 4, [25.3, 6], "CASF3"],
+    ["Diversos", "Serviços Educacionais", 7, [15.8, 8], "EDUF3"],
+    ["Viagens e Lazer", "Viagens e Turismo", 5, [27.9, 5], "VOAF3"],
   ]),
   segments("Consumo não Cíclico", [
-    ["Alimentos Processados", "Carnes e Derivados", 6, "CARF3"],
-    ["Agropecuária", "Agricultura", 11, "AGRF3"],
-    ["Bebidas", "Cervejas e Refrigerantes", 2, "BEBF3"],
-    ["Comércio e Distribuição", "Alimentos", 8, "MERF3"],
+    ["Alimentos Processados", "Carnes e Derivados", 6, [11.9, 10], "CARF3"],
+    ["Agropecuária", "Agricultura", 11, [19.4, 12], "AGRF3"],
+    ["Bebidas", "Cervejas e Refrigerantes", 2, [6.1, 3], "BEBF3"],
+    ["Comércio e Distribuição", "Alimentos", 8, [9.2, 9, "essential"], "MERF3"],
   ]),
   segments("Financeiro", [
-    ["Intermediários Financeiros", "Bancos", 20, "DELT3", "BANF4"],
-    ["Holdings Diversificadas", "Holdings Diversificadas", 8, "HOLD4", "ITSA4"],
-    ["Previdência e Seguros", "Seguradoras", 7, "SEGF3"],
-    ["Exploração de Imóveis", "Exploração de Imóveis", 14, "SHOF3"],
-    ["Serviços Financeiros Diversos", "Gestão de Recursos e Investimentos", 9, "GESF3"],
-    ["Serviços Financeiros Diversos", "Serviços Financeiros Diversos", 5, "BOLF3"],
+    ["Intermediários Financeiros", "Bancos", 20, [6.8, 24], "DELT3", "BANF4"],
+    ["Holdings Diversificadas", "Holdings Diversificadas", 8, [20.9, 12], "HOLD4", "ITSA4"],
+    ["Previdência e Seguros", "Seguradoras", 7, [5.6, 9], "SEGF3"],
+    ["Exploração de Imóveis", "Exploração de Imóveis", 14, [12.7, 17], "SHOF3"],
+    ["Serviços Financeiros Diversos", "Gestão de Recursos e Investimentos", 9, [16.9, 10], "GESF3"],
+    ["Serviços Financeiros Diversos", "Serviços Financeiros Diversos", 5, [10.12, 6], "BOLF3"],
   ]),
   segments("Materiais Básicos", [
-    ["Mineração", "Minerais Metálicos", 8, "MINF3"],
-    ["Siderurgia e Metalurgia", "Siderurgia", 9, "ACOF4"],
-    ["Madeira e Papel", "Papel e Celulose", 7, "CELF3"],
+    ["Mineração", "Minerais Metálicos", 8, [23.4, 11], "MINF3"],
+    ["Siderurgia e Metalurgia", "Siderurgia", 9, [20.24, 9], "ACOF4", "CURT3"],
+    ["Madeira e Papel", "Papel e Celulose", 7, [9.7, 8], "CELF3"],
   ]),
-  segments("Outros", [["Outros", "Outros", 12]]),
-  segments("Petróleo, Gás e Biocombustíveis", [["Petróleo, Gás e Biocombustíveis", "Exploração, Refino e Distribuição", 13, "PETF3"]]),
+  segments("Outros", [["Outros", "Outros", 12, [26.2, 7]]]),
+  segments("Petróleo, Gás e Biocombustíveis", [["Petróleo, Gás e Biocombustíveis", "Exploração, Refino e Distribuição", 13, [31.7, 10], "PETF3"]]),
   segments("Saúde", [
-    ["Medicamentos e Outros Produtos", "Medicamentos e Outros Produtos", 6, "REMF3"],
-    ["Serviços Médico-Hospitalares, Análises e Diagnósticos", "Serviços Médico-Hospitalares, Análises e Diagnósticos", 13, "HOSF3"],
+    ["Medicamentos e Outros Produtos", "Medicamentos e Outros Produtos", 6, [8.3, 9, "essential"], "REMF3"],
+    ["Serviços Médico-Hospitalares, Análises e Diagnósticos", "Serviços Médico-Hospitalares, Análises e Diagnósticos", 13, [9.8, 14, "essential"], "HOSF3"],
   ]),
   segments("Tecnologia da Informação", [
-    ["Programas e Serviços", "Programas e Serviços", 11, "NOVA3"],
-    ["Computadores e Equipamentos", "Computadores e Equipamentos", 4, "COMF3"],
+    ["Programas e Serviços", "Programas e Serviços", 11, [34.8, 14], "NOVA3"],
+    ["Computadores e Equipamentos", "Computadores e Equipamentos", 4, [28.4, 6], "COMF3"],
   ]),
   segments("Utilidade Pública", [
-    ["Energia Elétrica", "Energia Elétrica", 48, "ALFA4", "GAMA11"],
-    ["Água e Saneamento", "Água e Saneamento", 7, "AGUF3"],
-    ["Gás", "Gás", 5, "GASF3"],
+    ["Energia Elétrica", "Energia Elétrica", 48, [13.9, 45, "essential"], "ALFA4", "GAMA11"],
+    ["Água e Saneamento", "Água e Saneamento", 7, [5.3, 9, "essential"], "AGUF3"],
+    ["Gás", "Gás", 5, [22.3, 4, "essential"], "GASF3"],
   ]),
 ];
+
+/** Quantas ações a B3 não classifica: existem na bolsa, mas não têm segmento nem calculada. */
+const UNCLASSIFIED = 2;
 
 const FUND_SEGMENTS: SealFundSegment[] = [
   { key: "Hospital", name: "Hospital", count: 6, examples: ["HOSF11"] },
@@ -319,8 +400,11 @@ const LIMITS: LimitSpec[] = [
 
 /* ---------- O estado ---------- */
 
-/** `pending`: nada calculado ainda; `no-data`: nenhum dado público chegou (tudo incompleto). */
-export type SealScenario = "normal" | "pending" | "no-data";
+/**
+ * `pending`: nada calculado ainda; `no-data`: nenhum dado público chegou (tudo
+ * incompleto); `stability-not-read`: só faltam os balanços da estabilidade.
+ */
+export type SealScenario = "normal" | "pending" | "no-data" | "stability-not-read";
 
 type State = {
   limits: Map<SealLimitKey, number>;
@@ -363,6 +447,9 @@ export function setSealGrade(scope: SealScope, key: string, grade: SealGrade | n
   if (grade) state.grades.set(gradeKey(scope, key), { scope, key, grade });
   else state.grades.delete(gradeKey(scope, key));
 }
+
+/** Os balanços de todos os anos já chegaram, e a conta da estabilidade existe? */
+const stabilityReady = () => state.scenario !== "no-data" && state.scenario !== "stability-not-read";
 
 const valueOf = (key: SealLimitKey) => state.limits.get(key) ?? LIMITS.find((l) => l.key === key)?.default ?? 0;
 
@@ -512,12 +599,48 @@ function winnerOf(symbol: string, kind: SealKind, where: Place): SealGradeEntry 
 
 const GRADE_STATE: Record<SealGrade, SealState> = { perennial: "met", intermediate: "caution", unstable: "unmet" };
 
+/** O que os anos da empresa dizem contra os da bolsa (docs/selo.md, "O histórico da empresa"). */
+function historyOf({ lossYears, measuredYears, crisisMissing }: StabilitySeed): SealHistory {
+  if (measuredYears < 10 || crisisMissing) return "short";
+  if (lossYears.length === 0) return "clean";
+  return (lossYears.length / measuredYears) * 100 > MARKET_LOSS_PERCENT ? "worse" : "mixed";
+}
+
+const HISTORY_STEP: Record<SealHistory, number> = { clean: -1, worse: 1, mixed: 0, short: 0 };
+const NO_LOSSES: StabilitySeed = { lossYears: [], measuredYears: 16 };
+
+/** A nota calculada de uma ação: a do segmento e o degrau do histórico. */
+function calculatedOf(seed: CompanySeed | FundSeed, where: Place): SealCalculated | null {
+  const segment = SECTORS.flatMap((sector) => sector.segments).find((s) => s.key === where.key)?.calculated;
+  if (seed.kind === "fund" || !segment || !stabilityReady()) return null;
+  const own = seed.stability ?? NO_LOSSES;
+  const history = historyOf(own);
+  const at = Math.min(Math.max(SEAL_GRADES.indexOf(segment.grade) + HISTORY_STEP[history], 0), SEAL_GRADES.length - 1);
+  return {
+    grade: SEAL_GRADES[at] ?? segment.grade,
+    segment_grade: segment.grade,
+    history,
+    segment_loss_percent: segment.loss_percent,
+    market_loss_percent: MARKET_LOSS_PERCENT,
+    segment_companies: segment.companies,
+    essential: segment.essential,
+    loss_years: own.lossYears.length,
+    measured_years: own.measuredYears,
+    loss_year_list: own.lossYears,
+    period: { from: "2010", to: "2025" },
+  };
+}
+
+/** A nota da pessoa, quando há; senão a calculada; senão o motivo de não haver nenhuma. */
 function segmentCriterion(symbol: string, seed: CompanySeed | FundSeed): SealCriterion {
   const where = placeOf(seed);
   const winner = winnerOf(symbol, seed.kind, where);
-  const found = { ...base("segment", "person"), sector: where.sector, subsector: where.subsector, segment: where.segment, segment_key: where.key };
-  if (!winner) return { ...found, reason: "segment_not_graded", grade: null, grade_scope: null };
-  return { ...found, state: GRADE_STATE[winner.grade], grade: winner.grade, grade_scope: winner.scope };
+  const calculated = calculatedOf(seed, where);
+  const found = { ...base("segment", "person"), sector: where.sector, subsector: where.subsector, segment: where.segment, segment_key: where.key, calculated };
+  if (winner) return { ...found, state: GRADE_STATE[winner.grade], grade: winner.grade, grade_scope: winner.scope };
+  if (calculated) return { ...found, source: "calculated", state: GRADE_STATE[calculated.grade], grade: calculated.grade, grade_scope: null, period: calculated.period };
+  const waiting = seed.kind === "company" && where.key !== null;
+  return { ...found, reason: waiting ? "stability_not_read" : "segment_not_graded", grade: null, grade_scope: null };
 }
 
 function measured(criterion: "vacancy" | "properties", value: number | string): SealCriterion {
@@ -623,16 +746,35 @@ export function fakeFacets(symbols: readonly string[]): SealFacets {
 
 /* ---------- Os ajustes ---------- */
 
+/** Os papéis com nota só deles que nenhuma nota de setor ou de segmento já conta. */
+function gradedAlone(kind: SealKind): number {
+  const alone = [...state.grades.values()].filter(({ scope, key }) => {
+    const seed = scope === "asset" ? state.seeds[key] : undefined;
+    if (seed?.kind !== kind) return false;
+    const where = placeOf(seed);
+    return !state.grades.has(gradeKey("sector", where.sector ?? "")) && !state.grades.has(gradeKey(kind === "fund" ? "fund_segment" : "segment", where.key ?? ""));
+  });
+  return alone.length;
+}
+
 function coverage(): SealCoverage {
   const graded = (scope: SealScope, key: string) => state.grades.has(gradeKey(scope, key));
   const sum = (list: ReadonlyArray<{ count: number }>) => list.reduce((total, item) => total + item.count, 0);
   const companies = SECTORS.flatMap((s) => s.segments.map((segment) => ({ ...segment, sector: s.name })));
+  const classified = sum(SECTORS);
   return {
-    companies: sum(SECTORS),
-    companies_graded: sum(companies.filter((s) => graded("sector", s.sector) || graded("segment", s.key))),
+    companies: classified + UNCLASSIFIED,
+    companies_graded: sum(companies.filter((s) => graded("sector", s.sector) || graded("segment", s.key))) + gradedAlone("company"),
+    companies_calculated: stabilityReady() ? classified : 0,
     funds: sum(FUND_SEGMENTS),
-    funds_graded: sum(FUND_SEGMENTS.filter((s) => graded("fund_segment", s.key))),
+    funds_graded: sum(FUND_SEGMENTS.filter((s) => graded("fund_segment", s.key))) + gradedAlone("fund"),
   };
+}
+
+/** O catálogo de agora: sem os balanços, os segmentos vêm sem a calculada. */
+function sectorsNow(): SealSector[] {
+  if (stabilityReady()) return SECTORS;
+  return SECTORS.map((sector) => ({ ...sector, segments: sector.segments.map((segment) => ({ ...segment, calculated: null })) }));
 }
 
 export function fakeSealSettings(): SealSettings {
@@ -642,7 +784,7 @@ export function fakeSealSettings(): SealSettings {
       return { ...spec, value, custom: value !== spec.default };
     }),
     grades: [...state.grades.values()],
-    catalog: { sectors: SECTORS, fund_segments: FUND_SEGMENTS },
+    catalog: { sectors: sectorsNow(), fund_segments: FUND_SEGMENTS, market_loss_percent: stabilityReady() ? MARKET_LOSS_PERCENT : null },
     coverage: coverage(),
   };
 }
@@ -698,11 +840,22 @@ export function patchSeal(patch: SealPatch): string | null {
   return null;
 }
 
+const GRADE_CYCLE: SealGrade[] = ["perennial", "intermediate", "unstable"];
+
+/** Nota da pessoa em todos os setores: quem as deu antes de haver calculada. */
+export function gradeEverySector() {
+  for (const [i, sector] of SECTORS.entries()) setSealGrade("sector", sector.name, GRADE_CYCLE[i % 3] ?? "perennial");
+}
+
+/** Nota da pessoa em todos os segmentos de FII. */
+export function gradeEveryFundSegment() {
+  for (const [i, segment] of FUND_SEGMENTS.entries()) setSealGrade("fund_segment", segment.key, GRADE_CYCLE[i % 3] ?? "perennial");
+}
+
 /** Todos os setores e segmentos com nota (a demonstração "completa"). */
 export function gradeEverything() {
-  const grades: SealGrade[] = ["perennial", "intermediate", "unstable"];
-  SECTORS.forEach((sector, i) => setSealGrade("sector", sector.name, grades[i % 3] ?? "perennial"));
-  FUND_SEGMENTS.forEach((segment, i) => setSealGrade("fund_segment", segment.key, grades[i % 3] ?? "perennial"));
+  gradeEverySector();
+  gradeEveryFundSegment();
 }
 
 /** Os códigos dos critérios de cada tipo, para os testes que varrem todos. */

@@ -87,7 +87,7 @@ export const CAN_READ = [
   "A sua carteira com valores: cada posição com quantidade, preço médio, valor de hoje, peso na carteira e na classe, ganho, nota e teto.",
   "Os lançamentos, os aportes, o caixa, os proventos recebidos e os impostos: a apuração de cada mês, os DARFs, o prejuízo a compensar e o resumo dos EUA.",
   "Os seus seguidos, a sua lista de estudo e o questionário deles e dos ativos da carteira, com a sua resposta e a do dado público.",
-  "A ficha pública de qualquer ação ou FII da B3 e de ações e REITs dos EUA; o Selo Prumo, com os seus limites e as suas notas de segmento; a busca de ativos e o Rastreador, inclusive com os seus filtros salvos.",
+  "A ficha pública de qualquer ação ou FII da B3 e de ações e REITs dos EUA; o Selo Prumo, com os seus limites, as notas de estabilidade calculadas e as suas; a busca de ativos e o Rastreador, inclusive com os seus filtros salvos.",
 ] as const;
 
 /** Antes da lista do que ele muda: toda mudança grava na hora, marcada, e se desfaz. */
@@ -108,7 +108,7 @@ export const CAN_CHANGE = [
   "Criar, mudar e apagar objetivos (inclusive os de índice e a meta de renda) e escolher ou tirar a estratégia de cada um.",
   "Lançar, editar e apagar proventos lançados à mão.",
   "Marcar DARF como pago, informar o IR retido e o saldo de antes do Prumo; criar e renomear titular do IR, só com o nome.",
-  "Mudar o limite por ativo, as regras da análise, os proventos automáticos, os alertas, os ajustes da cesta, os limites e as notas de segmento do Selo Prumo e os filtros guardados do Rastreador.",
+  "Mudar o limite por ativo, as regras da análise, os proventos automáticos, os alertas, os ajustes da cesta, os limites e as suas notas de estabilidade do Selo Prumo e os filtros guardados do Rastreador.",
   "Criar, editar e apagar perguntas do questionário (apagar uma pergunta respondida leva as respostas, e o Desfazer as devolve), e usar o dado no lugar da sua resposta.",
   "Desfazer uma mudança que um assistente fez, seja resposta ou ação: a mais nova, ou uma que ele escolha pelo id. A que não se desfaz mais fica, e nenhuma outra é desfeita no lugar dela.",
 ] as const;

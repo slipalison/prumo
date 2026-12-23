@@ -1,6 +1,7 @@
-//! As notas de segmento: a estabilidade que a pessoa vê num setor, num
-//! segmento, num segmento de FII ou num ativo. É opinião dela: o Prumo não
-//! traz nota pronta nem sugere uma.
+//! As notas de estabilidade que a pessoa dá: a estabilidade que ela vê num setor,
+//! num segmento, num segmento de FII ou num ativo. É opinião dela, e vence: na
+//! ação e na unit sem a nota dela vale a que o Prumo calcula
+//! ([`crate::domain::stability`]); no FII, não há outra.
 
 use std::collections::BTreeMap;
 
@@ -65,9 +66,9 @@ impl Grade {
     /// O que a nota quer dizer.
     pub fn meaning(self) -> &'static str {
         match self {
-            Grade::Perennial => "a receita se mantém em qualquer fase da economia",
-            Grade::Intermediate => "a receita varia com a economia",
-            Grade::Unstable => "a receita muda muito de uma fase da economia para outra",
+            Grade::Perennial => "o negócio dá resultado em qualquer fase da economia",
+            Grade::Intermediate => "o resultado varia com a economia",
+            Grade::Unstable => "o resultado muda muito de uma fase da economia para outra",
         }
     }
 
@@ -75,7 +76,7 @@ impl Grade {
         Grade::ALL.into_iter().find(|g| g.as_str() == value)
     }
 
-    /// O estado do critério de segmento com esta nota.
+    /// O estado do critério da estabilidade com esta nota.
     pub fn state(self) -> State {
         match self {
             Grade::Perennial => State::Met,

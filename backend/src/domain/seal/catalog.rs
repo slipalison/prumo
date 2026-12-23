@@ -1,6 +1,7 @@
-//! O catálogo das notas de segmento: os setores e segmentos da B3 e os
+//! O catálogo das notas de estabilidade: os setores e segmentos da B3 e os
 //! segmentos de FII que existem entre os papéis com selo, com quantos papéis
-//! há em cada um, e quantos a pessoa já cobriu com as notas dela.
+//! há em cada um, a nota calculada de cada segmento da B3, e quantos papéis já
+//! têm nota, da pessoa ou calculada.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +11,7 @@ use super::facts::Classification;
 use super::grades::{GradeScope, Grades, NO_SEGMENT};
 use super::SealKind;
 use crate::domain::fundamentals::fold;
+use crate::domain::stability::Stability;
 
 /// Quantos códigos de exemplo cada segmento mostra.
 const EXAMPLES: usize = 3;
@@ -22,6 +24,8 @@ pub struct CatalogPaper {
     pub class: Classification,
     /// O volume médio diário no Rastreador; `None` fora dele.
     pub liquidity: Option<Decimal>,
+    /// A conta da nota calculada; `None` no FII e enquanto ela não existe.
+    pub stability: Option<Stability>,
 }
 
 /// Um segmento que se pode avaliar.
@@ -36,6 +40,9 @@ pub struct CatalogSegment {
     pub count: u32,
     /// Até [`EXAMPLES`] códigos, do mais negociado ao menos.
     pub examples: Vec<String>,
+    /// A conta de um papel do segmento: dela só vale o que é do segmento, igual
+    /// em todos. `None` no FII e enquanto não há conta.
+    pub stability: Option<Stability>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +56,10 @@ pub struct CatalogSector {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Coverage {
     pub companies: u32,
+    /// Os que têm nota da pessoa.
     pub companies_graded: u32,
+    /// Os que têm a calculada, com ou sem a da pessoa.
+    pub companies_calculated: u32,
     pub funds: u32,
     pub funds_graded: u32,
 }
@@ -58,6 +68,8 @@ pub struct Coverage {
 pub struct Catalog {
     pub sectors: Vec<CatalogSector>,
     pub fund_segments: Vec<CatalogSegment>,
+    /// O percentual de anos com prejuízo da operação na bolsa; `None` sem conta.
+    pub market_loss_percent: Option<Decimal>,
     pub coverage: Coverage,
     symbols: BTreeSet<String>,
 }
@@ -111,6 +123,7 @@ fn sector(name: String, papers: &[&CatalogPaper]) -> CatalogSector {
             name: class.segment,
             count: count(&papers),
             examples: examples(&papers),
+            stability: papers.iter().find_map(|p| p.stability.clone()),
         }
     })
     .collect();
@@ -137,6 +150,7 @@ fn fund_segments<'a>(funds: impl IntoIterator<Item = &'a CatalogPaper>) -> Vec<C
                 } else {
                     Vec::new()
                 },
+                stability: None,
                 key,
             }
         })
@@ -161,9 +175,18 @@ impl Catalog {
                 .map(|((_, name), papers)| sector(name, &papers))
                 .collect(),
             fund_segments: fund_segments(of_kind(SealKind::Fund)),
+            market_loss_percent: papers
+                .iter()
+                .find_map(|p| p.stability.as_ref())
+                .map(|s| s.market_loss_percent),
             coverage: Coverage {
                 companies: number(of_kind(SealKind::Company).count()),
                 companies_graded: number(graded(SealKind::Company)),
+                companies_calculated: number(
+                    of_kind(SealKind::Company)
+                        .filter(|p| p.stability.is_some())
+                        .count(),
+                ),
                 funds: number(of_kind(SealKind::Fund).count()),
                 funds_graded: number(graded(SealKind::Fund)),
             },

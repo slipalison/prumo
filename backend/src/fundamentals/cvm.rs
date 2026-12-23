@@ -135,7 +135,11 @@ pub(crate) fn entry_name<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> Result<S
 
 /// O que um CSV de demonstração é, pelo nome dentro do zip
 /// (`dfp_cia_aberta_DRE_con_2025.csv`).
-fn statement_entry(name: &str, kind: FilingKind, year: i32) -> Option<(Statement, Scope)> {
+pub(crate) fn statement_entry(
+    name: &str,
+    kind: FilingKind,
+    year: i32,
+) -> Option<(Statement, Scope)> {
     let prefix = match kind {
         FilingKind::Annual => "dfp",
         FilingKind::Quarterly => "itr",
@@ -291,14 +295,8 @@ fn read_statement<R: Read>(
         ) else {
             continue;
         };
-        // Só real, em reais ou em milhares; outra moeda ou escala não entra.
-        let multiplier = match (
-            text(&record, currency).as_str(),
-            text(&record, scale).as_str(),
-        ) {
-            ("REAL", "MIL") => Decimal::from(1000),
-            ("REAL", "UNIDADE") => Decimal::ONE,
-            _ => continue,
+        let Some(multiplier) = multiplier(&text(&record, currency), &text(&record, scale)) else {
+            continue;
         };
         let column = match fold_order(&text(&record, order)) {
             Some(column) => column,
@@ -341,7 +339,17 @@ fn read_statement<R: Read>(
     Ok(())
 }
 
-fn fold_order(order: &str) -> Option<Column> {
+/// Por quanto multiplicar o valor para ele ficar em reais. Só real, em unidades ou
+/// em milhares: linha em outra moeda ou escala não entra (`None`).
+pub(crate) fn multiplier(currency: &str, scale: &str) -> Option<Decimal> {
+    match (currency, scale) {
+        ("REAL", "MIL") => Some(Decimal::ONE_THOUSAND),
+        ("REAL", "UNIDADE") => Some(Decimal::ONE),
+        _ => None,
+    }
+}
+
+pub(crate) fn fold_order(order: &str) -> Option<Column> {
     match order {
         "ÚLTIMO" => Some(Column::Current),
         "PENÚLTIMO" => Some(Column::Previous),
@@ -349,9 +357,19 @@ fn fold_order(order: &str) -> Option<Column> {
     }
 }
 
+/// O mercado de quem tem ação em bolsa (`TP_MERC`).
+const STOCK_EXCHANGE: &str = "BOLSA";
+
+/// Um texto do cadastro, até `limit` letras. `None`: em branco.
+fn filled(record: &csv::ByteRecord, index: usize, limit: usize) -> Option<String> {
+    Some(text(record, index).chars().take(limit).collect::<String>()).filter(|s| !s.is_empty())
+}
+
 /// O cadastro das companhias (`cad_cia_aberta.csv`, sem zip). Um código com
-/// mais de uma linha (o arquivo repete a companhia por endereço): vale a
-/// ativa, e entre iguais a de situação mais recente.
+/// mais de uma linha: vale a ativa; entre iguais, a de situação mais recente; e,
+/// nela, a da bolsa. O arquivo repete a companhia por mercado, com o resto igual
+/// (as 107 repetidas de 22/12/2026 só diferem em `TP_MERC`), e quem está na
+/// bolsa e no balcão está na bolsa.
 pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchError> {
     let mut csv = csv_reader(Limited::new(reader, MAX_CSV));
     let columns = Columns::read(&mut csv)?;
@@ -362,11 +380,13 @@ pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchErro
     let since = columns.index("DT_INI_SIT")?;
     let issuer_status = columns.index("SIT_EMISSOR")?;
     let sector = columns.index("SETOR_ATIV")?;
-    // Colunas que só as respostas automáticas leem: arquivo sem elas não
-    // reprova a leitura, só deixa as duas em branco.
+    // Colunas que só as respostas automáticas e a nota de estabilidade leem:
+    // arquivo sem elas não reprova a leitura, só as deixa em branco.
     let constituted = columns.optional("DT_CONST");
     let control = columns.optional("CONTROLE_ACIONARIO");
-    let mut chosen: HashMap<i32, ((bool, String), Registration)> = HashMap::new();
+    let category = columns.optional("CATEG_REG");
+    let market = columns.optional("TP_MERC");
+    let mut chosen: HashMap<i32, ((bool, String, bool), Registration)> = HashMap::new();
     let mut record = csv::ByteRecord::new();
     while csv.read_byte_record(&mut record).map_err(format_error)? {
         let Some(cvm_code) = integer(&record, cvm).filter(|c| *c > 0) else {
@@ -377,24 +397,21 @@ pub fn parse_registry<R: Read>(reader: R) -> Result<Vec<Registration>, FetchErro
             cnpj: text(&record, cnpj).chars().take(20).collect(),
             name: text(&record, name).chars().take(200).collect(),
             status: text(&record, status).chars().take(60).collect(),
-            issuer_status: Some(
-                text(&record, issuer_status)
-                    .chars()
-                    .take(80)
-                    .collect::<String>(),
-            )
-            .filter(|s| !s.is_empty()),
-            sector: Some(text(&record, sector).chars().take(120).collect::<String>())
-                .filter(|s| !s.is_empty()),
+            issuer_status: filled(&record, issuer_status, 80),
+            sector: filled(&record, sector, 120),
             constituted_on: constituted.and_then(|i| registry_date(&text(&record, i))),
-            share_control: control
-                .map(|i| text(&record, i).chars().take(60).collect::<String>())
-                .filter(|s| !s.is_empty()),
+            share_control: control.and_then(|i| filled(&record, i, 60)),
+            category: category.and_then(|i| filled(&record, i, 40)),
+            market: market.and_then(|i| filled(&record, i, 40)),
         };
         if registration.name.is_empty() {
             continue;
         }
-        let key = (registration.status == "ATIVO", text(&record, since));
+        let key = (
+            registration.status == "ATIVO",
+            text(&record, since),
+            registration.market.as_deref() == Some(STOCK_EXCHANGE),
+        );
         if chosen.get(&cvm_code).is_some_and(|(k, _)| *k >= key) {
             continue;
         }
@@ -1410,6 +1427,56 @@ mod tests {
             Some(time::macros::date!(2000 - 01 - 01))
         );
         assert_eq!(list[0].share_control.as_deref(), Some("PRIVADO"));
+        // A categoria e o mercado (a nota de estabilidade).
+        assert_eq!(list[0].category.as_deref(), Some("Categoria A"));
+        assert_eq!(list[0].market.as_deref(), Some("BOLSA"));
+    }
+
+    /// O arquivo repete a companhia por mercado, com o resto igual: a da bolsa vale
+    /// só no empate, em qualquer ordem.
+    #[test]
+    fn a_company_in_two_markets_is_in_the_stock_exchange() {
+        const COUNTER: &str = "BALCÃO ORGANIZADO";
+        const LOOSE: &str = "BALCÃO NÃO ORGANIZADO";
+        let market_of = |rows: &[(&str, &str, &str)]| {
+            let text = std::iter::once(REGISTRY_HEADER.to_owned())
+                .chain(rows.iter().map(|(status, since, market)| {
+                    format!("11.111.111/0001-11;FORTE FICTICIA S.A.;FORTE;2010-01-01;2000-01-01;;;{status};{since};99901;Máquinas;{market};Categoria A;2010-01-01;FASE OPERACIONAL;2010-01-01;PRIVADO;SEDE")
+                }))
+                .collect::<Vec<_>>()
+                .join("\r\n");
+            let list = parse_registry(encode(&text).as_slice()).unwrap();
+            assert_eq!(list.len(), 1);
+            list[0].market.clone()
+        };
+        let market = |name: &str| Some(name.to_owned());
+        let active = |market| ("ATIVO", "2010-01-01", market);
+        assert_eq!(
+            market_of(&[active(COUNTER), active("BOLSA")]),
+            market("BOLSA")
+        );
+        assert_eq!(
+            market_of(&[active("BOLSA"), active(COUNTER)]),
+            market("BOLSA")
+        );
+        // Quem saiu também.
+        let left = |market| ("CANCELADA", "2021-05-13", market);
+        assert_eq!(
+            market_of(&[left(LOOSE), left(COUNTER), left("BOLSA")]),
+            market("BOLSA")
+        );
+        // Sem a bolsa, a primeira.
+        assert_eq!(market_of(&[active(LOOSE), active(COUNTER)]), market(LOOSE));
+        // A situação vem antes do mercado: a ativa, e a mais recente.
+        assert_eq!(
+            market_of(&[left("BOLSA"), active(COUNTER)]),
+            market(COUNTER)
+        );
+        assert_eq!(
+            market_of(&[("ATIVO", "2015-01-01", COUNTER), active("BOLSA")]),
+            market(COUNTER)
+        );
+        assert_eq!(market_of(&[active("")]), None);
     }
 
     #[test]
@@ -1432,6 +1499,7 @@ mod tests {
         let list = parse_registry(encode(&old).as_slice()).unwrap();
         assert_eq!(list[0].constituted_on, None);
         assert_eq!(list[0].share_control, None);
+        assert_eq!((&list[0].category, &list[0].market), (&None, &None));
     }
 
     const GENERAL_HEADER: &str = "Tipo_Fundo_Classe;CNPJ_Fundo_Classe;Data_Referencia;Versao;Data_Entrega;Nome_Fundo_Classe;Data_Funcionamento;Publico_Alvo;Codigo_ISIN;Quantidade_Cotas_Emitidas";

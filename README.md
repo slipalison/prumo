@@ -141,14 +141,15 @@ comprar para a carteira ficar o mais perto possível das suas metas.
   [`docs/analise.md`](docs/analise.md) e [`docs/saude.md`](docs/saude.md).
 - **Selo Prumo** — um resumo de quatro critérios por ação ou FII de tijolo e
   híbrido, no lugar de uma nota: nas empresas, anos com lucro e em bolsa, dívida
-  líquida/EBITDA, tag along e segmento; nos FIIs, vacância, número de imóveis,
-  alavancagem e segmento. Cada critério diz se atende, pede atenção ou não atende,
+  líquida/EBITDA, tag along e estabilidade; nos FIIs, vacância, número de imóveis,
+  alavancagem e estabilidade. Cada critério diz se atende, pede atenção ou não atende,
   com o número, a data e a fonte, e o que falta fica escrito em vez de virar
-  "sim". Os limites são seus, e a nota do segmento (Estável, Intermediário ou
-  Instável), com três perguntas para ajudar, é a sua opinião: o Prumo não sugere
-  nenhuma. Aparece na página do ativo, na Carteira, em Seguidos e em Comparar, e
-  filtra o Rastreador sem ordenar a lista. Não olha o preço nem entra na nota, no
-  aporte ou na cesta ([`docs/selo.md`](docs/selo.md)).
+  "sim". Os limites são seus. A nota de estabilidade (Estável, Intermediário ou
+  Instável) das ações é calculada com os balanços na CVM: em que parte dos anos a
+  operação das empresas do segmento, e a da própria empresa, deu prejuízo. A sua,
+  com três perguntas para ajudar, vence a calculada, e nos FIIs é a única. Aparece
+  na página do ativo, na Carteira, em Seguidos e em Comparar, e filtra o Rastreador
+  sem ordenar a lista. Não olha o preço nem entra na nota, no aporte ou na cesta ([`docs/selo.md`](docs/selo.md)).
 - **Resultados trimestrais** — em Análise, o último trimestre que cada empresa
   da carteira entregou à CVM (receita, lucro, margem e a data de entrega)
   contra o mesmo trimestre do ano anterior e contra o anterior, com prejuízo
@@ -248,7 +249,7 @@ Documentos:
 - [`docs/fundamentos.md`](docs/fundamentos.md) — fundamentos da CVM: fontes, contas, fórmulas, limites e o contrato
 - [`docs/resultados.md`](docs/resultados.md) — resultados trimestrais: como sai cada trimestre, a variação com prejuízo, FIIs e "não se aplica"
 - [`docs/desempenho.md`](docs/desempenho.md) — rentabilidade por cotas, índices e fontes
-- [`docs/selo.md`](docs/selo.md) — Selo Prumo: os critérios, os limites, as notas de segmento, de onde sai cada dado e o contrato
+- [`docs/selo.md`](docs/selo.md) — Selo Prumo: os critérios, os limites, as notas de estabilidade, de onde sai cada dado e o contrato
 - [`docs/comparador.md`](docs/comparador.md) — comparar até 5 ativos: indicadores lado a lado e rentabilidade comparada
 - [`docs/risco.md`](docs/risco.md) — volatilidade, queda máxima, correlação e parte do risco: fórmulas, séries e limites
 - [`deploy/README.md`](deploy/README.md) — como o app chega ao cluster

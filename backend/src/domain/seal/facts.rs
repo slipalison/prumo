@@ -10,6 +10,7 @@ use super::grades::NO_SEGMENT;
 use super::tag_along::TagAlongReadings;
 use super::{NoSeal, SealKind};
 use crate::domain::fundamentals::{AnnualRow, Gap};
+use crate::domain::stability::Stability;
 
 /// Quantos exercícios o lucro olha.
 pub const PROFIT_WINDOW: usize = 10;
@@ -217,6 +218,9 @@ pub struct CompanyFacts {
     pub governance: Option<Governance>,
     /// O que se leu do tag along da PN e da unit que dependem do estatuto.
     pub tag_along: TagAlongReadings,
+    /// Os números da nota calculada; `None` na companhia sem classificação da B3
+    /// e enquanto a conta não existe.
+    pub stability: Option<Stability>,
 }
 
 /// Por que o informe trimestral não dá a vacância.
@@ -261,7 +265,7 @@ pub struct Classification {
 }
 
 impl Classification {
-    /// A chave da nota de segmento: `setor|subsetor|segmento` na companhia (há
+    /// A chave da nota de um segmento: `setor|subsetor|segmento` na companhia (há
     /// segmento com o mesmo nome em dois subsetores; sem um dos três, não há
     /// chave) e o segmento declarado no fundo ([`NO_SEGMENT`] sem ele).
     pub fn segment_key(&self, kind: SealKind) -> Option<String> {

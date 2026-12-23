@@ -398,6 +398,10 @@ pub struct Registration {
     pub constituted_on: Option<time::Date>,
     /// `CONTROLE_ACIONARIO`: ESTATAL, PRIVADO, ESTRANGEIRO (com ou sem HOLDING).
     pub share_control: Option<String>,
+    /// `CATEG_REG`: `Categoria A` (pode ter ação em bolsa) ou `Categoria B`.
+    pub category: Option<String>,
+    /// `TP_MERC`: `BOLSA`, `BALCÃO ORGANIZADO` ou `BALCÃO NÃO ORGANIZADO`.
+    pub market: Option<String>,
 }
 
 impl Registration {
@@ -1229,6 +1233,8 @@ mod tests {
             sector: Some("Máquinas".into()),
             constituted_on: None,
             share_control: None,
+            category: None,
+            market: None,
         }
     }
 

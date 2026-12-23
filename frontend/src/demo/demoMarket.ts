@@ -1,10 +1,17 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import type { AssetFundamentals } from "../api/fundamentalsTypes";
 import { samplePeriod, sampleRates } from "../test/fundamentalsHandlers";
-import { followSymbols, marketSuggestions, setHistoryPending, setIndexDown } from "../test/marketHandlers";
+import { addMarketPaper, followSymbols, marketSuggestions, setHistoryPending, setIndexDown } from "../test/marketHandlers";
 
-// A demonstração abre com seis ativos seguidos (fictícios), de setores e segmentos diferentes.
-followSymbols(["ALFA4", "BETA3", "DELT3", "FAKE11", "FORT3", "TIJO11"]);
+// Os três casos de borda da nota de estabilidade: histórico sem os anos das
+// crises, segmento sem empresa na conta e empresa que a B3 não classifica.
+addMarketPaper({ symbol: "CURT3", kind: "stock", name: "CURTA SIDERURGIA", sector: "Materiais Básicos", segment: "Siderurgia", price: 14.6, previous: 14.4, liquidity: 8_200_000, values: { price_to_earnings: 8.4, price_to_book: 1.2, dividend_yield: 0.041, roe: 0.14, net_debt_to_ebitda: 1.3 } });
+addMarketPaper({ symbol: "AERF3", kind: "stock", name: "AERO FICTÍCIA", sector: "Bens Industriais", segment: "Material Aeronáutico e de Defesa", price: 21.9, previous: 22.3, liquidity: 5_400_000, values: { price_to_earnings: 19.2, price_to_book: 2.9, dividend_yield: 0.008, roe: 0.15, net_debt_to_ebitda: 0.5 } });
+addMarketPaper({ symbol: "SOLO3", kind: "stock", name: "SOLO SEM CLASSIFICAÇÃO", sector: null, segment: null, price: 5.3, previous: 5.3, liquidity: 700_000, values: { price_to_earnings: 9.7, price_to_book: 0.8, dividend_yield: 0.03, roe: 0.08, net_debt_to_ebitda: 0.8 } });
+
+// A demonstração abre com doze ativos seguidos (fictícios), de setores e
+// segmentos diferentes: um para cada caso da nota de estabilidade.
+followSymbols(["AERF3", "ALFA4", "BETA3", "CURT3", "DELT3", "FAKE11", "FORT3", "GAMA11", "HOLD4", "NOVA3", "SOLO3", "TIJO11"]);
 
 /*
  * O retorno no período do Rastreador na demonstração. Sempre: o SMLL sem

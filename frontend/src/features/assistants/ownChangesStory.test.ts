@@ -102,12 +102,12 @@ describe("as mudanças da 0089", () => {
     expect(offending(texts)).toEqual([]);
   });
 
-  it("o selo diz o que mudou: os limites, as notas de segmento ou os dois", () => {
+  it("o selo diz o que mudou: os limites, as notas de estabilidade ou os dois", () => {
     const line = (after: ChangeSeal) => changeLine(own("set_seal", { before: {}, after }), money).text;
-    expect(changeLine(sample("set_seal"), money).text).toBe("Mudou os limites do selo. Deu 1 nota de segmento.");
+    expect(changeLine(sample("set_seal"), money).text).toBe("Mudou os limites do selo. Deu 1 nota de estabilidade.");
     expect(line({ "limit:debt_met_max": null })).toBe("Mudou os limites do selo.");
-    expect(line({ "grade:sector:Saúde": "perennial", "grade:asset:FORT3": "unstable", "grade:fund_segment:none": "perennial" })).toBe("Deu 3 notas de segmento.");
-    expect(line({ "grade:sector:Saúde": "perennial", "grade:sector:Outros": null })).toBe("Deu 1 nota de segmento. Tirou 1 nota de segmento.");
+    expect(line({ "grade:sector:Saúde": "perennial", "grade:asset:FORT3": "unstable", "grade:fund_segment:none": "perennial" })).toBe("Deu 3 notas de estabilidade.");
+    expect(line({ "grade:sector:Saúde": "perennial", "grade:sector:Outros": null })).toBe("Deu 1 nota de estabilidade. Tirou 1 nota de estabilidade.");
     expect(line({})).toBe("Mudou o Selo Prumo.");
     expect(changeSubject(sample("set_seal"))).toBe("Selo Prumo");
     expect(undoResultText({ undone: true, reason: null, change: sample("set_seal") }, money)).toBe("Desfeito: o Selo Prumo voltou ao de antes.");

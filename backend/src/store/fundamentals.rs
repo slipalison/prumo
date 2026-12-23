@@ -197,6 +197,8 @@ struct RegistrationRow {
     sector: Option<String>,
     constituted_on: Option<Date>,
     share_control: Option<String>,
+    category: Option<String>,
+    market: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -590,22 +592,30 @@ impl Store {
             .iter()
             .map(|r| r.share_control.as_deref())
             .collect();
+        let categories: Vec<Option<&str>> = registrations
+            .iter()
+            .map(|r| r.category.as_deref())
+            .collect();
+        let markets: Vec<Option<&str>> =
+            registrations.iter().map(|r| r.market.as_deref()).collect();
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, key).await?;
         sqlx::query(
             "insert into cvm_companies (cvm_code, cnpj, name, status, issuer_status, sector,
-                                        constituted_on, share_control, updated_at)
+                                        constituted_on, share_control, category, market,
+                                        updated_at)
              select code, cnpj, name, status, issuer_status, sector, constituted_on,
-                    share_control, $7
+                    share_control, category, market, $7
                from unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[],
-                           $8::date[], $9::text[])
+                           $8::date[], $9::text[], $10::text[], $11::text[])
                     as r (code, cnpj, name, status, issuer_status, sector, constituted_on,
-                          share_control)
+                          share_control, category, market)
              on conflict (cvm_code) do update set
                 cnpj = excluded.cnpj, name = excluded.name, status = excluded.status,
                 issuer_status = excluded.issuer_status, sector = excluded.sector,
                 constituted_on = excluded.constituted_on,
                 share_control = excluded.share_control,
+                category = excluded.category, market = excluded.market,
                 updated_at = excluded.updated_at",
         )
         .bind(&codes)
@@ -617,10 +627,12 @@ impl Store {
         .bind(now)
         .bind(&constituted)
         .bind(&control)
+        .bind(&categories)
+        .bind(&markets)
         .execute(&mut *tx)
         .await?;
         mark_checked(&mut tx, key, validators, &BTreeSet::new(), now).await?;
-        // A versão do leitor: a 1 guarda a constituição e o controle.
+        // A versão do leitor: a 2 guarda a categoria e o mercado.
         set_reader_version(&mut tx, key, crate::fundamentals::REGISTRY_READER_VERSION).await?;
         tx.commit().await?;
         Ok(())
@@ -1012,7 +1024,7 @@ impl Store {
         let filings = self.company_filings(&wanted).await?;
         let registrations: Vec<RegistrationRow> = sqlx::query_as(
             "select cvm_code, cnpj, name, status, issuer_status, sector, constituted_on,
-                    share_control
+                    share_control, category, market
                from cvm_companies where cvm_code = any($1)",
         )
         .bind(&wanted)
@@ -1032,6 +1044,8 @@ impl Store {
                         sector: r.sector,
                         constituted_on: r.constituted_on,
                         share_control: r.share_control,
+                        category: r.category,
+                        market: r.market,
                     },
                 )
             })

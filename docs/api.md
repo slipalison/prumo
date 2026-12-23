@@ -6282,19 +6282,22 @@ papel num aporte; tirar da lista não toca no que é de carteira.
 ## Selo Prumo
 
 O sinal de quatro critérios de uma ação ou de um FII da B3, com os limites e as
-notas de segmento da pessoa. A regra, os campos e as listas fechadas de códigos
-estão em [`selo.md`](selo.md#api): é lá que fica o contrato inteiro. Percentual
-vai em percentual (`5` = 5%) em todo o selo, ao contrário do resto da API. Não é
-por carteira: os limites e as notas valem para a pessoa, e com prefixo de carteira
-estas rotas são `404`. Tudo sai do banco.
+notas de estabilidade da pessoa (na ação sem a nota dela, a que o Prumo calcula). A
+regra, os campos e as listas fechadas de códigos estão em
+[`selo.md`](selo.md#api): é lá que fica o contrato inteiro. Percentual vai em
+percentual (`5` = 5%) em todo o selo, ao contrário do resto da API; os da nota
+calculada vêm com até quatro casas, para a tela arredondar. O critério da
+estabilidade tem o código `segment`. Não é por carteira: os limites e as notas valem
+para a pessoa, e com prefixo de carteira estas rotas são `404`. Tudo sai do banco.
 
 - `GET /api/v1/seal/settings` → `{ limits, grades, catalog, coverage }`: os 14
   limites com o padrão e a faixa, as notas da pessoa, os setores e segmentos que
-  recebem nota (com até três exemplos) e quantos papéis já têm uma.
+  recebem nota (com até três exemplos e, nos da B3, a nota calculada) e quantos
+  papéis já têm uma, da pessoa e calculada.
 - `PATCH /api/v1/seal/settings` com `{ limits?: { chave: número | null },
   grades?: [{ scope, key, grade | null }] }` → o mesmo corpo do `GET`. Só o que
-  vier muda; `null` volta ao padrão ou tira a nota. Vale inteiro ou não vale:
-  `422 validation_failed`.
+  vier muda; `null` volta ao padrão ou tira a nota da pessoa (a ação volta à
+  calculada). Vale inteiro ou não vale: `422 validation_failed`.
 - `POST /api/v1/seals` com `{ "symbols": [...] }` (1 a 200) → `{ computed_at,
   seals: { SÍMBOLO: Selo } }`. No corpo, não na URL.
 - `GET /api/v1/seals/{symbol}` → o Selo de um ativo. O ativo sem selo também
@@ -7604,7 +7607,7 @@ ser recusado. Cliente que nunca entrou: `404`.
   - `set_seal` (0090): `before` e `after` só com as chaves mexidas,
     `limit:<chave>` (o valor em texto) e `grade:<escopo>:<chave>`
     (`perennial`, `intermediate` ou `unstable`); `null`: sem linha, o limite no
-    padrão ou o segmento sem nota.
+    padrão ou sem nota da pessoa.
 - `undone`: `{ "at", "origin": "app" | "mcp" }` quando desfeita (pela tela ou
   pelo próprio assistente).
 - `can_undo`: `false` quando já desfeita ou quando a regra do desfazer pularia

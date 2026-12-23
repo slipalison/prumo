@@ -346,6 +346,8 @@ async fn seed(store: &Store, pool: &PgPool, papers: &[Paper]) {
             sector: None,
             constituted_on: Some(Date::from_calendar_date(1980, Month::March, 1).unwrap()),
             share_control: None,
+            category: None,
+            market: None,
         })
         .collect();
     store

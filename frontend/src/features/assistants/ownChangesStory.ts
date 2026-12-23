@@ -198,13 +198,13 @@ function incomeAutoLine(change: AssistantChange): Phrase {
   return plainPhrase(`Desligou os proventos automáticos: ${deleted} ${plural(deleted, ["automático saiu", "automáticos saíram"])}.`);
 }
 
-/** "Mudou os limites do selo. Deu 3 notas de segmento.": só as partes que a mudança tem. */
+/** "Mudou os limites do selo. Deu 3 notas de estabilidade.": só as partes que a mudança tem. */
 function sealLine(change: AssistantChange): Phrase {
   const moved = Object.entries(sealOf(change, "after") ?? {});
   const grades = moved.filter(([key]) => key.startsWith("grade:"));
   const given = grades.filter(([, grade]) => grade !== null).length;
   const taken = grades.length - given;
-  const count = (n: number) => `${n} ${plural(n, ["nota", "notas"])} de segmento.`;
+  const count = (n: number) => `${n} ${plural(n, ["nota", "notas"])} de estabilidade.`;
   const parts = [
     moved.some(([key]) => key.startsWith("limit:")) ? "Mudou os limites do selo." : "",
     given > 0 ? `Deu ${count(given)}` : "",

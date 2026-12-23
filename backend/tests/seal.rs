@@ -1,17 +1,18 @@
 //! O Selo Prumo contra um Postgres de verdade: a rodada que calcula os fatos a
-//! partir do que as outras tarefas guardaram (CVM e B3), as rotas dos limites,
-//! das notas e dos selos, e o filtro do Rastreador. Companhias, fundos, CNPJs,
-//! códigos e números são inventados.
+//! partir do que as outras tarefas guardaram (CVM e B3), a nota de estabilidade
+//! calculada, as rotas dos limites, das notas e dos selos, e o filtro do
+//! Rastreador. Companhias, fundos, CNPJs, códigos e números são inventados.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 use std::time::Duration as StdDuration;
 
 use axum::http::{Method, StatusCode};
 use axum::Router;
-use common::seal::{papers, screened, seed, today, ENERGY, MINING};
+use common::seal::{calculated_papers, screened, seed, seed_calculated, today, ENERGY, MINING};
 use common::*;
 use prumo::domain::asset_class::AssetClass;
 use prumo::domain::fund_properties::{FundProperty, PropertyKind};
@@ -23,6 +24,7 @@ use prumo::domain::portfolio::PortfolioId;
 use prumo::domain::seal::facts::ShareType;
 use prumo::domain::seal::tag_along::{DeclaredLine, GovernanceReport, PracticeAnswer};
 use prumo::domain::sector::{FundComposition, SectorSource};
+use prumo::domain::stability::{last_closed_year, OperatingYear};
 use prumo::fund_properties::cvm::QuarterFile;
 use prumo::fundamentals::b3::IssuerInfo;
 use prumo::fundamentals::download::Validators;
@@ -177,6 +179,8 @@ async fn a_company(store: &Store, pool: &PgPool, now: OffsetDateTime) {
                 sector: Some("Energia Elétrica".into()),
                 constituted_on: None,
                 share_control: None,
+                category: None,
+                market: None,
             }],
             &Validators::default(),
             now,
@@ -463,7 +467,7 @@ async fn a_round_computes_every_paper_from_the_stored_data() {
     );
     let segment = criterion(forte, "segment");
     assert_eq!(segment["segment_key"], ENERGY);
-    assert_eq!(segment["reason"], "segment_not_graded");
+    assert_eq!(segment["reason"], "stability_not_read");
     // A unit do mesmo emissor, no Nível 2.
     let unit = &read["seals"]["FORT11"];
     assert_eq!(criterion(unit, "tag_along")["state"], "met");
@@ -519,8 +523,8 @@ async fn a_round_runs_again_only_when_the_data_changes_and_once_among_replicas()
     assert_eq!(task.refresh(later()).await.unwrap(), SKIPPED);
 
     // Cada fonte nova muda a impressão: o formulário, o balanço do FII, o
-    // nível de governança, as três leituras do tag along e um papel novo na
-    // carteira.
+    // nível de governança, as três leituras do tag along, o resultado da operação
+    // das companhias e um papel novo na carteira.
     for sql in [
         "update cvm_tickers set listed_since = null",
         "update cvm_funds set updated_at = updated_at + interval '1 minute'",
@@ -536,6 +540,10 @@ async fn a_round_runs_again_only_when_the_data_changes_and_once_among_replicas()
          values ('ITAG', '2026-12-21', '{FORT5}', now())",
         "update b3_index_portfolios set listed_on = '2026-12-22'",
         "update b3_index_portfolios set symbols = '{FORT5,HOLD4}'",
+        "insert into cvm_operating_results (cvm_code, fiscal_year, file_year, result)
+         values (99901, 2010, 2010, 1)",
+        "update cvm_operating_results
+            set result = -1, updated_at = updated_at + interval '1 minute'",
     ] {
         sqlx::query(sql).execute(&pool).await.unwrap();
         assert!(task.refresh(later()).await.unwrap().ran, "{sql}");
@@ -805,6 +813,280 @@ async fn the_first_session_is_a_floor_while_the_series_is_incomplete() {
     assert_eq!(profit["listed_since"], format!("{first}-01-05"));
 }
 
+// ---------------------------------------------------- a nota calculada --
+
+const GAMA: i32 = 99903;
+const LEFT: i32 = 99902;
+
+/// As DFP de `years` na leitura do resultado da operação, com as três companhias:
+/// `FORT` deu prejuízo em 2010 e entregou até 2020; `GAMA`, prejuízo nenhum; a que
+/// saiu da bolsa, prejuízo em todos os anos até 2019.
+async fn operated(store: &Store, years: RangeInclusive<i32>, now: OffsetDateTime) {
+    for year in years {
+        let rows: Vec<OperatingYear> =
+            [(FORTE, 2020, 2010), (GAMA, year, 2009), (LEFT, 2019, 2019)]
+                .into_iter()
+                .filter(|(_, last, _)| year <= *last)
+                .map(|(cvm_code, _, losses_to)| OperatingYear {
+                    cvm_code,
+                    year,
+                    result: if year <= losses_to {
+                        dec!(-100)
+                    } else {
+                        dec!(100)
+                    },
+                })
+                .collect();
+        store
+            .save_operating_results(
+                &format!("operating:{year}"),
+                year,
+                &rows,
+                &Validators::default(),
+                now,
+            )
+            .await
+            .unwrap();
+    }
+}
+
+/// O cadastro da CVM com as três companhias de energia. `left` é o mercado da que
+/// saiu; `None`: o cadastro de antes da categoria e do mercado, sem os de ninguém.
+async fn registry(store: &Store, left: Option<&str>, now: OffsetDateTime) {
+    let companies: Vec<Registration> = [
+        (
+            FORTE,
+            "11.111.111/0001-11",
+            "ATIVO",
+            "Energia Elétrica",
+            "BOLSA",
+        ),
+        (
+            GAMA,
+            "33.333.333/0001-33",
+            "ATIVO",
+            "Energia Elétrica",
+            "BOLSA",
+        ),
+        (
+            LEFT,
+            "44.444.444/0001-44",
+            "CANCELADA",
+            "Emp. Adm. Part. - Energia Elétrica",
+            left.unwrap_or_default(),
+        ),
+    ]
+    .into_iter()
+    .map(|(cvm_code, cnpj, status, activity, market)| Registration {
+        cvm_code,
+        cnpj: cnpj.into(),
+        name: format!("COMPANHIA FICTICIA {cvm_code} S.A."),
+        status: status.into(),
+        issuer_status: None,
+        sector: Some(activity.into()),
+        constituted_on: None,
+        share_control: None,
+        category: left.map(|_| "Categoria A".into()),
+        market: left.map(|_| market.into()),
+    })
+    .collect();
+    store
+        .save_registry("registry", &companies, &Validators::default(), now)
+        .await
+        .unwrap();
+}
+
+/// `GAMA` no Rastreador, no mesmo segmento de `FORT`.
+async fn gama_listed(store: &Store, pool: &PgPool, now: OffsetDateTime) {
+    let info = IssuerInfo {
+        cvm_code: Some(GAMA),
+        total_shares: Some(dec!(1000)),
+    };
+    store.save_issuer_code("GAMA", &info, now).await.unwrap();
+    screened(pool, "GAMA3", "stock", dec!(1000000)).await;
+    sqlx::query(
+        "insert into sector_reference (source, code, sector, subsector, segment)
+         select source, 'GAMA', sector, subsector, segment from sector_reference
+          where code = 'FORT'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Do resultado da operação no banco à nota no selo: ela espera a DFP de todos os
+/// anos e o mercado das companhias no cadastro, conta quem saiu da bolsa, e a
+/// carteira de ninguém muda o número.
+#[tokio::test]
+async fn the_calculated_grade_waits_for_every_year_and_counts_who_left() {
+    let db = database().await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    let now = OffsetDateTime::now_utc();
+    let user = raw_market(&db, &pool, "selo-calculada@prumo.test", now).await;
+    gama_listed(&db.store, &pool, now).await;
+    let router = api(&db, "selo-calculada@prumo.test");
+    let task = service(&db.store);
+    let mut at = now;
+    let mut round = || {
+        at += Duration::minutes(30);
+        let (task, router, at) = (&task, &router, at);
+        async move {
+            assert!(task.refresh(at).await.unwrap().ran);
+            let read = seals(router, &["FORT3", "FORT11", "FAKE11"]).await;
+            ["FORT3", "FORT11", "FAKE11"]
+                .map(|symbol| criterion(&read["seals"][symbol], "segment").clone())
+        }
+    };
+
+    // O cadastro de antes da categoria e do mercado, e um arquivo por ler.
+    let closed = last_closed_year(today());
+    registry(&db.store, None, now).await;
+    operated(&db.store, 2010..=2011, now).await;
+    operated(&db.store, 2013..=today().year(), now).await;
+    let [share, _, fund] = round().await;
+    assert_eq!(share["reason"], "stability_not_read", "{share}");
+    assert_eq!(share["source"], "calculated");
+    assert_eq!(share["calculated"], Value::Null);
+    assert_eq!(fund["reason"], "segment_not_graded");
+
+    // Todos os arquivos, e o cadastro ainda sem o mercado: a que saiu ficaria de
+    // fora da conta, que sairia errada.
+    operated(&db.store, 2012..=2012, now + Duration::seconds(1)).await;
+    let [share, ..] = round().await;
+    assert_eq!(share["reason"], "stability_not_read", "{share}");
+
+    let later = now + Duration::seconds(2);
+    registry(&db.store, Some("BOLSA"), later).await;
+    let [share, unit, fund] = round().await;
+    // A bolsa: (1/11 + 0 + 100%) ÷ 3 = 36,4%, e as três são do mesmo segmento.
+    // O exercício do ano corrente de `GAMA` conta, e não estica o período.
+    assert_eq!(
+        share["calculated"],
+        json!({ "grade": "perennial", "segment_grade": "perennial", "history": "mixed",
+                "segment_loss_percent": 36.3636, "market_loss_percent": 36.3636,
+                "segment_companies": 3, "essential": true, "loss_years": 1,
+                "loss_year_list": [2010], "measured_years": 11, "period": { "from": "2010", "to": closed.to_string() } })
+    );
+    assert_eq!(
+        (&share["state"], &share["reason"], &share["grade"]),
+        (&json!("met"), &Value::Null, &json!("perennial"))
+    );
+    assert_eq!(share["source"], "calculated");
+    assert_eq!(share["grade_scope"], Value::Null);
+    assert_eq!(share["period"], share["calculated"]["period"]);
+    assert_eq!(unit["calculated"], share["calculated"]);
+    // O FII continua como era.
+    assert_eq!(fund["reason"], "segment_not_graded");
+    assert_eq!(fund["source"], "person");
+    assert_eq!(fund["calculated"], Value::Null);
+
+    // Os fatos guardam os números, nunca uma nota nem um limite.
+    let (facts,): (String,) =
+        sqlx::query_as("select facts::text from seal_facts where symbol = 'FORT3'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(facts.contains("segment_loss_percent"), "{facts}");
+    assert!(!facts.contains("grade"), "{facts}");
+
+    // Um papel da companhia que saiu, na carteira de alguém, não a põe entre as
+    // listadas: os números ficam iguais.
+    let info = IssuerInfo {
+        cvm_code: Some(LEFT),
+        total_shares: None,
+    };
+    db.store.save_issuer_code("SAIU", &info, now).await.unwrap();
+    hold(&db.store, user, AssetClass::BrStocks, "SAIU3").await;
+    let [after, ..] = round().await;
+    assert_eq!(after["calculated"], share["calculated"]);
+
+    // Fora do cadastro como companhia de bolsa, ela deixa a conta.
+    let later = now + Duration::seconds(3);
+    registry(&db.store, Some("BALCÃO ORGANIZADO"), later).await;
+    let [alone, ..] = round().await;
+    assert_eq!(alone["calculated"]["segment_companies"], 2);
+    assert_eq!(alone["calculated"]["market_loss_percent"], 4.5455);
+    // Um ano em onze (9,1%) passa da média da bolsa agora: desce um degrau.
+    assert_eq!(alone["calculated"]["history"], "worse");
+    assert_eq!(alone["grade"], "intermediate");
+}
+
+/// A nota da pessoa vence em cada escopo, com a calculada à vista, e tirá-la
+/// volta à calculada; as configurações mostram a do segmento.
+#[tokio::test]
+async fn the_persons_grade_wins_and_taking_it_out_goes_back_to_the_calculated() {
+    let db = database().await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    seed_calculated(&db.store, &pool, OffsetDateTime::now_utc()).await;
+    let router = api(&db, "selo-vence@prumo.test");
+    let start = get(&router, SETTINGS).await.body;
+    let segment = |body: &Value, sector: usize| {
+        body["catalog"]["sectors"][sector]["segments"][0]["calculated"].clone()
+    };
+    assert_eq!(
+        segment(&start, 0),
+        json!({ "grade": "intermediate", "loss_percent": 12.05, "essential": false,
+                "companies": 21 })
+    );
+    assert_eq!(segment(&start, 1)["grade"], "unstable");
+    assert_eq!(
+        segment(&start, 2),
+        json!({ "grade": "perennial", "loss_percent": 13.8649, "essential": true, "companies": 45 })
+    );
+    assert_eq!(start["catalog"]["market_loss_percent"], 20.2082);
+    assert!(start["catalog"]["fund_segments"][0]
+        .get("calculated")
+        .is_none());
+    assert_eq!(
+        start["coverage"],
+        json!({ "companies": 4, "companies_graded": 0, "companies_calculated": 4, "funds": 2,
+                "funds_graded": 0 })
+    );
+
+    let read = seals(&router, &["FORT3", "BETA3", "GAMA4", "BANC3", "FAKE11"]).await;
+    for (symbol, expected, grade, history) in [
+        ("FORT3", "all_met", "perennial", "clean"),
+        ("BETA3", "attention", "intermediate", "worse"),
+        ("GAMA4", "not_met", "unstable", "short"),
+        ("BANC3", "caveat", "intermediate", "mixed"),
+    ] {
+        assert_eq!(level(&read, symbol), expected, "{symbol}");
+        let found = criterion(&read["seals"][symbol], "segment");
+        assert_eq!(found["grade"], grade, "{symbol}");
+        assert_eq!(found["calculated"]["history"], history, "{symbol}");
+        assert_eq!(found["source"], "calculated");
+    }
+    let clean = criterion(&read["seals"]["FORT3"], "segment");
+    assert_eq!(clean["calculated"]["loss_year_list"], json!([]));
+    assert_eq!(level(&read, "FAKE11"), "incomplete");
+
+    for (scope, key) in [
+        ("sector", "Utilidade Pública"),
+        ("segment", ENERGY),
+        ("asset", "BETA3"),
+    ] {
+        let grade =
+            |grade: Value| json!({ "grades": [{ "scope": scope, "key": key, "grade": grade }] });
+        let changed = change(&router, grade(json!("perennial"))).await;
+        // A cobertura da calculada não muda com a da pessoa.
+        assert_eq!(changed["coverage"]["companies_calculated"], 4);
+        assert_eq!(changed["catalog"], start["catalog"]);
+        let read = seals(&router, &["BETA3"]).await;
+        let found = criterion(&read["seals"]["BETA3"], "segment");
+        assert_eq!(
+            (&found["grade"], &found["grade_scope"], &found["source"]),
+            (&json!("perennial"), &json!(scope), &json!("person"))
+        );
+        assert_eq!(found["period"], Value::Null);
+        assert_eq!(found["calculated"]["grade"], "intermediate");
+        assert_eq!(level(&read, "BETA3"), "caveat");
+
+        assert_eq!(change(&router, grade(Value::Null)).await, start, "{scope}");
+        let read = seals(&router, &["BETA3"]).await;
+        assert_eq!(level(&read, "BETA3"), "attention", "{scope}");
+    }
+}
+
 // --------------------------------------------------- limites e notas --
 
 #[tokio::test]
@@ -832,14 +1114,15 @@ async fn the_settings_start_at_the_defaults_with_the_whole_catalog() {
                 { "name": "Financeiro", "count": 1, "segments": [
                     { "key": "Financeiro|Intermediários Financeiros|Bancos",
                       "subsector": "Intermediários Financeiros", "name": "Bancos",
-                      "count": 1, "examples": ["BANC3"] }] },
+                      "count": 1, "examples": ["BANC3"], "calculated": null }] },
                 { "name": "Materiais Básicos", "count": 1, "segments": [
                     { "key": MINING, "subsector": "Mineração", "name": "Minerais Metálicos",
-                      "count": 1, "examples": ["GAMA4"] }] },
+                      "count": 1, "examples": ["GAMA4"], "calculated": null }] },
                 { "name": "Utilidade Pública", "count": 2, "segments": [
                     { "key": ENERGY, "subsector": "Energia Elétrica", "name": "Energia Elétrica",
-                      "count": 2, "examples": ["FORT3", "BETA3"] }] }
+                      "count": 2, "examples": ["FORT3", "BETA3"], "calculated": null }] }
             ],
+            "market_loss_percent": null,
             "fund_segments": [
                 { "key": "Logística", "name": "Logística", "count": 1, "examples": ["FAKE11"] },
                 { "key": "none", "name": null, "count": 1, "examples": [] }
@@ -848,7 +1131,8 @@ async fn the_settings_start_at_the_defaults_with_the_whole_catalog() {
     );
     assert_eq!(
         start.body["coverage"],
-        json!({ "companies": 4, "companies_graded": 0, "funds": 2, "funds_graded": 0 })
+        json!({ "companies": 4, "companies_graded": 0, "companies_calculated": 0, "funds": 2,
+                "funds_graded": 0 })
     );
 }
 
@@ -882,7 +1166,8 @@ async fn the_limits_and_the_grades_change_the_seal_at_once_and_only_for_the_pers
     assert_eq!(changed["grades"].as_array().unwrap().len(), 4);
     assert_eq!(
         changed["coverage"],
-        json!({ "companies": 4, "companies_graded": 3, "funds": 2, "funds_graded": 2 })
+        json!({ "companies": 4, "companies_graded": 3, "companies_calculated": 0, "funds": 2,
+                "funds_graded": 2 })
     );
     assert_eq!(changed, get(&mine, SETTINGS).await.body);
     let read = seals(&mine, &all).await;
@@ -1124,14 +1409,14 @@ async fn one_seal_and_many_seals_say_the_same() {
                 "period": { "from": (last - 4).to_string(), "to": last.to_string() },
                 "source": "cvm_annual", "note": null })
     );
-    // O segmento sem nota leva os oito campos dele.
+    // O segmento sem nota nenhuma leva os nove campos dele.
     assert_eq!(
         *criterion(&read["seals"]["GAMA4"], "segment"),
-        json!({ "criterion": "segment", "state": "missing", "reason": "segment_not_graded",
+        json!({ "criterion": "segment", "state": "missing", "reason": "stability_not_read",
                 "value": null, "unit": null, "limits": null, "facts": [], "period": null,
-                "source": "person", "note": null, "grade": null, "grade_scope": null,
+                "source": "calculated", "note": null, "grade": null, "grade_scope": null,
                 "sector": "Materiais Básicos", "subsector": "Mineração",
-                "segment": "Minerais Metálicos", "segment_key": MINING })
+                "segment": "Minerais Metálicos", "segment_key": MINING, "calculated": null })
     );
     // PN no Nível 1, sem linha no formulário de 2022.
     let tag = criterion(&read["seals"]["GAMA4"], "tag_along");
@@ -1293,6 +1578,43 @@ async fn the_screener_filters_by_the_level_and_counts_each_one() {
     }
 }
 
+/// O filtro, a linha e as contagens usam a nota que vale: a calculada, até a
+/// pessoa dar a dela.
+#[tokio::test]
+async fn the_screener_uses_the_calculated_grade() {
+    let db = database().await;
+    let pool = PgPool::connect(&db.url).await.unwrap();
+    seed_calculated(&db.store, &pool, OffsetDateTime::now_utc()).await;
+    let router = api(&db, "selo-rastreador-calculada@prumo.test");
+    let query = json!({ "universe": "stocks", "seals": ["all_met", "caveat"] });
+    let page = screen(&router, query.clone(), json!({})).await;
+    assert_eq!(symbols(&page), ["BANC3", "FORT3"]);
+    assert_eq!(
+        find(&page["rows"], "symbol", "BANC3")["seal"]["states"]["segment"],
+        "caution"
+    );
+    assert_eq!(
+        page["facets"]["seals"],
+        json!({ "all_met": 1, "caveat": 1, "attention": 1, "not_met": 1, "incomplete": 0,
+                "none": 2 })
+    );
+    change(
+        &router,
+        json!({ "grades": [
+            { "scope": "sector", "key": "Utilidade Pública", "grade": "unstable" },
+            { "scope": "asset", "key": "BETA3", "grade": "perennial" }
+        ] }),
+    )
+    .await;
+    let page = screen(&router, query, json!({})).await;
+    assert_eq!(symbols(&page), ["BANC3", "BETA3"]);
+    assert_eq!(
+        page["facets"]["seals"],
+        json!({ "all_met": 0, "caveat": 2, "attention": 1, "not_met": 1, "incomplete": 0,
+                "none": 2 })
+    );
+}
+
 #[tokio::test]
 async fn the_saved_screen_keeps_the_levels() {
     let db = database().await;
@@ -1340,7 +1662,7 @@ async fn the_saved_screen_keeps_the_levels() {
 async fn the_facts_come_back_as_they_were_saved() {
     let db = database().await;
     let at = OffsetDateTime::now_utc();
-    let known = papers();
+    let known = calculated_papers();
     db.store.save_seal_facts(&known, at).await.unwrap();
     let symbols: Vec<String> = known.keys().cloned().collect();
     let read = db.store.seal_facts(&symbols).await.unwrap();

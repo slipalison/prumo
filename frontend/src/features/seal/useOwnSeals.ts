@@ -13,10 +13,13 @@ export function sealable(asset: Pick<Asset, "asset_class" | "symbol">): boolean 
 export type OwnSeals = {
   /** Os códigos da carteira e dos seguidos na B3, sem repetir. */
   symbols: string[];
+  /** O nome de cada um, pelo código, como a carteira ou o mercado o escreve. */
+  names: Readonly<Record<string, string>>;
   seals: Readonly<Record<string, Seal>>;
   isPending: boolean;
   /** Alguma das leituras falhou: a tela segue sem os ativos da pessoa. */
   isError: boolean;
+  refetch: () => void;
 };
 
 /**
@@ -31,13 +34,27 @@ export function useOwnSeals(extra: readonly string[], enabled = true): OwnSeals 
     () => sealSymbols([...(portfolio.data?.assets ?? []).filter(sealable).map((a) => a.symbol), ...(follows.data?.follows ?? []).map((f) => f.symbol)]),
     [portfolio.data, follows.data],
   );
+  const names = useMemo(
+    () =>
+      Object.fromEntries([
+        ...(follows.data?.follows ?? []).flatMap((f) => (f.asset?.name ? [[f.symbol, f.asset.name]] : [])),
+        ...(portfolio.data?.assets ?? []).flatMap((a) => (a.symbol ? [[a.symbol, a.display_name]] : [])),
+      ]) as Record<string, string>,
+    [portfolio.data, follows.data],
+  );
   const asked = useMemo(() => sealSymbols([...symbols, ...extra]), [symbols, extra]);
   const listed = !portfolio.isPending && !follows.isPending;
   const query = useSeals(asked, enabled && listed);
   return {
     symbols,
+    names,
     seals: query.data?.seals ?? {},
     isPending: !listed || (asked.length > 0 && query.isPending),
     isError: portfolio.isError || follows.isError || query.isError,
+    refetch: () => {
+      if (portfolio.isError) void portfolio.refetch();
+      if (follows.isError) void follows.refetch();
+      if (query.isError) void query.refetch();
+    },
   };
 }

@@ -27,6 +27,36 @@ describe("o Selo Prumo na demonstração", () => {
     expect(LEVELS.map((level) => level())).toEqual(["all_met", "caveat", "attention", "not_met", "incomplete", "none"]);
   });
 
+  it("sem nada no endereço, as ações já vêm com a calculada e os FIIs esperam a nota da pessoa", () => {
+    const segment = (symbol: string) => fakeSeal(symbol).criteria.at(-1);
+    syncSealScenario("#/ajustes/selo?selo=primeiro-uso");
+    const graded = Object.fromEntries(["FORT3", "ALFA4", "GAMA11", "BETA3", "DELT3", "HOLD4", "NOVA3", "CURT3", "AERF3"].map((s) => [s, segment(s)]));
+    expect(Object.fromEntries(Object.entries(graded).map(([s, c]) => [s, [c?.calculated?.segment_grade, c?.calculated?.history, c?.grade]]))).toEqual({
+      FORT3: ["intermediate", "clean", "perennial"],
+      ALFA4: ["perennial", "mixed", "perennial"],
+      GAMA11: ["perennial", "worse", "intermediate"],
+      BETA3: ["unstable", "worse", "unstable"],
+      DELT3: ["perennial", "clean", "perennial"],
+      HOLD4: ["unstable", "clean", "intermediate"],
+      NOVA3: ["unstable", "short", "unstable"],
+      CURT3: ["unstable", "short", "unstable"],
+      AERF3: ["intermediate", "short", "intermediate"],
+    });
+    expect(Object.values(graded).every((c) => c?.source === "calculated" && c.grade_scope === null)).toBe(true);
+    for (const symbol of ["SOLO3", "FAKE11", "TRXF11"]) expect(segment(symbol)).toMatchObject({ reason: "segment_not_graded", calculated: null });
+  });
+
+  it("a nota da pessoa vale no lugar da calculada, e as duas chegam à tela", () => {
+    syncSealScenario("#/mercado/ativo/FORT3?secao=selo&selo=nota-minha-diferente");
+    expect(fakeSeal("FORT3").criteria.at(-1)).toMatchObject({ source: "person", grade: "unstable", grade_scope: "asset", calculated: { grade: "perennial" } });
+    syncSealScenario("#/mercado/ativo/DELT3?secao=selo&selo=nota-do-setor");
+    expect(fakeSeal("DELT3").criteria.at(-1)).toMatchObject({ grade: "perennial", grade_scope: "segment" });
+    expect(fakeSeal("HOLD4").criteria.at(-1)).toMatchObject({ grade: "intermediate", grade_scope: "sector" });
+    syncSealScenario("#/ajustes/selo?selo=estabilidade-nao-lida");
+    expect(fakeSeal("FORT3").criteria.at(-1)).toMatchObject({ state: "missing", reason: "stability_not_read", calculated: null });
+    expect(fakeSeal("SOLO3").criteria.at(-1)).toMatchObject({ reason: "segment_not_graded" });
+  });
+
   it("em cálculo, sem dado e no meio do caminho", () => {
     syncSealScenario("#/ajustes/selo?selo=calculo");
     expect(fakeSeal("FORT3")).toMatchObject({ level: "none", reason: "pending", criteria: [] });
@@ -35,7 +65,7 @@ describe("o Selo Prumo na demonstração", () => {
     expect(fakeSeal("KNRI11")).toMatchObject({ level: "incomplete" });
     syncSealScenario("#/ajustes/selo?selo=no-meio");
     expect(fakeSeal("DELT3").criteria.at(-1)).toMatchObject({ state: "met", grade_scope: "sector" });
-    expect(fakeSeal("FORT3").criteria.at(-1)).toMatchObject({ state: "missing", reason: "segment_not_graded" });
+    expect(fakeSeal("FORT3").criteria.at(-1)).toMatchObject({ state: "met", source: "calculated" });
   });
 
   it("um caso do tag along por endereço, e só ele muda", () => {

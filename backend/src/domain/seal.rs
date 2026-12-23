@@ -3,9 +3,10 @@
 //!
 //! - Os **fatos** ([`facts::PaperFacts`]) são dado de mercado (CVM e B3),
 //!   iguais para todo mundo: a tarefa os grava uma vez.
-//! - Os **limites** ([`limits::Limits`]) e as **notas de segmento**
+//! - Os **limites** ([`limits::Limits`]) e as **notas de estabilidade**
 //!   ([`grades::Grades`]) são da pessoa, e entram na leitura ([`seal`]): mudar
-//!   um limite vale na hora.
+//!   um limite vale na hora. Na companhia sem nota da pessoa vale a calculada
+//!   ([`super::stability`]).
 //! - Cada critério fica num [`State`]; o nível ([`Level`]) conta só os que se
 //!   aplicam. Dado que falta nunca vira "atende": o critério só responde se o
 //!   que falta não muda a resposta.
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use super::auto_answers::Period;
+use super::stability::Stability;
 
 pub mod catalog;
 mod company;
@@ -200,7 +202,12 @@ pub enum Reason {
     /// O formulário ou os informes de governança nunca foram lidos: a falta é
     /// da leitura, não da fonte.
     TagAlongNotRead,
+    /// Sem a nota da pessoa, onde não há calculada: no FII e na companhia que a
+    /// B3 não classifica.
     SegmentNotGraded,
+    /// Sem a nota da pessoa, e o resultado da operação das companhias ainda não
+    /// foi todo lido: a calculada ainda não existe.
+    StabilityNotRead,
     DebtMayBeElsewhere,
     NoQuarterlyReport,
     NoProperties,
@@ -255,6 +262,8 @@ pub enum SealSource {
     CvmFundQuarterly,
     /// A nota da pessoa.
     Person,
+    /// A nota de estabilidade calculada.
+    Calculated,
 }
 
 /// Um número da evidência: o rótulo é código (a tela escreve) ou o ano.
@@ -317,14 +326,18 @@ pub struct Listing {
 /// O segmento de um ativo e a nota que valeu.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SegmentReading {
+    /// A nota que vale: a da pessoa, senão a calculada.
     pub grade: Option<Grade>,
+    /// O escopo da nota da pessoa; `None` na calculada.
     pub grade_scope: Option<GradeScope>,
     pub sector: Option<String>,
     pub subsector: Option<String>,
     pub segment: Option<String>,
-    /// A chave da nota de segmento ([`GradeScope::Segment`] ou
+    /// A chave da nota de um segmento ([`GradeScope::Segment`] ou
     /// [`GradeScope::FundSegment`]).
     pub segment_key: Option<String>,
+    /// A conta da nota calculada, também com a da pessoa valendo.
+    pub calculated: Option<Stability>,
 }
 
 /// A resposta de um critério, com a evidência.
@@ -487,7 +500,8 @@ pub fn seal(symbol: &str, facts: &PaperFacts, choices: &Choices, today: Date) ->
     }
 }
 
-/// O critério de segmento: a nota mais específica da pessoa.
+/// O critério da estabilidade: a nota mais específica da pessoa, senão a calculada
+/// (só da companhia).
 fn segment(
     symbol: &str,
     kind: SealKind,
@@ -495,27 +509,44 @@ fn segment(
     choices: &Choices,
 ) -> CriterionReading {
     let class = &facts.class;
-    let found = choices.grades.of(symbol, kind, class);
-    let mut reading = CriterionReading::new(
-        Criterion::Segment,
-        SealUnit::Text,
-        SealSource::Person,
-        &choices.limits,
-    );
+    let person = choices.grades.of(symbol, kind, class);
+    let calculated = match &facts.reading {
+        Reading::Sealed(Figures::Company(company)) => company.stability.as_ref(),
+        _ => None,
+    };
+    // A calculada existe para toda companhia que a B3 classifica.
+    let computable = kind == SealKind::Company && class.sector.is_some();
+    let source = if person.is_none() && computable {
+        SealSource::Calculated
+    } else {
+        SealSource::Person
+    };
+    let mut reading =
+        CriterionReading::new(Criterion::Segment, SealUnit::Text, source, &choices.limits);
     reading.unit = None;
     // Na companhia, os três níveis da B3; no fundo, só o segmento que o
     // administrador declara (o "setor" dele é o tipo pelo balanço).
     let company = kind == SealKind::Company;
+    let grade = person
+        .map(|(grade, _)| grade)
+        .or_else(|| calculated.map(Stability::grade));
     reading.segment = Some(SegmentReading {
-        grade: found.map(|(grade, _)| grade),
-        grade_scope: found.map(|(_, scope)| scope),
+        grade,
+        grade_scope: person.map(|(_, scope)| scope),
         sector: class.sector.clone().filter(|_| company),
         subsector: class.subsector.clone().filter(|_| company),
         segment: class.segment.clone(),
         segment_key: class.segment_key(kind),
+        calculated: calculated.cloned(),
     });
-    match found {
-        Some((grade, _)) => reading.answered(grade.state(), None),
+    match grade {
+        Some(grade) => {
+            if person.is_none() {
+                reading.period = calculated.and_then(Stability::period);
+            }
+            reading.answered(grade.state(), None)
+        }
+        None if computable => reading.missing(Reason::StabilityNotRead),
         None => reading.missing(Reason::SegmentNotGraded),
     }
 }

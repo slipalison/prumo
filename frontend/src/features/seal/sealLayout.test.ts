@@ -13,6 +13,8 @@ const settings = read("./sealSettings.css");
 const market = read("../market/market.css");
 const portfolio = read("../../styles/portfolio.css");
 const tokens = read("../../styles/tokens.css");
+const layout = read("../../styles/layout.css");
+const components = read("../../styles/components.css");
 const navigation = read("../../styles/navigation.css");
 
 /** O corpo da primeira regra que começa em `selector {`. */
@@ -59,7 +61,7 @@ describe("os critérios lado a lado", () => {
   /** As regras de `@container (min-width: …px)`, juntas, na ordem do arquivo. */
   const from = (width: number) => [...seal.matchAll(new RegExp(`@container \\(min-width: ${width}px\\) \\{([\\s\\S]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
 
-  it("o segmento é uma linha própria embaixo dos três de dado público, nas mesmas verticais", () => {
+  it("a estabilidade é uma linha própria embaixo dos três de dado público, nas mesmas verticais", () => {
     expect(from(720)).toMatch(/\.seal-criteria \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);\s*column-gap: var\(--space-6\);/);
     expect(from(720)).toMatch(/\.seal-criterion--segment \{\s*grid-column: 1 \/ -1;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
     expect(from(1000)).toMatch(/\.seal-criterion--segment \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
@@ -67,7 +69,7 @@ describe("os critérios lado a lado", () => {
     expect((720 - 2 * 24) / 3).toBeGreaterThanOrEqual(218);
   });
 
-  it("“Dar a nota de segmento” some no mesmo ponto em que os critérios ficam lado a lado", () => {
+  it("“Dar a nota de estabilidade” some no mesmo ponto em que os critérios ficam lado a lado", () => {
     expect(from(720)).toMatch(/\.seal-summary__jump \{\s*display: none;/);
     expect(seal).not.toContain("(min-width: 640px)");
   });
@@ -86,6 +88,26 @@ describe("nada do selo empurra a página para o lado", () => {
     }
   });
 
+  it("o corte da régua perto da ponta esquerda escreve da borda para dentro, não para fora dela", () => {
+    // Uma linha que não cabe na caixa alinhada ao fim passa pelo fim, nunca pelo começo.
+    const end = block(seal, '.band-scale__tick[data-side="end"]');
+    expect(end).toMatch(/left: 0;\s*width: calc\(var\(--at\) - 2px\);\s*text-align: end;\s*translate: none;\s*white-space: nowrap;/);
+  });
+
+  it("a coluna do nome de cada nota é da largura da maior palavra", () => {
+    expect(seal).toMatch(/\n\.grade-meanings \{\s*grid-template-columns: max-content minmax\(0, 1fr\);/);
+    expect(block(seal, ".grade-meanings__item")).toContain("grid-template-columns: subgrid;");
+  });
+
+  it("em 320 px, o seletor de visão ocupa a linha do painel e o ⓘ fica com o título", () => {
+    const narrow = /@container \(max-width: 19rem\) \{([\s\S]*?)\n\}/.exec(layout)?.[1];
+    expect(narrow).toMatch(/\.panel__actions > \.segmented \{\s*flex: 1;/);
+    expect(narrow).toMatch(/\.segmented__option \{\s*flex: auto;\s*padding: 0 var\(--space-2\);/);
+    // As duas palavras na Inter a 13,6 px e peso 600, o recheio delas e o da cápsula, no painel de uma tela de 320 px.
+    expect(56 + 136 + 4 * 8 + 2 * 4).toBeLessThanOrEqual(320 - 2 * 16 - 2 * 16);
+    expect(layout).toContain("flex: 1 1 min(16rem, 100% - 44px);");
+  });
+
   it("a faixa da marca parte de fora, à esquerda: não sobra para a direita em lugar nenhum da régua", () => {
     expect(block(seal, ".band-scale__marker")).toContain("inset: 0 100% auto -100%;");
   });
@@ -95,22 +117,38 @@ describe("nada do selo empurra a página para o lado", () => {
     expect(block(seal, ".auto-notice.seal-notice")).toContain("flex-flow: row wrap;");
   });
 
-  it("as colunas fixas da linha de nota cabem no ponto em que ela fica lado a lado", () => {
-    // Nome (o que sobrar), pílulas de até 20 rem, 7,75 rem de "22 segmentos" (o setor maior da B3) numa linha só e dois vãos de 12 px, a partir de 572 px.
-    expect(settings).toContain("@container (min-width: 572px) {");
-    expect(settings).toContain("grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7.75rem;");
-    expect(block(settings, ".grade-row__toggle")).toContain("white-space: nowrap;");
-    expect(572 - 320 - 124 - 2 * 12).toBeGreaterThanOrEqual(100);
+  it("as colunas da linha de nota cabem no ponto em que ela fica lado a lado", () => {
+    // Nome e contagens (o que sobrar), pílulas de até 22 rem e um vão de 16 px, a partir de 572 px; o que vale no setor ganha coluna a partir de 960.
+    expect(settings).toMatch(/@container \(min-width: 572px\) \{\s*\.grade-row__main \{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(284px, 22rem\);/);
+    expect(settings).toMatch(/@container \(min-width: 960px\) \{\s*\.grade-row__main \{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(284px, 22rem\);/);
+    expect(572 - px("22") - 16).toBeGreaterThanOrEqual(200);
+    expect((960 - px("22") - 2 * 16) / 2).toBeGreaterThanOrEqual(280);
+  });
+
+  it("a linha aberta das tabelas: a conta e as três pílulas lado a lado só quando as duas cabem", () => {
+    expect(settings).toMatch(/@container \(min-width: 600px\) \{\s*\.grade-detail__cols \{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(284px, 22rem\);/);
+    expect(600 - px("22") - 32).toBeGreaterThanOrEqual(200);
   });
 });
 
-describe("as três pílulas perto do que recebe a nota", () => {
-  it("a lista de um ativo só tem largura máxima, e nela as pílulas não vão para o fim do painel inteiro", () => {
-    expect(block(settings, ".asset-grades__list")).toContain("max-width: 52rem;");
+describe("a comparação dos segmentos", () => {
+  it("a barra e as linhas da bolsa contam as posições da mesma régua", () => {
+    // A linha se prende à célula, a barra fica dentro do recuo dela: só dá na mesma posição com o mesmo desconto do valor.
+    const table = block(settings, ".segment-compare__table");
+    expect(table).toContain("--loss-room: calc(100% - 2 * var(--loss-pad) - var(--loss-label));");
+    expect(block(settings, ".loss-bar__fill")).toContain("width: calc(var(--at) * (100% - var(--loss-label)));");
+    expect(block(settings, ".loss-bar__line")).toContain("left: calc(var(--loss-pad) + var(--at) * var(--loss-room));");
+    expect(block(settings, ".loss-scale__tick")).toContain("left: calc(var(--loss-pad) + var(--at) * var(--loss-room));");
+  });
+
+  it("dourado só no segmento com ativo da pessoa, e nenhuma nota com cor", () => {
+    expect(block(settings, ".loss-bar__fill")).toContain("background: var(--series-context);");
+    expect(block(settings, ".loss-bar__fill.is-own")).toContain("background: var(--series-focus);");
+    expect(settings).not.toMatch(/data-grade|--success|--danger|--warning/);
   });
 });
 
-describe("onde para o salto de “Dar a nota de segmento”", () => {
+describe("onde para o salto de “Dar a nota de estabilidade”", () => {
   it("no celular, abaixo do esmaecido da faixa do alto e acima da navegação; na folha, que não as tem, só um respiro", () => {
     const mobile = /@media \(max-width: 959px\) \{\s*\.page \.grade-guide,\s*\.page \.grade-picker \{([^}]*)\}/.exec(seal)?.[1];
     expect(mobile).toContain("scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-4) + env(safe-area-inset-top));");
@@ -155,11 +193,20 @@ describe("alvos de toque de 44 px", () => {
     [seal, ".seal-line__action", 24],
     [seal, ".seal-section__link", 32],
     [seal, ".seal-compare__grade", 24],
-    [settings, ".grade-row__toggle", 24],
   ] as const)("%#: o link baixo ganha a diferença em volta", (css, selector, height) => {
     const inset = new RegExp(`\\${selector}::after \\{\\s*inset: -(\\d+)px`).exec(touch(css));
     expect(inset, selector).not.toBeNull();
     expect(height + 2 * Number(inset?.[1])).toBeGreaterThanOrEqual(44);
+  });
+
+  it.each([
+    [seal, "grade-back"],
+    [seal, "stability__link"],
+    [settings, "grade-toggle"],
+    [settings, "grade-row__toggle"],
+    [components, "segmented__option"],
+  ] as const)("%#: o botão sozinho na linha dele cresce para o alvo do toque", (css, name) => {
+    expect(touch(css)).toMatch(new RegExp(`\\.${name} \\{\\s*min-height: var\\(--touch\\);`));
   });
 
   it("“Dar as notas”, no meio da frase do Rastreador, cresce mais para baixo: em cima estão as fichas", () => {

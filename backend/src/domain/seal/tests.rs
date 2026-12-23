@@ -17,6 +17,8 @@ use super::tag_along::{
 };
 use super::*;
 
+mod calculated;
+
 const TODAY: Date = date!(2026 - 12 - 22);
 
 // -------------------------------------------------------------- peças --
@@ -1160,6 +1162,7 @@ fn paper(symbol: &str, kind: SealKind, class: Classification, liquidity: i64) ->
         kind,
         class,
         liquidity: Some(Decimal::from(liquidity)).filter(|v| !v.is_zero()),
+        stability: None,
     }
 }
 

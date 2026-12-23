@@ -300,6 +300,8 @@ async fn seed(db: &Database) {
                 sector: None,
                 constituted_on: Some(date!(1953 - 10 - 03)),
                 share_control: Some("PRIVADO".to_owned()),
+                category: None,
+                market: None,
             }],
             &v,
             NOW,

@@ -1,5 +1,5 @@
 import { delay, http, type HttpHandler } from "msw";
-import { gradeEverything, setSealGrade, setSealScenario, setTagAlong, TAG_ALONG_CASES } from "../test/sealFake";
+import { gradeEveryFundSegment, gradeEverySector, gradeEverything, setSealGrade, setSealScenario, setTagAlong, TAG_ALONG_CASES } from "../test/sealFake";
 import { failSeal, resetSeal } from "../test/sealHandlers";
 
 /** As leituras do tag along de HOLD4 em cada caso, e só elas: o resto do papel é o de sempre. */
@@ -7,13 +7,13 @@ const TAG_ALONG_SCENARIOS = Object.fromEntries(Object.entries(TAG_ALONG_CASES).m
 
 /**
  * O Selo Prumo na demonstração. Sem nada no endereço, é o primeiro uso: nenhuma
- * nota de segmento, e quase tudo incompleto; dar uma nota ou mudar um limite
- * muda os selos de verdade, em memória. Os outros estados pelo endereço, em
+ * nota da pessoa, com as das ações calculadas e as dos FIIs faltando; dar uma
+ * nota ou mudar um limite muda os selos de verdade, em memória. Os outros estados pelo endereço, em
  * qualquer tela (`#/ajustes/selo?selo=com-notas`), e ficam até outro ser
  * pedido ou a página recarregar. Papéis e números inventados.
  */
 const SCENARIOS: Readonly<Record<string, () => void>> = {
-  /** O primeiro uso: sem nota nenhuma. */
+  /** O primeiro uso: nenhuma nota da pessoa (as ações já vêm com a calculada). */
   "primeiro-uso": () => undefined,
   /** Os setores e os segmentos todos com nota: há papel em cada um dos níveis. */
   "com-notas": gradeEverything,
@@ -23,6 +23,24 @@ const SCENARIOS: Readonly<Record<string, () => void>> = {
     setSealGrade("fund_segment", "Logística", "perennial");
     setSealGrade("asset", "ALFA4", "intermediate");
   },
+  /** A pessoa não aceitou a calculada de FORT3 (Estável): a dela, só para ele, vale no lugar. */
+  "nota-minha-diferente": () => setSealGrade("asset", "FORT3", "unstable"),
+  /** A nota da pessoa para FORT3 é a mesma da calculada. */
+  "nota-minha-igual": () => setSealGrade("asset", "FORT3", "perennial"),
+  /** Nota de setor com um segmento de fora: o que ela cobre e para onde cada volta leva. */
+  "nota-do-setor": () => {
+    setSealGrade("sector", "Financeiro", "intermediate");
+    setSealGrade("segment", "Financeiro|Intermediários Financeiros|Bancos", "perennial");
+  },
+  /** Quem deu nota a todos os setores antes de haver calculada: todas elas cobertas. */
+  "todos-os-setores": gradeEverySector,
+  /** Nada falta: os FIIs e a empresa sem classificação com a nota da pessoa. */
+  "fiis-com-nota": () => {
+    gradeEveryFundSegment();
+    setSealGrade("asset", "SOLO3", "intermediate");
+  },
+  /** Os balanços de todos os anos ainda não chegaram: nenhuma ação tem a calculada. */
+  "estabilidade-nao-lida": () => setSealScenario("stability-not-read"),
   /** O servidor ainda não calculou nenhum selo. */
   calculo: () => setSealScenario("pending"),
   /** Nenhum dado público chegou: os critérios ficam sem dado. */

@@ -216,6 +216,8 @@ async fn company(store: &Store, now: OffsetDateTime) {
                     Date::from_calendar_date(1960, time::Month::March, 1).unwrap(),
                 ),
                 share_control: Some("PRIVADO".into()),
+                category: None,
+                market: None,
             }],
             &Validators::default(),
             now,
