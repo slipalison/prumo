@@ -357,7 +357,8 @@ export function taskSummary(task: SegmentTask): string {
   const parts = taskParts(task);
   const [first] = parts;
   if (task.assets === 1 && first) return `O seu ativo ${PART_SPOKEN[first.owner][0]}.`;
-  return `Dos seus ${task.assets} ativos, ${joinNames(parts.map(({ owner, count }) => `${count} ${plural(count, PART_SPOKEN[owner])}`))}.`;
+  const spoken = parts.map(({ owner, count }) => `${count} ${plural(count, PART_SPOKEN[owner])}`);
+  return `Dos seus ${task.assets} ativos, ${joinNames(spoken)}.`;
 }
 
 /** "2 segmentos de FII e 1 ação sem classificação na B3" (o que tem zero não aparece). */
@@ -399,7 +400,8 @@ export function ownTitle(assets: readonly OwnAsset[], index: GradeIndex): string
   const valid = assets.map((a) => effectiveGrade(scopesOf(a.symbol, a.criterion, a.kind), index, a.criterion.calculated)?.grade ?? null);
   const counts = gradeCounts(valid.filter((grade) => grade !== null));
   const none = valid.filter((grade) => grade === null).length;
-  return `${sentence(yourAssets(assets.length))}: ${joinNames(none > 0 ? [...counts, `${none} sem nota`] : counts)}`;
+  if (none > 0) counts.push(`${none} sem nota`);
+  return `${sentence(yourAssets(assets.length))}: ${joinNames(counts)}`;
 }
 
 /** A B3 inteira: quantas ações têm a calculada e quantos papéis têm a nota da pessoa. */
@@ -598,7 +600,8 @@ export function stockGradesText(grades: readonly SealGradeEntry[]): string {
   const [first, ...rest] = groups;
   if (grades.length === 1 && first) return `Você tem 1 nota em ações, de ${first.word}.`;
   if (first && rest.length === 0) return `Você tem ${grades.length} notas em ações, todas de ${first.word}.`;
-  return `Você tem ${grades.length} notas em ações: ${joinNames(groups.map(({ word, count }) => `${count} de ${word}`))}.`;
+  const parts = groups.map(({ word, count }) => `${count} de ${word}`);
+  return `Você tem ${grades.length} notas em ações: ${joinNames(parts)}.`;
 }
 
 /* ---------- A mudança ---------- */

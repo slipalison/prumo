@@ -215,7 +215,8 @@ function SettingsBody({ settings, own, visited, onVisit }: Readonly<SettingsBody
     const next = current ? taskFromGrades(assets, gradeIndex(current.grades)) : task;
     if (gradesLeft(next) !== gradesLeft(task)) return `${lead} ${taskTitle(next)}.`;
     if (undone) return lead;
-    return `${lead} ${scopeName(scope, key)}: ${grade ? `${GRADE_TEXT[grade]}, sua nota` : "sem a sua nota"}.`;
+    const now = grade ? `${GRADE_TEXT[grade]}, sua nota` : "sem a sua nota";
+    return `${lead} ${scopeName(scope, key)}: ${now}.`;
   };
 
   const saveGrade = (target: GradeTarget, grade: SealGrade | null) => {
