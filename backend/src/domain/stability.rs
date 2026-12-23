@@ -143,8 +143,9 @@ pub struct Stability {
     pub measured_years: u32,
     /// Os exercícios das crises estão entre os medidos.
     pub through_crises: bool,
-    /// O último exercício que a bolsa já fechou ([`last_closed_year`]). O de uma
-    /// companhia que fecha no meio do ano pode ser mais novo, e conta.
+    /// O último exercício da conta: o que a bolsa já fechou ([`last_closed_year`]),
+    /// ou o da própria companhia, quando ela fecha no meio do ano e já entregou um
+    /// mais novo.
     pub last_year: i32,
 }
 
@@ -209,6 +210,11 @@ struct Record(BTreeMap<i32, bool>);
 impl Record {
     fn measured(&self) -> u32 {
         counted(self.0.len())
+    }
+
+    /// O exercício medido mais novo.
+    fn last(&self) -> Option<i32> {
+        self.0.keys().next_back().copied()
     }
 
     /// Os anos com prejuízo, do mais velho ao mais novo.
@@ -414,7 +420,9 @@ impl LossRates {
             measured_years: record.map_or(0, Record::measured),
             through_crises: record
                 .is_some_and(|r| CRISES.iter().all(|year| r.0.contains_key(year))),
-            last_year: self.last_year,
+            last_year: record
+                .and_then(Record::last)
+                .map_or(self.last_year, |year| year.max(self.last_year)),
         })
     }
 }

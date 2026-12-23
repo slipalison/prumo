@@ -349,19 +349,22 @@ fn the_crises_are_three_years() {
 }
 
 /// Quem fecha o exercício no meio do ano já entregou o do ano corrente: ele conta,
-/// mas a bolsa segue no último ano fechado.
+/// e o período dela vai até ele. O das outras segue no último ano que a bolsa fechou.
 #[test]
-fn a_newer_year_counts_without_stretching_the_period() {
+fn a_newer_year_counts_and_the_period_reaches_it() {
     let mut years = results(1, 2010..=2026, 0);
     years[16].result = dec!(-3);
-    let listed = BTreeMap::from([(1, class(&MINING))]);
+    years.extend(results(2, 2010..=2024, 0));
+    let listed = BTreeMap::from([(1, class(&MINING)), (2, class(&MINING))]);
     let rates = LossRates::of(&years, &[], &listed, LAST).unwrap();
     let found = rates.stability(1, &class(&MINING)).unwrap();
     assert_eq!(
         (found.loss_years.as_slice(), found.measured_years),
         (&[2026][..], 17)
     );
-    assert_eq!(found.period(), Period::years(2010, 2025));
+    assert_eq!(found.period(), Period::years(2010, 2026));
+    let other = rates.stability(2, &class(&MINING)).unwrap();
+    assert_eq!(other.period(), Period::years(2010, 2025));
 }
 
 /// Os anos no prejuízo são os do balanço, em ordem, venham como vierem.

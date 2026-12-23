@@ -524,7 +524,8 @@ do segmento e `grade`, a da empresa depois do histórico (`history`); `loss_year
 medidos, também no `short` (0 e 0 sem nenhum); `loss_year_list`, quais são os
 `loss_years`, em ordem crescente (`[2015, 2020]`; `[]` sem nenhum);
 `segment_companies`, as companhias do próprio segmento na conta; `period`, o primeiro
-e o último exercício das companhias da conta.
+e o último exercício da conta: o último é o que a bolsa já fechou, ou o da própria
+companhia, quando ela fecha no meio do ano e já entregou um mais novo.
 
 `reason` do critério (lista fechada):
 
