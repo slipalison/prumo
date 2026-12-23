@@ -1,6 +1,7 @@
 import type { Universe } from "../../api/marketTypes";
 import type {
   Seal,
+  SealCalculated,
   SealCoverage,
   SealCriterion,
   SealFundSegment,
@@ -10,17 +11,20 @@ import type {
   SealKind,
   SealScope,
   SealSector,
+  SealSegmentStability,
   SealSettings,
 } from "../../api/sealTypes";
-import { joinNames } from "../../lib/format";
+import { joinNames, plural } from "../../lib/format";
+import { SEAL_ASSETS_HREF, SEAL_COMPARE_HREF, SEAL_FUNDS_HREF, SEAL_GRADES_HREF } from "./sealLinks";
 import { segmentOf } from "./sealStory";
-import { counted, GRADE_TEXT, gradeWord, NO_SEGMENT } from "./sealText";
+import { awaitsPerson, counted, GRADE_TEXT, gradeWord, NO_SEGMENT } from "./sealText";
+import { gradeCounts } from "./stabilityStory";
 
 /*
- * As notas de segmento da pessoa: qual vale para cada ativo, de onde ela vem e
- * quantas faltam. A regra é a do servidor (vale a mais específica: ativo,
- * segmento, setor); aqui ela serve para a tela responder no toque, antes de o
- * servidor responder.
+ * As notas de estabilidade: qual vale para cada ativo, de onde ela vem e
+ * quantas faltam. A regra é a do servidor: das notas da pessoa, vale a mais
+ * específica (ativo, segmento, setor); sem nenhuma, a calculada. Aqui ela serve
+ * para a tela responder no toque, antes de o servidor responder.
  */
 
 export type GradeIndex = ReadonlyMap<string, SealGrade>;
@@ -58,10 +62,17 @@ export function scopesOf(symbol: string, criterion: SealCriterion, kind: SealKin
   return [...options, only];
 }
 
+/** Uma nota da pessoa e onde ela foi dada. */
 export type ScopeGrade = { scope: SealScope; key: string; grade: SealGrade };
 
-/** A nota que vale para o ativo agora: a do escopo mais específico que tem nota. */
-export function effectiveGrade(options: readonly ScopeOption[], index: GradeIndex): ScopeGrade | null {
+/** A nota do Prumo: não é um escopo (não se dá nem se tira), é o que vale quando a pessoa não deu nenhuma. */
+export type CalculatedGrade = { scope: "calculated"; grade: SealGrade };
+
+/** A nota que vale, com a origem dela. */
+export type ValidGrade = ScopeGrade | CalculatedGrade;
+
+/** A nota da pessoa que vale para o ativo: a do escopo mais específico que tem uma. */
+export function personGrade(options: readonly ScopeOption[], index: GradeIndex): ScopeGrade | null {
   for (const { scope, key } of [...options].reverse()) {
     const grade = gradeAt(index, scope, key);
     if (grade) return { scope, key, grade };
@@ -69,23 +80,63 @@ export function effectiveGrade(options: readonly ScopeOption[], index: GradeInde
   return null;
 }
 
-/** A nota que um escopo herda: a do mais específico entre os mais amplos que ele. */
-export function inheritedGrade(options: readonly ScopeOption[], scope: SealScope, index: GradeIndex): ScopeGrade | null {
+/** A nota que vale para o ativo agora: a da pessoa ou, sem nenhuma, a calculada. */
+export function effectiveGrade(options: readonly ScopeOption[], index: GradeIndex, calculated: SealCalculated | null | undefined): ValidGrade | null {
+  return personGrade(options, index) ?? (calculated ? { scope: "calculated", grade: calculated.grade } : null);
+}
+
+/**
+ * A calculada de um escopo: a da empresa em "só este ativo", a do segmento em
+ * "segmento". O setor não tem uma só: as dos segmentos dele são várias.
+ */
+export function calculatedAt(scope: SealScope, calculated: SealCalculated | null | undefined): CalculatedGrade | null {
+  if (!calculated) return null;
+  if (scope === "asset") return { scope: "calculated", grade: calculated.grade };
+  return scope === "segment" ? { scope: "calculated", grade: calculated.segment_grade } : null;
+}
+
+/** A nota que um escopo tem sem a própria: a da pessoa mais específica entre os mais amplos ou, sem nenhuma, a calculada. */
+export function inheritedGrade(
+  options: readonly ScopeOption[],
+  scope: SealScope,
+  index: GradeIndex,
+  calculated: SealCalculated | null | undefined,
+): ValidGrade | null {
   const at = options.findIndex((o) => o.scope === scope);
-  return effectiveGrade(options.slice(0, Math.max(at, 0)), index);
+  return personGrade(options.slice(0, Math.max(at, 0)), index) ?? calculatedAt(scope, calculated);
 }
 
 /** A nota de um escopo mais específico, que vence a deste; `null` quando nenhuma vence. */
 export function winningOver(options: readonly ScopeOption[], scope: SealScope, index: GradeIndex): ScopeGrade | null {
   const at = options.findIndex((o) => o.scope === scope);
-  return effectiveGrade(options.slice(at + 1), index);
+  return personGrade(options.slice(at + 1), index);
 }
 
 const SCOPE_WORD: Record<SealScope, string> = { sector: "setor", segment: "segmento", fund_segment: "segmento", asset: "ativo" };
 
-/** "Igual ao setor: Estável". */
-export function inheritedText(from: ScopeGrade): string {
-  return `Igual ao ${SCOPE_WORD[from.scope]}: ${GRADE_TEXT[from.grade]}`;
+/** O que a pílula tracejada é, no escopo em que ela aparece: "Calculada para FORT3: Estável", "Igual ao setor: Intermediário". */
+export function inheritedText(from: ValidGrade, at: Pick<ScopeOption, "scope" | "key">): string {
+  if (from.scope !== "calculated") return `Igual ao ${SCOPE_WORD[from.scope]}: ${GRADE_TEXT[from.grade]}`;
+  return `Calculada para ${at.scope === "asset" ? at.key : "o segmento"}: ${GRADE_TEXT[from.grade]}`;
+}
+
+/** O que valia num escopo antes de ele ter nota própria, como a linha de "Gravado" o escreve depois de "antes:". */
+export function beforeText(from: ValidGrade | null, scope: SealScope, calculated: boolean): string {
+  if (from && from.scope !== "calculated") return `${GRADE_TEXT[from.grade]}, a do ${SCOPE_WORD[from.scope]}`;
+  if (from && scope === "asset") return "calculada";
+  // O segmento e o setor cobrem várias empresas: a calculada de cada uma pode ser outra.
+  return calculated ? "calculadas" : gradeWord(null);
+}
+
+/**
+ * O botão que tira a nota da pessoa diz para onde ela volta, pela ordem ativo ›
+ * segmento › setor › calculada: prometer a calculada com uma nota de setor no
+ * caminho seria mentira.
+ */
+export function backText(from: ValidGrade | null, scope: SealScope, calculated: boolean): string {
+  if (from && from.scope !== "calculated") return `Voltar à do ${SCOPE_WORD[from.scope]} (${GRADE_TEXT[from.grade]})`;
+  if (from && scope === "asset") return `Voltar à calculada (${GRADE_TEXT[from.grade]})`;
+  return calculated ? "Voltar às calculadas" : "Tirar a nota";
 }
 
 /** O nome à vista de um escopo: a última parte da chave do segmento, "Sem segmento declarado" no `none`. */
@@ -94,11 +145,43 @@ export function scopeName(scope: SealScope, key: string): string {
   return scope === "fund_segment" && key === "none" ? NO_SEGMENT : key;
 }
 
-/** "Sua nota, pelo setor Financeiro" · "Sua nota, só para AAAA4". */
-export function gradeOriginText({ scope, key }: ScopeGrade): string {
+/** "Calculada pelo Prumo" · "Sua nota, pelo setor Financeiro" · "Sua nota, só para AAAA4". */
+export function gradeOriginText(valid: ValidGrade): string {
+  if (valid.scope === "calculated") return "Calculada pelo Prumo";
+  const { scope, key } = valid;
   if (scope === "asset") return `Sua nota, só para ${key}`;
   if (scope === "fund_segment" && key === "none") return "Sua nota, para os FIIs sem segmento declarado";
   return `Sua nota, pelo ${SCOPE_WORD[scope]} ${scopeName(scope, key)}`;
+}
+
+/** Ao lado da origem, com a nota da pessoa valendo: o que a calculada diz. */
+export function besideCalculatedText(valid: ValidGrade, calculated: SealCalculated | null | undefined): string {
+  if (!calculated || valid.scope === "calculated") return "";
+  return valid.grade === calculated.grade ? `A calculada também é ${GRADE_TEXT[valid.grade]}.` : `A calculada é ${GRADE_TEXT[calculated.grade]}.`;
+}
+
+/**
+ * A nota e a origem na linha de uma tabela: "Estável, calculada", "Instável,
+ * sua", "Instável, sua, pelo setor". `at` é o escopo da linha: a nota dada nele
+ * mesmo não repete onde foi dada.
+ */
+export function gradeWithOrigin(valid: ValidGrade, at: SealScope): string {
+  const grade = GRADE_TEXT[valid.grade];
+  if (valid.scope === "calculated") return `${grade}, calculada`;
+  return valid.scope === at ? `${grade}, sua` : `${grade}, sua, pelo ${SCOPE_WORD[valid.scope]}`;
+}
+
+/** O que continua valendo quando a gravação falha: "Continua valendo a calculada (Estável)." */
+export function stillText(valid: ValidGrade | null): string {
+  if (!valid) return "";
+  return valid.scope === "calculated" ? `Continua valendo a calculada (${GRADE_TEXT[valid.grade]}).` : `Continua valendo a sua nota, ${GRADE_TEXT[valid.grade]}.`;
+}
+
+/** O mesmo na linha de um setor ou de um segmento, que cobre várias empresas. */
+export function keptText(own: SealGrade | null, from: ValidGrade | null, calculated: boolean): string {
+  if (own) return `Continua valendo a sua nota, ${GRADE_TEXT[own]}.`;
+  if (from) return stillText(from);
+  return calculated ? "Continuam valendo as calculadas." : "";
 }
 
 /** A frase de quando uma nota mais específica vence: "Vale agora: Instável, a nota só de AAAA4." */
@@ -113,17 +196,26 @@ function undeclaredFunds(count: number | null): string {
   return count === 1 ? "o FII" : `os ${count} FIIs`;
 }
 
-/** Quantos papéis a nota alcança: a consequência, dita antes do toque. */
-export function scopeReach(settings: SealSettings, { scope, key }: Pick<ScopeOption, "scope" | "key">): string {
-  if (scope === "asset") return `Vale só para ${key}.`;
-  const count = countOf(settings, scope, key);
+/** A conta existe? Sem os balanços de todos os anos, nenhuma ação tem a calculada. */
+export const hasCalculated = ({ catalog }: SealSettings) => catalog.market_loss_percent !== null;
+
+/** Quantos papéis a nota alcança e o que ela põe de lado: a consequência, dita antes do toque. */
+export function scopeReach(settings: SealSettings, at: Pick<ScopeOption, "scope" | "key">, calculated: boolean): string {
+  return reachText(at, countOf(settings, at.scope, at.key), calculated);
+}
+
+/** A mesma frase para quem já tem a contagem à mão (a comparação dos segmentos). */
+export function reachText({ scope, key }: Pick<ScopeOption, "scope" | "key">, count: number | null, calculated: boolean): string {
+  if (scope === "asset") return calculated ? `Vale só para ${key}, no lugar da calculada.` : `Vale só para ${key}.`;
   if (scope === "fund_segment" && key === "none") return `${NO_SEGMENT}: vale para ${undeclaredFunds(count)} nesse caso.`;
   if (scope === "fund_segment") {
     const funds = count === null ? "os FIIs" : counted(count, FUND_FORMS);
     return `${key}: vale para ${funds} do segmento.`;
   }
   const shares = count === null ? "as ações" : counted(count, SHARE_FORMS);
-  return `${scopeName(scope, key)}: vale para ${shares} do ${SCOPE_WORD[scope]}.`;
+  const reach = `${scopeName(scope, key)}: vale para ${shares} do ${SCOPE_WORD[scope]}`;
+  if (!calculated) return `${reach}.`;
+  return count === 1 ? `${reach}, no lugar da calculada.` : `${reach}, no lugar das calculadas. O histórico de cada empresa deixa de contar.`;
 }
 
 function countOf({ catalog }: SealSettings, scope: SealScope, key: string): number | null {
@@ -148,117 +240,204 @@ export function ownAssets(seals: Readonly<Record<string, Seal>>): OwnAsset[] {
   return own.sort((a, b) => a.symbol.localeCompare(b.symbol));
 }
 
+/**
+ * De quem é a nota de um ativo: da pessoa, do Prumo, de ninguém ainda
+ * (`missing`: só a pessoa pode dar) ou a caminho (`waiting`: os balanços ainda
+ * não chegaram, e não há o que pedir à pessoa).
+ */
+export type GradeOwner = "person" | "calculated" | "waiting" | "missing";
+
 export type SegmentTask = {
-  /** Quantos ativos da pessoa podem ter selo, e quantos já têm nota de segmento. */
+  /** Quantos ativos da pessoa podem ter selo, e de quem é a nota de cada um. */
   assets: number;
-  graded: number;
-  /** O que falta, pelo nome: setores de empresa, segmentos de FII (`none`: o que não declara) e ações que a B3 não classifica. */
-  sectors: string[];
+  owners: Record<GradeOwner, number>;
+  /** As notas que só a pessoa pode dar, pelo nome: segmentos de FII (`none`: o que não declara) e ações que a B3 não classifica. */
   fundSegments: string[];
   unclassified: string[];
 };
 
 /**
- * Que notas de segmento faltam para os ativos da pessoa. Uma por setor
- * (empresa) e uma por segmento (FII) com ativo sem nota; ação sem classificação
- * conta como uma nota, só dela.
+ * Que notas de estabilidade faltam para os ativos da pessoa: uma por segmento
+ * de FII e uma por ação que a B3 não classifica. As outras ações têm a
+ * calculada, ou vão ter: nenhuma delas é tarefa.
  */
-export function segmentTask(assets: readonly OwnAsset[], hasGrade: (asset: OwnAsset) => boolean): SegmentTask {
-  const sectors = new Set<string>();
+export function segmentTask(assets: readonly OwnAsset[], ownerOf: (asset: OwnAsset) => GradeOwner): SegmentTask {
   const fundSegments = new Set<string>();
   const unclassified: string[] = [];
-  let graded = 0;
+  const owners: Record<GradeOwner, number> = { person: 0, calculated: 0, waiting: 0, missing: 0 };
   for (const asset of assets) {
-    if (hasGrade(asset)) graded += 1;
-    else if (asset.kind === "fund") fundSegments.add(asset.criterion.segment_key ?? "none");
-    else if (asset.criterion.sector) sectors.add(asset.criterion.sector);
+    const owner = ownerOf(asset);
+    owners[owner] += 1;
+    if (owner !== "missing") continue;
+    if (asset.kind === "fund") fundSegments.add(asset.criterion.segment_key ?? "none");
     else unclassified.push(asset.symbol);
   }
-  return { assets: assets.length, graded, sectors: [...sectors], fundSegments: [...fundSegments], unclassified };
+  return { assets: assets.length, owners, fundSegments: [...fundSegments], unclassified };
 }
 
-/** A tarefa pelas notas à mão na tela (responde no toque). */
-export function taskFromGrades(assets: readonly OwnAsset[], index: GradeIndex): SegmentTask {
-  return segmentTask(assets, (a) => effectiveGrade(scopesOf(a.symbol, a.criterion, a.kind), index) !== null);
+/** Por que um ativo não tem nota calculada: é FII, a B3 não o classifica, ou os balanços ainda não chegaram. */
+export type NoGrade = "fund" | "unclassified" | "waiting";
+
+/** `null` quando ele tem a calculada. */
+export function noGradeReason(kind: SealKind | null, criterion: SealCriterion): NoGrade | null {
+  if (criterion.calculated) return null;
+  if (kind === "fund") return "fund";
+  return criterion.sector ? "waiting" : "unclassified";
 }
 
-/** A tarefa pelo que o selo diz (a Carteira, que não lê as notas). */
-export function taskFromSeals(seals: Readonly<Record<string, Seal>>): SegmentTask {
-  return segmentTask(ownAssets(seals), (a) => a.criterion.state !== "missing");
+/** De quem é a nota, pelas notas à mão na tela (responde no toque). */
+export function ownerFromGrades({ symbol, kind, criterion }: OwnAsset, index: GradeIndex): GradeOwner {
+  const valid = effectiveGrade(scopesOf(symbol, criterion, kind), index, criterion.calculated);
+  if (valid) return valid.scope === "calculated" ? "calculated" : "person";
+  return noGradeReason(kind, criterion) === "waiting" ? "waiting" : "missing";
 }
 
-export const gradesLeft = (task: SegmentTask) => task.sectors.length + task.fundSegments.length + task.unclassified.length;
+/** De quem é a nota, pelo que o selo diz (a Carteira, que não lê as notas). */
+function ownerFromSeal({ criterion }: OwnAsset): GradeOwner {
+  if (criterion.state === "missing") return awaitsPerson(criterion) ? "missing" : "waiting";
+  return criterion.source === "calculated" ? "calculated" : "person";
+}
+
+export const taskFromGrades = (assets: readonly OwnAsset[], index: GradeIndex): SegmentTask => segmentTask(assets, (a) => ownerFromGrades(a, index));
+
+export const taskFromSeals = (seals: Readonly<Record<string, Seal>>): SegmentTask => segmentTask(ownAssets(seals), ownerFromSeal);
+
+export const gradesLeft = (task: SegmentTask) => task.fundSegments.length + task.unclassified.length;
 
 /* ---------- As frases do que falta ---------- */
 
-const yourAssets = (count: number) => (count === 1 ? "seu ativo" : `seus ${count} ativos`);
+const NOTE_FORMS: [string, string] = ["nota de estabilidade", "notas de estabilidade"];
 
-/** O título dos Ajustes: o tamanho do que falta, e só a frase quando nada falta. */
+const yourAssets = (count: number) => (count === 1 ? "o seu ativo" : `os seus ${count} ativos`);
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** O título dos Ajustes: o tamanho do que falta, ou que nada falta. */
 export function taskTitle(task: SegmentTask): string {
-  if (task.assets === 0) return "Dê a nota de cada setor e de cada segmento";
+  if (task.owners.waiting > 0) return "A nota de estabilidade das ações ainda está em cálculo";
+  if (task.assets === 0) return "A nota de estabilidade das ações já vem calculada";
   const whose = yourAssets(task.assets);
   const left = gradesLeft(task);
-  if (left === 0) return task.assets === 1 ? "O seu ativo tem nota de segmento" : `Os ${whose} têm nota de segmento`;
-  const missing = left === 1 ? "Falta 1 nota de segmento" : `Faltam ${left} notas de segmento`;
-  return `${missing} para ${task.assets === 1 ? "o" : "os"} ${whose}`;
+  if (left === 0) return `${sentence(whose)} ${plural(task.assets, ["tem", "têm"])} nota de estabilidade`;
+  return `${plural(left, ["Falta", "Faltam"])} ${counted(left, NOTE_FORMS)} para ${whose}`;
 }
 
-/** "4 setores de empresa e 3 segmentos de FII" (o que tem zero não aparece). */
-export function leftText(task: SegmentTask, sectorForms: [string, string] = ["setor de empresa", "setores de empresa"]): string {
+/** A linha embaixo do título: de quem são as notas. */
+export function taskSubtitle(task: SegmentTask): string {
+  if (task.owners.waiting > 0) return "O Prumo está lendo os balanços de todos os anos desde 2010. A leitura continua sozinha, e você já pode dar as suas.";
+  if (task.assets === 0) return "Troque a que você não aceitar. Nos FIIs, a nota é sua.";
+  if (gradesLeft(task) > 0) return "As das ações já vêm calculadas; as dos FIIs são suas.";
+  const { calculated, person } = task.owners;
+  const parts = [calculated > 0 ? `${counted(calculated, ["calculada", "calculadas"])} pelo Prumo` : "", person > 0 ? counted(person, ["sua", "suas"]) : ""];
+  return `${sentence(parts.filter(Boolean).join(" e "))}.`;
+}
+
+/** Uma parte da barra do alto dos Ajustes, com o rótulo escrito embaixo dela. */
+export type TaskPart = { owner: GradeOwner; count: number; label: string };
+
+/** De quem são as notas dos ativos da pessoa, em partes; a zerada some. */
+export function taskParts({ owners }: SegmentTask): TaskPart[] {
+  const parts: TaskPart[] = [
+    { owner: "calculated", count: owners.calculated, label: counted(owners.calculated, ["calculada", "calculadas"]) },
+    { owner: "person", count: owners.person, label: counted(owners.person, ["sua", "suas"]) },
+    { owner: "waiting", count: owners.waiting, label: `${owners.waiting} em cálculo` },
+    { owner: "missing", count: owners.missing, label: `${owners.missing} sem nota` },
+  ];
+  return parts.filter(({ count }) => count > 0);
+}
+
+const PART_SPOKEN: Record<GradeOwner, [string, string]> = {
+  calculated: ["tem a nota calculada", "têm a nota calculada"],
+  person: ["tem a sua", "têm a sua"],
+  waiting: ["ainda está em cálculo", "ainda estão em cálculo"],
+  missing: ["está sem nota", "estão sem nota"],
+};
+
+/** A barra inteira numa frase: "Dos seus 14 ativos, 9 têm a nota calculada, 3 têm a sua e 2 estão sem nota." */
+export function taskSummary(task: SegmentTask): string {
+  const parts = taskParts(task);
+  const [first] = parts;
+  if (task.assets === 1 && first) return `O seu ativo ${PART_SPOKEN[first.owner][0]}.`;
+  return `Dos seus ${task.assets} ativos, ${joinNames(parts.map(({ owner, count }) => `${count} ${plural(count, PART_SPOKEN[owner])}`))}.`;
+}
+
+/** "2 segmentos de FII e 1 ação sem classificação na B3" (o que tem zero não aparece). */
+function leftText(task: SegmentTask): string {
   const groups: Array<[string[], [string, string]]> = [
-    [task.sectors, sectorForms],
     [task.fundSegments, ["segmento de FII", "segmentos de FII"]],
     [task.unclassified, ["ação sem classificação na B3", "ações sem classificação na B3"]],
   ];
   return joinNames(groups.filter(([names]) => names.length > 0).map(([names, forms]) => counted(names.length, forms)));
 }
 
-/** A única nota que falta, pelo nome: "a do setor Financeiro". */
-function onlyLeft({ sectors: [sector], fundSegments: [fund], unclassified: [symbol] }: SegmentTask): string {
-  if (sector) return `a do setor ${sector}`;
+/** A única nota que falta, pelo nome: "a de Logística, nos FIIs". */
+function onlyLeft({ fundSegments: [fund], unclassified: [symbol] }: SegmentTask): string {
   if (fund === "none") return "a dos FIIs sem segmento declarado";
   return fund ? `a de ${fund}, nos FIIs` : `a de ${symbol}, que a B3 não classifica`;
 }
 
 /**
- * O aviso da Carteira: quantas notas de segmento faltam e onde; com uma só, qual
- * é. Diz "na sua carteira" porque não conta os seguidos, que os Ajustes somam. Não
- * promete o selo completo: com todas dadas ainda pode faltar dado público.
+ * O aviso da Carteira: quantas notas de estabilidade faltam e onde; com uma só,
+ * qual é. Diz "na sua carteira" porque não conta os seguidos, que os Ajustes
+ * somam. Não promete o selo completo: com todas dadas ainda pode faltar dado
+ * público.
  */
 export function noticeText(task: SegmentTask): string {
   const left = gradesLeft(task);
-  if (left === 1) return `Selo Prumo: falta 1 nota de segmento na sua carteira, ${onlyLeft(task)}.`;
-  return `Selo Prumo: faltam ${left} notas de segmento na sua carteira, em ${leftText(task, ["setor", "setores"])}.`;
+  if (left === 1) return `Selo Prumo: falta 1 nota de estabilidade na sua carteira, ${onlyLeft(task)}.`;
+  return `Selo Prumo: faltam ${left} notas de estabilidade na sua carteira, em ${leftText(task)}.`;
 }
 
-export function taskSubtitle(task: SegmentTask, catalogSize: number): string {
-  if (task.assets === 0) return `${catalogSize} notas cobrem a B3 inteira. Dê quantas quiser: sem a nota, o selo fica incompleto.`;
-  if (gradesLeft(task) === 0) return "O que falta abaixo é de empresas e FIIs que você não tem nem segue.";
-  return `${leftText(task)}, da sua carteira e dos seguidos. Sem a nota, o selo fica incompleto.`;
+/** Onde se dão as notas que faltam: o painel dos FIIs, a tabela dos ativos ou, com as duas, o alto da página. */
+export function taskHref({ fundSegments, unclassified }: SegmentTask): string {
+  if (unclassified.length === 0) return SEAL_FUNDS_HREF;
+  return fundSegments.length === 0 ? SEAL_ASSETS_HREF : SEAL_GRADES_HREF;
 }
 
+/** O título da tabela dos ativos da pessoa conta as notas que valem: "Os seus 14 ativos: 5 Estável, 4 Intermediário e 2 sem nota". */
+export function ownTitle(assets: readonly OwnAsset[], index: GradeIndex): string {
+  if (assets.length === 0) return "Os seus ativos";
+  const valid = assets.map((a) => effectiveGrade(scopesOf(a.symbol, a.criterion, a.kind), index, a.criterion.calculated)?.grade ?? null);
+  const counts = gradeCounts(valid.filter((grade) => grade !== null));
+  const none = valid.filter((grade) => grade === null).length;
+  return `${sentence(yourAssets(assets.length))}: ${joinNames(none > 0 ? [...counts, `${none} sem nota`] : counts)}`;
+}
+
+/** A B3 inteira: quantas ações têm a calculada e quantos papéis têm a nota da pessoa. */
 export function coverageText({ coverage }: SealSettings): string {
-  const { companies, companies_graded: companiesGraded, funds, funds_graded: fundsGraded } = coverage;
-  return `Na B3 inteira: ${companiesGraded} de ${companies} ações e ${fundsGraded} de ${funds} FIIs com nota.`;
+  const { companies, companies_calculated: calculated, companies_graded: graded, funds, funds_graded: fundsGraded } = coverage;
+  const own = (count: number, none: string) => (count === 0 ? `${none} tem a sua` : `${count} ${plural(count, ["tem", "têm"])} a sua`);
+  return `Na B3 inteira: ${calculated} de ${companies} ações ${plural(calculated, ["tem", "têm"])} a calculada e ${own(graded, "nenhuma")}. Dos ${funds} FIIs, ${own(fundsGraded, "nenhum")}.`;
 }
 
-export type CountsHint = { text: string; /** Leva ao caminho para as notas? */ toGrades: boolean };
+export type CountsHint = { text: string; /** O caminho para as notas, quando ele ajuda a entender a contagem. */ link: { text: string; href: string } | null };
+
+const ONLY_UNREAD = "só chega a Incompleto ou a Não atende";
+
+function stockHint(base: string, { companies, companies_calculated: calculated }: SealCoverage): CountsHint {
+  if (calculated === 0) return { text: `A nota de estabilidade das ações ainda está em cálculo: sem ela, o selo ${ONLY_UNREAD}.`, link: null };
+  const left = companies - calculated;
+  const outside = left > 0 ? ` ${left} ${plural(left, ["não tem segmento na B3 e depende", "não têm segmento na B3 e dependem"])} da sua nota.` : "";
+  return { text: `${base} A nota de estabilidade é calculada; a sua, quando há, vale no lugar.${outside}`, link: { text: "Ver as notas", href: SEAL_COMPARE_HREF } };
+}
+
+function fundHint(base: string, { funds, funds_graded: graded }: SealCoverage): CountsHint {
+  const left = funds - graded;
+  if (left <= 0) return { text: base, link: null };
+  const link = { text: "Dar as notas", href: SEAL_FUNDS_HREF };
+  if (graded === 0) return { text: `Sem a sua nota de estabilidade, o selo do FII ${ONLY_UNREAD}.`, link };
+  const [are, reach] = left === 1 ? ["está", "só chega"] : ["estão", "só chegam"];
+  return { text: `${base} Dos ${funds} que podem ter selo, ${left} ${are} sem a sua nota de estabilidade e ${reach} a Incompleto ou a Não atende.`, link };
+}
 
 /**
- * A linha embaixo das fichas do Rastreador: o que as contagens contam e, enquanto
- * faltar nota, por que tanto papel está Incompleto. Sem a cobertura (as notas
- * ainda não chegaram), só o que se conta.
+ * A linha embaixo das fichas do Rastreador: o que as contagens contam e de onde
+ * vem a nota de estabilidade de cada universo. Sem a cobertura (as notas ainda
+ * não chegaram), só o que se conta.
  */
 export function countsHint(universe: Universe, coverage: SealCoverage | undefined): CountsHint {
-  const funds = universe === "funds";
-  const text = `Quantos papéis em ${funds ? "todos os FIIs" : "todas as ações"}, antes dos outros filtros.`;
-  if (!coverage) return { text, toGrades: false };
-  const [total, graded] = funds ? [coverage.funds, coverage.funds_graded] : [coverage.companies, coverage.companies_graded];
-  const left = total - graded;
-  if (left <= 0) return { text, toGrades: false };
-  if (graded === 0) return { text: "Sem a sua nota de segmento, o selo só chega a Incompleto ou a Não atende.", toGrades: true };
-  const [are, reach] = left === 1 ? ["está", "chega"] : ["estão", "chegam"];
-  return { text: `${text} Dos ${total} que podem ter selo, ${left} ${are} sem a sua nota de segmento e só ${reach} a Incompleto ou a Não atende.`, toGrades: true };
+  const base = `Quantos papéis em ${universe === "funds" ? "todos os FIIs" : "todas as ações"}, antes dos outros filtros.`;
+  if (!coverage) return { text: base, link: null };
+  return universe === "funds" ? fundHint(base, coverage) : stockHint(base, coverage);
 }
 
 /* ---------- As linhas de nota ---------- */
@@ -277,6 +456,8 @@ export type GradeRow = {
   segments: GradeRow[];
   /** O subsetor, na linha do segmento de empresa. */
   subsector: string;
+  /** A conta do segmento de empresa; `null` no setor, no FII e enquanto os balanços não chegam. */
+  calculated: SealSegmentStability | null;
 };
 
 export const rowId = (scope: SealScope, key: string) => `${scope}:${key}`;
@@ -294,6 +475,7 @@ export function sectorRows(sectors: readonly SealSector[], assets: readonly OwnA
     own: ownIn(assets, (a) => a.criterion.sector === sector.name),
     examples: [],
     subsector: "",
+    calculated: null,
     segments: sector.segments.map((segment) => ({
       id: rowId("segment", segment.key),
       scope: "segment",
@@ -303,6 +485,7 @@ export function sectorRows(sectors: readonly SealSector[], assets: readonly OwnA
       own: ownIn(assets, (a) => a.criterion.segment_key === segment.key && a.kind === "company"),
       examples: segment.examples ?? [],
       subsector: segment.subsector,
+      calculated: segment.calculated ?? null,
       segments: [],
     })),
   }));
@@ -319,6 +502,7 @@ export function fundRows(segments: readonly SealFundSegment[], assets: readonly 
     own: ownIn(assets, (a) => a.kind === "fund" && a.criterion.segment_key === segment.key),
     examples: segment.examples ?? [],
     subsector: "",
+    calculated: null,
     segments: [],
   }));
   return [...rows.filter((r) => r.key !== "none"), ...rows.filter((r) => r.key === "none")];
@@ -331,10 +515,10 @@ export function splitRows(rows: readonly GradeRow[]): { mine: GradeRow[]; others
 
 /**
  * As linhas em que falta a nota: as mesmas que o título conta (a ação sem
- * classificação não tem linha de setor; a dela é a de "só para um ativo").
+ * classificação não tem linha de segmento; a dela é a de "Os seus ativos").
  */
 export function missingRows(task: SegmentTask): ReadonlySet<string> {
-  return new Set([...task.sectors.map((key) => rowId("sector", key)), ...task.fundSegments.map((key) => rowId("fund_segment", key))]);
+  return new Set(task.fundSegments.map((key) => rowId("fund_segment", key)));
 }
 
 const SHOWN = 4;
@@ -356,23 +540,76 @@ function ownText(own: readonly string[], index: GradeIndex): string {
   const names = own.slice(0, SHOWN).map((symbol) => (gradeAt(index, "asset", symbol) ? `${symbol} (nota própria)` : symbol));
   const more = own.length - SHOWN;
   const rest = more > 0 ? ` e mais ${more}` : "";
-  return `seus: ${names.join(", ")}${rest}`;
+  return `${own.length === 1 ? "seu" : "seus"}: ${names.join(", ")}${rest}`;
 }
 
-/** Quantos segmentos do setor têm nota própria: com o setor sem nota, também de quantos. */
-export function exceptionsText(row: GradeRow, index: GradeIndex): string {
-  const own = row.segments.filter((s) => gradeAt(index, "segment", s.key) !== null).length;
-  if (own === 0) return "";
-  const forms: [string, string] = ["segmento com nota própria", "segmentos com nota própria"];
-  return gradeAt(index, "sector", row.key) ? counted(own, forms) : `${own} de ${counted(row.segments.length, forms)}`;
+const SEGMENT_FORMS: [string, string] = ["segmento", "segmentos"];
+
+/** "Vale para 5 segmentos, no lugar das calculadas. 1 segmento e 1 ativo têm nota sua e ficam com ela." */
+function sectorOwnText(covered: number, apart: readonly string[], one: boolean, calculated: boolean): string {
+  const instead = calculated ? `, no lugar ${plural(covered, ["da calculada", "das calculadas"])}` : "";
+  const reach = covered === 0 ? "Não vale para nenhum segmento agora." : `Vale para ${counted(covered, SEGMENT_FORMS)}${instead}.`;
+  if (apart.length === 0) return `Sua nota. ${reach}`;
+  return `Sua nota. ${reach} ${joinNames(apart)} ${one ? "tem nota sua e fica" : "têm nota sua e ficam"} com ela.`;
+}
+
+/**
+ * O que vale dentro de um setor: sem a nota da pessoa nele, quantas calculadas
+ * de cada; com ela, quantos segmentos ela cobre e quem fica de fora por ter
+ * nota própria. `alone` são os ativos com nota só deles.
+ */
+export function sectorCoverText(row: GradeRow, index: GradeIndex, alone: readonly OwnAsset[]): string {
+  const own = row.segments.filter((s) => gradeAt(index, "segment", s.key) !== null);
+  const free = row.segments.filter((s) => gradeAt(index, "segment", s.key) === null);
+  const calculated = free.flatMap((s) => (s.calculated ? [s.calculated.grade] : []));
+  if (gradeAt(index, "sector", row.key) === null) {
+    const counts = gradeCounts(calculated).join(" · ");
+    if (!counts) return own.length > 0 ? `${own.length} com a sua nota` : "";
+    return own.length > 0 ? `Calculadas: ${counts} · ${own.length} com a sua nota` : `Calculadas: ${counts}`;
+  }
+  const assets = alone.filter((a) => a.criterion.sector === row.key && gradeAt(index, "asset", a.symbol) !== null).length;
+  const apart = [own.length > 0 ? counted(own.length, SEGMENT_FORMS) : "", assets > 0 ? counted(assets, ["ativo", "ativos"]) : ""].filter(Boolean);
+  return sectorOwnText(free.length, apart, own.length + assets === 1, calculated.length > 0);
+}
+
+/** A linha sob as pílulas do setor na seção do ativo: "Calculadas neste setor: 2 Estável · 3 Intermediário". */
+export function sectorCountsText({ catalog }: SealSettings, sector: string): string {
+  const grades = (catalog.sectors.find((s) => s.name === sector)?.segments ?? []).flatMap((s) => (s.calculated ? [s.calculated.grade] : []));
+  return grades.length > 0 ? `Calculadas neste setor: ${gradeCounts(grades).join(" · ")}` : "";
+}
+
+/* ---------- As notas da pessoa em ações ---------- */
+
+/**
+ * As notas da pessoa que cobrem uma calculada: de setor, de segmento e de ação
+ * que a B3 classifica. Ficam de fora as dos FIIs e as das empresas sem
+ * classificação, que não têm calculada para onde voltar.
+ */
+export function stockGrades(grades: readonly SealGradeEntry[], seals: Readonly<Record<string, Seal>>): SealGradeEntry[] {
+  const classified = new Set(ownAssets(seals).filter((a) => a.kind === "company" && a.criterion.sector).map((a) => a.symbol));
+  return grades.filter(({ scope, key }) => scope === "sector" || scope === "segment" || (scope === "asset" && classified.has(key)));
+}
+
+/** "Você tem 7 notas em ações: 5 de setor, 1 de segmento e 1 de ativo." */
+export function stockGradesText(grades: readonly SealGradeEntry[]): string {
+  const groups = (["sector", "segment", "asset"] as const)
+    .map((scope) => ({ word: SCOPE_WORD[scope], count: grades.filter((g) => g.scope === scope).length }))
+    .filter(({ count }) => count > 0);
+  const [first, ...rest] = groups;
+  if (grades.length === 1 && first) return `Você tem 1 nota em ações, de ${first.word}.`;
+  if (first && rest.length === 0) return `Você tem ${grades.length} notas em ações, todas de ${first.word}.`;
+  return `Você tem ${grades.length} notas em ações: ${joinNames(groups.map(({ word, count }) => `${count} de ${word}`))}.`;
 }
 
 /* ---------- A mudança ---------- */
 
 export type GradeStep = { patch: SealGradeChange; undo: SealGradeChange; before: string };
 
-/** Uma nota nova (ou `null`, que a tira) e o que o Desfazer devolve. */
-export function gradeStep(index: GradeIndex, scope: SealScope, key: string, grade: SealGrade | null): GradeStep {
+/**
+ * Uma nota nova (ou `null`, que a tira) e o que o Desfazer devolve. `rest` é o
+ * que valia sem nota própria ("calculada"), para a linha dizer o que saiu.
+ */
+export function gradeStep(index: GradeIndex, scope: SealScope, key: string, grade: SealGrade | null, rest = gradeWord(null)): GradeStep {
   const before = gradeAt(index, scope, key);
-  return { patch: { scope, key, grade }, undo: { scope, key, grade: before }, before: gradeWord(before) };
+  return { patch: { scope, key, grade }, undo: { scope, key, grade: before }, before: before ? GRADE_TEXT[before] : rest };
 }

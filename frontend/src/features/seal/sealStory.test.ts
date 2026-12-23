@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SealCriterion, SealLevelCode } from "../../api/sealTypes";
 import { createMoney } from "../../lib/money";
-import { fakeBrief, fakeSeal, gradeEverything, setSealGrade } from "../../test/sealFake";
+import { fakeBrief, fakeSeal, gradeEverything, setSealGrade, setSealScenario } from "../../test/sealFake";
 import { bare, criterionOf } from "../../test/sealSamples";
 import {
   bandModel,
@@ -22,6 +22,8 @@ import {
 } from "./sealStory";
 
 const money = createMoney(false);
+/** A estabilidade que só a pessoa pode dar. */
+const ungraded = bare("segment", "missing", { reason: "segment_not_graded" });
 const headline = (level: SealLevelCode, criteria: SealCriterion[], reason: string | null = null) => sealHeadline({ level, reason, criteria });
 
 describe("a frase do nível", () => {
@@ -31,7 +33,7 @@ describe("a frase do nível", () => {
       "3 critérios atendem e 1 fica em atenção: dívida líquida/EBITDA.",
     );
     expect(headline("attention", [bare("profit", "met"), bare("debt", "met"), bare("tag_along", "caution"), bare("segment", "caution")])).toBe(
-      "2 critérios atendem e 2 ficam em atenção: tag along e segmento.",
+      "2 critérios atendem e 2 ficam em atenção: tag along e estabilidade.",
     );
     expect(headline("attention", [bare("profit", "unmet"), bare("debt", "met"), bare("tag_along", "met"), bare("segment", "met")])).toBe(
       "3 critérios atendem e 1 não atende: lucro.",
@@ -43,28 +45,33 @@ describe("a frase do nível", () => {
       "1 critério atende e 1 fica em atenção: alavancagem; 2 não atendem: vacância e imóveis.".replace(" e 1 fica", "; 1 fica"),
     );
     expect(headline("not_met", [bare("profit", "unmet"), bare("debt", "unmet"), bare("tag_along", "caution"), bare("segment", "caution")])).toBe(
-      "2 critérios ficam em atenção: tag along e segmento; 2 não atendem: lucro e dívida líquida/EBITDA.",
+      "2 critérios ficam em atenção: tag along e estabilidade; 2 não atendem: lucro e dívida líquida/EBITDA.",
     );
   });
 
   it("incompleto: o que falta vem primeiro, com a nota da pessoa na frente do dado", () => {
-    expect(headline("incomplete", [bare("profit", "met"), bare("debt", "met"), bare("tag_along", "met"), bare("segment", "missing")])).toBe(
-      "Falta a sua nota de segmento. Até aqui, 3 critérios atendem.",
+    expect(headline("incomplete", [bare("profit", "met"), bare("debt", "met"), bare("tag_along", "met"), ungraded])).toBe(
+      "Falta a sua nota de estabilidade. Até aqui, 3 critérios atendem.",
     );
     expect(headline("incomplete", [bare("profit", "missing"), bare("debt", "missing"), bare("tag_along", "met"), bare("segment", "met")])).toBe(
       "Faltam os dados de lucro e dívida líquida/EBITDA. Até aqui, 2 critérios atendem.",
     );
-    expect(headline("incomplete", [bare("profit", "missing"), bare("debt", "missing"), bare("tag_along", "missing"), bare("segment", "missing")])).toBe(
-      "Faltam a sua nota de segmento e os dados de lucro, dívida líquida/EBITDA e tag along.",
+    expect(headline("incomplete", [bare("profit", "missing"), bare("debt", "missing"), bare("tag_along", "missing"), ungraded])).toBe(
+      "Faltam a sua nota de estabilidade e os dados de lucro, dívida líquida/EBITDA e tag along.",
     );
   });
 
+  it("a estabilidade que o Prumo ainda não leu é falta de dado, não da pessoa", () => {
+    const waiting = bare("segment", "missing", { reason: "stability_not_read" });
+    expect(headline("incomplete", [bare("profit", "met"), bare("debt", "met"), bare("tag_along", "met"), waiting])).toBe("Falta o dado de estabilidade. Até aqui, 3 critérios atendem.");
+  });
+
   it("não atende mesmo com falta: a falta não muda o nível, e a frase diz", () => {
-    expect(headline("not_met", [bare("profit", "unmet"), bare("debt", "unmet"), bare("tag_along", "met"), bare("segment", "missing")])).toBe(
-      "1 critério atende e 2 não atendem: lucro e dívida líquida/EBITDA. Falta a sua nota de segmento, que não muda o nível.",
+    expect(headline("not_met", [bare("profit", "unmet"), bare("debt", "unmet"), bare("tag_along", "met"), ungraded])).toBe(
+      "1 critério atende e 2 não atendem: lucro e dívida líquida/EBITDA. Falta a sua nota de estabilidade, que não muda o nível.",
     );
-    expect(headline("not_met", [bare("profit", "unmet"), bare("debt", "unmet"), bare("tag_along", "missing"), bare("segment", "missing")])).toContain(
-      "Faltam a sua nota de segmento e o dado de tag along, que não mudam o nível.",
+    expect(headline("not_met", [bare("profit", "unmet"), bare("debt", "unmet"), bare("tag_along", "missing"), ungraded])).toContain(
+      "Faltam a sua nota de estabilidade e o dado de tag along, que não mudam o nível.",
     );
   });
 
@@ -83,11 +90,12 @@ describe("a frase do nível", () => {
 });
 
 describe("o que falta, em poucas palavras", () => {
-  it("segmento, dado ou os dois; nada fora do incompleto", () => {
-    expect(incompleteShort(fakeSeal("FORT3"))).toBe("falta o segmento");
-    expect(incompleteShort(fakeBrief("HOLD4"))).toBe("falta o segmento e dado");
-    setSealGrade("asset", "HOLD4", "perennial");
-    expect(incompleteShort(fakeSeal("HOLD4"))).toBe("falta dado");
+  it("a estabilidade, dado ou os dois; nada fora do incompleto", () => {
+    expect(incompleteShort(fakeSeal("FAKE11"))).toBe("falta a estabilidade");
+    expect(incompleteShort(fakeBrief("TRXF11"))).toBe("falta a estabilidade e dado");
+    setSealGrade("asset", "TRXF11", "perennial");
+    expect(incompleteShort(fakeSeal("TRXF11"))).toBe("falta dado");
+    expect(incompleteShort(fakeSeal("FORT3"))).toBe("");
     expect(incompleteShort(fakeSeal("BETA3"))).toBe("");
     expect(incompleteShort({ level: "incomplete", reason: null, counts: { met: 0, caution: 0, unmet: 0, missing: 0, not_applicable: 0 }, states: {} })).toBe("");
   });
@@ -95,8 +103,12 @@ describe("o que falta, em poucas palavras", () => {
   it("quem precisa da nota da pessoa", () => {
     expect(needsGrade(undefined)).toBe(false);
     expect(needsGrade(fakeSeal("PAPL11"))).toBe(false);
-    expect(needsGrade(fakeSeal("FORT3"))).toBe(true);
-    setSealGrade("sector", "Bens Industriais", "unstable");
+    expect(needsGrade(fakeSeal("FORT3"))).toBe(false);
+    expect(needsGrade(fakeSeal("SOLO3"))).toBe(true);
+    expect(needsGrade(fakeSeal("FAKE11"))).toBe(true);
+    setSealGrade("fund_segment", "Logística", "unstable");
+    expect(needsGrade(fakeSeal("FAKE11"))).toBe(false);
+    setSealScenario("stability-not-read");
     expect(needsGrade(fakeSeal("FORT3"))).toBe(false);
     expect(statesOf(fakeSeal("FORT3"))).toEqual(fakeBrief("FORT3").states);
   });
@@ -115,7 +127,7 @@ describe("cada critério", () => {
     expect(figureOf(criterionOf("KNRI11", "properties"))).toEqual({ main: "21 imóveis", detail: "" });
     expect(figureOf(criterionOf("KNRI11", "properties", { value: 1 }))).toEqual({ main: "1 imóvel", detail: "" });
     expect(figureOf(criterionOf("KNRI11", "leverage"))).toEqual({ main: "3,0%", detail: "do patrimônio líquido" });
-    expect(figureOf(criterionOf("FORT3", "segment"))?.main).toContain(" › ");
+    expect(figureOf(criterionOf("FORT3", "segment"))).toEqual({ main: "Estável", detail: "" });
   });
 
   it("sem número, o motivo ocupa o lugar dele", () => {
@@ -133,7 +145,7 @@ describe("cada critério", () => {
     expect(segmentPath(criterionOf("DELT3", "segment"))).toEqual(["Financeiro", "Intermediários Financeiros", "Bancos"]);
     expect(segmentPath(criterionOf("HOLD4", "segment"))).toEqual(["Financeiro", "Holdings Diversificadas"]);
     expect(segmentPath(criterionOf("TRXF11", "segment"))).toEqual(["Sem segmento declarado"]);
-    expect(segmentPath(bare("segment", "missing"))).toEqual(["Sem classificação na B3"]);
+    expect(segmentPath(ungraded)).toEqual(["Sem classificação na B3"]);
   });
 
   it("os exercícios da dívida: o que decide vai marcado, o que falta diz que falta", () => {
@@ -198,8 +210,15 @@ describe("a célula de Comparar", () => {
     expect(compareCell(fakeSeal("FORT3"), "profit")).toEqual({ state: "met", label: "Atende", detail: "10 de 10" });
     expect(compareCell(fakeSeal("ALFA4"), "debt")).toEqual({ state: "caution", label: "Atenção", detail: "2,40×" });
     expect(compareCell(fakeSeal("DELT3"), "debt")).toEqual({ state: "not_applicable", label: "Não se aplica", detail: "banco ou seguradora" });
-    expect(compareCell(fakeSeal("FORT3"), "segment")).toEqual({ state: "met", label: "Atende", detail: "Estável" });
-    expect(compareCell(fakeSeal("ALFA4"), "segment")).toEqual({ state: "missing", label: "Falta a sua nota", detail: "" });
+    expect(compareCell(fakeSeal("FORT3"), "segment")).toEqual({ state: "met", label: "Atende", detail: "Estável, sua" });
+    // A calculada continua dita quando a da pessoa é outra.
+    setSealGrade("asset", "FORT3", "unstable");
+    expect(compareCell(fakeSeal("FORT3"), "segment")?.detail).toBe("Instável, sua (calculada: Estável)");
+    expect(compareCell(fakeSeal("ALFA4"), "segment")).toEqual({ state: "met", label: "Atende", detail: "Estável, calculada" });
+    expect(compareCell(fakeSeal("FAKE11"), "segment")).toEqual({ state: "missing", label: "Falta a sua nota", detail: "" });
+    setSealScenario("stability-not-read");
+    expect(compareCell(fakeSeal("ALFA4"), "segment")).toEqual({ state: "missing", label: "Sem dado", detail: "ainda não lido" });
+    setSealScenario("normal");
     expect(compareCell(fakeSeal("KNRI11"), "debt")).toBeNull();
     expect(compareCell({ ...fakeSeal("FORT3"), criteria: [bare("debt", "missing", { reason: "codigo_novo" })] }, "debt")?.detail).toBe("");
   });
@@ -214,8 +233,16 @@ describe("a célula de Comparar", () => {
 describe("o que se ouve depois de gravar", () => {
   it("o nível novo, e o desfeito", () => {
     expect(savedAnnouncement("BETA3", fakeSeal("BETA3"))).toBe("Gravado. O selo de BETA3 agora: Não atende.");
-    expect(savedAnnouncement("BETA3", fakeSeal("BETA3"), true)).toBe("Desfeito. O selo de BETA3 agora: Não atende.");
+    expect(savedAnnouncement("BETA3", fakeSeal("BETA3"), { undone: true })).toBe("Desfeito. O selo de BETA3 agora: Não atende.");
     expect(savedAnnouncement("BETA3", undefined)).toBe("Gravado.");
-    expect(savedAnnouncement("BETA3", fakeSeal("FORT3"), true)).toBe("Desfeito.");
+    expect(savedAnnouncement("BETA3", fakeSeal("FORT3"), { undone: true })).toBe("Desfeito.");
+  });
+
+  it("quem tira a nota ouve para onde ela voltou", () => {
+    const cleared = { cleared: true };
+    expect(savedAnnouncement("FORT3", fakeSeal("FORT3"), cleared)).toBe("Gravado. FORT3 voltou à nota calculada, Estável. O selo agora: Atende a tudo.");
+    setSealGrade("sector", "Bens Industriais", "unstable");
+    expect(savedAnnouncement("FORT3", fakeSeal("FORT3"), cleared)).toMatch(/^Gravado\. FORT3 voltou à nota do setor, Instável\. O selo agora: /);
+    expect(savedAnnouncement("FAKE11", fakeSeal("FAKE11"), cleared)).toBe("Gravado. O selo de FAKE11 agora: Incompleto.");
   });
 });
