@@ -45,6 +45,9 @@ FURNITURE_STORES = (RETAIL, "31555")
 OTHER_STORES = (RETAIL, "103158")
 LODGING = (SERVICES, "56692")
 
+# O mesmo nome na B3: segmento do comércio e subsetor com um segmento só, o da indústria.
+MEDICINES = "Medicamentos e Outros Produtos"
+
 # (subsetor da B3 onde o nome do segmento se repete, segmento, o que a família gasta
 # com ele, a atividade do volume). Segmento fora da lista não tem gasto direto da
 # família, e não é essencial.
@@ -53,8 +56,8 @@ SEGMENTS = (
     (None, "Água e Saneamento", ("8010",), UTILITIES),
     (None, "Gás", ("8022",), UTILITIES),
     (None, "Telecomunicações", ("8019", "8020", "8021"), (SERVICES, "39321")),
-    ("Comércio e Distribuição", "Medicamentos e Outros Produtos", ("103575",), PHARMACIES),
-    ("Medicamentos e Outros Produtos", "Medicamentos e Outros Produtos", ("103575",), (INDUSTRY, "129330")),
+    ("Comércio e Distribuição", MEDICINES, ("103575",), PHARMACIES),
+    (MEDICINES, MEDICINES, ("103575",), (INDUSTRY, "129330")),
     (
         None,
         "Serv.Méd.Hospit.,Análises e Diagnósticos",
