@@ -1,0 +1,1249 @@
+/*
+ * Movimento do preço (docs/design.md, "Movimentos"): a seção do ativo, a página
+ * do pregão e o bloco da Carteira. O que decide a leitura leva a cor da
+ * mensagem (`--series-focus`); o resto é contexto, em cinza. Verde e vermelho
+ * não aparecem nos desenhos: alta e queda são lado, não juízo.
+ */
+
+/* ---------- O nome da leitura ---------- */
+
+.reading-mark {
+  flex: none;
+}
+
+.reading-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.reading-label--title {
+  gap: var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+/* Sem fora do comum, sem peso: o nome continua lá, na tinta do contexto. */
+.reading-label--list:is([data-reading="common"], [data-reading="with_market"], [data-reading="no_reading"], [data-reading="no_trade"]) {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* ---------- O seletor de pregão ---------- */
+
+.session-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+}
+
+.session-picker__label {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.session-picker__row {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.session-picker__step {
+  font-size: var(--text-2xl);
+  line-height: 1;
+}
+
+.session-picker__step[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.session-picker__select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-field);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .session-picker__select:hover {
+    border-color: var(--text-subtle);
+    background: var(--surface-hover);
+  }
+}
+
+/* ---------- A seção: blocos separados por espaço e um fio ---------- */
+
+.movement-section > .panel__body {
+  gap: var(--space-5);
+}
+
+.movement-section__day,
+.movement-section__loading {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.movement-section__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  margin-bottom: calc(var(--space-2) * -1);
+  scroll-margin-top: var(--space-6);
+  outline: none;
+}
+
+.movement-section__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  min-height: 24px;
+}
+
+.movement-section__closure {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.movement-section__out {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.movement-section__pair {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.movement-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.movement-block__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.movement-block__titles {
+  flex: 1 1 min(20rem, 100%);
+  min-width: 0;
+}
+
+.movement-block__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 650;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.movement-block__subtitle {
+  max-width: 80ch;
+  margin: 2px 0 0;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.movement-block__actions {
+  flex: none;
+  max-width: 100%;
+}
+
+/* ---------- A resposta ---------- */
+
+.movement-answer {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.movement-answer__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.movement-answer__reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  margin: 0;
+}
+
+.movement-answer__reading .reading-label {
+  align-items: center;
+}
+
+.movement-answer__definition {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.movement-answer__text {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.movement-answer__never {
+  color: var(--text);
+}
+
+/* ---------- O porquê ---------- */
+
+.movement-why__columns {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.movement-why__column {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.movement-why__steps {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.movement-why__step {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  gap: 2px var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.movement-why__step > * {
+  grid-column: 2;
+  margin: 0;
+}
+
+.movement-why__step::before {
+  counter-increment: step;
+  content: counter(step);
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* `relative`: a pontuação que só o leitor de tela ouve mora aqui dentro. */
+.movement-why__head {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  font-weight: 600;
+}
+
+/* Sem lugar ao lado da pergunta, desce inteiro, ainda à direita. */
+.movement-why__result {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.movement-why__text {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+/* A mesma cor da barra e do ponto que decidiram: o quadradinho é a legenda do desenho. */
+.movement-why__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  color: var(--text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.movement-why__tag::before {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-2xs);
+  background: var(--series-focus);
+  content: "";
+}
+
+.movement-why__notes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  list-style: none;
+}
+
+/* ---------- A régua do dia ---------- */
+
+.day-ruler {
+  --lane: 20px;
+  --rail: 15px;
+  position: relative;
+  min-width: 0;
+  padding-block: var(--space-1);
+  font-size: var(--text-xs);
+}
+
+.day-ruler__edge {
+  position: relative;
+  height: var(--lane);
+}
+
+.day-ruler__edge[data-lanes="2"] {
+  height: calc(var(--lane) * 2);
+}
+
+.day-ruler__label {
+  position: absolute;
+  color: var(--text-muted);
+  line-height: var(--lane);
+  white-space: nowrap;
+}
+
+.day-ruler__label b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.day-ruler__edge--top .day-ruler__label {
+  bottom: 0;
+}
+
+.day-ruler__edge--top .day-ruler__label[data-lane="1"] {
+  bottom: var(--lane);
+}
+
+.day-ruler__edge--bottom .day-ruler__label {
+  top: 0;
+}
+
+.day-ruler__edge--bottom .day-ruler__label[data-lane="1"] {
+  top: var(--lane);
+}
+
+.day-ruler__plot {
+  position: relative;
+  height: 48px;
+}
+
+/* O trilho: a reta dos preços, com o zero marcado. */
+.day-ruler__plot::before {
+  position: absolute;
+  inset: var(--rail) 0 auto;
+  height: 1px;
+  background: var(--chart-grid);
+  content: "";
+}
+
+.day-ruler__band {
+  position: absolute;
+  inset-block: 0;
+  border-radius: var(--r-xs);
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.day-ruler__band-name {
+  position: absolute;
+  bottom: 3px;
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.day-ruler__move {
+  position: absolute;
+  top: calc(var(--rail) - 1.5px);
+  height: 3px;
+  border-radius: var(--r-2xs);
+  background: var(--series-focus);
+  opacity: 0.55;
+}
+
+/* O fio que liga a marca ao rótulo; na segunda faixa ele anda uma faixa a mais. */
+.day-ruler__mark {
+  position: absolute;
+  width: 0;
+}
+
+.day-ruler__mark:is([data-mark="close"], [data-mark="average"]) {
+  --reach: 0px;
+  top: calc(var(--reach) * -1);
+  height: calc(var(--rail) + var(--reach));
+  border-left: 1px solid var(--chart-reference);
+}
+
+.day-ruler__mark:is([data-mark="close"], [data-mark="average"])[data-lane="1"] {
+  --reach: var(--lane);
+}
+
+.day-ruler__mark:is([data-mark="close"], [data-mark="average"])::after {
+  position: absolute;
+  bottom: -7px;
+  left: -7.5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--series-focus);
+  box-shadow: 0 0 0 2px var(--surface-strong);
+  content: "";
+}
+
+/* O preço médio é vazado: em tons de cinza continua sendo o outro ponto. */
+.day-ruler__mark[data-mark="average"]::after {
+  background: var(--surface-strong);
+  box-shadow: inset 0 0 0 2.5px var(--text), 0 0 0 2px var(--surface-strong);
+}
+
+.day-ruler__mark[data-mark="close"] {
+  z-index: 1;
+}
+
+.day-ruler__mark:is([data-mark="previous"], [data-mark="market"]) {
+  top: 4px;
+  bottom: 0;
+  border-left: 1.5px solid var(--chart-reference);
+}
+
+.day-ruler__mark[data-mark="market"] {
+  border-left-style: dashed;
+  border-left-color: var(--text-subtle);
+}
+
+.day-ruler__mark:is([data-mark="previous"], [data-mark="market"])[data-lane="1"] {
+  bottom: calc(var(--lane) * -1);
+}
+
+/* ---------- As barras contra o normal ---------- */
+
+.ratio-track {
+  position: relative;
+  display: block;
+  height: 14px;
+  border-radius: var(--r-2xs);
+  background: var(--surface-sunken);
+}
+
+.ratio-track__bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  border-radius: var(--r-2xs);
+  background: var(--series-context);
+}
+
+.ratio-track[data-focus] > .ratio-track__bar {
+  background: var(--series-focus);
+}
+
+/* A barra cortada: duas fatias na ponta dizem que ela continua; o número está escrito. */
+.ratio-track__bar[data-cut]::after {
+  position: absolute;
+  inset-block: -2px;
+  right: 12px;
+  width: 9px;
+  border-inline: 3px solid var(--surface-strong);
+  transform: skewX(-18deg);
+  content: "";
+}
+
+.ratio-track__normal {
+  position: absolute;
+  inset-block: -6px;
+  width: 0;
+  margin-left: -1px;
+  border-left: 2px dashed var(--text);
+  opacity: 0.75;
+}
+
+.ratio-track__strong {
+  position: absolute;
+  inset-block: -3px -6px;
+  width: 0;
+  border-left: 1px solid var(--chart-reference);
+}
+
+.ratio-bars,
+.source-bars {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  container-type: inline-size;
+  font-size: var(--text-sm);
+}
+
+/* O nome de um traço, sempre em cima dele: `--at` é a posição no trilho, e o
+   rótulo recua a mesma fração da própria largura. No começo do trilho ele
+   começa no traço, no fim termina nele, e nunca passa da borda. */
+.ratio-bars__axis {
+  position: relative;
+  height: 1.1rem;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+:is(.ratio-bars__axis-name, .ratio-bars__strong > span, .movement-live__normal > span) {
+  position: absolute;
+  left: var(--at);
+  translate: calc(var(--at) * -1) 0;
+  white-space: nowrap;
+}
+
+.ratio-bars__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+}
+
+.ratio-bars__name,
+.source-bars__name {
+  color: var(--text-muted);
+}
+
+.ratio-bars__row[data-decided] > .ratio-bars__name {
+  color: var(--text);
+  font-weight: 650;
+}
+
+/* No estreito, o nome e o número ficam em cima da barra deles, na mesma linha. */
+.ratio-bars__row > .ratio-track,
+.ratio-bars__strong {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.ratio-bars__strong {
+  position: relative;
+  grid-row: 3;
+  height: 1.1rem;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.ratio-bars__value,
+.source-bars__value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ratio-bars__gap,
+.source-bars__gap {
+  color: var(--text-subtle);
+  text-align: right;
+}
+
+@container (min-width: 440px) {
+  .ratio-bars__axis {
+    margin-inline: calc(5rem + var(--space-3)) calc(10.5rem + var(--space-3));
+  }
+
+  .ratio-bars__row {
+    grid-template-columns: 5rem minmax(0, 1fr) 10.5rem;
+  }
+
+  .ratio-bars__row > .ratio-track {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .ratio-bars__strong {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .ratio-bars__value,
+  .source-bars__value {
+    text-align: left;
+  }
+
+  .ratio-bars__gap,
+  .source-bars__gap {
+    grid-column: 2 / -1;
+    text-align: left;
+  }
+}
+
+/* ---------- De onde veio ---------- */
+
+.source-bars__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+}
+
+.source-bars__track {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  height: 14px;
+  border-radius: var(--r-2xs);
+  background: var(--surface-sunken);
+}
+
+.source-bars__bar {
+  position: absolute;
+  inset-block: 0;
+  min-width: 2px;
+  border-radius: var(--r-2xs);
+  background: var(--series-context);
+}
+
+.source-bars__row[data-row="asset"] .source-bars__bar {
+  background: var(--series-focus);
+}
+
+.source-bars__row[data-row="asset"] > .source-bars__name {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.source-bars__zero {
+  position: absolute;
+  inset-block: -4px;
+  width: 0;
+  border-left: 1px solid var(--chart-reference);
+}
+
+.source-bars__reading {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+}
+
+@container (min-width: 440px) {
+  .source-bars__row {
+    grid-template-columns: 11.5rem minmax(0, 1fr) 4.5rem;
+  }
+
+  .source-bars__track {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .source-bars__reading {
+    grid-column: 1;
+    margin-top: calc(var(--space-1) * -1);
+  }
+}
+
+/* ---------- No dia, em 5 e em 20 pregões ---------- */
+
+.movement-periods {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-periods :is(th, td) {
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+  text-align: right;
+}
+
+.movement-periods :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.movement-periods tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.movement-periods th {
+  color: var(--text-muted);
+}
+
+.movement-periods thead th {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.movement-periods [data-row="change"] > td,
+.movement-periods td[data-unusual] {
+  font-weight: 650;
+}
+
+.movement-periods__missing {
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+/* ---------- Os 60 pregões ---------- */
+
+.timeline__plot {
+  min-width: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.timeline__plot svg {
+  display: block;
+}
+
+.timeline__grid {
+  stroke: var(--chart-grid);
+}
+
+.timeline__grid[data-zero] {
+  stroke: var(--chart-baseline);
+}
+
+.timeline__tick,
+.timeline__date {
+  fill: var(--chart-label);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline__date[data-chosen] {
+  fill: var(--text);
+  font-weight: 650;
+}
+
+.timeline__name {
+  fill: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.timeline__line {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
+.timeline__mark {
+  color: var(--series-focus);
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.timeline__halo {
+  fill: var(--surface-strong);
+  stroke: none;
+}
+
+.timeline__bar {
+  fill: var(--series-context);
+  transition: opacity var(--dur-instant) linear;
+}
+
+.timeline__bar[data-unusual] {
+  fill: var(--series-focus);
+}
+
+/* O pregão apontado ou escolhido: os outros recuam enquanto o ponteiro está no desenho. */
+@media (hover: hover) {
+  .timeline__plot:hover .timeline__bar:not([data-active]) {
+    opacity: 0.5;
+  }
+}
+
+.timeline__cut {
+  stroke: var(--surface-strong);
+  stroke-width: 2.5;
+}
+
+.timeline__normal {
+  fill: none;
+  stroke: var(--text);
+  stroke-dasharray: 3 3;
+  stroke-opacity: 0.8;
+  stroke-width: 1.25;
+}
+
+.timeline__chosen {
+  stroke: var(--text-subtle);
+  stroke-width: 1;
+}
+
+.timeline__pointed {
+  stroke: var(--chart-baseline);
+  stroke-width: 1;
+}
+
+.timeline__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  min-height: var(--touch);
+}
+
+.timeline__readout {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline__why {
+  font-size: var(--text-sm);
+}
+
+.unusual-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.unusual-days__label {
+  margin-right: var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.unusual-days__day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+.unusual-days__day b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.unusual-days__day:active {
+  scale: 0.97;
+}
+
+.unusual-days__day[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+}
+
+@media (hover: hover) {
+  .unusual-days__day:hover:not([aria-pressed="true"]) {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+}
+
+@media (pointer: coarse) {
+  .unusual-days__day {
+    min-height: var(--touch);
+  }
+}
+
+.number-pair {
+  display: inline-grid;
+  justify-items: end;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.number-pair__detail {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.sessions-table__day {
+  min-height: 32px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sessions-table .is-chosen {
+  background: var(--surface-hover);
+}
+
+/* ---------- O bloco de hoje ---------- */
+
+.movement-live {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border-radius: var(--r-sm);
+  background: var(--surface-sunken);
+}
+
+.movement-live > p {
+  margin: 0;
+}
+
+.movement-live__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.movement-live__clock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-live__price {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.movement-live__line,
+.movement-live__gap {
+  max-width: 80ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.movement-live__closing {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.movement-live__bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px var(--space-3);
+  align-items: center;
+  max-width: 46rem;
+  padding-block: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.movement-live__bar-name {
+  color: var(--text-muted);
+}
+
+.movement-live__bar-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.movement-live__bar > .ratio-track,
+.movement-live__normal {
+  grid-column: 1 / -1;
+}
+
+.movement-live__normal {
+  position: relative;
+  height: 1.1rem;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* O trilho sobre a superfície afundada pede um tom a mais para continuar à vista. */
+.movement-live .ratio-track {
+  background: var(--surface-hover);
+}
+
+/* ---------- A primeira leitura a caminho ---------- */
+
+.movement-computing {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 72ch;
+}
+
+.movement-computing__text {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.movement-computing__bar {
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  overflow: hidden;
+  appearance: none;
+}
+
+.movement-computing__bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.movement-computing__bar::-webkit-progress-value {
+  border-radius: var(--r-pill);
+  background: var(--series-focus);
+}
+
+.movement-computing__bar::-moz-progress-bar {
+  border-radius: var(--r-pill);
+  background: var(--series-focus);
+}
+
+/* ---------- Notícias e comunicados ---------- */
+
+.movement-news__columns {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+  min-width: 0;
+}
+
+.movement-news__column {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.movement-news__column[aria-busy] {
+  opacity: 0.55;
+}
+
+.movement-news__column > * {
+  margin: 0;
+}
+
+.movement-news__group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.movement-news__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.movement-news__name {
+  font-weight: 650;
+}
+
+.movement-news__aside {
+  margin-left: var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.movement-news__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.movement-news__item {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.movement-news__tag {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  line-height: calc(var(--text-sm) * 1.4);
+}
+
+/* O mesmo dia da linha de cima: quem vê lê a coluna de uma vez; quem ouve, linha a linha. */
+.movement-news__tag.is-repeated {
+  opacity: 0;
+}
+
+.movement-news__body {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.movement-news__title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.movement-news__meta,
+.movement-news__note {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-news__note {
+  color: var(--text-muted);
+}
+
+.movement-news__gap {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.movement-news__gap:empty {
+  display: none;
+}
+
+.movement-news__more {
+  justify-self: start;
+  font-size: var(--text-sm);
+}
+
+.movement-news__base {
+  max-width: 80ch;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* ---------- Larguras da seção (contêiner: o painel) ---------- */
+
+@container (max-width: 639px) {
+  .movement-section__top {
+    align-items: stretch;
+  }
+
+  .movement-section__top > * {
+    flex: 1 1 100%;
+  }
+}
+
+@container (min-width: 640px) {
+  .movement-why__columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+
+  .movement-live__bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .movement-live__bar > .ratio-track {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .movement-live__normal {
+    grid-column: 2;
+  }
+}
+
+@container (min-width: 720px) {
+  .movement-news__columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1000px) {
+  .movement-section__pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+}
+
+/* O que as barras do alto cobrem no celular. */
+@media (max-width: 959px) {
+  .movement-section__top {
+    scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-4) + env(safe-area-inset-top));
+  }
+}

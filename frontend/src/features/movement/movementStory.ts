@@ -438,6 +438,29 @@ export function timelineSubtitle(movement: Pick<AssetMovement, "days" | "group" 
   return `Variação acumulada desde ${shortDay(first.session, today)} e ${MEASURE_NOUN[measure]} por pregão; o tracejado é o normal dele.${compare}`;
 }
 
+/** A medida de um pregão por extenso, com o normal daquele dia. */
+function measureText(day: MovementDay, measure: TimelineMeasure, money: Money): string {
+  const pair = (value: number | null, normal: number | null, text: (value: number) => string) => {
+    if (value === null) return "";
+    return normal === null ? text(value) : `${text(value)} (normal: ${text(normal)})`;
+  };
+  if (measure === "trades") return day.trades === null ? "" : `${tradesText(day.trades)}${day.normal_trades === null ? "" : ` (normal: ${countText(day.normal_trades)})`}`;
+  if (measure === "volume") return pair(day.volume, day.normal_volume, money.compact);
+  return pair(day.issued_share_percent, day.normal_issued_share_percent, issuedText);
+}
+
+/** Um pregão numa linha, embaixo do gráfico: o dia, a leitura, a variação e a medida. */
+export function sessionReadout(day: MovementDay, measure: TimelineMeasure, today: string, money: Money): string {
+  const change = day.change_percent === null ? "" : changeText(day.change_percent);
+  return [`${weekdayShort(day.session)}, ${shortDay(day.session, today)}`, READING_LABEL[day.reading], change, measureText(day, measure, money)].filter((part) => part !== "").join(" · ");
+}
+
+/** O resumo do gráfico para o leitor de tela: a conclusão e cada dia fora do comum. */
+export function timelineSummary(days: readonly MovementDay[], today: string): string {
+  const listed = unusualDays(days).map((day) => `${shortDay(day.session, today)}, ${changeText(day.change_percent ?? 0)}, ${READING_LABEL[day.reading]}`);
+  return [timelineTitle(days), ...listed].join(". ");
+}
+
 /* ---------- O bloco de hoje ---------- */
 
 /** Em que momento o bloco de hoje está: aberto, fechado à espera do arquivo, ou o arquivo de ontem que não saiu. */

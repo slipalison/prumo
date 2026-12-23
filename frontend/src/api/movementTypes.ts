@@ -242,6 +242,9 @@ export type MovementSector = {
 
 export type UncoveredCount = { coverage: MovementCoverage; count: number };
 
+/** Dos ativos da pessoa: quantos têm leitura e quantos são de tipos que ficam fora. */
+export type MovementMarketOwned = { covered: number; uncovered: UncoveredCount[] };
+
 export type MarketMovements = {
   session_state: SessionState;
   session: string | null;
@@ -251,7 +254,7 @@ export type MarketMovements = {
   groups: MovementGroupSummary[];
   sectors: MovementSector[];
   rows: MovementRow[];
-  owned: { covered: number; uncovered: UncoveredCount[] };
+  owned: MovementMarketOwned;
 };
 
 export type PortfolioMovementItem = {

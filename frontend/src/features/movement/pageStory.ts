@@ -29,6 +29,7 @@ import {
   onSessionDay,
   shortDay,
   timesText,
+  weekdayShort,
 } from "./movementText";
 
 /*
@@ -221,6 +222,16 @@ export function sessionsTitle(sessions: readonly MovementSession[], filter: Grou
   const now = totals.find((t) => t.session === session)?.total;
   if (now === undefined) return `Num pregão comum, ${typical} fora do comum`;
   return `${countText(now)} fora do comum; num pregão comum são ${countText(typical)}`;
+}
+
+/** Um pregão por extenso, embaixo do gráfico: "ter., 22/12 · 45 fora do comum: 26 altas e 19 quedas…". */
+export function sessionReadout(session: MovementSession, filter: GroupFilter, today: string): string {
+  const count = sessionCount(session, filter);
+  const day = `${weekdayShort(session.session)}, ${shortDay(session.session, today)}`;
+  const total = totalUnusual(count);
+  if (total === 0) return `${day} · nenhum fora do comum`;
+  const sides = [`${countText(count.unusual_up)} ${plural(count.unusual_up, ["alta", "altas"])}`, `${countText(count.unusual_down)} ${plural(count.unusual_down, ["queda", "quedas"])}`];
+  return `${day} · ${countText(total)} fora do comum: ${sides.join(" e ")}; ${extremesText(count)}`;
 }
 
 /* ---------- Por setor ---------- */
