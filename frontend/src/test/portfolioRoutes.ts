@@ -71,9 +71,10 @@ export const PERSON_ROUTES: readonly string[] = [
 /**
  * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
  * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje: nenhuma.
+ * entrarem na lista de cima. Hoje: as do movimento do preço (contrato em
+ * docs/api.md § Movimentos), feitas em paralelo.
  */
-export const PENDING_PERSON_ROUTES: readonly string[] = [];
+export const PENDING_PERSON_ROUTES: readonly string[] = ["/market/assets/{symbol}/movement", "/market/assets/{symbol}/movement/news"];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
@@ -146,9 +147,13 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
- * não tem. Mesma regra das pendentes da pessoa. Hoje: nenhuma.
+ * não tem. Mesma regra das pendentes da pessoa. Hoje: as do movimento do preço
+ * que dependem da carteira (o que é da pessoa, no pregão e no bloco do dia).
  */
-export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [];
+export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ["GET", "/market/movements"],
+  ["GET", "/portfolio/movement"],
+];
 
 /** `/assets/{id}/references` → casa `/assets/abc/references`, e só ele. */
 function matches(route: string, path: string): boolean {

@@ -5,6 +5,7 @@ import type { BenchmarkReturn, Criteria, Facet, Indicator, MarketAsset, MarketKi
 import { assetCriteriaOf, rowCriteriaOf, seedOf } from "./basketFake";
 import { wireCriteria } from "./basketWire";
 import { progressOf } from "./answersFake";
+import { movementBrief } from "./movementHandlers";
 import { fakeBrief, fakeFacets, fakeSeal } from "./sealFake";
 
 /*
@@ -572,6 +573,7 @@ function asset(r: MarketRow): MarketAsset {
     isin: `BR${r.issuer}ACNOR0`,
     asset_id: state.held.has(r.symbol) ? `a-${r.symbol.toLowerCase()}` : null,
     computed_at: "2026-11-27T23:00:00Z",
+    ...movementBrief(r.symbol),
     now: {
       price: r.price,
       source: "close",

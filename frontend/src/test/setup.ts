@@ -17,6 +17,7 @@ import { resetIcons } from "./iconsHandlers";
 import { VisibleIntersectionObserver } from "./intersection";
 import { resetBasket } from "./basketHandlers";
 import { resetMarket } from "./marketHandlers";
+import { resetMovement } from "./movementHandlers";
 import { resetAnswers } from "./answersFake";
 import { resetAssistants } from "./assistantsHandlers";
 import { resetPanel } from "./panelHandlers";
@@ -80,6 +81,7 @@ afterEach(() => {
   resetStrategies();
   resetTaxDb();
   resetMarket();
+  resetMovement();
   resetAnswers();
   resetAssistants();
   resetStudyList();
