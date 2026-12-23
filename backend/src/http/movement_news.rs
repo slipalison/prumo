@@ -41,8 +41,7 @@ time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 /// Os papéis do setor consultados nas manchetes (e nos documentos de fundos), os
 /// mais negociados: cada um é um pedido à fonte.
 const PEERS: usize = 5;
-/// O mais que cada lista devolve, das mais novas: umas quatro vezes o maior caso
-/// medido.
+/// O mais que cada lista devolve, das mais novas.
 const MAX_ITEMS: u32 = 300;
 /// As categorias de um setor inteiro: só o que costuma mexer com o preço.
 const SECTOR_CATEGORIES: [DocumentCategory; 2] =

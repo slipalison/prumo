@@ -458,8 +458,7 @@ fn spawn_agenda(config: &Config, background: &Store, http: &reqwest::Client) -> 
 }
 
 /// As rodadas do dado público dos ativos: as da CVM e da B3 na chave dos
-/// fundamentos, as do Yahoo e do Google Notícias na das cotações, e as que
-/// só leem o banco sempre.
+/// fundamentos, a do Yahoo na das cotações, e as que só leem o banco sempre.
 fn spawn_public_data(
     config: &Config,
     background: &Store,

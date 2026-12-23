@@ -257,10 +257,9 @@ impl Store {
     }
 
     /// As linhas das `limit` manchetes mais novas de `since` até antes de `until`
-    /// (`None`: até agora), na ordem de
-    /// [`Store::news_for`]. A manchete é a matéria (mesmo `url` e
-    /// `published_at`): a que cita dois tickers conta uma vez e vem com as
-    /// linhas dos dois. É o corte de juntar a janela inteira e ficar com as
+    /// (`None`: até agora), na ordem de [`Store::news_for`]. A manchete é a
+    /// matéria (mesmo `url` e `published_at`): a que cita dois tickers conta uma
+    /// vez e vem com as linhas dos dois. É o corte de juntar a janela inteira e ficar com as
     /// `limit` primeiras, sem ler a janela: a ordem das manchetes é a da
     /// primeira linha de cada uma (`published_at desc`, depois o menor
     /// `(item_id, symbol)`).
