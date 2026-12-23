@@ -605,12 +605,14 @@ function shareWithout(change: number): string {
 
 type NewsContext = { symbol: string; session: string; today: string; sector: string | null; window: NewsWindow };
 
+/** De quem são as notícias que a busca procura. */
+const wantedOf = ({ symbol, sector }: NewsContext) => (sector === null ? symbol : `papéis de ${sector}`);
+
 /** O que dizer no lugar das manchetes; `null` quando há lista. */
 export function headlinesGap({ headlines, from }: Pick<MovementNews, "headlines" | "from">, context: NewsContext): string | null {
-  const who = context.sector === null ? context.symbol : `papéis de ${context.sector}`;
   if (headlines.status === "failed") return "Não consegui buscar as manchetes agora.";
   if (headlines.items.length > 0) return null;
-  if (headlines.status === "searching") return `Buscando manchetes de ${who}…`;
+  if (headlines.status === "searching") return `Buscando manchetes de ${wantedOf(context)}…`;
   if (headlines.kept_since !== null && context.session < headlines.kept_since) {
     return `O Prumo guarda manchetes por 45 dias; de ${shortDay(context.session, context.today)} não há mais.`;
   }
@@ -629,10 +631,10 @@ export function documentsReach({ documents, to }: Pick<MovementNews, "documents"
 /** O que dizer no lugar dos comunicados; `null` quando há lista. */
 export function documentsGap(news: Pick<MovementNews, "documents" | "from" | "to">, context: NewsContext): string | null {
   const { documents, from, to } = news;
-  if (documents.status === "fund_not_held") return "O Prumo lê os comunicados só dos FIIs que estão na sua carteira.";
   if (documents.status === "not_linked") return "O Prumo não achou esta companhia no cadastro da CVM. Isso não quer dizer que não saiu comunicado.";
   if (documents.status === "failed") return "Não consegui ler os comunicados agora.";
   if (documents.items.length > 0) return null;
+  if (documents.status === "searching") return `Buscando comunicados de ${wantedOf(context)}…`;
   if (documents.published_through !== null && documents.published_through < context.session) return documentsReach(news, context.today) ?? "";
   const who = context.sector === null ? `Nenhum comunicado de ${context.symbol}` : "Nenhum fato relevante nem resultado no setor";
   const where = documents.source === "fundosnet" ? "no Fundos.NET" : "no arquivo da CVM";

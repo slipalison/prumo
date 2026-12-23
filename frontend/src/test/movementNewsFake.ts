@@ -6,7 +6,7 @@ import { paperOf, shiftSession } from "./movementFake";
  * empresas e títulos inventados, com o endereço de exemplo.
  */
 
-export type NewsMode = "ready" | "none" | "many" | "searching" | "failed" | "old";
+export type NewsMode = "ready" | "none" | "many" | "searching" | "documents-searching" | "failed" | "old";
 
 const OUTLETS = ["Jornal Fictício", "Portal Fictício", "Agência de Exemplo", "Diário Inventado"];
 
@@ -79,7 +79,7 @@ function peersOf(symbol: string): string[] {
 export type NewsRequest = { symbol: string; session: string; scope: NewsScope; window: NewsWindow };
 
 /** A resposta de `GET /market/assets/{symbol}/movement/news`. */
-export function fakeMovementNews({ symbol, session, scope, window }: NewsRequest, mode: NewsMode, held: boolean): MovementNews {
+export function fakeMovementNews({ symbol, session, scope, window }: NewsRequest, mode: NewsMode): MovementNews {
   const fund = paperOf(symbol).group === "funds";
   const many = mode === "many";
   const peers = scope === "sector" ? peersOf(symbol) : [];
@@ -100,12 +100,17 @@ export function fakeMovementNews({ symbol, session, scope, window }: NewsRequest
       items: silent ? [] : headlines,
     },
     documents: {
-      status: fund && !held && scope === "asset" ? "fund_not_held" : "ready",
+      status: mode === "documents-searching" ? "searching" : "ready",
       source: fund ? "fundosnet" : "cvm",
       published_through: fund ? null : through,
-      items: fund ? [] : documents.filter((doc) => many || doc.date <= through),
+      items: hasDocuments(mode, fund) ? documents.filter((doc) => many || doc.date <= through) : [],
     },
   };
+}
+
+/** O FII do dia a dia não tem comunicado perto do pregão; em busca, ninguém tem ainda. */
+function hasDocuments(mode: NewsMode, fund: boolean): boolean {
+  return mode === "many" || (!fund && mode !== "documents-searching");
 }
 
 function statusOf(mode: NewsMode): MovementNews["headlines"]["status"] {

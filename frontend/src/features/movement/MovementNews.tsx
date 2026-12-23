@@ -168,8 +168,7 @@ function Lists({ news, onRetry, movement, day, scope, window }: ListsProps) {
             more={(count) => `Ver os ${count} comunicados`}
           />
         )}
-        {noDocuments !== null && <p className="movement-news__gap">{noDocuments}</p>}
-        {noDocuments === null && reach !== null && <p className="movement-news__gap">{reach}</p>}
+        <output className="movement-news__gap">{noDocuments ?? reach}</output>
       </div>
     </>
   );

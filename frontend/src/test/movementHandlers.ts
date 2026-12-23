@@ -57,6 +57,7 @@ export const MOVEMENT_SCENARIOS = {
   "sem-carteira": { session_state: state(), owned: [], covered: 0, uncovered: [] },
   "sem-comunicado": { session_state: state(), news: "none" },
   "noticia-buscando": { session_state: state(), news: "searching" },
+  "comunicado-buscando": { session_state: state(), news: "documents-searching" },
   "noticia-falhou": { session_state: state(), news: "failed" },
   "noticia-antiga": { session_state: state(), news: "old" },
   "muitas-noticias": { session_state: state(), news: "many" },
@@ -126,10 +127,12 @@ export const movementHandlers: HttpHandler[] = [
     const query = new URL(request.url).searchParams;
     movementRequests.news.push(`${symbol}?${query.toString()}`);
     if (failing.news) return problem(500, "internal", "falha");
+    // Tipo sem leitura não tem notícias aqui: a tela não pede.
+    if (coverageOf(symbol) !== "covered") return problem(404, "not_found", "nao encontrado");
     const session = query.get("session") ?? LAST_SESSION;
     const scope = (query.get("scope") ?? "asset") as NewsScope;
     const window = (query.get("window") ?? "near") as NewsWindow;
-    return HttpResponse.json(fakeMovementNews({ symbol, session, scope, window }, scenario.news ?? "ready", options().owned.includes(symbol)));
+    return HttpResponse.json(fakeMovementNews({ symbol, session, scope, window }, scenario.news ?? "ready"));
   }),
   http.get("/api/v1/market/movements", ({ request }) => {
     const wanted = new URL(request.url).searchParams.get("session");

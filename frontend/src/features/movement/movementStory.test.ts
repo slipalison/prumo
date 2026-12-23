@@ -251,7 +251,10 @@ describe("notícias e comunicados", () => {
     expect(headlinesGap(news, { ...context, session: "2026-10-05" })).toBe("O Prumo guarda manchetes por 45 dias; de 05/10 não há mais.");
     expect(documentsGap(news, context)).toBe("Nenhum comunicado de BETA3 de 21/12 a 23/12 no arquivo da CVM, que vai até 27/12.");
     expect(documentsGap({ ...news, documents: { ...news.documents, published_through: "2026-12-20" } }, context)).toBe("O arquivo da CVM vai até 20/12 e sai uma vez por semana. O de depois ainda não chegou.");
-    expect(documentsGap({ ...news, documents: { ...news.documents, status: "fund_not_held" } }, context)).toMatch(/só dos FIIs que estão na sua carteira/);
+    const searching = { ...news, documents: { ...news.documents, status: "searching" as const, source: "fundosnet" as const, published_through: null } };
+    expect(documentsGap(searching, { ...context, symbol: "FAKE11" })).toBe("Buscando comunicados de FAKE11…");
+    expect(documentsGap(searching, { ...context, symbol: "FAKE11", sector: "Papel" })).toBe("Buscando comunicados de papéis de Papel…");
+    expect(documentsGap({ ...news, documents: { ...news.documents, status: "not_linked" } }, context)).toMatch(/Isso não quer dizer que não saiu comunicado\.$/);
   });
 
   it("a frase de quantas não têm comunicado é de fato relevante e resultado, e nunca de FII", () => {

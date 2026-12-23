@@ -173,7 +173,8 @@ export type MovementNews = {
     items: MovementHeadline[];
   };
   documents: {
-    status: "ready" | "fund_not_held" | "not_linked" | "failed";
+    /** `searching`: o fundo ainda não foi lido no Fundos.NET; a busca já saiu. */
+    status: "ready" | "searching" | "not_linked" | "failed";
     source: "cvm" | "fundosnet" | null;
     published_through: string | null;
     items: MovementDocument[];

@@ -1201,8 +1201,9 @@
   line-height: 1.5;
 }
 
+/* Vazia, sai da grade sem sair da página: o leitor de tela só ouve a troca de uma região que já estava lá. */
 .movement-news__gap:empty {
-  display: none;
+  position: absolute;
 }
 
 .movement-news__more {

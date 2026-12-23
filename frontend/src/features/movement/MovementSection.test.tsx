@@ -1,7 +1,9 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NEWS_POLL_LIMIT, NEWS_POLL_MS, NEWS_SLOW_POLL_MS, newsPoll } from "../../api/movement";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { failMovement, MOVEMENT_SCENARIOS, movementRequests, setMovementScenario } from "../../test/movementHandlers";
+import { fakeMovementNews } from "../../test/movementNewsFake";
 import { offendingMovement } from "../../test/movementWords";
 import { renderApp, renderWithProviders } from "../../test/render";
 import { MovementSection } from "./MovementSection";
@@ -57,6 +59,17 @@ describe("Movimento do preço: a leitura e o porquê", () => {
     expect(section().querySelector(".movement-section__out")).not.toBeNull();
   });
 
+  it("tipo sem leitura e primeira leitura por fazer não pedem notícias", async () => {
+    for (const symbol of ["BOVX11", "QBTC11"]) {
+      const { unmount } = await open(symbol);
+      unmount();
+    }
+    setMovementScenario("primeiro-uso");
+    await open("FORT3");
+    expect(movementRequests.asset).toEqual(["BOVX11", "QBTC11", "FORT3"]);
+    expect(movementRequests.news).toEqual([]);
+  });
+
   it("falhou: diz e tenta de novo", async () => {
     failMovement({ asset: true });
     const { user } = renderWithProviders(<MovementSection symbol="BETA3" />);
@@ -96,6 +109,27 @@ describe("Movimento do preço: trocar de pregão", () => {
     await waitFor(() => expect(movementRequests.news.some((url) => url.includes("session=2026-12-22"))).toBe(true));
     await user.selectOptions(picker(), "2026-12-17");
     await waitFor(() => expect(movementRequests.news.some((url) => url.includes("session=2026-12-17"))).toBe(true));
+  });
+});
+
+describe("Movimento do preço: os comunicados do FII", () => {
+  it("ainda buscando no Fundos.NET, a tela diz e pergunta de novo até chegar", async () => {
+    setMovementScenario("comunicado-buscando");
+    await open("FAKE11");
+    const column = await screen.findByRole("region", { name: "Notícias e comunicados: FAKE11" });
+    await waitFor(() => expect(column).toHaveTextContent("Buscando comunicados de FAKE11…"));
+    expect(within(column).getByRole("list", { name: "Manchetes de FAKE11" })).toBeInTheDocument();
+    setMovementScenario("muitas-noticias");
+    await waitFor(() => expect(within(column).getByRole("list", { name: "Comunicados de FAKE11" })).toBeInTheDocument(), { timeout: 6_000 });
+    expect(column).not.toHaveTextContent("Buscando comunicados");
+  }, 15_000);
+
+  it("a busca que demora é perguntada com calma, e a que terminou não é mais", () => {
+    const news = fakeMovementNews({ symbol: "FAKE11", session: "2026-12-22", scope: "asset", window: "near" }, "documents-searching");
+    expect(newsPoll(news, 1)).toBe(NEWS_POLL_MS);
+    expect(newsPoll(news, NEWS_POLL_LIMIT)).toBe(NEWS_SLOW_POLL_MS);
+    expect(newsPoll({ ...news, documents: { ...news.documents, status: "ready" } }, 1)).toBe(false);
+    expect(newsPoll(undefined, 0)).toBe(false);
   });
 });
 

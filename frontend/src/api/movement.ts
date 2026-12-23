@@ -7,10 +7,11 @@ const enc = encodeURIComponent;
 
 /** O bloco de hoje pede de novo a cada minuto, com o pregão aberto. */
 export const LIVE_REFRESH_MS = 60_000;
-/** Enquanto o servidor busca as manchetes, a tela pergunta de novo. */
+/** Enquanto o servidor busca as manchetes ou os comunicados, a tela pergunta de novo. */
 export const NEWS_POLL_MS = 2_500;
-/** Quantas perguntas antes de desistir de esperar (uns 40 segundos). */
+/** Quantas perguntas seguidas (uns 40 segundos); a busca que demora mais é perguntada com calma. */
 export const NEWS_POLL_LIMIT = 16;
+export const NEWS_SLOW_POLL_MS = 30_000;
 /** Sem pregão aberto, a leitura nova chega uma vez por dia: basta olhar de vez em quando. */
 const IDLE_REFRESH_MS = 5 * 60_000;
 
@@ -49,6 +50,14 @@ export function useAssetMovement(symbol: string, enabled = true) {
   });
 }
 
+const isSearching = (news: MovementNews | undefined) => news?.headlines.status === "searching" || news?.documents.status === "searching";
+
+/** De quanto em quanto tempo perguntar de novo: a frase "Buscando…" só vale enquanto a tela pergunta. */
+export function newsPoll(news: MovementNews | undefined, answers: number): number | false {
+  if (!isSearching(news)) return false;
+  return answers < NEWS_POLL_LIMIT ? NEWS_POLL_MS : NEWS_SLOW_POLL_MS;
+}
+
 /** As manchetes e os comunicados perto de um pregão; `searching` pergunta de novo até a busca terminar. */
 export function useMovementNews(symbol: string, query: NewsQuery, enabled = true) {
   return useQuery({
@@ -56,7 +65,7 @@ export function useMovementNews(symbol: string, query: NewsQuery, enabled = true
     queryFn: () => movementApi.news(symbol, query),
     enabled: enabled && symbol.length > 0,
     staleTime: 5 * 60_000,
-    refetchInterval: ({ state }) => (state.data?.headlines.status === "searching" && state.dataUpdateCount < NEWS_POLL_LIMIT ? NEWS_POLL_MS : false),
+    refetchInterval: ({ state }) => newsPoll(state.data, state.dataUpdateCount),
     placeholderData: keepPreviousData,
     retry: false,
   });
