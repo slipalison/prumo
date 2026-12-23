@@ -29,6 +29,7 @@ mod income_tax;
 mod income_views;
 mod inputs;
 mod market;
+mod movement;
 mod objectives;
 mod performance;
 mod planning;
@@ -54,11 +55,13 @@ use rmcp::{ErrorData, ServerHandler};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use crate::agenda::AgendaService;
 use crate::auth::Authenticator;
 use crate::domain::answers::{clean_client_name, Client, UNKNOWN_CLIENT};
 use crate::history::on_demand::OnDemandHistory;
 use crate::history::HistoryProvider;
 use crate::income::IncomeService;
+use crate::news::NewsService;
 use crate::service::QuoteService;
 use crate::store::assistants::{CallKind, NewAccess};
 use crate::store::{Store, StoreError};
@@ -127,6 +130,10 @@ pub struct McpServices {
     /// Os títulos do Tesouro americano: o preço e os cupons de um Treasury
     /// adicionado à carteira (`add_to_portfolio`).
     pub us_treasury: Arc<UsTreasuryService>,
+    /// As manchetes e os documentos perto de um pregão (`get_asset_movement`):
+    /// o que falta é pedido às rodadas, como na tela.
+    pub news: Arc<NewsService>,
+    pub agenda: Arc<AgendaService>,
 }
 
 /// As instruções que o assistente lê ao conectar.
@@ -152,7 +159,10 @@ para cada objetivo e os caminhos), get_basket_candidates (a cesta pelos critéri
 calculate (as calculadoras), get_results (os resultados trimestrais), compare_assets (até \
 cinco ativos lado a lado), get_tax_return (a declaração anual) e get_seal (o Selo Prumo: \
 quatro critérios por ação ou FII, com os limites e as notas da pessoa e, nas ações, a nota \
-de estabilidade que o Prumo calcula; não olha o preço). \
+de estabilidade que o Prumo calcula; não olha o preço). E get_movements (os papéis que se \
+mexeram fora do comum num pregão da B3: de quantos negócios e de quanto volume saiu o preço) e \
+get_asset_movement (um papel num pregão: o porquê, de onde veio, os 60 pregões e, se pedido, as \
+manchetes e os comunicados perto dele): descrevem o dia, não preveem o preço. \
 Projeção e cenário são estimativa, não promessa. Escrita: answer_questions, follow_asset, \
 unfollow_asset, add_to_portfolio (o cadastro, com o saldo inicial; também renda fixa por valor, Tesouro \
 Direto e Treasury), set_ceiling, create_portfolio, update_portfolio (nome, ordem, titular do \

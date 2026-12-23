@@ -3,7 +3,8 @@
 //!
 //! - `CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_AAAA.zip`: os documentos
 //!   periódicos e eventuais entregues no ano (um CSV, ~17 MB aberto, ~2 MB
-//!   compactado). Colunas `CNPJ_Companhia;Nome_Companhia;Codigo_CVM;
+//!   compactado). A Agenda mostra os dos ativos da pessoa; a tela do movimento, os
+//!   de qualquer companhia do universo, com a entrega de resultado. Colunas `CNPJ_Companhia;Nome_Companhia;Codigo_CVM;
 //!   Data_Referencia;Categoria;Tipo;Especie;Assunto;Data_Entrega;
 //!   Tipo_Apresentacao;Protocolo_Entrega;Versao;Link_Download` (conferido em
 //!   27/11/2026).
@@ -13,7 +14,7 @@
 //!   entrada é lida: o leitor para nela e o resto do arquivo (30 MB do ITR) não
 //!   é baixado.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{Read, Seek};
 
 use time::Date;
@@ -42,15 +43,29 @@ pub struct CompanyDocument {
     pub document: Document,
 }
 
-/// A categoria do IPE que a Agenda guarda. As outras (ata de reunião da
-/// administração, valores mobiliários negociados, políticas, estatuto...)
-/// ficam de fora; o resultado vem do ITR e da DFP.
-pub fn ipe_category(category: &str) -> Option<DocumentCategory> {
+/// Os tipos da categoria "Dados Econômico-Financeiros" que são a entrega de um
+/// resultado. Os outros (relatório do agente fiduciário, de agência de rating,
+/// laudo, relatório anual...) ficam de fora.
+const RESULT_KINDS: [&str; 4] = [
+    "press-release",
+    "demonstracoes financeiras anuais completas",
+    "demonstracoes financeiras intermediarias",
+    "demonstracoes financeiras em padroes internacionais",
+];
+
+/// A categoria do IPE que o Prumo guarda, pela categoria e pelo tipo. As outras
+/// (ata de reunião da administração, valores mobiliários negociados, políticas,
+/// estatuto...) ficam de fora. O resultado do IPE é só da tela do movimento: o da
+/// Agenda vem do ITR e da DFP.
+pub fn ipe_category(category: &str, kind: &str) -> Option<DocumentCategory> {
     match fold(category.trim()).as_str() {
         "fato relevante" => Some(DocumentCategory::MaterialFact),
         "comunicado ao mercado" => Some(DocumentCategory::MarketNotice),
         "aviso aos acionistas" => Some(DocumentCategory::ShareholderNotice),
         "assembleia" => Some(DocumentCategory::Meeting),
+        "dados economico-financeiros" => RESULT_KINDS
+            .contains(&fold(kind.trim()).as_str())
+            .then_some(DocumentCategory::Results),
         _ => None,
     }
 }
@@ -86,87 +101,141 @@ fn optional(value: String, limit: usize) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
-/// Lê o IPE de `year` e devolve os documentos das companhias `codes` nas
-/// categorias que a Agenda guarda. Linha repetida (o arquivo repete algumas)
-/// conta uma vez.
-pub fn parse_ipe<R: Read + Seek>(
+/// O que a leitura de um IPE achou, além dos documentos que já entregou.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IpeSummary {
+    /// Linhas do arquivo, de todas as companhias e categorias.
+    pub rows: u64,
+    /// Os documentos entregues ao gravador, pelo número.
+    pub documents: BTreeSet<u64>,
+    /// A entrega mais nova do arquivo inteiro, de qualquer companhia e categoria:
+    /// até onde a CVM publicou.
+    pub last_delivery: Option<Date>,
+}
+
+/// Onde está cada coluna do IPE.
+struct IpeColumns {
+    cvm: usize,
+    category: usize,
+    kind: usize,
+    species: usize,
+    subject: usize,
+    reference: usize,
+    delivered: usize,
+    version: usize,
+    link: usize,
+}
+
+impl IpeColumns {
+    fn read<R: Read>(csv: &mut csv::Reader<R>) -> Result<Self, FetchError> {
+        let columns = Columns::read(csv)?;
+        Ok(Self {
+            cvm: columns.index("Codigo_CVM")?,
+            category: columns.index("Categoria")?,
+            kind: columns.index("Tipo")?,
+            species: columns.index("Especie")?,
+            subject: columns.index("Assunto")?,
+            reference: columns.index("Data_Referencia")?,
+            delivered: columns.index("Data_Entrega")?,
+            version: columns.index("Versao")?,
+            link: columns.index("Link_Download")?,
+        })
+    }
+
+    /// O documento de uma linha, com o número dele, se é de uma das companhias
+    /// `codes` numa categoria guardada. Sem data de entrega, sem link do RAD ou
+    /// sem número não há o que mostrar nem como reconhecer o documento de novo.
+    fn document(
+        &self,
+        record: &csv::ByteRecord,
+        codes: &HashSet<i32>,
+    ) -> Option<(u64, CompanyDocument)> {
+        let cvm_code = integer(record, self.cvm).filter(|c| codes.contains(c))?;
+        let kind = text(record, self.kind);
+        let category = ipe_category(&text(record, self.category), &kind)?;
+        let delivered_on = date(record, self.delivered)?;
+        let url = rad_link(&text(record, self.link))?;
+        let number: u64 = query_param(&url, "numSequencia")?.parse().ok()?;
+        if number == 0 {
+            return None;
+        }
+        let title = [kind, text(record, self.species)]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let document = Document {
+            source: DocumentSource::CvmIpe,
+            category,
+            title: optional(title, 200),
+            subject: optional(text(record, self.subject), 400),
+            reference_date: date(record, self.reference),
+            delivered_on,
+            version: integer(record, self.version).unwrap_or(1),
+            url: Some(url),
+            filing: None,
+        };
+        Some((
+            number,
+            CompanyDocument {
+                cvm_code,
+                document_id: number.to_string(),
+                document,
+            },
+        ))
+    }
+}
+
+/// Lê o IPE de `year` linha a linha e entrega a `sink`, em lotes de até `batch`,
+/// os documentos das companhias `codes` nas categorias guardadas. Linha repetida
+/// (o arquivo repete algumas) conta uma vez. Na memória ficam um lote e os
+/// números dos documentos já entregues, nunca o arquivo.
+pub fn read_ipe<R: Read + Seek>(
     reader: R,
     year: i32,
     codes: &HashSet<i32>,
-) -> Result<Vec<CompanyDocument>, FetchError> {
+    batch: usize,
+    sink: &mut dyn FnMut(Vec<CompanyDocument>) -> Result<(), FetchError>,
+) -> Result<IpeSummary, FetchError> {
     let wanted_name = format!("ipe_cia_aberta_{year}.csv");
-    let mut seen = false;
-    let mut found: HashMap<String, CompanyDocument> = HashMap::new();
     let mut entries = ZipEntries::new(reader).map_err(format_error)?;
     while let Some(entry) = entries.next_entry().map_err(format_error)? {
         if entry_name(&entry)? != wanted_name {
             continue;
         }
-        seen = true;
-        let mut csv = csv_reader(Limited::new(entry, MAX_CSV));
-        let columns = Columns::read(&mut csv)?;
-        let cvm = columns.index("Codigo_CVM")?;
-        let category = columns.index("Categoria")?;
-        let kind = columns.index("Tipo")?;
-        let species = columns.index("Especie")?;
-        let subject = columns.index("Assunto")?;
-        let reference = columns.index("Data_Referencia")?;
-        let delivered = columns.index("Data_Entrega")?;
-        let version = columns.index("Versao")?;
-        let link = columns.index("Link_Download")?;
-        let mut record = csv::ByteRecord::new();
-        while csv.read_byte_record(&mut record).map_err(format_error)? {
-            let Some(cvm_code) = integer(&record, cvm).filter(|c| codes.contains(c)) else {
-                continue;
-            };
-            let Some(category) = ipe_category(&text(&record, category)) else {
-                continue;
-            };
-            let (Some(delivered_on), Some(url)) =
-                (date(&record, delivered), rad_link(&text(&record, link)))
-            else {
-                continue;
-            };
-            let Some(document_id) = query_param(&url, "numSequencia").map(str::to_owned) else {
-                continue;
-            };
-            let title = [text(&record, kind), text(&record, species)]
-                .into_iter()
-                .filter(|t| !t.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            found.insert(
-                document_id.clone(),
-                CompanyDocument {
-                    cvm_code,
-                    document_id,
-                    document: Document {
-                        source: DocumentSource::CvmIpe,
-                        category,
-                        title: optional(title, 200),
-                        subject: optional(text(&record, subject), 400),
-                        reference_date: date(&record, reference),
-                        delivered_on,
-                        version: integer(&record, version).unwrap_or(1),
-                        url: Some(url),
-                        filing: None,
-                    },
-                },
-            );
+        return read_ipe_csv(csv_reader(Limited::new(entry, MAX_CSV)), codes, batch, sink);
+    }
+    Err(format_error(format!("sem {wanted_name}")))
+}
+
+fn read_ipe_csv<R: Read>(
+    mut csv: csv::Reader<R>,
+    codes: &HashSet<i32>,
+    batch: usize,
+    sink: &mut dyn FnMut(Vec<CompanyDocument>) -> Result<(), FetchError>,
+) -> Result<IpeSummary, FetchError> {
+    let columns = IpeColumns::read(&mut csv)?;
+    let mut summary = IpeSummary::default();
+    let mut pending = Vec::with_capacity(batch);
+    let mut record = csv::ByteRecord::new();
+    while csv.read_byte_record(&mut record).map_err(format_error)? {
+        summary.rows += 1;
+        summary.last_delivery = summary.last_delivery.max(date(&record, columns.delivered));
+        let Some((number, document)) = columns.document(&record, codes) else {
+            continue;
+        };
+        if !summary.documents.insert(number) {
+            continue;
+        }
+        pending.push(document);
+        if pending.len() >= batch {
+            sink(std::mem::replace(&mut pending, Vec::with_capacity(batch)))?;
         }
     }
-    if !seen {
-        return Err(format_error(format!("sem {wanted_name}")));
+    if !pending.is_empty() {
+        sink(pending)?;
     }
-    let mut list: Vec<CompanyDocument> = found.into_values().collect();
-    list.sort_by(|a, b| {
-        (a.cvm_code, a.document.delivered_on, &a.document_id).cmp(&(
-            b.cvm_code,
-            b.document.delivered_on,
-            &b.document_id,
-        ))
-    });
-    Ok(list)
+    Ok(summary)
 }
 
 /// A entrega de um ITR ou de uma DFP.
@@ -276,8 +345,25 @@ mod tests {
         list.iter().copied().collect()
     }
 
+    /// O IPE lido em lotes de dois: os documentos na ordem do arquivo, o tamanho
+    /// de cada lote e o resumo.
+    fn read(
+        bytes: &[u8],
+        year: i32,
+        codes: &HashSet<i32>,
+    ) -> Result<(Vec<CompanyDocument>, Vec<usize>, IpeSummary), FetchError> {
+        let mut found = Vec::new();
+        let mut batches = Vec::new();
+        let summary = read_ipe(Cursor::new(bytes), year, codes, 2, &mut |batch| {
+            batches.push(batch.len());
+            found.extend(batch);
+            Ok(())
+        })?;
+        Ok((found, batches, summary))
+    }
+
     #[test]
-    fn the_ipe_keeps_only_the_portfolio_and_the_relevant_categories() {
+    fn the_ipe_keeps_the_wanted_companies_and_the_relevant_categories() {
         let rows = [
             ipe_row(
                 99901,
@@ -342,7 +428,15 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let bytes = zip(&[("ipe_cia_aberta_2026.csv", csv)]);
-        let found = parse_ipe(Cursor::new(&bytes), 2026, &codes(&[99901])).unwrap();
+        let (found, batches, summary) = read(&bytes, 2026, &codes(&[99901])).unwrap();
+        // A repetida não entra em lote nenhum; o arquivo inteiro conta nas linhas.
+        assert_eq!(batches, vec![2, 2]);
+        assert_eq!(summary.rows, 7);
+        assert_eq!(
+            summary.documents.iter().copied().collect::<Vec<_>>(),
+            vec![101, 102, 103, 104]
+        );
+        assert_eq!(summary.last_delivery, Some(date!(2026 - 11 - 23)));
         let categories: Vec<DocumentCategory> = found.iter().map(|d| d.document.category).collect();
         assert_eq!(
             categories,
@@ -370,16 +464,79 @@ mod tests {
             found[1].document.title.as_deref(),
             Some("Outros Comunicados Não Considerados Fatos Relevantes")
         );
-        assert!(parse_ipe(Cursor::new(&bytes), 2026, &HashSet::new())
-            .unwrap()
-            .is_empty());
+        // Sem nenhuma companhia: nada a gravar, e ainda se sabe até onde o arquivo
+        // vai.
+        let (none, _, summary) = read(&bytes, 2026, &HashSet::new()).unwrap();
+        assert!(none.is_empty() && summary.documents.is_empty());
+        assert_eq!(summary.last_delivery, Some(date!(2026 - 11 - 23)));
+        // O gravador que falha para a leitura.
+        let refused = read_ipe(Cursor::new(&bytes), 2026, &codes(&[99901]), 2, &mut |_| {
+            Err(format_error("gravacao interrompida"))
+        });
+        assert!(refused.is_err());
         // Sem o CSV do ano, ou com coluna faltando: erro, não "nada".
-        assert!(parse_ipe(Cursor::new(&bytes), 2025, &codes(&[99901])).is_err());
+        assert!(read(&bytes, 2025, &codes(&[99901])).is_err());
         let broken = zip(&[(
             "ipe_cia_aberta_2026.csv",
             "Codigo_CVM;Categoria\n1;x".to_owned(),
         )]);
-        assert!(parse_ipe(Cursor::new(&broken), 2026, &codes(&[1])).is_err());
+        assert!(read(&broken, 2026, &codes(&[1])).is_err());
+    }
+
+    #[test]
+    fn the_result_is_told_by_the_kind_of_the_economic_data() {
+        let data = "Dados Econômico-Financeiros";
+        for kind in [
+            "Press-release",
+            "Demonstrações Financeiras Anuais Completas",
+            "Demonstrações Financeiras Intermediárias",
+            "Demonstrações Financeiras em Padrões Internacionais",
+        ] {
+            assert_eq!(
+                ipe_category(data, kind),
+                Some(DocumentCategory::Results),
+                "{kind}"
+            );
+        }
+        for kind in [
+            "Relatório de Agente Fiduciário",
+            "Relatório de Agência de Rating",
+            "Demonstrações Financeiras Adicionais",
+            "",
+        ] {
+            assert_eq!(ipe_category(data, kind), None, "{kind}");
+        }
+        // Nas outras categorias o tipo não decide nada.
+        assert_eq!(
+            ipe_category("Fato Relevante", "Press-release"),
+            Some(DocumentCategory::MaterialFact)
+        );
+        assert_eq!(ipe_category("Estatuto Social", ""), None);
+    }
+
+    #[test]
+    fn a_document_without_a_number_a_date_or_a_link_is_left_out() {
+        let row = |delivered: &str, link: &str| {
+            format!("x;CIA FICTICIA SA;99901;;Fato Relevante;;;Fato;{delivered};AP;X;1;{link}")
+        };
+        let good = "https://www.rad.cvm.gov.br/ENET/frmDownloadDocumento.aspx?numSequencia=7";
+        let zero = "https://www.rad.cvm.gov.br/ENET/frmDownloadDocumento.aspx?numSequencia=0";
+        let csv = [
+            IPE_HEADER.to_owned(),
+            row("2026-11-20", good),
+            row("", good),
+            // O arquivo de antes de 2016 traz o número zerado.
+            row("2026-11-20", zero),
+            row("2026-11-20", "https://exemplo.com/x?numSequencia=8"),
+            row("2026-11-20", ""),
+        ]
+        .join("\n");
+        let bytes = zip(&[("ipe_cia_aberta_2026.csv", csv)]);
+        let (found, _, summary) = read(&bytes, 2026, &codes(&[99901])).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].document_id, "7");
+        assert_eq!(found[0].document.reference_date, None);
+        assert_eq!(summary.rows, 5);
     }
 
     #[test]

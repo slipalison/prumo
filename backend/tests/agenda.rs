@@ -1,7 +1,9 @@
 //! Agenda contra uma CVM e um Fundos.NET falsos (wiremock, arquivos no formato
 //! real) e um Postgres de verdade: a rodada que lê só o que é da carteira, o
 //! GET condicional, a fonte fora do ar, a rota com os proventos, o fora do
-//! padrão, os documentos e os dias sem pregão, e o selo da Renda.
+//! padrão, os documentos e os dias sem pregão, e o selo da Renda. E as fontes da
+//! tela do movimento: o IPE de toda a bolsa, que não muda a Agenda de ninguém, e os
+//! documentos do FII cuja página alguém abriu.
 //!
 //! Companhias, fundos, códigos CVM, CNPJs e valores são FICTÍCIOS.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -16,6 +18,8 @@ use axum::http::StatusCode;
 use common::*;
 use prumo::agenda::fundos_net::FundosNet;
 use prumo::agenda::AgendaService;
+use prumo::domain::agenda::disclosure::{disclosure, Disclosure};
+use prumo::domain::agenda::DocumentCategory;
 use prumo::domain::fundamentals::FundReport;
 use prumo::domain::income::today_in_brazil;
 use prumo::fundamentals::b3::IssuerInfo;
@@ -633,6 +637,514 @@ async fn the_range_is_validated_and_a_source_out_of_service_keeps_the_last_good_
     assert!(!off.enabled());
     assert_eq!(
         off.round(OffsetDateTime::now_utc()).await,
+        prumo::agenda::RoundReport::default()
+    );
+}
+
+/// Uma linha do IPE: o número do documento, a companhia, a categoria, o tipo, o
+/// assunto, a versão e o dia da entrega.
+type IpeRow = (
+    u32,
+    i32,
+    &'static str,
+    &'static str,
+    &'static str,
+    i32,
+    Date,
+);
+
+const FACT: &str = "Fato Relevante";
+const NOTICE: &str = "Comunicado ao Mercado";
+const DATA: &str = "Dados Econômico-Financeiros";
+
+fn ipe_of(year: i32, rows: &[IpeRow]) -> Vec<u8> {
+    let mut csv = "CNPJ_Companhia;Nome_Companhia;Codigo_CVM;Data_Referencia;Categoria;Tipo;Especie;Assunto;Data_Entrega;Tipo_Apresentacao;Protocolo_Entrega;Versao;Link_Download".to_owned();
+    for (id, cvm, category, kind, subject, version, day) in rows {
+        csv.push_str(&format!("\n00.000.000/0001-00;FICTICIA SA;{cvm};{day};{category};{kind};;{subject};{day};AP - Apresentação;X;{version};https://www.rad.cvm.gov.br/ENET/frmDownloadDocumento.aspx?Tela=ext&numSequencia={id}&numVersao={version}"));
+    }
+    zip(&[(format!("ipe_cia_aberta_{year}.csv"), csv)])
+}
+
+/// A CVM que só tem o IPE do ano, na edição `etag` gerada em `made`: quem pede
+/// com a etiqueta dela recebe 304. Troca a edição anterior.
+async fn publish(server: &MockServer, etag: &str, made: OffsetDateTime, body: Vec<u8>) {
+    server.reset().await;
+    let route = ipe_route(today().year());
+    Mock::given(method("GET"))
+        .and(path(&route))
+        .and(header("if-none-match", etag))
+        .respond_with(ResponseTemplate::new(304))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    let made = made
+        .to_offset(time::UtcOffset::UTC)
+        .format(&time::macros::format_description!(
+            "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] GMT"
+        ))
+        .unwrap();
+    Mock::given(method("GET"))
+        .and(path(&route))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", etag)
+                .insert_header("last-modified", made.as_str())
+                .set_body_bytes(body),
+        )
+        .with_priority(2)
+        .mount(server)
+        .await;
+}
+
+fn ipe_route(year: i32) -> String {
+    format!("/dados/CIA_ABERTA/DOC/IPE/DADOS/ipe_cia_aberta_{year}.zip")
+}
+
+/// Uma companhia do universo do mercado, que ninguém tem na carteira.
+async fn market_company(db: &Database, issuer: &str, cvm_code: i32) {
+    db.store
+        .save_market_issuer(
+            issuer,
+            &prumo::store::market::IssuerFacts {
+                venue: "company",
+                trading_name: None,
+                total_shares: Some(dec!(1000)),
+                cvm_code: Some(cvm_code),
+                cash: Vec::new(),
+                stock: Vec::new(),
+            },
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+}
+
+fn cvm_service(db: &Database, server: &MockServer) -> AgendaService {
+    let http = reqwest::Client::new();
+    AgendaService::new(
+        db.store.clone(),
+        http.clone(),
+        Arc::new(FundosNet::with_base(http, &server.uri())),
+    )
+    .with_base(&server.uri())
+    .with_pause(StdDuration::ZERO)
+}
+
+/// O que as telas da Agenda respondem à pessoa, sem a hora das fontes.
+async fn agenda_screens(p: &Person) -> [Value; 2] {
+    let mut agenda = get(
+        &p.app.router,
+        &format!("/api/v1/agenda?from={}&to={}", days(-60), days(60)),
+    )
+    .await;
+    assert_eq!(agenda.status, StatusCode::OK, "{}", agenda.text);
+    agenda.body["updated"] = Value::Null;
+    let unusual = get(&p.app.router, "/api/v1/agenda/unusual-income").await;
+    assert_eq!(unusual.status, StatusCode::OK, "{}", unusual.text);
+    [agenda.body, unusual.body]
+}
+
+fn ids(documents: &[prumo::agenda::cvm::CompanyDocument]) -> Vec<&str> {
+    documents.iter().map(|d| d.document_id.as_str()).collect()
+}
+
+/// Um dia de entrega dentro do ano corrente: os testes de 1º a 3 de janeiro
+/// ficam no próprio dia 1º.
+fn this_year(back: i64) -> Date {
+    days(-back).max(Date::from_calendar_date(today().year(), time::Month::January, 1).unwrap())
+}
+
+const FORT: i32 = 99_902;
+const BETA: i32 = 99_903;
+const OUTSIDE: i32 = 99_904;
+
+#[tokio::test]
+async fn the_ipe_of_the_whole_market_is_stored_and_the_agenda_stays_with_the_portfolio() {
+    let db = database().await;
+    reference_data(&db).await;
+    let ana = person(&db, "agenda-bolsa@prumo.test").await;
+    add_asset(&ana, "br_stocks", "FICT3", 50).await;
+    let server = MockServer::start().await;
+    let (day, before) = (this_year(1), this_year(2));
+    let rows: Vec<IpeRow> = vec![
+        (601, COMPANY, FACT, "", "Aquisição fictícia", 1, day),
+        (
+            602,
+            COMPANY,
+            DATA,
+            "Press-release",
+            "Resultado do trimestre",
+            1,
+            day,
+        ),
+        (603, FORT, FACT, "", "Venda de ativo", 1, day),
+        (
+            604,
+            FORT,
+            DATA,
+            "Press-release",
+            "Resultado do trimestre",
+            1,
+            before,
+        ),
+        (
+            605,
+            FORT,
+            DATA,
+            "Relatório de Agência de Rating",
+            "Nota",
+            1,
+            day,
+        ),
+        (
+            606,
+            BETA,
+            NOTICE,
+            "Esclarecimentos sobre questionamentos da CVM/B3",
+            "Oscilação atípica",
+            1,
+            day,
+        ),
+        (607, BETA, FACT, "", "Guidance", 1, before),
+        (608, OUTSIDE, FACT, "", "De fora do universo", 1, day),
+    ];
+    let year = today().year();
+    let now = OffsetDateTime::now_utc();
+    publish(&server, "\"v1\"", now, ipe_of(year, &rows)).await;
+    let service = cvm_service(&db, &server);
+
+    // Só a carteira, como antes: é o que a Agenda tem de continuar mostrando.
+    let report = service.round(now).await;
+    assert_eq!((report.updated, report.failed), (1, 0), "{report:?}");
+    let expected = agenda_screens(&ana).await;
+    let shown = of_type(expected[0]["events"].as_array().unwrap(), "material_fact").len();
+    assert_eq!(shown, 1);
+    assert!(db
+        .store
+        .company_documents(FORT, before, day)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        db.store.companies_documents_until(&[FORT]).await.unwrap(),
+        None
+    );
+
+    // O universo do mercado entra: o mesmo arquivo é lido de novo, só para as
+    // companhias que faltam.
+    market_company(&db, "FORT", FORT).await;
+    market_company(&db, "BETA", BETA).await;
+    let report = service.round(now + Duration::minutes(5)).await;
+    assert_eq!((report.updated, report.failed), (1, 0), "{report:?}");
+    assert_eq!(
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == ipe_route(year))
+            .count(),
+        2
+    );
+
+    // As telas da pessoa são as mesmas, com o fato e o resultado da companhia
+    // dela e das outras já no banco.
+    assert_eq!(agenda_screens(&ana).await, expected);
+
+    // De uma companhia: os fatos e a entrega de resultado, do mais novo para o
+    // mais velho; o relatório de rating não é resultado.
+    let fort = db.store.company_documents(FORT, before, day).await.unwrap();
+    assert_eq!(
+        ids(&fort),
+        if day == before {
+            ["604", "603"]
+        } else {
+            ["603", "604"]
+        }
+    );
+    let result = fort.iter().find(|d| d.document_id == "604").unwrap();
+    assert_eq!(result.document.title.as_deref(), Some("Press-release"));
+    assert_eq!(disclosure(&result.document), Disclosure::Results);
+    let fact = fort.iter().find(|d| d.document_id == "603").unwrap();
+    assert_eq!(disclosure(&fact.document), Disclosure::Fact);
+    // O da carteira também tem o resultado aqui, e a Agenda não o mostra.
+    let held = db
+        .store
+        .company_documents(COMPANY, before, day)
+        .await
+        .unwrap();
+    assert_eq!(ids(&held), ["602", "601"]);
+
+    // De um setor: só as categorias pedidas, os mais novos até o limite.
+    let sector = [FORT, BETA];
+    let facts = [DocumentCategory::MaterialFact, DocumentCategory::Results];
+    let all = db
+        .store
+        .sector_documents(&sector, &facts, before, day, 50)
+        .await
+        .unwrap();
+    let mut found = ids(&all);
+    found.sort_unstable();
+    assert_eq!(found, ["603", "604", "607"]);
+    let newest = db
+        .store
+        .sector_documents(&sector, &facts, before, day, 1)
+        .await
+        .unwrap();
+    assert_eq!(newest, all[..1]);
+    assert!(db
+        .store
+        .sector_documents(&[], &facts, before, day, 50)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(db
+        .store
+        .sector_documents(&sector, &[], before, day, 50)
+        .await
+        .unwrap()
+        .is_empty());
+    // O esclarecimento pedido pela B3 se distingue do fato.
+    let notices = db
+        .store
+        .sector_documents(&sector, &[DocumentCategory::MarketNotice], before, day, 50)
+        .await
+        .unwrap();
+    assert_eq!(ids(&notices), ["606"]);
+    assert_eq!(disclosure(&notices[0].document), Disclosure::Clarification);
+
+    // De fora do universo, nada.
+    assert!(db
+        .store
+        .company_documents(OUTSIDE, before, day)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        db.store
+            .companies_documents_until(&[OUTSIDE])
+            .await
+            .unwrap(),
+        None
+    );
+    // Gerado agora: o arquivo cobre até ontem, ou até a entrega mais nova.
+    assert_eq!(
+        db.store.companies_documents_until(&[FORT]).await.unwrap(),
+        Some(day.min(days(-1)))
+    );
+}
+
+#[tokio::test]
+async fn a_republished_ipe_changes_only_what_changed_and_an_old_reader_is_read_again() {
+    let db = database().await;
+    let server = MockServer::start().await;
+    market_company(&db, "FORT", FORT).await;
+    market_company(&db, "BETA", BETA).await;
+    let ana = person(&db, "agenda-edicoes@prumo.test").await;
+    add_asset(&ana, "br_reits", "MXRF11", 1).await;
+    let year = today().year();
+    let day = this_year(1);
+    let now = OffsetDateTime::now_utc();
+    let first: Vec<IpeRow> = vec![
+        (701, FORT, FACT, "", "Primeiro", 1, day),
+        (702, FORT, FACT, "", "Vai sair do arquivo", 1, day),
+        (
+            703,
+            BETA,
+            DATA,
+            "Press-release",
+            "Vai sair do arquivo",
+            1,
+            day,
+        ),
+        (704, BETA, FACT, "", "Assunto velho", 1, day),
+    ];
+    publish(&server, "\"v1\"", now, ipe_of(year, &first)).await;
+    let service = cvm_service(&db, &server);
+    assert_eq!(service.round(now).await.updated, 1);
+    let pool = PgPoolOptions::new().connect(&db.url).await.unwrap();
+    let stamps = || async {
+        sqlx::query_as::<_, (String, OffsetDateTime)>(
+            "select document_id, updated_at from corporate_documents
+             union all select document_id, updated_at from corporate_results order by 1",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let original = stamps().await;
+    assert_eq!(original.len(), 4);
+
+    // Um dia depois, a mesma edição: 304, e nada é tocado.
+    let next = now + Duration::hours(21);
+    let same = service.round(next).await;
+    assert_eq!((same.updated, same.failed), (0, 0), "{same:?}");
+    assert_eq!(stamps().await, original);
+
+    // A edição da semana: um documento novo, um assunto corrigido e dois a menos.
+    let second: Vec<IpeRow> = vec![
+        (701, FORT, FACT, "", "Primeiro", 1, day),
+        (704, BETA, FACT, "", "Assunto novo", 1, day),
+        (705, BETA, FACT, "", "Chegou depois", 1, day),
+    ];
+    publish(&server, "\"v2\"", now, ipe_of(year, &second)).await;
+    let week = now + Duration::days(7);
+    assert_eq!(service.round(week).await.updated, 1);
+    let changed = stamps().await;
+    let kept: Vec<&str> = changed.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(kept, ["701", "704", "705"]);
+    // O que não mudou não foi regravado.
+    assert_eq!(changed[0], original[0]);
+    assert!(changed[1].1 > original[3].1);
+    let beta = db.store.company_documents(BETA, day, day).await.unwrap();
+    assert_eq!(beta[1].document.subject.as_deref(), Some("Assunto novo"));
+
+    // O arquivo que a versão anterior do app leu (só os documentos da Agenda, sem
+    // a versão do leitor) é lido de novo, sem esperar a CVM republicar.
+    sqlx::query(
+        "update cvm_sources set reader_version = 0, covered_until = null where source = $1",
+    )
+    .bind(format!("documents:{year}"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        db.store.companies_documents_until(&[FORT]).await.unwrap(),
+        None
+    );
+    let soon = week + Duration::minutes(5);
+    assert_eq!(service.round(soon).await.updated, 1);
+    assert!(db
+        .store
+        .companies_documents_until(&[FORT])
+        .await
+        .unwrap()
+        .is_some());
+    // E só uma vez.
+    let again = service.round(soon + Duration::minutes(5)).await;
+    assert_eq!(again, prumo::agenda::RoundReport::default());
+
+    // O que ficou velho sai das duas tabelas.
+    assert_eq!(
+        db.store.prune_corporate_documents(days(1)).await.unwrap(),
+        3
+    );
+}
+
+/// Abre as notícias da página de um papel.
+async fn open_page(router: &axum::Router, symbol: &str) {
+    let page = get(
+        router,
+        &format!("/api/v1/market/assets/{symbol}/movement/news"),
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+}
+
+#[tokio::test]
+async fn opening_the_page_of_a_fund_nobody_holds_fetches_its_documents_once_a_day() {
+    let db = database().await;
+    let sources = Sources::start().await;
+    reference_data(&db).await;
+    let pool = PgPoolOptions::new().connect(&db.url).await.unwrap();
+    for (symbol, kind, issuer) in [("FUNR11", "fund", "FUNR"), ("FICT3", "stock", "FICT")] {
+        sqlx::query(
+            "insert into market_screen (symbol, kind, issuer, isin, name, price, price_date, sessions, computed_at)
+             values ($1, $2, $3, 'BR' || $1, 'Papel Ficticio', 10, current_date, 30, now())",
+        )
+        .bind(symbol)
+        .bind(kind)
+        .bind(issuer)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let ana = person(&db, "agenda-pagina@prumo.test").await;
+    let route = "/fnet/publico/pesquisarGerenciadorDocumentosDados";
+    let now = OffsetDateTime::now_utc();
+    // Duas réplicas, com o mesmo banco.
+    let replicas = [(); 2].map(|()| Arc::new(sources.service(&db.store)));
+    let routers = replicas.clone().map(|service| {
+        prumo::http::public_router(ana.app.state.clone().with_agenda_service(service), "static")
+    });
+
+    // A ação não pede nada: o IPE já tem os documentos dela.
+    open_page(&routers[0], "FICT3").await;
+    assert_eq!(
+        replicas[0].asked_round(now).await,
+        prumo::agenda::RoundReport::default()
+    );
+    // O FII pede, e a página não espera a fonte: nada foi buscado ainda.
+    for router in &routers {
+        open_page(router, "FUNR11").await;
+        open_page(router, "FUNR11").await;
+    }
+    assert_eq!(sources.hits(route).await, 0);
+    assert_eq!(replicas[0].asked_round(now).await.funds_fetched, 1);
+    // A outra réplica acha a busca feita, e a página aberta de novo também.
+    assert_eq!(replicas[1].asked_round(now).await.funds_fetched, 0);
+    open_page(&routers[0], "FUNR11").await;
+    assert_eq!(
+        replicas[0]
+            .asked_round(now + Duration::hours(1))
+            .await
+            .funds_fetched,
+        0
+    );
+    assert_eq!(sources.hits(route).await, 1);
+
+    let cnpj = db
+        .store
+        .agenda_fund_cnpjs(&["FUNR".to_owned()])
+        .await
+        .unwrap()["FUNR"]
+        .clone();
+    let stored = db
+        .store
+        .agenda_documents(&[], std::slice::from_ref(&cnpj), days(-1), today())
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    // A pessoa não tem o fundo: a Agenda dela não o mostra.
+    let agenda = agenda_screens(&ana).await;
+    assert!(of_type(agenda[0]["events"].as_array().unwrap(), "material_fact").is_empty());
+
+    // Um dia depois, o pedido busca de novo.
+    replicas[0].ask_fund("FUNR");
+    assert_eq!(
+        replicas[0]
+            .asked_round(now + Duration::hours(21))
+            .await
+            .funds_fetched,
+        1
+    );
+    assert_eq!(sources.hits(route).await, 2);
+}
+
+/// A tarefa acorda com o pedido da página, sem esperar a rodada de hora em hora.
+#[tokio::test]
+async fn the_task_wakes_up_for_a_fund_the_page_asked() {
+    let db = database().await;
+    let sources = Sources::start().await;
+    reference_data(&db).await;
+    let service = Arc::new(sources.service(&db.store));
+    let task = Arc::clone(&service).spawn(StdDuration::from_secs(3600));
+    service.ask_fund("FUNR");
+    let route = "/fnet/publico/pesquisarGerenciadorDocumentosDados";
+    let fetched = async {
+        while sources.hits(route).await == 0 {
+            tokio::time::sleep(StdDuration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(StdDuration::from_secs(20), fetched)
+        .await
+        .expect("a tarefa não buscou o fundo pedido");
+    task.abort();
+    // Desligada, a página não pede nada.
+    let off = AgendaService::disabled(db.store.clone());
+    off.ask_fund("FUNR");
+    assert_eq!(
+        off.asked_round(OffsetDateTime::now_utc()).await,
         prumo::agenda::RoundReport::default()
     );
 }

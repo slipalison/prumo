@@ -13,8 +13,9 @@
 //! das ações em `changes` e, desde o PR 2 das escritas, os objetivos que
 //! gravam em `objectives`, os proventos e o IR em `income_tax`, os ajustes em
 //! `settings`, os filtros guardados em `screens` e as perguntas em
-//! `checklists`; o Selo Prumo (ler e gravar) em `seal`. O texto de fora (nome
-//! de empresa, setor, manchete) vai curto e numa linha: é dado, não pedido.
+//! `checklists`; o Selo Prumo (ler e gravar) em `seal`; os movimentos em
+//! `movement`. O texto de fora (nome de empresa, setor, manchete) vai curto e
+//! numa linha: é dado, não pedido.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -30,8 +31,8 @@ use uuid::Uuid;
 use super::inputs::market_symbol;
 use super::{
     assets, book, changes, checklists, contribute, events, history, imports, income_tax,
-    income_views, market, objectives, performance, planning, portfolio, research, screens, seal,
-    settings, simulate, tax_return, wallets, McpServices,
+    income_views, market, movement, objectives, performance, planning, portfolio, research,
+    screens, seal, settings, simulate, tax_return, wallets, McpServices,
 };
 use crate::answers::{resolve_b3, resolve_us, sheet, Progress, Sheet, Target};
 use crate::domain::answers::{
@@ -118,10 +119,12 @@ pub enum ToolName {
     AdoptAutoAnswers,
     GetSeal,
     SetSeal,
+    GetMovements,
+    GetAssetMovement,
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 61] = [
+    pub const ALL: [ToolName; 63] = [
         ToolName::ListFollowedAssets,
         ToolName::GetAssetProfile,
         ToolName::GetQuestionnaire,
@@ -183,6 +186,8 @@ impl ToolName {
         ToolName::AdoptAutoAnswers,
         ToolName::GetSeal,
         ToolName::SetSeal,
+        ToolName::GetMovements,
+        ToolName::GetAssetMovement,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -248,6 +253,8 @@ impl ToolName {
             ToolName::AdoptAutoAnswers => "adopt_auto_answers",
             ToolName::GetSeal => "get_seal",
             ToolName::SetSeal => "set_seal",
+            ToolName::GetMovements => "get_movements",
+            ToolName::GetAssetMovement => "get_asset_movement",
         }
     }
 
@@ -328,7 +335,7 @@ pub(super) fn read_only(title: &str) -> ToolAnnotations {
 /// carteira, as do mercado, as escritas da carteira, a gestão dela, o livro,
 /// a importação da B3, o cálculo do Aportar, as leituras de análise e, por
 /// fim, as escritas do PR 2 (objetivos, renda e IR, ajustes, filtros e
-/// perguntas) e o Selo Prumo.
+/// perguntas), o Selo Prumo e os movimentos.
 pub fn catalog() -> Vec<Tool> {
     let mut all = questionnaire_tools();
     all.extend(portfolio::tools());
@@ -352,6 +359,7 @@ pub fn catalog() -> Vec<Tool> {
     all.extend(screens::tools());
     all.extend(checklists::tools());
     all.extend(seal::tools());
+    all.extend(movement::tools());
     all
 }
 
@@ -688,6 +696,8 @@ pub async fn run(tool: ToolName, arguments: &JsonObject, ctx: &Ctx<'_>) -> Outco
         ToolName::AdoptAutoAnswers => checklists::adopt(arguments, ctx).await,
         ToolName::GetSeal => seal::get(arguments, ctx).await,
         ToolName::SetSeal => seal::set(arguments, ctx).await,
+        ToolName::GetMovements => movement::get_movements(arguments, ctx).await,
+        ToolName::GetAssetMovement => movement::get_asset_movement(arguments, ctx).await,
     };
     outcome.unwrap_or_else(Outcome::refused)
 }

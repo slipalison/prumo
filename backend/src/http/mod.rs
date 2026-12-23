@@ -30,6 +30,8 @@ mod live;
 pub(crate) mod market;
 pub(crate) mod market_references;
 mod mcp;
+pub mod movement;
+pub(crate) mod movement_news;
 pub(crate) mod news;
 pub(crate) mod objective_need;
 pub(crate) mod objectives;
@@ -82,6 +84,7 @@ use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
+use crate::agenda::AgendaService;
 use crate::alerts::AlertService;
 use crate::auth::Authenticator;
 use crate::dividends::DividendProvider;
@@ -91,6 +94,7 @@ use crate::history::on_demand::OnDemandHistory;
 use crate::history::{DisabledHistory, HistoryProvider};
 use crate::icons::IconService;
 use crate::income::IncomeService;
+use crate::news::NewsService;
 use crate::service::QuoteService;
 use crate::store::Store;
 use crate::us_treasury::UsTreasuryService;
@@ -118,6 +122,10 @@ pub struct AppState {
     pub on_demand: Arc<OnDemandHistory>,
     /// O Treasury americano: a consulta pelo CUSIP, o preço e os cupons.
     pub us_treasury: Arc<UsTreasuryService>,
+    /// Os documentos das companhias e dos fundos: a página de um FII pede os dele.
+    pub agenda: Arc<AgendaService>,
+    /// As manchetes: a página de um papel pede as dele e as do setor.
+    pub news: Arc<NewsService>,
     pub info: Arc<BuildInfo>,
     pub metrics: Option<PrometheusHandle>,
     /// O servidor MCP em `/mcp` (desligado por padrão).
@@ -149,6 +157,8 @@ impl AppState {
                 Arc::new(DisabledHistory),
             )),
             us_treasury: Arc::new(UsTreasuryService::disabled(store.clone())),
+            agenda: Arc::new(AgendaService::disabled(store.clone())),
+            news: Arc::new(NewsService::disabled(store.clone())),
             store,
             auth,
             quotes,
@@ -211,6 +221,20 @@ impl AppState {
     /// rodada de hora em hora).
     pub fn with_us_treasury_service(mut self, service: Arc<UsTreasuryService>) -> Self {
         self.us_treasury = service;
+        self
+    }
+
+    /// Usa o serviço das notícias já montado (o `run` o guarda para a rodada, que
+    /// também busca as manchetes do papel cuja página alguém abriu).
+    pub fn with_news_service(mut self, news: Arc<NewsService>) -> Self {
+        self.news = news;
+        self
+    }
+
+    /// Usa o serviço da Agenda já montado (o `run` o guarda para a rodada de hora
+    /// em hora, que também busca os documentos do FII cuja página alguém abriu).
+    pub fn with_agenda_service(mut self, agenda: Arc<AgendaService>) -> Self {
+        self.agenda = agenda;
         self
     }
 
@@ -463,6 +487,14 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         .route(
             "/market/us/{symbol}/references",
             get(market_references::us_references),
+        )
+        // De quanta gente saiu o movimento: um papel, o mercado e a carteira.
+        .route("/market/assets/{symbol}/movement", get(movement::asset))
+        .route("/market/movements", get(movement::movements))
+        .route("/portfolio/movement", get(movement::portfolio))
+        .route(
+            "/market/assets/{symbol}/movement/news",
+            get(movement_news::show),
         )
         .route("/market/assets/{symbol}/profile", get(profile::b3_profile))
         .route("/market/us/{symbol}/profile", get(profile::us_profile))

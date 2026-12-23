@@ -2,7 +2,7 @@
 //! 1995): a carga (área de passagem, um mês por transação), o andamento de
 //! cada ano e de cada emissor, e a leitura da série e dos eventos.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rust_decimal::Decimal;
 use sqlx::Postgres;
@@ -875,81 +875,103 @@ impl Store {
         &self,
         issuer: &str,
     ) -> Result<Option<HistoryIssuer>, StoreError> {
-        let row: Option<IssuerRow> = sqlx::query_as(
-            "select issuer, status, trading_name, cash_rows, cash_since, fetched_at
-                   from b3_history_issuers where issuer = $1",
-        )
-        .bind(issuer)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.map(
-            |(issuer, status, trading_name, cash_rows, cash_since, fetched_at)| HistoryIssuer {
-                issuer,
-                status,
-                trading_name,
-                cash_rows,
-                cash_since,
-                fetched_at,
-            },
-        ))
+        let issuer = issuer.to_owned();
+        Ok(self
+            .b3_history_issuers(std::slice::from_ref(&issuer))
+            .await?
+            .remove(&issuer))
     }
 
-    /// Os proventos em dinheiro do emissor para a espécie, pela data com.
-    pub async fn b3_history_cash(
+    /// A leitura dos eventos de cada emissor pedido (o nunca visto fica de
+    /// fora).
+    pub async fn b3_history_issuers(
         &self,
-        issuer: &str,
-        type_stock: &str,
-    ) -> Result<Vec<CashRecord>, StoreError> {
-        let rows: Vec<(String, Date, String, Decimal, Option<Date>)> = sqlx::query_as(
-            "select type_stock, record_date, label, rate, approved_on
-               from b3_history_cash where issuer = $1 and type_stock = $2
-              order by record_date, label, rate, seq",
+        issuers: &[String],
+    ) -> Result<HashMap<String, HistoryIssuer>, StoreError> {
+        let rows: Vec<IssuerRow> = sqlx::query_as(
+            "select issuer, status, trading_name, cash_rows, cash_since, fetched_at
+                   from b3_history_issuers where issuer = any($1)",
         )
-        .bind(issuer)
-        .bind(type_stock)
+        .bind(issuers)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
             .map(
-                |(type_stock, record_date, label, rate, approved_on)| CashRecord {
-                    type_stock,
-                    label,
-                    record_date,
-                    rate: rate.normalize(),
-                    approved_on,
+                |(issuer, status, trading_name, cash_rows, cash_since, fetched_at)| {
+                    (
+                        issuer.clone(),
+                        HistoryIssuer {
+                            issuer,
+                            status,
+                            trading_name,
+                            cash_rows,
+                            cash_since,
+                            fetched_at,
+                        },
+                    )
                 },
             )
             .collect())
     }
 
-    /// Os eventos em ações do ISIN da página do emissor, pela data com.
+    /// Os proventos em dinheiro de cada emissor pedido, de todas as espécies,
+    /// pela data com.
+    pub async fn b3_history_cash(
+        &self,
+        issuers: &[String],
+    ) -> Result<HashMap<String, Vec<CashRecord>>, StoreError> {
+        type Row = (String, String, Date, String, Decimal, Option<Date>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "select issuer, type_stock, record_date, label, rate, approved_on
+               from b3_history_cash where issuer = any($1)
+              order by issuer, record_date, label, rate, seq",
+        )
+        .bind(issuers)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out: HashMap<String, Vec<CashRecord>> = HashMap::new();
+        for (issuer, type_stock, record_date, label, rate, approved_on) in rows {
+            out.entry(issuer).or_default().push(CashRecord {
+                type_stock,
+                label,
+                record_date,
+                rate: rate.normalize(),
+                approved_on,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Os eventos em ações de cada ISIN pedido, da página do emissor, pela
+    /// data com.
     pub async fn b3_history_stock_events(
         &self,
-        isin: &str,
-    ) -> Result<Vec<StockAnnouncement>, StoreError> {
+        isins: &[String],
+    ) -> Result<HashMap<String, Vec<StockAnnouncement>>, StoreError> {
         type Row = (String, String, Date, String, Decimal, Option<Date>);
         let rows: Vec<Row> = sqlx::query_as(
             "select issuer, isin, record_date, label, factor, approved_on
-               from b3_history_stock_events where isin = $1
-              order by record_date, label, factor, seq",
+               from b3_history_stock_events where isin = any($1)
+              order by isin, record_date, label, factor, seq",
         )
-        .bind(isin)
+        .bind(isins)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(issuer, isin, record_date, label, factor, approved_on)| StockAnnouncement {
+        let mut out: HashMap<String, Vec<StockAnnouncement>> = HashMap::new();
+        for (issuer, isin, record_date, label, factor, approved_on) in rows {
+            out.entry(isin.clone())
+                .or_default()
+                .push(StockAnnouncement {
                     issuer,
                     isin,
                     label,
                     record_date,
                     factor: factor.normalize(),
                     approved_on,
-                },
-            )
-            .collect())
+                });
+        }
+        Ok(out)
     }
 
     /// Como está a carga: os anos, os pregões, os papéis e os emissores

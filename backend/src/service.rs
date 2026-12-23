@@ -21,9 +21,11 @@ use crate::domain::profit::{total_profit, AssetProfit, TotalProfit};
 use crate::domain::questionnaire::{EtfVenue, Questionnaire, Resolution};
 use crate::domain::scoring::{self, ScoreSource};
 use crate::domain::sector::{reference_key, SectorInfo, SectorSource};
-use crate::live::LiveQuotes;
+use crate::live::reading::LiveReading;
+use crate::live::{self, LiveQuotes};
 use crate::questionnaire::{has_class_answers, Identities};
 use crate::quotes::{fx_symbol, Quote, QuoteError, QuoteProvider};
+use crate::store::live::Watch;
 use crate::store::{unit_value, Asset, Question, Store, StoreError, StoredQuote};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -581,6 +583,44 @@ impl QuoteService {
         // Símbolo novo no banco: o streamer passa a acompanhar já.
         self.live.resync();
         self.stored_quote(market, symbol).await
+    }
+
+    /// Alguém está olhando a página do papel da B3 `symbol`: ele é acompanhado
+    /// ao vivo enquanto ela pedir ([`live::WATCH`]). A cotação que falta é pedida
+    /// à parte, sem ninguém esperar; o papel que ninguém tem entra na assinatura
+    /// quando ela chega, como o de quem passa a seguir. Só chame com papel que o
+    /// app conhece.
+    pub async fn watch(
+        self: &Arc<Self>,
+        symbol: &str,
+        now: OffsetDateTime,
+    ) -> Result<Watch, StoreError> {
+        let watch = self.store.watch_symbol(symbol, now, live::WATCH).await?;
+        if watch == (Watch::Watching { ask: true }) {
+            let service = Arc::clone(self);
+            let symbol = symbol.to_owned();
+            tokio::spawn(async move {
+                // Já tem cotação: a assinatura não espera a nova.
+                service.live.resync();
+                let _ = service.quote_now(Market::B3, &symbol).await;
+            });
+        }
+        Ok(watch)
+    }
+
+    /// O preço de agora do papel da B3 `symbol`, com o volume do dia e se dá para
+    /// confiar nele. Só o banco.
+    pub async fn live_reading(
+        &self,
+        symbol: &str,
+        now: OffsetDateTime,
+    ) -> Result<LiveReading, StoreError> {
+        let paper = self.store.live_paper(symbol, now).await?;
+        Ok(live::reading::reading(
+            &paper,
+            self.live.connection().is_up(),
+            now,
+        ))
     }
 
     /// A cotação que o banco guarda do ativo, sem ir à rede.

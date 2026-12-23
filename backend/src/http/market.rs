@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::criteria::CriteriaDto;
 use super::fundamentals::{AssetFundamentalsDto, FundMarketDto, RatesDto};
+use super::movement::{last_reading, LastReadingDto, SessionStateDto};
 use super::references::{CdiDto, RealRateDto};
 use super::seal::{RowSealDto, UniverseSeals};
 use super::{ApiJson, ApiPath, ApiQuery, AppState, CurrentUser};
@@ -640,12 +641,22 @@ pub(super) fn valid_symbol(raw: &str) -> ApiResult<String> {
     }
 }
 
+/// O corpo da página: o papel e a leitura do último pregão dele
+/// (docs/movimento.md; `null` sem leitura).
+#[derive(Debug, Serialize)]
+pub struct AssetPageDto {
+    #[serde(flatten)]
+    pub asset: MarketAssetDto,
+    pub movement: Option<LastReadingDto>,
+    pub session_state: SessionStateDto,
+}
+
 /// `GET /market/assets/{symbol}`: a página de qualquer ação ou FII da B3.
 pub async fn asset(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiPath(symbol): ApiPath<String>,
-) -> ApiResult<Json<MarketAssetDto>> {
+) -> ApiResult<Json<AssetPageDto>> {
     let symbol = valid_symbol(&symbol)?;
     let mut found = state
         .store
@@ -658,7 +669,9 @@ pub async fn asset(
         .await?
         .pop()
         .ok_or_else(ApiError::internal)?;
-    Ok(Json(MarketAssetDto {
+    let (session_state, movement) =
+        last_reading(&state.store, &symbol, OffsetDateTime::now_utc()).await?;
+    let asset = MarketAssetDto {
         isin: row.isin.clone(),
         asset_id: held.get(&row.symbol).copied(),
         row: MarketRowDto::new(
@@ -668,6 +681,11 @@ pub async fn asset(
         ),
         now,
         computed_at: run.computed_at,
+    };
+    Ok(Json(AssetPageDto {
+        asset,
+        movement,
+        session_state,
     }))
 }
 
