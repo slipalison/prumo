@@ -380,7 +380,8 @@ fn spawn_quote_jobs(
         .spawn(tax_ptax::CHECK_EVERY);
     if config.quotes_stream {
         live.spawn(LIVE_FLUSH_EVERY, LIVE_TRACK_EVERY);
-        tokio::spawn(YahooStreamer::default().run(live.symbols(), live.ticks()));
+        let streamer = YahooStreamer::default().with_connection(live.connection());
+        tokio::spawn(streamer.run(live.symbols(), live.ticks()));
     }
 }
 

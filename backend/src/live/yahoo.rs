@@ -33,7 +33,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::{self, Bytes, Message};
 
-use super::{DayVolume, Tick};
+use super::{Connection, DayVolume, Tick};
 
 pub const YAHOO_STREAMER: &str = "wss://streamer.finance.yahoo.com/?version=2";
 
@@ -153,6 +153,7 @@ enum SessionEnd {
 pub struct YahooStreamer {
     url: String,
     heartbeat: Duration,
+    connection: Connection,
 }
 
 impl Default for YahooStreamer {
@@ -166,7 +167,14 @@ impl YahooStreamer {
         Self {
             url: url.to_owned(),
             heartbeat: Duration::from_secs(30),
+            connection: Connection::default(),
         }
+    }
+
+    /// Onde dizer se a conexão está de pé.
+    pub fn with_connection(mut self, connection: Connection) -> Self {
+        self.connection = connection;
+        self
     }
 
     /// De quanto em quanto tempo mandar `ping`. Três intervalos sem nenhum
@@ -194,7 +202,9 @@ impl YahooStreamer {
                 continue;
             }
             let started = Instant::now();
-            match self.session(&mut symbols, &ticks).await {
+            let end = self.session(&mut symbols, &ticks).await;
+            self.connection.set(false);
+            match end {
                 SessionEnd::Stopped => return,
                 SessionEnd::Dropped(reason) => {
                     metrics::counter!("quote_stream_reconnects_total").increment(1);
@@ -226,6 +236,7 @@ impl YahooStreamer {
         if let Err(error) = resubscribe(&mut ws, &mut subscribed, &mut names, &wanted).await {
             return SessionEnd::Dropped(error.to_string());
         }
+        self.connection.set(true);
         tracing::info!(symbols = subscribed.len(), "streamer de precos conectado");
 
         let mut heartbeat =

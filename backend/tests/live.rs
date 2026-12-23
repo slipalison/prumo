@@ -17,9 +17,11 @@ use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use prumo::auth::{Authenticator, Identity};
 use prumo::error::ApiError;
+use prumo::live::reading::{LiveStatus, Tracking};
 use prumo::live::yahoo::YahooStreamer;
 use prumo::live::{DayVolume, LiveQuotes, Tick};
 use prumo::quotes::Quote;
+use prumo::store::live::{Watch, WatchRules};
 use prumo::store::Store;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -476,6 +478,163 @@ async fn the_hub_batches_ticks_and_follows_the_assets() {
     )
     .await
     .unwrap();
+}
+
+/// Conta as vezes que o papel foi pedido à fonte pela página.
+async fn asked_quotes(quotes: &FakeQuotes, at_least: usize) -> usize {
+    within("cotacao da pagina", async {
+        while *quotes.calls.lock().unwrap() < at_least {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    *quotes.calls.lock().unwrap()
+}
+
+#[tokio::test]
+async fn the_paper_of_an_open_page_joins_the_live_price_while_the_page_asks() {
+    let db = database().await;
+    let dir = tempfile_dir::Dir::new();
+    let quotes = FakeQuotes::with_market();
+    quotes
+        .prices
+        .lock()
+        .unwrap()
+        .insert("FORT3.SA".into(), (dec!(4.14), "BRL", "Forte"));
+    let now = OffsetDateTime::now_utc();
+    *quotes.traded_at.lock().unwrap() = Some(now);
+    // Duas réplicas, com o mesmo banco e a mesma fonte.
+    let [first, second] = [(); 2].map(|()| {
+        app(
+            &db.store,
+            "pagina@prumo.test",
+            Arc::clone(&quotes),
+            &dir.path(),
+        )
+    });
+    let asset = json!({ "asset_class": "br_reits", "symbol": "KNRI11", "quantity": 1 });
+    assert_eq!(
+        post(&first.router, "/api/v1/assets", asset).await.status,
+        StatusCode::CREATED
+    );
+    let service = &first.state.quotes;
+    let mut lists = [&first, &second].map(|app| app.state.quotes.live().symbols());
+    let before = *quotes.calls.lock().unwrap();
+
+    // Ninguém tem FORT3 nem o segue: sem a página, não é acompanhado.
+    let reading = service.live_reading("FORT3", now).await.unwrap();
+    assert_eq!(reading.status, LiveStatus::NotTracked);
+
+    // A página abriu: as duas réplicas assinam, e a fonte é ouvida uma vez só.
+    assert_eq!(
+        service.watch("FORT3", now).await.unwrap(),
+        Watch::Watching { ask: true }
+    );
+    assert_eq!(
+        second.state.quotes.watch("FORT3", now).await.unwrap(),
+        Watch::Watching { ask: false }
+    );
+    for list in &mut lists {
+        within(
+            "assinatura com o papel da pagina",
+            list.wait_for(|s| *s == set(&["FORT3.SA", "KNRI11.SA"])),
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(asked_quotes(&quotes, before + 1).await, before + 1);
+
+    // O preço de agora: ouvindo o streamer, ao vivo; sem ninguém ouvindo, não.
+    let offline = service.live_reading("FORT3", now).await.unwrap();
+    assert_eq!(offline.status, LiveStatus::Offline);
+    service.live().connection().set(true);
+    let live = service.live_reading("FORT3", now).await.unwrap();
+    assert_eq!(live.status, LiveStatus::Live);
+    assert_eq!(live.price, Some(dec!(4.14)));
+    assert_eq!(live.volume, None);
+    let at = now + time::Duration::seconds(1);
+    db.store
+        .apply_ticks(&[traded("FORT3.SA", dec!(4.20), 20_600, at)], at)
+        .await
+        .unwrap();
+    let live = service.live_reading("FORT3", at).await.unwrap();
+    assert_eq!(live.price, Some(dec!(4.20)));
+    assert_eq!(live.volume.map(|v| v.shares), Some(20_600));
+
+    // O da carteira é acompanhado de todo modo e não ocupa lugar.
+    assert_eq!(service.watch("KNRI11", now).await.unwrap(), Watch::Always);
+    assert_eq!(db.store.watched_symbols(now).await.unwrap(), ["FORT3"]);
+
+    // A página fechou: vence sozinho, sai da assinatura e o da carteira fica.
+    let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+    sqlx::query("update live_watches set until = now()")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for list in &mut lists {
+        within(
+            "assinatura sem o papel da pagina",
+            list.wait_for(|s| *s == set(&["KNRI11.SA"])),
+        )
+        .await
+        .unwrap();
+    }
+    let later = OffsetDateTime::now_utc() + time::Duration::seconds(5);
+    let closed = service.live_reading("FORT3", later).await.unwrap();
+    assert_eq!(closed.status, LiveStatus::NotTracked);
+}
+
+#[tokio::test]
+async fn the_open_pages_have_a_limit_and_each_one_ends_alone() {
+    let db = database().await;
+    let store = &db.store;
+    let start = datetime!(2026-12-23 14:00 -3);
+    let rules = WatchRules {
+        lasts: time::Duration::minutes(3),
+        limit: 2,
+        ask_again: time::Duration::minutes(3),
+    };
+    let after = |minutes: i64| start + time::Duration::minutes(minutes);
+    let watch = |symbol: &'static str, at| store.watch_symbol(symbol, at, rules);
+    let asking = Watch::Watching { ask: true };
+    let waiting = Watch::Watching { ask: false };
+
+    assert_eq!(watch("FORT3", start).await.unwrap(), asking);
+    assert_eq!(watch("BETA3", after(1)).await.unwrap(), asking);
+    // Cheio: o terceiro espera, e quem já está continua.
+    assert_eq!(watch("GAMA11", after(1)).await.unwrap(), Watch::Full);
+    assert_eq!(watch("FORT3", after(2)).await.unwrap(), waiting);
+    assert_eq!(
+        store.watched_symbols(after(2)).await.unwrap(),
+        ["BETA3", "FORT3"]
+    );
+    // BETA3 vence (a página fechou) e deixa o lugar.
+    assert_eq!(store.watched_symbols(after(4)).await.unwrap(), ["FORT3"]);
+    assert_eq!(watch("GAMA11", after(4)).await.unwrap(), asking);
+    // A cotação que não chegou é pedida de novo depois do intervalo...
+    assert_eq!(watch("FORT3", after(4)).await.unwrap(), asking);
+    // ...e a que chegou, não.
+    store
+        .upsert_quote(&quote("GAMA11.SA", dec!(10), "BRL", None), after(6))
+        .await
+        .unwrap();
+    assert_eq!(watch("GAMA11", after(6)).await.unwrap(), waiting);
+    assert_eq!(watch("GAMA11", after(8)).await.unwrap(), waiting);
+    // O papel seguido por alguém não ocupa lugar.
+    let user = store.ensure_user("segue@prumo.test").await.unwrap();
+    store
+        .follow_symbol(user, "HOLD4", start, 10, None)
+        .await
+        .unwrap();
+    assert_eq!(watch("HOLD4", after(8)).await.unwrap(), Watch::Always);
+    let followed = store.live_paper("HOLD4", after(8)).await.unwrap();
+    assert_eq!(followed.tracking, Tracking::Always);
+    let opened = store.live_paper("GAMA11", after(8)).await.unwrap();
+    assert_eq!(opened.tracking, Tracking::Since(after(4)));
+    assert_eq!(
+        store.live_paper("BETA3", after(8)).await.unwrap().tracking,
+        Tracking::No
+    );
 }
 
 /// Lê eventos de uma resposta SSE.

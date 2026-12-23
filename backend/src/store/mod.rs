@@ -27,6 +27,7 @@ mod goal_history;
 pub mod health;
 pub mod history_archive;
 pub mod icons;
+pub mod live;
 pub mod market;
 pub mod market_income;
 pub mod market_returns;
@@ -64,7 +65,7 @@ use crate::domain::ledger::{check_for_unit, Kind, LedgerError};
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::questionnaire::Choice;
 use crate::domain::tax_book::TaxInstrument;
-use crate::live::{DayVolume, Tick};
+use crate::live::Tick;
 use crate::quotes::Quote;
 
 mod job_lease;
@@ -1321,7 +1322,7 @@ impl Store {
     /// e só com negócio mais novo que o gravado. Um símbolo por lote.
     ///
     /// O volume do dia vai na mesma linha e na mesma escrita: vale o do dia mais
-    /// novo e, no mesmo dia, o maior ([`DayVolume`]), e ele nunca conta como
+    /// novo e, no mesmo dia, o maior ([`crate::live::DayVolume`]), e ele nunca conta como
     /// mudança de preço. Uma exceção à regra do negócio mais novo: o papel que
     /// ainda não tem o volume daquele dia aceita o da mensagem do mesmo negócio
     /// que o `chart` já gravou (o papel parado mandaria um só até o próximo
@@ -1384,31 +1385,6 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         Ok(moved.into_iter().map(|(symbol,)| symbol).collect())
-    }
-
-    /// O volume acumulado do pregão de `day` de cada símbolo do `chart`
-    /// (`FAKE3.SA`), com a hora do negócio que o trouxe. Só tem o papel que o
-    /// streamer assina (os das carteiras e os seguidos, [`LiveQuotes`]) e que
-    /// negociou nesse dia: ausência não é volume zero.
-    ///
-    /// [`LiveQuotes`]: crate::live::LiveQuotes
-    pub async fn day_volumes(
-        &self,
-        symbols: &[String],
-        day: Date,
-    ) -> Result<HashMap<String, DayVolume>, StoreError> {
-        let rows: Vec<(String, i64, OffsetDateTime)> = sqlx::query_as(
-            "select symbol, day_volume, volume_at from quotes
-              where symbol = any($1) and volume_day = $2",
-        )
-        .bind(symbols)
-        .bind(day)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(symbol, shares, at)| (symbol, DayVolume { day, shares, at }))
-            .collect())
     }
 
     /// Mercado e símbolo de todos os ativos cotáveis, de todas as carteiras.

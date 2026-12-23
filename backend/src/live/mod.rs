@@ -12,9 +12,11 @@
 //! minutos, segue cotando tudo (moeda, nome e o que o streamer não cobre) e avisa
 //! pelo mesmo canal.
 
+pub mod reading;
 pub mod yahoo;
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,8 +25,10 @@ use time::{Date, OffsetDateTime};
 use tokio::sync::{broadcast, mpsc, watch, Notify};
 use tokio::time::MissedTickBehavior;
 
+use crate::domain::asset_class::Market;
 use crate::domain::income::today_in_brazil;
 use crate::quotes::fx_symbol;
+use crate::store::live::WatchRules;
 use crate::store::{Store, StoreError};
 
 /// Quantos títulos de um papel negociaram num dia até certa hora.
@@ -64,6 +68,31 @@ pub struct Tick {
     pub volume: Option<DayVolume>,
 }
 
+/// O papel da página aberta. A página pede a cada 60 s: três minutos toleram dois
+/// pedidos perdidos. Quarenta papéis por vez são bem mais do que as pessoas olham
+/// juntas, e pouco para o streamer.
+pub const WATCH: WatchRules = WatchRules {
+    lasts: time::Duration::minutes(3),
+    limit: 40,
+    ask_again: time::Duration::minutes(3),
+};
+
+/// Se esta réplica está ouvindo o streamer: o streamer escreve
+/// ([`yahoo::YahooStreamer::with_connection`]), a leitura do preço ao vivo
+/// consulta.
+#[derive(Debug, Clone, Default)]
+pub struct Connection(Arc<AtomicBool>);
+
+impl Connection {
+    pub fn set(&self, up: bool) {
+        self.0.store(up, Ordering::Relaxed);
+    }
+
+    pub fn is_up(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 /// Símbolos (do `chart`) com preço novo no banco.
 pub type Changed = Arc<BTreeSet<String>>;
 
@@ -80,6 +109,7 @@ pub struct LiveQuotes {
     changed: broadcast::Sender<Changed>,
     symbols: watch::Sender<BTreeSet<String>>,
     resync: Notify,
+    connection: Connection,
 }
 
 impl LiveQuotes {
@@ -94,6 +124,7 @@ impl LiveQuotes {
             changed,
             symbols,
             resync: Notify::new(),
+            connection: Connection::default(),
         })
     }
 
@@ -105,6 +136,11 @@ impl LiveQuotes {
     /// O que o streamer deve assinar (símbolos do `chart`).
     pub fn symbols(&self) -> watch::Receiver<BTreeSet<String>> {
         self.symbols.subscribe()
+    }
+
+    /// Se esta réplica está ouvindo o streamer.
+    pub fn connection(&self) -> Connection {
+        self.connection.clone()
     }
 
     /// Aviso de preço novo no banco.
@@ -190,20 +226,26 @@ impl LiveQuotes {
         }
     }
 
-    /// O que assinar: todo símbolo de ativo (e de ativo seguido) que já tem
-    /// cotação no banco, mais o câmbio das moedas que aparecem. Sem cotação o streamer não teria moeda
-    /// para o preço — esse símbolo espera o `chart`. O título do Tesouro fica
-    /// de fora: o preço dele vem da tabela diária, não de bolsa.
+    /// O que assinar: todo símbolo de ativo, de ativo seguido e de papel com a
+    /// página aberta que já tem cotação no banco, mais o câmbio das moedas que
+    /// aparecem. Sem cotação o streamer não teria moeda para o preço: esse símbolo
+    /// espera o `chart`. O título do Tesouro fica de fora: o preço dele vem da
+    /// tabela diária, não de bolsa.
     async fn wanted(&self) -> Result<BTreeSet<String>, StoreError> {
         let mut tracked = self.store.tracked_symbols().await?;
-        // Os ativos que alguém segue fora da carteira (docs/mercado.md): só
-        // somam símbolos à assinatura, nunca tiram um da carteira.
+        // Os ativos que alguém segue fora da carteira e os da página aberta
+        // (docs/mercado.md): só somam símbolos à assinatura, nunca tiram um da
+        // carteira.
+        let followed = self.store.followed_symbols().await?;
+        let watched = self
+            .store
+            .watched_symbols(OffsetDateTime::now_utc())
+            .await?;
         tracked.extend(
-            self.store
-                .followed_symbols()
-                .await?
+            followed
                 .into_iter()
-                .map(|symbol| (crate::domain::asset_class::Market::B3, symbol)),
+                .chain(watched)
+                .map(|symbol| (Market::B3, symbol)),
         );
         let symbols: Vec<String> = tracked
             .into_iter()
