@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { AssetIcon } from "../../components/AssetIcon";
 import { ApiError, errorMessage } from "../../api/client";
 import { useDeleteScreen, useSavedScreens, useSaveScreen, useScreen } from "../../api/market";
-import type { Criteria, Facet, Indicator, MarketRow, ReturnWindow, SavedScreen, ScreenPage, Universe } from "../../api/marketTypes";
+import type { Criteria, Indicator, MarketRow, ReturnWindow, SavedScreen, ScreenPage, Universe } from "../../api/marketTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { HowToRead } from "../../components/HowToRead";
 import { Page, PageHeader, Panel } from "../../components/Layout";
@@ -25,6 +25,7 @@ import { AssetSealHead } from "../seal/AssetSealHead";
 import { choiceOf, criteriaOf, EMPTY, UNIVERSES, type Choice, type Sort } from "./criteria";
 import { CriteriaCell, CriteriaSheet, type CriteriaTarget } from "./CriteriaParts";
 import { CRITERIA_HOW, SCREEN_NOTICE, screenerYours } from "./criteriaStory";
+import { ListField } from "./ListField";
 import { IndicatorValue } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
 import {
@@ -55,54 +56,6 @@ import "./market.css";
  */
 function filterOrder(universe: Universe): Indicator[] {
   return ["liquidity", ...INDICATORS[universe].filter((i) => i !== "liquidity")];
-}
-
-type ListFieldProps = {
-  label: string;
-  options: readonly Facet[];
-  chosen: readonly string[];
-  onChange: (next: string[]) => void;
-};
-
-/** A escolha de setores (ou segmentos): uma lista para escolher e as escolhas como fichas que saem num toque. */
-function ListField({ label, options, chosen, onChange }: Readonly<ListFieldProps>) {
-  const id = useId();
-  const left = options.filter((o) => !chosen.includes(o.name));
-  return (
-    <div className="field market-list">
-      <label htmlFor={id} className="field__label">
-        {label}
-      </label>
-      <select
-        id={id}
-        className="text-input"
-        value=""
-        onChange={(event) => {
-          if (event.target.value) onChange([...chosen, event.target.value]);
-        }}
-      >
-        <option value="">{left.length === 0 ? "Todas as opções escolhidas" : "Escolha para filtrar"}</option>
-        {left.map((option) => (
-          <option key={option.name} value={option.name}>
-            {option.name} ({option.count})
-          </option>
-        ))}
-      </select>
-      {chosen.length > 0 && (
-        <ul className="market-list__chosen" aria-label={`${label}: escolhidos`}>
-          {chosen.map((name) => (
-            <li key={name}>
-              <button type="button" className="chip is-active market-list__chip" onClick={() => onChange(chosen.filter((c) => c !== name))}>
-                {name}
-                <span className="sr-only"> (tirar do filtro)</span>
-                <span aria-hidden="true"> ×</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
 }
 
 type SavedBarProps = {

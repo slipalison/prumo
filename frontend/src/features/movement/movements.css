@@ -1,0 +1,867 @@
+/*
+ * A página "Movimentos: euforia e pânico" e o bloco da Carteira. As mesmas
+ * cores da seção do papel (movement.css): na cor da mensagem, o que se mexeu
+ * fora do comum; em cinza, o resto.
+ */
+
+/* ---------- O cabeçalho ---------- */
+
+/* O título e a resposta na linha inteira, os controles embaixo, em toda
+   largura: ao lado deles o título quebrava e a resposta virava quatro linhas. */
+.movements > .page-header {
+  align-items: flex-start;
+  row-gap: var(--space-3);
+}
+
+.movements .page-header__titles {
+  flex: 1 1 100%;
+}
+
+.movements-answer {
+  display: block;
+  max-width: 68ch;
+  margin-top: var(--space-1);
+  color: var(--text);
+  font-size: var(--text-lg);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.movements-moment {
+  margin: 0;
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.movements-moment a {
+  color: var(--gold-text);
+  font-weight: 600;
+}
+
+/* ---------- O contexto: o dia, os 60 pregões e os setores ---------- */
+
+.movements-context,
+.movements-context__side,
+.movements-loading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-grid);
+  min-width: 0;
+}
+
+.movements-context {
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* O pregão novo a caminho: o de antes fica, um tom abaixo. */
+.movements-context.is-refreshing {
+  opacity: 0.6;
+}
+
+/* As duas colunas terminam juntas: a sobra de altura vai para os 60 pregões. */
+@container page (min-width: 1000px) {
+  .movements-context {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .movements-context__side {
+    grid-template-rows: auto 1fr;
+  }
+}
+
+.movements-day > .panel__body {
+  gap: var(--space-4);
+}
+
+.day-histogram {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.day-histogram + .day-histogram {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.day-histogram__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.day-histogram__plot,
+.sessions-bars__plot {
+  position: relative;
+  min-width: 0;
+  touch-action: pan-y;
+}
+
+.day-histogram__plot svg,
+.sessions-bars__plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.day-histogram__plot:has(.chart__scrub:focus-visible) {
+  border-radius: var(--r-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.day-histogram__column,
+.sessions-bars__pair {
+  transition: opacity var(--dur-instant) linear;
+}
+
+.day-histogram__column[data-dim] {
+  opacity: 0.45;
+}
+
+.day-histogram__common,
+.sessions-bars__rest {
+  fill: var(--series-context);
+}
+
+.day-histogram__unusual,
+.sessions-bars__strong {
+  fill: var(--series-focus);
+}
+
+.day-histogram__count {
+  fill: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-histogram__column[data-active] .day-histogram__count {
+  fill: var(--text);
+  font-weight: 650;
+}
+
+.series-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-4);
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  list-style: none;
+}
+
+.series-key > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Sem amostra de cor: quanto vale uma barra. */
+.series-key > li:not([data-key]) {
+  color: var(--text-subtle);
+}
+
+.series-key > li[data-key]::before {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-2xs);
+  background: var(--series-context);
+  content: "";
+}
+
+.series-key > li[data-key="focus"]::before {
+  background: var(--series-focus);
+}
+
+/* A linha de baixo troca de texto ao apontar uma coluna: a altura fica. */
+.day-histogram__detail,
+.sessions-bars__readout {
+  min-height: 1.45em;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.day-histogram__readout {
+  color: var(--text);
+}
+
+/* ---------- Os 60 pregões do mercado ---------- */
+
+/* O desenho fica com a sobra de altura do cartão: o SVG sai do fluxo, e é a
+   caixa dele que cresce, sem depender do que está desenhado. */
+.movements-sessions > .panel__body {
+  flex: 1 1 auto;
+}
+
+.sessions-bars {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sessions-bars__plot {
+  flex: 1 1 auto;
+  min-height: 220px;
+  max-height: 340px;
+  cursor: pointer;
+}
+
+.sessions-bars__plot > svg {
+  position: absolute;
+  inset: 0;
+}
+
+/* O número da barra cortada, na ponta dela, e o fio de quem subiu de faixa. */
+.sessions-bars__count {
+  fill: var(--text);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.sessions-bars__leader {
+  stroke: var(--text-subtle);
+}
+
+.sessions-bars__chosen {
+  fill: var(--surface-hover);
+  stroke: var(--border-strong);
+}
+
+@media (hover: hover) {
+  .sessions-bars__plot:hover .sessions-bars__pair:not([data-active]) {
+    opacity: 0.5;
+  }
+}
+
+/* ---------- Por setor ---------- */
+
+.sector-moves {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sector-moves__group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sector-moves__table thead .sort-head {
+  white-space: normal;
+}
+
+/* O nome com termo e a seta dele são duas peças: juntas, ou a seta cai para a linha de baixo. */
+.sector-moves__table thead .sort-head--term {
+  white-space: nowrap;
+}
+
+.sector-moves__table thead th {
+  vertical-align: bottom;
+}
+
+.sector-moves__table :is(th, td) {
+  padding-inline: var(--space-2);
+}
+
+.sector-moves__table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.sector-moves__name {
+  display: grid;
+  justify-items: start;
+}
+
+.sector-moves__pick {
+  min-height: 0;
+  padding: 0;
+  color: var(--text);
+  text-align: left;
+}
+
+/* As outras medidas do setor, em texto, só onde a tabela não tem as colunas. */
+.sector-moves__line {
+  display: none;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.sector-moves__moved {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, 1fr) 4.5em;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 8.5rem;
+}
+
+.sector-moves__track {
+  position: relative;
+  height: 14px;
+}
+
+.sector-moves__track > .source-bars__bar {
+  background: var(--series-focus);
+}
+
+.sector-moves__number {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sector-moves__small,
+.sector-moves__foot {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.sector-moves__small > .sector-moves__pick {
+  margin-right: var(--space-3);
+  color: var(--text-muted);
+}
+
+@container (max-width: 560px) {
+  .sector-moves__table.data-table--stack tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 40%);
+    align-items: center;
+    padding-inline: 0;
+  }
+
+  .sector-moves__table.data-table--stack tbody th {
+    grid-column: 1;
+  }
+
+  .sector-moves__table.data-table--stack td[data-label="Andou"]::before {
+    content: none;
+  }
+
+  .sector-moves__table.data-table--stack td.is-wide-only {
+    grid-column: 1 / -1;
+  }
+
+  .sector-moves__line {
+    display: block;
+  }
+}
+
+/* ---------- Os filtros da lista ---------- */
+
+.movements-filter {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.movements-filter__row,
+.movements-filter__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.movements-filter__chips {
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.movements-filter__chips-name {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+.movements-filter__chip {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.movements-filter__count {
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.movements-filter__chip.is-active > .movements-filter__count {
+  color: inherit;
+}
+
+.movements-filter__mine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-3);
+}
+
+.movements-filter__hint {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+/* Setor e busca repartem a linha; "Limpar filtros" e "Ordenar por" fecham a de
+   baixo ou, com largura, a mesma: aí o centro deles é o centro dos campos, e
+   todo texto fica numa linha de base só. */
+.movements-filter__fields {
+  --field-height: 50px;
+  --field-label: calc(var(--text-sm) * 1.5 + 6px);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-4);
+}
+
+.movements-filter__fields > .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.movements-filter__tail {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.movements-filter__tail:empty {
+  display: none;
+}
+
+.movements-filter__sort {
+  margin-inline-start: auto;
+}
+
+@container (min-width: 1150px) {
+  .movements-filter__fields {
+    flex-wrap: nowrap;
+  }
+
+  .movements-filter__fields > .field {
+    flex-basis: 0;
+    max-width: 24rem;
+  }
+
+  .movements-filter__tail {
+    flex: none;
+    flex-wrap: nowrap;
+    margin-inline-start: auto;
+    min-height: var(--field-height);
+    margin-top: var(--field-label);
+  }
+}
+
+/* No celular o segmentado ocupa a linha e o texto quebra dentro do botão, em vez de sair da tela. */
+@container (max-width: 560px) {
+  .movements-filter__row > .segmented {
+    display: flex;
+    width: 100%;
+  }
+
+  .movements-filter__row .segmented__option {
+    flex: 1 1 auto;
+    padding: 2px var(--space-2);
+    line-height: 1.2;
+  }
+
+}
+
+@container page (max-width: 560px) {
+  .movements .page-header__actions > :is(.session-picker, .segmented) {
+    display: flex;
+    flex: 1 1 100%;
+  }
+
+  .movements .page-header__actions .segmented__option {
+    flex: 1 1 auto;
+    padding-inline: var(--space-2);
+  }
+}
+
+/* ---------- A lista ---------- */
+
+.movements-list {
+  --list-top: 0px;
+  --list-head: var(--list-top);
+}
+
+/* Da segunda tela em diante, a barra com a contagem e a volta aos filtros fica
+   presa no alto, e o cabeçalho da tabela para embaixo dela. */
+.movements-list[data-far] {
+  --list-head: calc(var(--list-top) + var(--touch));
+}
+
+@media (max-width: 959px) {
+  .movements-list {
+    --list-top: var(--sticky-top-mobile);
+  }
+}
+
+.movements-list__pin {
+  position: sticky;
+  top: var(--list-top);
+  z-index: 3;
+  height: 0;
+  margin-bottom: calc(var(--space-3) * -1);
+}
+
+.movements-list__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: var(--touch);
+  padding-inline: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(var(--surface-popover), var(--surface-popover)), var(--bg-2);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  animation: movements-bar-in var(--dur-fast) var(--ease-out);
+}
+
+.movements-list__bar > .link-btn {
+  flex: none;
+}
+
+@keyframes movements-bar-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.movements-list .link-btn:is(.panel__subtitle *, .movements-list__empty *) {
+  min-height: 0;
+  padding: 0;
+}
+
+.movements-list__empty {
+  display: block;
+  padding: var(--space-6) 0;
+  color: var(--text-muted);
+}
+
+.movements-list__empty p,
+.movements-list__uncovered {
+  margin: 0;
+}
+
+.movements-list__uncovered {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.movements-list__reason {
+  display: block;
+}
+
+.movements-list__reason + .movements-list__reason {
+  margin-top: var(--space-2);
+}
+
+.movements-table:not([data-scrolls]) thead {
+  top: var(--list-head);
+}
+
+.movements-table[data-scrolls] {
+  view-timeline-inset: var(--list-head) 0px;
+}
+
+.movements-table .market-asset {
+  min-width: 10rem;
+}
+
+.movements-table b {
+  font-weight: 650;
+}
+
+.movements-table__unit {
+  display: none;
+}
+
+.movements-table__gap {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* No celular, duas linhas por papel: o ticker, a leitura e a variação; embaixo,
+   os negócios e o volume e, à direita, sob a variação, a medida que ordena. Ela
+   não leva "·": se um dia não couber, desce sozinha, sem ponto solto na
+   frente. A linha inteira é o link. */
+@container (max-width: 560px) {
+  .movements-table.data-table--stack tbody tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--space-2);
+    min-height: 56px;
+    padding: var(--space-2) 0;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 56px;
+  }
+
+  /* A quebra entre as duas linhas. */
+  .movements-table.data-table--stack tbody tr::before {
+    order: 2;
+    flex-basis: 100%;
+    content: "";
+  }
+
+  .movements-table.data-table--stack .market-asset {
+    display: inline-flex;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .movements-table.data-table--stack .market-asset__name,
+  .movements-table.data-table--stack .number-pair__detail {
+    display: none;
+  }
+
+  .movements-table.data-table--stack tbody td {
+    order: 5;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .movements-table.data-table--stack td[data-label="Negócios"],
+  .movements-table--period.data-table--stack td[data-label="Vezes o que costuma"] {
+    order: 3;
+  }
+
+  .movements-table.data-table--stack td[data-label="Volume"] {
+    order: 4;
+  }
+
+  .movements-table.data-table--stack td[data-label]::before {
+    content: "· ";
+  }
+
+  .movements-table.data-table--stack td.is-sorted:is([data-label="Média do dia"], [data-label="Dos emitidos"], [data-label="Além do mercado"], [data-label^="Leitura em"]),
+  .movements-table:not(.movements-table--period).data-table--stack td[data-label="Vezes o que costuma"] {
+    margin-left: auto;
+  }
+
+  .movements-table.data-table--stack td:is([data-label="Média do dia"], [data-label="Dos emitidos"], [data-label="Além do mercado"], [data-label^="Leitura em"])::before {
+    content: attr(data-label) " ";
+  }
+
+  .movements-table.data-table--stack td[data-label="Volume"]::before {
+    content: "· volume ";
+  }
+
+  .movements-table.data-table--stack td:is([data-label="Leitura"], [data-label="No dia"], [data-label="Variação"]) {
+    order: 1;
+    color: var(--text);
+  }
+
+  .movements-table.data-table--stack td:is([data-label="No dia"], [data-label="Variação"]) {
+    margin-left: auto;
+    font-size: var(--text-md);
+  }
+
+  .movements-table.data-table--stack td:is([data-label="Leitura"], [data-label="No dia"], [data-label="Variação"], [data-label="Negócios"], [data-label="Vezes o que costuma"])::before {
+    content: none;
+  }
+
+  /* Os negócios abrem a segunda linha, com a palavra; o número sozinho é o da tabela larga. */
+  .movements-table.data-table--stack td[data-label="Negócios"] > .number-pair {
+    display: none;
+  }
+
+  .movements-table.data-table--stack .movements-table__unit {
+    display: inline;
+  }
+
+  .movements-table.data-table--stack .movements-table__link::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+}
+
+@container (max-width: 18rem) {
+  .movements-table.data-table--stack tbody td:not([data-label="No dia"], [data-label="Variação"]) {
+    font-size: var(--text-xs);
+  }
+
+  .movements-table.data-table--stack td[data-label="Volume"] {
+    margin-left: calc(var(--space-1) * -1);
+  }
+}
+
+/* ---------- Como a leitura é feita ---------- */
+
+.movement-method__columns {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.movement-method__column {
+  display: grid;
+  align-content: start;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+@container (min-width: 860px) {
+  .movement-method__columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+}
+
+.movement-method__note {
+  max-width: 68ch;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.55;
+}
+
+.movement-method__note > h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.movement-method__note > p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.movement-method__note b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.movement-method__rules {
+  margin: var(--space-2) 0 0;
+}
+
+.movement-method__rule {
+  display: grid;
+  gap: 2px var(--space-4);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.movement-method__rule > dd {
+  margin: 0;
+}
+
+@container (min-width: 460px) {
+  .movement-method__rule {
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+  }
+}
+
+.movement-method__limits {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- O bloco da Carteira ---------- */
+
+/* A altura do estado comum fica reservada: o painel não muda de tamanho de um dia para o outro. */
+.own-movements {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 132px;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.own-movements__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.own-movements__text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.own-movements__list {
+  align-self: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.own-movements__row {
+  display: grid;
+  grid-template-columns: minmax(4.5em, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 36px;
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--r-xs);
+  color: var(--text);
+  font-size: var(--text-md);
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .own-movements__row:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.own-movements__row:active {
+  background: var(--surface-hover);
+}
+
+@media (pointer: coarse) {
+  .own-movements__row {
+    min-height: var(--touch);
+  }
+}
+
+.own-movements__symbol {
+  font-weight: 650;
+}
+
+.own-movements__change {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.own-movements__link {
+  justify-self: start;
+  padding: 0;
+}

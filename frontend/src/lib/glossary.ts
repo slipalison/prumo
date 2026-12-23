@@ -13,7 +13,7 @@ import { GLOSSARY } from "./glossaryTerms";
  * saem dela.
  */
 
-export type GlossaryGroup = "unidades" | "indices" | "ativos" | "carteira" | "renda" | "desempenho" | "risco" | "fundamentos" | "impostos";
+export type GlossaryGroup = "unidades" | "indices" | "ativos" | "carteira" | "renda" | "desempenho" | "risco" | "movimento" | "fundamentos" | "impostos";
 
 export type GlossaryEntry = {
   /** A âncora do termo na página (`#/tudo/glossario?termo=<id>`) e a chave do `Term`. */
@@ -46,6 +46,7 @@ export const GLOSSARY_GROUPS: ReadonlyArray<{ id: GlossaryGroup; label: string }
   { id: "renda", label: "Renda" },
   { id: "desempenho", label: "Desempenho" },
   { id: "risco", label: "Risco" },
+  { id: "movimento", label: "Movimento do preço" },
   { id: "fundamentos", label: "Fundamentos das empresas e dos fundos" },
   { id: "impostos", label: "Impostos" },
 ];

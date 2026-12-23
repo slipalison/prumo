@@ -23,6 +23,9 @@ import { FundamentalsYearly } from "../fundamentals/FundamentalsHistory";
 import { FundamentalsSection } from "../fundamentals/FundamentalsSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { AssistantChangesNotice } from "../assistants/AssistantChangesNotice";
+import { MOVEMENT_SECTION_ID } from "../movement/movementLinks";
+import { COVERAGE_TEXT } from "../movement/movementText";
+import "../movement/movement.css";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { MarketSearch } from "./MarketParts";
 import { PageIndex, type IndexItem } from "./PageIndex";
@@ -76,6 +79,7 @@ const SECTION = { criteria: "seus-criterios", fundamentals: "fundamentos", incom
 const INDEX: IndexItem[] = [
   { id: COMPANY_SECTION_ID, label: "A empresa" },
   { id: REFERENCES_SECTION_ID, label: "Referências de preço" },
+  { id: MOVEMENT_SECTION_ID, label: "Movimento do preço" },
   { id: SECTION.criteria, label: "Seus critérios" },
   { id: SECTION.fundamentals, label: "Fundamentos" },
   { id: SECTION.income, label: "Proventos", within: SECTION.fundamentals },
@@ -200,6 +204,10 @@ export function UsAssetScreen({ symbol }: Readonly<{ symbol: string }>) {
         <UsProfilePanel symbol={asset.symbol} />
         <UsReferencesPanel symbol={asset.symbol} livePrice={asset.now?.currency === "USD" ? asset.now.price : null} />
       </Grid>
+      {/* Quem procura o movimento de um papel dos EUA acha o porquê de não haver, não um bloco que falta. */}
+      <Panel id={MOVEMENT_SECTION_ID} tabIndex={-1} title="Movimento do preço">
+        <p className="movement-section__out">{COVERAGE_TEXT.us}</p>
+      </Panel>
       <CriteriaSection
         symbol={asset.symbol}
         market="us"

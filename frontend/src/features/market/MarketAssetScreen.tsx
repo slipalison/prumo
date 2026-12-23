@@ -31,6 +31,9 @@ import { FundPropertiesSection } from "../fundProperties/FundPropertiesSection";
 import { TypicalMonthsSection } from "../income/TypicalMonthsSection";
 import { NewsSection } from "../news/NewsSection";
 import { AssistantChangesNotice } from "../assistants/AssistantChangesNotice";
+import { MOVEMENT_SECTION_ID } from "../movement/movementLinks";
+import { MovementSection } from "../movement/MovementSection";
+import { movementStat } from "../movement/MovementStat";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { SEAL_SECTION_ID } from "../seal/sealLinks";
 import { SealLevel } from "../seal/SealLevel";
@@ -70,7 +73,7 @@ function stats(asset: MarketAsset): Stat[] {
   const universe = asset.kind === "fund" ? "funds" : "stocks";
   const source =
     asset.now.source === "live" ? `ao vivo, ${formatDateTime(asset.now.as_of)}` : `fechamento da B3 de ${isoDay(asset.price_date, true)}`;
-  const items: Stat[] = [{ id: "price", label: "Preço", value: <PriceStat asset={asset} />, detail: source }];
+  const items: Stat[] = [{ id: "price", label: "Preço", value: <PriceStat asset={asset} />, detail: source }, movementStat(asset)];
   const picked: Indicator[] = universe === "funds" ? ["dividend_yield", "price_to_book", "liquidity"] : ["dividend_yield", "price_to_earnings", "price_to_book", "liquidity"];
   for (const indicator of picked) {
     items.push({
@@ -155,6 +158,7 @@ function indexItems(fund: boolean): IndexItem[] {
   return [
     { id: fund ? FUND_SECTION_ID : COMPANY_SECTION_ID, label: fund ? "O fundo" : "A empresa" },
     { id: REFERENCES_SECTION_ID, label: "Referências de preço" },
+    { id: MOVEMENT_SECTION_ID, label: "Movimento do preço" },
     { id: SEAL_SECTION_ID, label: "Selo Prumo" },
     { id: SECTION.criteria, label: "Seus critérios" },
     { id: SECTION.indicators, label: "Indicadores" },
@@ -274,8 +278,8 @@ function AssetSections({ asset, assetClass, fund, ready }: Readonly<AssetSection
 /**
  * A página de qualquer ação ou FII da B3 (`#/mercado/ativo/<SÍMBOLO>`), na
  * ordem do resumo para o detalhe (ativo/designer.md § 1.1): o preço de agora,
- * o que a empresa ou o fundo é e as referências de preço lado a lado, o Selo
- * Prumo, os seus critérios, os indicadores e fundamentos, o histórico anual, os proventos, as
+ * o que a empresa ou o fundo é e as referências de preço lado a lado, o
+ * movimento do preço, o Selo Prumo, os seus critérios, os indicadores e fundamentos, o histórico anual, os proventos, as
  * notícias (e os imóveis do FII) e a rentabilidade. Referência é pública (vale
  * dentro e fora da carteira); o teto continua só da carteira; "comprar", nunca.
  *
@@ -343,6 +347,9 @@ export function MarketAssetScreen({ symbol }: Readonly<MarketAssetScreenProps>) 
         <MarketProfilePanel symbol={asset.symbol} fund={fund} />
         <MarketReferencesPanel symbol={asset.symbol} livePrice={asset.now.price} />
       </Grid>
+      <NearViewport id={MOVEMENT_SECTION_ID} height={1500} ready={firstScreen}>
+        <MovementSection symbol={asset.symbol} />
+      </NearViewport>
       <SealSection symbol={asset.symbol} />
       <CriteriaSection symbol={asset.symbol} market="b3" onAdd={() => setAdding(true)} />
       <AssetSections asset={asset} assetClass={assetClass} fund={fund} ready={firstScreen} />

@@ -24,6 +24,7 @@ import { demoFundPropertiesHandlers } from "./demoFundProperties";
 import { demoFundamentalsHistoryHandlers } from "./demoFundamentalsHistory";
 import { demoImportB3Handlers } from "./demoImportB3Design";
 import { demoReturnHandlers, demoSymbolFundamentals } from "./demoMarket";
+import { demoMovementHandlers } from "./demoMovement";
 import { demoSealHandlers } from "./demoSeal";
 import { demoUsHandlers } from "./demoUsFundamentals";
 import { demoStudyListHandlers } from "./demoStudyList";
@@ -650,6 +651,7 @@ export const demoHandlers: HttpHandler[] = [
   ...demoUsHandlers,
   ...demoStudyListHandlers,
   ...demoReturnHandlers,
+  ...demoMovementHandlers,
   ...demoSealHandlers,
   ...demoFundamentalsHistoryHandlers,
   http.get("/api/v1/alerts", () => HttpResponse.json(sampleAlerts())),

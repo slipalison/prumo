@@ -1774,3 +1774,45 @@ Estratégias abre a Cesta com o objetivo e as classes.
 Alturas em px. A meta era Estratégias abaixo de 10 mil px a 1440 e no máximo
 50 linhas por página na Cesta. Estratégias com o objetivo de FIIs (valor numa
 classe) mede cerca de 5.060 px a 1440.
+
+## 29. Movimentos: a página, a seção do ativo e o bloco da Carteira (frente movimento-tela, 2026-12-23)
+
+O contrato está em [design.md](design.md), § 16. As medidas abaixo são as do CSS e
+as dos testes de geometria (`movementDrawing.test.ts`); a altura das telas
+renderizadas ainda não foi medida no navegador.
+
+- **Página** (`.movements`, `container: page`). Contexto em duas colunas a partir de
+  1.000 px de contêiner, na razão 1 : 1,2: O dia em cima de 60 pregões à esquerda, Por
+  setor à direita. As duas terminam juntas, e a sobra de altura vai para os 60
+  pregões. Abaixo disso, uma coluna na mesma ordem.
+- **Lista** (`.movements-table`, dentro de `WideTable`). No dia, oito colunas; no
+  período, seis. O ativo tem no mínimo 10 rem. Entre 561 px e a largura em que a
+  tabela cabe, ela rola de lado por dentro com o ativo preso; a página não rola. O
+  cabeçalho fica preso no alto (abaixo de 960 px, sob a barra do celular). Da segunda
+  tela em diante, uma barra de 44 px com a contagem e "Voltar aos filtros" fica
+  presa, e o cabeçalho para embaixo dela.
+- **60 pregões**: o desenho ocupa a altura que sobra no cartão, de 220 a 340 px. O
+  número do dia cortado mora entre a barra e a data, em faixas de 14 px (uma por
+  número vizinho, até três), e a faixa do pregão escolhido para na ponta das barras.
+- **Filtros da lista**: a partir de 1.150 px de contêiner, Setor, Buscar e "Ordenar
+  por" ficam numa linha de base só, com o último encostado à direita. Abaixo disso,
+  "Ordenar por" desce para a linha seguinte.
+- **Cabeçalho da página**: o título na linha inteira, os controles embaixo, em toda
+  largura.
+- **Celular estreito** (conteúdo de até 18 rem, a tela de 320 px): os segmentados do
+  painel ocupam a largura toda com o texto um passo menor, e a tabelinha de períodos
+  desce um passo de texto. Nenhum número nem cabeçalho dela quebra.
+- **Lista no celular** (até 560 px de contêiner): duas linhas por papel, com 56 px no
+  mínimo: ticker, leitura e variação; embaixo, negócios, volume e, se for outra, a
+  medida que ordena, à direita. A linha inteira é o link. As que estão fora da tela não são
+  desenhadas (`content-visibility`): são até 325 no dia extremo e 617 em "Todos".
+- **Seção do ativo**. Porquê, origem e notícias em duas colunas onde o painel tem
+  lugar, uma na folha e no celular. Régua: 48 px de desenho e uma faixa de rótulo de
+  20 px em cada beira, duas quando os rótulos se encostam. Barras de 14 px, com o nome
+  e o número ao lado a partir de 440 px e em cima delas abaixo disso.
+- **Alturas guardadas**: a seção guarda 1.500 px na página e 900 px na aba da folha
+  até montar; as notícias, 320 px; a linha embaixo de cada desenho e o bloco da
+  Carteira (132 px, três linhas) não mudam de altura quando o texto muda.
+- **Toque**: seletor de pregão, setas, linhas do bloco da Carteira e fichas com 44 px
+  onde o ponteiro é o dedo. O histograma tem um controle deslizante invisível para o
+  teclado; nos 60 pregões, quem escolhe é o seletor.

@@ -1,6 +1,7 @@
 import type { QuestionnaireProgress } from "./answersTypes";
 import type { RowCriteria } from "./basketTypes";
 import type { AssetFundamentals, Rates } from "./fundamentalsTypes";
+import type { Reading, SessionState } from "./movementTypes";
 import type { SealBrief, SealFacets } from "./sealTypes";
 
 /**
@@ -155,6 +156,9 @@ export type MarketAsset = MarketRow & {
   now: PriceNow;
   asset_id: string | null;
   computed_at: string | null;
+  /** A leitura do último pregão, para a faixa de números; ausente em servidor de antes dela. */
+  movement?: { session: string; reading: Reading } | null;
+  session_state?: SessionState;
 };
 
 export type Follow = {

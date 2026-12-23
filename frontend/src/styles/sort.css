@@ -158,6 +158,14 @@
     display: none;
   }
 
+  /* A frase que nem numa linha só dela cabe quebra dentro do botão: nunca passa da borda do painel. */
+  .sort-bar__direction {
+    min-width: 0;
+    max-width: 100%;
+    text-align: start;
+    white-space: normal;
+  }
+
   .sort-bar__error {
     flex-basis: 100%;
   }

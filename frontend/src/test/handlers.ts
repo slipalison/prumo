@@ -38,6 +38,7 @@ import { assetPageHandlers } from "./assetPageHandlers";
 import { serverPlan } from "./basketWire";
 import { basketHandlers } from "./basketHandlers";
 import { marketHandlers, marketSymbolState } from "./marketHandlers";
+import { movementHandlers } from "./movementHandlers";
 import { answersHandlers } from "./answersHandlers";
 import { copyStudyToPortfolio, setPortfolioSource } from "./answersFake";
 import { assistantsHandlers } from "./assistantsHandlers";
@@ -1048,6 +1049,7 @@ export const allHandlers: HttpHandler[] = [
   ...basketHandlers,
   ...answersHandlers(heldOf),
   ...assistantsHandlers,
+  ...movementHandlers,
   ...marketHandlers,
   ...sealHandlers,
   ...studyListHandlers,

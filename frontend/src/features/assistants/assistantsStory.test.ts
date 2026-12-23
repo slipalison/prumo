@@ -142,6 +142,7 @@ describe("a atividade", () => {
     expect(ok("get_asset_profile", "FORT3")).toBe("Leu a ficha de FORT3");
     expect(ok("undo_last_batch", "FORT3", 2)).toBe("Desfez 2 respostas de FORT3");
     expect(ok("get_seal", "FORT3")).toBe("Leu o Selo Prumo de FORT3");
+    expect(ok("get_asset_movement", "FORT3")).toBe("Leu o movimento do preço de FORT3");
     expect(ok("get_questionnaire", "FAKE11")).toBe("Leu o questionário de FAKE11");
     expect(ok("nova_ferramenta")).toBe("Usou nova_ferramenta");
   });
@@ -168,6 +169,8 @@ describe("a atividade", () => {
       ["compare_assets", "Comparou ativos", "Pediu para comparar ativos"],
       ["get_tax_return", "Leu a declaração anual", "Pediu para ler a declaração anual"],
       ["get_seal", "Leu o Selo Prumo", "Pediu para ler o Selo Prumo"],
+      ["get_movements", "Leu os movimentos do pregão", "Pediu para ler os movimentos do pregão"],
+      ["get_asset_movement", "Leu o movimento do preço", "Pediu para ler o movimento do preço"],
     ];
     for (const [tool, done, asked] of phrases) {
       expect(toolText({ tool, symbol: null, count: null, market: null, outcome: "ok" })).toBe(done);
@@ -291,7 +294,7 @@ describe("o que o assistente pode e não pode fazer", () => {
   });
 
   it("três listas, com o que não pode por extenso e nenhum “nunca vê”", () => {
-    expect(CAN_READ).toHaveLength(4);
+    expect(CAN_READ).toHaveLength(5);
     expect(CAN_CHANGE).toHaveLength(16);
     expect(CAN_CHANGE).toContain("Importar o extrato da Área do Investidor da B3, depois de mostrar a prévia.");
     expect(CAN_CHANGE).toContain("Lançar, editar e apagar proventos lançados à mão.");
