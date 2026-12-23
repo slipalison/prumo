@@ -40,6 +40,7 @@ pub mod ledger;
 pub mod market;
 pub mod market_rates;
 pub mod monthly_stats;
+pub mod movement;
 pub mod net_worth;
 pub mod news;
 pub mod objectives;
