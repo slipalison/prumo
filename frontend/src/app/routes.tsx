@@ -490,10 +490,16 @@ export const NAV_AREAS = [
         id: "selo",
         label: "Selo Prumo",
         description:
-          "A sua nota para cada setor e segmento (Estável, Intermediário ou Instável), com três perguntas para ajudar, e os limites dos critérios do selo das ações e dos FIIs, com o padrão à vista.",
+          "A nota de estabilidade de cada ação, calculada pelo Prumo, e a sua no lugar dela quando você quiser; as notas dos FIIs, a comparação dos segmentos, como a nota é calculada e os limites dos critérios, com o padrão à vista.",
         keywords: [
           "selo",
           "limites do selo",
+          "nota de estabilidade",
+          "calculada",
+          "como a nota é calculada",
+          "serviço essencial",
+          "prejuízo da operação",
+          // O nome antigo: continua achando a página, sem aparecer na tela.
           "nota de segmento",
           "estável",
           "intermediário",
