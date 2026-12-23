@@ -1,9 +1,9 @@
 # Selo Prumo
 
 O Selo Prumo resume, num sinal só, como uma ação ou um FII da B3 está em quatro
-critérios. Todos saem de **dado público** (CVM, B3 e IBGE), menos o segmento do FII,
-que é **nota da pessoa**. A estabilidade do segmento da ação é calculada, e a nota da
-pessoa sempre vence a calculada. Os limites de cada critério também são dela.
+critérios. Todos saem de **dado público** (CVM, B3 e IBGE), menos a estabilidade do
+FII, que é **nota da pessoa**. A estabilidade da ação é calculada, e a nota da pessoa
+sempre vence a calculada. Os limites de cada critério também são dela.
 
 **Informa, não recomenda.** O selo não considera o preço, não diz comprar nem
 vender, não entra na nota do checklist, no aporte nem na cesta, e não ordena
@@ -28,10 +28,14 @@ Cada critério fica num estado (`state`):
 | Atende | `met` | dentro do primeiro limite (verde) |
 | Atenção | `caution` | entre os dois limites (amarelo) |
 | Não atende | `unmet` | fora do segundo limite (vermelho) |
-| Sem dado | `missing` | falta o número (ou a nota de segmento); `reason` diz por quê |
+| Sem dado | `missing` | falta o número (ou a nota de estabilidade); `reason` diz por quê |
 | Não se aplica | `not_applicable` | o critério não vale para este ativo; sai da conta |
 
 A cor nunca vai sozinha: todo estado tem ícone e texto.
+
+O quarto critério se chama **Estabilidade** para a pessoa, e a nota dele, **nota de
+estabilidade**. O código segue `segment`, de quando ela era só a nota de um segmento:
+hoje a empresa pode ser Estável num segmento Intermediário, pelo histórico dela.
 
 ### Ações e units
 
@@ -40,7 +44,7 @@ A cor nunca vai sozinha: todo estado tem ícone e texto.
 | `profit` Lucro | lucro em pelo menos `profit_met_years` (10) dos últimos 10 exercícios **e** em bolsa há `listed_met_years` (10) anos ou mais | lucro em pelo menos `profit_caution_years` (8) dos 10; **ou** em bolsa há pelo menos `listed_caution_years` (5) anos e lucro em todos os exercícios que a CVM tem na janela | o resto; em bolsa há menos de `listed_caution_years` anos | — | menos exercícios que o preciso para decidir; companhia que parou de entregar |
 | `debt` Dívida líquida/EBITDA | o maior dos últimos 5 exercícios ≤ `debt_met_max` (2) | ≤ `debt_caution_max` (3) | acima | banco, seguradora e holding | falta o número de algum dos 5 anos e os outros não decidem |
 | `tag_along` Tag along | ≥ `tag_along_met_min` (100%) | ≥ `tag_along_caution_min` (80%) | abaixo | — | PN e unit fora do Novo Mercado e do Nível 2, quando as leituras públicas faltam ou se contradizem |
-| `segment` Segmento | nota **Estável** (`perennial`) | nota **Intermediário** (`intermediate`) | nota **Instável** (`unstable`) | — | sem nota da pessoa e sem a [calculada](#a-nota-calculada) (`stability_not_read`, `segment_not_graded`) |
+| `segment` Estabilidade | nota **Estável** (`perennial`) | nota **Intermediário** (`intermediate`) | nota **Instável** (`unstable`) | — | sem nota da pessoa e sem a [calculada](#a-nota-calculada) (`stability_not_read`, `segment_not_graded`) |
 
 **Lucro.** Lucro dos controladores > 0 na DFP. A janela é a dos 10 exercícios que
 terminam no mais novo que a CVM tem. "Há quantos anos em bolsa" é a data mais
@@ -131,8 +135,14 @@ frequência? Quanto menos, mais estável.
    companhias fica perto do setor; com muitas, vale por si. Setor e subsetor que são
    só "o resto" (`Diversos`, `Outros` e os de mesmo tipo) não puxam nada. **As
    companhias que saíram da bolsa entram na conta** (registro de categoria A, com
-   ação em bolsa), no setor em que a maioria das que têm a mesma atividade na CVM
-   está: sem elas, o setor que quebrou metade das empresas pareceria estável.
+   ação em bolsa; a CVM repete a companhia, uma linha por mercado, e basta uma das
+   linhas da situação de hoje ser de bolsa): sem elas, o setor que quebrou metade das
+   empresas pareceria estável.
+   Cada uma fica no segmento em que estão 60% ou mais das listadas de mesma
+   atividade na CVM (pelo menos duas); senão no subsetor, senão no setor, senão só
+   na média da bolsa. A empresa de securitização fica fora: é um veículo, não um
+   negócio. As listadas são as do Rastreador; um papel que só está em carteira tem
+   nota, mas não muda a conta.
 3. **Essencial.** Um segmento é essencial quando as duas valem: o gasto da família com
    ele cresce menos que a renda (elasticidade de Engel menor que 1, na Pesquisa de
    Orçamentos Familiares de 2017–2018), e o volume dele caiu menos que o PIB nas
@@ -158,15 +168,17 @@ frequência? Quanto menos, mais estável.
    | `short` | menos exercícios que o preciso, ou falta uma das crises | nada |
 
 **O quanto ela acerta.** Calculada só com 2010–2017 e conferida em 2018–2025, sem os
-bancos, em 290 companhias: a operação deu prejuízo em 5% dos anos das Estáveis, 18%
-das Intermediárias e 30% das Instáveis; o lucro final foi negativo em 15%, 25% e 40%
+bancos, em 291 companhias: a operação deu prejuízo em 5% dos anos das Estáveis, 17%
+das Intermediárias e 30% das Instáveis; o lucro final foi negativo em 15%, 24% e 40%
 dos anos. Os números mudam pouco com outras janelas e outros cortes. Duas ressalvas:
 a regra é a quarta versão testada nesses mesmos anos, e o que separa bem na média
 erra em empresa sozinha. É o passado, não promessa.
 
 **Quando ela falta.** Enquanto o Prumo não leu a DFP de todos os anos fechados pelo
-menos uma vez, a conta seria de meia bolsa: o critério fica `stability_not_read`.
-Companhia que a B3 não classifica fica `segment_not_graded`.
+menos uma vez, a conta seria de meia bolsa: o critério fica `stability_not_read`. Os
+anos são os de 2010 ao ano passado; até março, quando vence o prazo de entrega, o do
+ano passado ainda não é obrigatório. Companhia que a B3 não classifica fica
+`segment_not_graded`.
 
 O que é essencial é uma tabela no código, não uma tarefa: as crises e a pesquisa de
 gastos são de anos fechados. `scripts/ibge_essential.py` a refaz a partir das tabelas
@@ -181,7 +193,7 @@ Só o fundo **de tijolo** e o **híbrido** (o tipo pelo balanço, `docs/mercado.
 | `vacancy` Vacância física | ≤ `vacancy_met_max` (5%) | ≤ `vacancy_caution_max` (10%) | acima | sem informe trimestral recente, preenchimento implausível ou nenhum imóvel para renda no informe |
 | `properties` Imóveis | ≥ `properties_met_min` (10) | ≥ `properties_caution_min` (5) | abaixo | sem informe trimestral recente, ou informe sem imóvel nenhum |
 | `leverage` Alavancagem | ≤ `leverage_met_max` (15%) | ≤ `leverage_caution_max` (25%) | acima | sem o balanço do mês, sem patrimônio, ou dívida que não dá para separar |
-| `segment` Segmento | Estável | Intermediário | Instável | sem nota da pessoa (`segment_not_graded`) |
+| `segment` Estabilidade | Estável | Intermediário | Instável | sem nota da pessoa (`segment_not_graded`) |
 
 **Imóveis.** O informe trimestral lista só o que é do fundo direto. O de tijolo
 pode ter os imóveis dentro de empresas (SPE), que entram no tipo pelo balanço e
@@ -245,7 +257,7 @@ iguais, mas não se invertem (422). Até quatro casas decimais.
 | `leverage_met_max` | 15 | 0 a 200 |
 | `leverage_caution_max` | 25 | 0 a 200 |
 
-**Notas de segmento** (`seal_grades`): a pessoa dá a nota por setor e abre exceção
+**Notas de estabilidade** (`seal_grades`): a pessoa dá a nota por setor e abre exceção
 por segmento ou por ativo. Vale a mais específica: ativo, depois segmento, depois
 setor. Na ação, sem nota da pessoa vale a [calculada](#a-nota-calculada); tirar a nota
 da pessoa volta a ela. A da pessoa vence sempre, mesmo a de setor contra a calculada
@@ -299,7 +311,8 @@ O resultado da operação de **todas** as companhias (`cvm_operating_results`: u
 por companhia e exercício, só o número que decide) sai das mesmas DFP, em leitura
 própria (`operating:<ano>` em `cvm_sources`), de 2010 ao ano corrente, com o GET
 condicional de sempre: o exercício novo entra sozinho. A conta dos segmentos é feita
-uma vez por rodada do selo, e os números dela ficam nos fatos de cada papel.
+uma vez por rodada do selo, e os números dela ficam nos fatos de cada papel, sem
+arredondar; a nota sai deles na leitura.
 
 ## API
 
@@ -324,10 +337,10 @@ próprio.
         "segments": [ { "key": "Financeiro|Intermediários Financeiros|Bancos",
                         "subsector": "Intermediários Financeiros", "name": "Bancos",
                         "count": 20, "examples": ["AAAA3", "BBBB4", "CCCC3"],
-                        "calculated": { "grade": "perennial", "loss_percent": 6.8,
-                                        "essential": false, "companies": 21 } } ] }
+                        "calculated": { "grade": "intermediate", "loss_percent": 14.2318,
+                                        "essential": false, "companies": 9 } } ] }
     ],
-    "market_loss_percent": 20.2,
+    "market_loss_percent": 20.2082,
     "fund_segments": [ { "key": "Logística", "name": "Logística", "count": 32,
                          "examples": ["AAAA11", "BBBB11", "CCCC11"] },
                        { "key": "none", "name": null, "count": 39, "examples": [] } ]
@@ -345,9 +358,15 @@ do segmento, os de maior liquidez, para a pessoa saber de que empresas se fala
 do **segmento** (a da empresa pode ficar um degrau acima ou abaixo pelo histórico
 dela), a parte dos anos com prejuízo da operação, se é essencial e quantas companhias
 do próprio segmento entraram na conta, com as que saíram da bolsa (0: o número é o
-do subsetor ou do setor). `null` enquanto não há conta. `market_loss_percent` é a
-média da bolsa (`null` sem a conta). `companies_graded` conta as que têm nota da
-pessoa; `companies_calculated`, as que têm a calculada, com ou sem a da pessoa.
+do subsetor, do setor ou, sem nenhuma neles, o da bolsa). `null` enquanto não há
+conta; o segmento de FII não tem o campo. `market_loss_percent` é a média da bolsa
+(`null` sem a conta). `companies_graded` conta as que têm nota da pessoa;
+`companies_calculated`, as que têm a calculada, com ou sem a da pessoa.
+
+**Os percentuais da nota calculada** (`loss_percent`, `segment_loss_percent` e
+`market_loss_percent`, nas configurações e no critério) vêm com até quatro casas, e
+quem mostra arredonda. Com uma só, 20,24% contra 20,16% viraria "20,2%, mais que
+20,2%", numa nota Instável que está certa.
 
 `PATCH /api/v1/seal/settings` — só o que muda; `null` volta ao padrão (limite) ou
 tira a nota. Responde o mesmo corpo do `GET`. A chave de uma nota nova precisa
@@ -412,8 +431,9 @@ O **selo**:
       "segment_key": "Financeiro|Intermediários Financeiros|Bancos",
       "calculated": {
         "grade": "perennial", "segment_grade": "intermediate", "history": "clean",
-        "segment_loss_percent": 14.2, "market_loss_percent": 20.2, "segment_companies": 9,
-        "essential": false, "loss_years": 0, "measured_years": 16,
+        "segment_loss_percent": 14.2318, "market_loss_percent": 20.2082,
+        "segment_companies": 9, "essential": false,
+        "loss_years": 0, "loss_year_list": [], "measured_years": 16,
         "period": { "from": "2010", "to": "2025" } }
     }
   ],
@@ -425,7 +445,7 @@ O **selo**:
 ([respostas-automaticas.md](respostas-automaticas.md)); fontes: `cvm_annual`,
 `b3_governance` (nível de governança), `cvm_reference_form` (o tag along declarado
 no Formulário de Referência), `cvm_fund_monthly`, `cvm_fund_quarterly`, `person` (a
-nota de segmento da pessoa) e `calculated` (a nota de segmento calculada).
+nota de estabilidade da pessoa) e `calculated` (a calculada).
 
 `value`: no lucro, os anos com lucro na janela; na dívida, o maior valor; no tag
 along, o percentual; na alavancagem, a conta sem "outros a pagar".
@@ -493,14 +513,18 @@ administrador declara (ou `null`), `segment_key` (`"Logística"` ou `"none"`) e
 quatro são nulos e só a nota do ativo vale.
 
 **A nota que vale e a calculada.** `grade` é a que vale. Com a da pessoa, `source` é
-`person` e `grade_scope` diz o escopo; sem ela, `source` é `calculated`, `grade_scope`
-é `null` e `period` é o da conta. `calculated` vem **sempre** que há conta, também com
+`person`, `grade_scope` diz o escopo e `period` é `null`; sem ela, `source` é
+`calculated`, `grade_scope` é `null` e `period` é o da conta. Sem nota nenhuma, `grade`
+é `null` e `source` diz de quem é a que falta: `calculated` no `stability_not_read`,
+`person` no `segment_not_graded`. `calculated` vem **sempre** que há conta, também com
 a nota da pessoa valendo, para a tela mostrar as duas; `null` no FII, na companhia sem
 classificação e enquanto as DFP não foram todas lidas. Nele, `segment_grade` é a nota
 do segmento e `grade`, a da empresa depois do histórico (`history`); `loss_years` e
-`measured_years` são os anos com prejuízo da operação e os medidos da empresa, também
-no `short` (0 e 0 sem nenhum); `segment_companies`, as do próprio segmento na conta;
-`period`, o primeiro e o último exercício lidos da bolsa.
+`measured_years` são quantos anos a operação da empresa deu prejuízo e quantos foram
+medidos, também no `short` (0 e 0 sem nenhum); `loss_year_list`, quais são os
+`loss_years`, em ordem crescente (`[2015, 2020]`; `[]` sem nenhum);
+`segment_companies`, as companhias do próprio segmento na conta; `period`, o primeiro
+e o último exercício das companhias da conta.
 
 `reason` do critério (lista fechada):
 
@@ -545,7 +569,9 @@ que não existe. A lista salva guarda `seals` como os outros critérios.
 ## Assistente (MCP)
 
 - `get_seal` (leitura): o selo de 1 a 20 ativos, com critérios e fontes; sem
-  símbolos, os limites e as notas da pessoa e o catálogo de segmentos.
+  símbolos, os limites e as notas da pessoa, o catálogo de segmentos e o
+  `grade_guide`: o que cada nota quer dizer, as três perguntas e como sai a
+  calculada (`calculated`, em frases).
 - `set_seal` (escrita): limites e notas, a mesma regra do `PATCH`, com histórico
   e Desfazer. `null` tira a nota da pessoa e volta à calculada. A nota da pessoa é
   dela: o assistente não propõe nenhuma; pode dizer a calculada e os motivos.

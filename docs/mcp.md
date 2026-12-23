@@ -436,11 +436,14 @@ Sem `portfolio`, o alcance é o do app, que abre a carteira quando a pessoa tem 
 
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
-| `get_seal` | `symbols?` (1 a 20 códigos) | Com `symbols`, o corpo de `POST /seals`: `computed_at` e, por símbolo, o nível (ou `none` com o motivo), as contagens e cada critério com o estado, o número, os limites da pessoa, os `facts`, o período e a fonte ([selo.md](selo.md#api)). No tag along de PN e unit fora do Novo Mercado e do Nível 2, o percentual é o declarado em 2022: a descrição manda dizer o ano e o que as outras leituras (`governance_report`, `itag`) dizem. Sem `symbols`, o corpo de `GET /seal/settings`: os limites, as notas da pessoa e o catálogo de setores e segmentos com as chaves que o `set_seal` aceita; e `grade_guide`: o nome, as respostas e o significado de cada nota, e as três perguntas da tela ([selo.md](selo.md#as-escolhas-da-pessoa)). Nos dois, `note`: percentual em percentual, o selo não olha o preço e não é recomendação. |
+| `get_seal` | `symbols?` (1 a 20 códigos) | Com `symbols`, o corpo de `POST /seals`: `computed_at` e, por símbolo, o nível (ou `none` com o motivo), as contagens e cada critério com o estado, o número, os limites da pessoa, os `facts`, o período e a fonte ([selo.md](selo.md#api)). No tag along de PN e unit fora do Novo Mercado e do Nível 2, o percentual é o declarado em 2022: a descrição manda dizer o ano e o que as outras leituras (`governance_report`, `itag`) dizem. A estabilidade é o critério `segment`; nas ações, o bloco `calculated` traz a nota que o Prumo calcula e os motivos ([selo.md](selo.md#a-nota-calculada)), também com a da pessoa valendo: percentuais com até quatro casas e, em `loss_year_list`, os anos com prejuízo da operação da empresa. Sem `symbols`, o corpo de `GET /seal/settings`: os limites, as notas de estabilidade da pessoa e o catálogo de setores e segmentos com as chaves que o `set_seal` aceita e, nos da B3, a nota calculada; e `grade_guide`: o nome, as respostas e o significado de cada nota, as três perguntas da tela ([selo.md](selo.md#as-escolhas-da-pessoa)) e, em `calculated`, como sai a calculada. Nos dois, `note`: percentual em percentual, o selo não olha o preço e não é recomendação. |
 
 Os limites e as notas mudam por `set_seal` ([Ajustes](#ajustes)). A nota de
-segmento é opinião da pessoa: as instruções dizem ao assistente para não propor
-nenhuma, fazer as perguntas a ela e usar os nomes (`perennial` é Estável).
+estabilidade que a pessoa dá é opinião dela, e vale no lugar da calculada: as
+instruções dizem ao assistente para não propor nenhuma, fazer as perguntas a ela, usar
+os nomes (`perennial` é Estável) e avisar que uma nota de setor ou de segmento vale
+no lugar das calculadas de todas as empresas dele. A calculada é dado: ele a diz, com
+os motivos.
 
 ### Declaração anual
 
@@ -682,7 +685,7 @@ que ela pede, e o assistente diz o valor de hoje e o novo e confirma antes.
 | `set_income_auto` | `enabled` | A regra de `PUT /income/auto` (`income_auto::save_in`). Desligar apaga os proventos automáticos lançados (como a tela) e a resposta traz `deleted` (quantos saíram); ligar refaz os automáticos depois do commit, com o que já está no banco. Devolve `enabled`, `deleted` (ao desligar), `changed`, `change_id`. Ação `set_income_auto`, antes `{ enabled }` e depois `{ enabled, deleted? }`. |
 | `set_alerts` | `send_at` (`HH:MM`, horário de Brasília), `hide_values`, `types` `{tipo: {enabled?, threshold?}}` (`income_tomorrow`, `class_drift`, `price_below_ceiling`, `objective_achieved`, `tax_exemption`, `health_warning`) | A regra de `PUT /alerts` (`alerts::save_in`, os mesmos setters; o `seeded` se refaz como na tela). Só as chaves mandadas mudam. O chat do Telegram (`telegram_chat_id`, `linked_at`, `last_run_on`) nunca entra na entrada, na saída, no antes e no depois, e nunca é regravado: vincular, desvincular e o teste ficam só no app. Devolve `send_at`, `hide_values` e os `types` citados, `changed`, `change_id`. Ação `set_alerts`, antes e depois só das chaves mexidas. |
 | `set_basket_settings` | `basket_size` (3 a 10), `min_liquidity` (em R$, até duas casas, de zero para cima), `max_per_segment` (1 a 10); ao menos um | A regra de `PUT /settings/strategy` (`criteria::save_settings_in`); campo ausente mantém o valor de hoje (a tela exige os três). Devolve `settings` (os três, como o `GET`), `changed`, `change_id`. Ação `set_basket_settings`, antes e depois só das chaves mexidas. |
-| `set_seal` | `limits?` `{chave: número \| null}` (as 14 chaves de [selo.md](selo.md#as-escolhas-da-pessoa), cada uma com a faixa no esquema) e `grades?` `[{ scope, key, grade \| null }]` (até 200); ao menos um | A regra de `PATCH /seal/settings` (`http::seal::change_settings_in`): só o que vier muda, `null` volta ao padrão ou tira a nota, e o pedido vale inteiro ou não vale. A chave de uma nota nova precisa existir no catálogo do `get_seal`. Devolve `settings` (`limits`, `grades` e `coverage`, sem o catálogo), `changed`, `change_id`. Ação `set_seal`, antes e depois só das chaves mexidas: `{ "limit:debt_met_max": "2.5", "grade:sector:Financeiro": "perennial" }`, `null` onde não há escolha. |
+| `set_seal` | `limits?` `{chave: número \| null}` (as 14 chaves de [selo.md](selo.md#as-escolhas-da-pessoa), cada uma com a faixa no esquema) e `grades?` `[{ scope, key, grade \| null }]` (até 200); ao menos um | A regra de `PATCH /seal/settings` (`http::seal::change_settings_in`): só o que vier muda, `null` volta ao padrão ou tira a nota da pessoa (a ação volta à calculada, o FII fica sem nota), e o pedido vale inteiro ou não vale. A chave de uma nota nova precisa existir no catálogo do `get_seal`. Devolve `settings` (`limits`, `grades` e `coverage`, sem o catálogo), `changed`, `change_id`. Ação `set_seal`, antes e depois só das chaves mexidas: `{ "limit:debt_met_max": "2.5", "grade:sector:Financeiro": "perennial" }`, `null` onde não há escolha. |
 
 **Se nada muda, nada grava.** Pedido igual ao de hoje responde `changed: false`
 e `change_id: null`, sem linha no histórico. Argumento fora do esquema (`cpf`,
@@ -1103,7 +1106,8 @@ com 50 guardados, o apagado pula com `limit`; duas mudanças no mesmo filtro
 desfazem da mais nova, e a mais antiga espera a mais nova sair.
 
 `backend/tests/mcp_seal.rs` cobre o Selo Prumo: `get_seal` com e sem símbolos
-dá o corpo das rotas da tela; `set_seal` muda limites e notas, guarda no
+dá o corpo das rotas da tela; a nota calculada vem com os motivos, a da pessoa a
+vence e `null` volta a ela; `set_seal` muda limites e notas, guarda no
 histórico só as chaves que mudaram e o mesmo pedido de novo não registra; o que
 a tela recusa ele recusa; o Desfazer volta tudo, passa quando a pessoa mexeu em
 outra chave, pula com `changed_later` na mesma (e a mais velha espera a mais
