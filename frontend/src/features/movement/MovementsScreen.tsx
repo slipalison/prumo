@@ -50,7 +50,8 @@ const DAY_TIP =
   "Quantos papéis em cada passo de variação. Em cinza, o dia comum e o que foi com o mercado; na cor, o que se mexeu fora do comum para o próprio papel. A barra é de 1 ponto; no dia em que muitos papéis passam de 10%, ela fica mais larga, igual nos dois desenhos.";
 const SESSIONS_TIP =
   "Em cada pregão, as altas fora do comum para cima e as quedas para baixo. Na cor, a parte que é Euforia ou Pânico. O pregão comum é a metade dos 60: há dias com mais, há dias com menos. O dia muito acima dos outros tem a barra cortada, com o número escrito.";
-const SECTORS_TIP = "A variação do papel do meio de cada setor: metade andou mais, metade menos. Ações pelo setor da B3; FIIs pelo tipo, lido do balanço de cada fundo.";
+const SECTORS_TIP =
+  "A variação e o volume de cada setor são os do papel do meio, em filas separadas: metade ficou acima, metade abaixo. Contam só os papéis de 100 negócios ou mais num dia comum, quando há dez deles; senão, todos. Ações pelo setor da B3; FIIs pelo tipo, lido do balanço de cada fundo.";
 
 type Loaded = MarketMovements & { session: string };
 const isLoaded = (data: MarketMovements | undefined): data is Loaded => data !== undefined && data.session !== null;
@@ -105,13 +106,15 @@ function Context({ data, group, busy, onSession, onSector }: BlocksProps) {
   const step = dayStep(members.map(({ rows }) => rows));
   const groups = members.map((member) => ({ ...member, bins: dayBins(member.rows, step) }));
   const top = Math.max(1, ...groups.flatMap(({ bins }) => bins.map((bin) => bin.total)));
+  // O termo do volume leva a marca uma vez por painel: no primeiro desenho que tem o número.
+  const marked = groups.find(({ summary }) => summary.volume_ratio !== null)?.summary.group;
   return (
     <div className={cx("movements-context", busy && "is-refreshing")} aria-busy={busy || undefined}>
       <div className="movements-context__side">
         <Panel id={SECTION.day} tabIndex={-1} title="O dia" info={DAY_TIP} infoLabel="Como ler o desenho do dia" className="movements-day">
           <SeriesKey focus="Fora do comum" context="Dia comum ou com o mercado" unit={`Cada barra: ${step} ${plural(step, ["ponto", "pontos"])} de variação`} />
           {groups.map(({ summary, rows, bins }) => (
-            <DayHistogram key={`${summary.group}-${data.session}`} summary={summary} rows={rows} bins={bins} step={step} top={top} />
+            <DayHistogram key={`${summary.group}-${data.session}`} summary={summary} rows={rows} bins={bins} step={step} top={top} marksVolume={summary.group === marked} />
           ))}
         </Panel>
         <Panel id={SECTION.sessions} tabIndex={-1} title={sessionsTitle(data.sessions, group, data.session)} info={SESSIONS_TIP} infoLabel="Como ler os 60 pregões" className="movements-sessions">
@@ -119,7 +122,7 @@ function Context({ data, group, busy, onSession, onSector }: BlocksProps) {
           <SessionsBars sessions={data.sessions} filter={group} selected={data.session} onSelect={onSession} today={today} />
         </Panel>
       </div>
-      <Panel id={SECTION.sectors} tabIndex={-1} title={sectorsTitle(data.sectors.filter((sector) => inGroup(group, sector.group)))} info={SECTORS_TIP} infoLabel="O que é a variação do setor">
+      <Panel id={SECTION.sectors} tabIndex={-1} title={sectorsTitle(data.sectors.filter((sector) => inGroup(group, sector.group)))} info={SECTORS_TIP} infoLabel="Como se calcula o número do setor">
         <SectorMoves key={data.session} sectors={data.sectors} filter={group} onPick={onSector} busy={busy} />
       </Panel>
     </div>

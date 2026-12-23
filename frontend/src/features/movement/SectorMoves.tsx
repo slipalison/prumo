@@ -1,15 +1,15 @@
 import { Fragment } from "react";
 import type { MovementGroup, MovementSector } from "../../api/movementTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
-import { InfoTip } from "../../components/InfoTip";
 import { SortBar } from "../../components/SortBar";
 import { TermById } from "../../components/TermText";
+import { TipText } from "../../components/TipText";
 import { cx } from "../../lib/cx";
 import { useSort, useStableOrder, type SortControl } from "../../lib/useSort";
 import { diverging, type Diverging } from "./movementDrawing";
 import { SECTOR_SORT } from "./movementSort";
 import { changeText, countText, GROUP_LABEL, timesText, TIP } from "./movementText";
-import { inGroup, sectorParts, type GroupFilter } from "./pageStory";
+import { inGroup, MIDDLE_VOLUME, NO_SECTOR_VOLUME, sectorParts, type GroupFilter } from "./pageStory";
 import "./movement.css";
 import "./movements.css";
 
@@ -62,7 +62,7 @@ function columnsFor(scale: Diverging, onPick: Pick): DataColumn<MovementSector>[
     {
       key: "volume",
       label: "Volume",
-      header: <TermById id="volume">Volume</TermById>,
+      header: <TermById id={MIDDLE_VOLUME.id}>Volume</TermById>,
       align: "end",
       wideOnly: true,
       sortBy: "volume_ratio",
@@ -95,6 +95,7 @@ function GroupTable({ group, sectors, scale, sort, onPick, busy }: GroupTablePro
         className="sector-moves__table"
         empty="Nenhum setor com papéis bastantes para comparar."
       />
+      {known.some((sector) => sector.volume_ratio === null) && <p className="sector-moves__small sector-moves__small--volume">{NO_SECTOR_VOLUME}</p>}
       {small.length > 0 && (
         <p className="sector-moves__small">
           Outros setores, com menos de 5 papéis com leitura, ficam sem número:{" "}
@@ -123,8 +124,9 @@ export function SectorMoves({ sectors, filter, onPick, busy }: Readonly<SectorMo
         <GroupTable key={group} group={group} sectors={shown} scale={scale} sort={sort} onPick={onPick} busy={busy} />
       ))}
       <p className="sector-moves__foot">
-        Toque num setor para ver os papéis dele. Alta e queda forte com volume
-        <InfoTip label={TIP.strong.label}>{TIP.strong.text}</InfoTip>
+        <TipText text="Toque num setor para ver os papéis dele. Alta e queda forte com volume" label={TIP.strong.label}>
+          {TIP.strong.text}
+        </TipText>
       </p>
     </div>
   );

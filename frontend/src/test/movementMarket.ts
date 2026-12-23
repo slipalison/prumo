@@ -380,6 +380,8 @@ export type MarketOptions = {
   last: string;
   /** Nenhum papel fora do comum. */
   quiet?: boolean;
+  /** `Comunicações` com 5 papéis, um deles sem volume normal: a variação sai, o volume não. */
+  sectorWithoutVolume?: boolean;
   owned: readonly string[];
   covered: number;
   uncovered: UncoveredCount[];
@@ -465,6 +467,19 @@ const median = (values: readonly number[]) => {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
+/** De quantos papéis o papel do meio sai: dez de 100 negócios ou mais num dia comum, ou cinco quaisquer. */
+const FIRM_TRADES = 100;
+const FIRM_QUORUM = 10;
+const QUORUM = 5;
+
+/** O volume do papel do meio, em vezes o normal dele (a conta do servidor, docs/movimento.md, "O mercado e o setor"). */
+function middleVolume(rows: readonly MovementRow[]): number | null {
+  const known = rows.filter((row) => row.volume_ratio !== null);
+  const firm = known.filter((row) => (row.normal_trades ?? 0) >= FIRM_TRADES);
+  const line = firm.length >= FIRM_QUORUM ? firm : known;
+  return line.length < QUORUM ? null : median(line.map((row) => row.volume_ratio ?? 0));
+}
+
 function isStrong(row: MovementRow): boolean {
   return (row.trades ?? 0) >= 100 && (row.volume_ratio ?? 0) >= 2 && Math.abs(row.change_percent ?? 0) >= 2;
 }
@@ -478,7 +493,7 @@ function groupSummary(group: MovementGroup, session: string, rows: readonly Move
     with_reading: read.length,
     market_change_percent: marketChange(group, session),
     market_times_usual: marketTimesUsual(group, session),
-    volume_ratio: session === CRASH ? 2.6 : (group === "stocks" && 1.1) || 0.9,
+    volume_ratio: middleVolume(read),
     strong_up: read.filter((row) => isStrong(row) && (row.change_percent ?? 0) > 0).length,
     strong_down: read.filter((row) => isStrong(row) && (row.change_percent ?? 0) < 0).length,
     strong_base: read.filter((row) => (row.trades ?? 0) >= 100).length,
@@ -502,8 +517,8 @@ function sectorsOf(session: string, rows: readonly MovementRow[]): MovementSecto
       group: group as MovementGroup,
       name,
       papers: members.length,
-      change_percent: read.length < 5 ? null : Number((base + between(random, -0.75, 0.75)).toFixed(2)),
-      volume_ratio: read.length < 5 ? null : Number(between(random, 0.7, 1.4).toFixed(1)),
+      change_percent: read.length < QUORUM ? null : Number((base + between(random, -0.75, 0.75)).toFixed(2)),
+      volume_ratio: middleVolume(read),
       strong_up: read.filter((row) => isStrong(row) && (row.change_percent ?? 0) > 0).length,
       strong_down: read.filter((row) => isStrong(row) && (row.change_percent ?? 0) < 0).length,
       unusual: members.filter((row) => ["euphoria", "panic", "backed", "few_trades", "fragile"].includes(row.reading)).length,
@@ -514,12 +529,14 @@ function sectorsOf(session: string, rows: readonly MovementRow[]): MovementSecto
 /** `Comunicações` fica com menos de 5 papéis: entra em "Outros setores", com o motivo. */
 const SMALL_SECTOR = "Comunicações";
 
-function thinSector(rows: readonly MovementRow[]): MovementRow[] {
+function thinSector(rows: readonly MovementRow[], { sectorWithoutVolume }: MarketOptions): MovementRow[] {
   let kept = 0;
   return rows.map((row) => {
-    if (row.sector !== SMALL_SECTOR) return row;
+    // Os cinco têm de ter variação, para o setor também ter.
+    if (row.sector !== SMALL_SECTOR || (sectorWithoutVolume && row.change_percent === null)) return row;
     kept += 1;
-    return kept <= 3 ? row : { ...row, sector: "Consumo não Cíclico" };
+    if (sectorWithoutVolume && kept === 1) return { ...row, normal_volume: null, volume_ratio: null };
+    return kept <= (sectorWithoutVolume ? QUORUM : 3) ? row : { ...row, sector: "Consumo não Cíclico" };
   });
 }
 
@@ -530,7 +547,7 @@ export function marketMovements(state: SessionState, session: string | null, opt
   }
   const sessions = sessionsOf(options);
   const owned = new Set(options.owned);
-  const rows = thinSector(rowsOf(session, { ...options, quiet: options.quiet && session === options.last })).map((row) => (owned.has(row.symbol) ? { ...row, in_portfolio: true } : row));
+  const rows = thinSector(rowsOf(session, { ...options, quiet: options.quiet && session === options.last }), options).map((row) => (owned.has(row.symbol) ? { ...row, in_portfolio: true } : row));
   return {
     session_state: state,
     session,

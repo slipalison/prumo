@@ -5,11 +5,13 @@ import { CALM } from "../../test/movementHandlers";
 import { daysOf, LAST_SESSION, movementOf } from "../../test/movementFake";
 import {
   baseRateText,
+  blankDigits,
   closureText,
   dayMeaning,
   dayNotes,
   dayTitle,
   documentsGap,
+  expectedLive,
   followWord,
   headlinesGap,
   liveClosingText,
@@ -17,6 +19,7 @@ import {
   liveHeading,
   liveMoment,
   liveNotes,
+  livePriceStep,
   livePriceText,
   liveVolumeText,
   movementStatText,
@@ -226,6 +229,29 @@ describe("o bloco de hoje", () => {
     // Sem conexão e com o preço de ontem, não há nada de hoje embaixo da frase.
     expect(liveGapText("BETA3", open, { ...silent, status: "offline" }, money)).toBe("Sem conexão com o preço ao vivo agora.");
     expect(liveGapText("BETA3", open, { ...live, status: "offline" }, money)).toBe("Sem conexão com o preço ao vivo agora. O que está aqui é das 14h32.");
+  });
+
+  it("papel que ninguém segue: a frase enquanto pergunta rápido e a de quando passou do limite", () => {
+    const untracked: MovementLive = { ...live, status: "not_tracked", as_of: null, price: null, change_percent: null, quantity: null, issued_share_percent: null };
+    expect(livePriceStep(untracked, false)).toBe("waiting");
+    expect(livePriceStep(untracked, true)).toBe("overdue");
+    expect(livePriceStep(live, true)).toBe("settled");
+    expect(liveGapText("BETA3", open, untracked, money)).toBe("Buscando o preço de hoje de BETA3…");
+    expect(liveGapText("BETA3", open, untracked, money, true)).toBe(
+      "O preço de hoje de BETA3 ainda não chegou, e isso não quer dizer que ele não negociou. Esta página pergunta de novo a cada minuto.",
+    );
+    expect(liveGapText("BETA3", open, live, money)).toBeNull();
+  });
+
+  it("o molde do bloco: as frases de sempre, do mesmo tamanho e sem algarismo nenhum", () => {
+    const untracked: MovementLive = { ...live, status: "not_tracked", as_of: null, price: null, change_percent: null, quantity: null, issued_share_percent: null };
+    const expected = expectedLive(untracked);
+    const written = blankDigits(livePriceText("BETA3", open, expected, "open", money));
+    expect(written).toMatch(/^BETA0 sobe 0,00% agora, a R\$\s0,00\. Num dia comum inteiro, ele se mexe cerca de 0,00 p\.p\.$/);
+    expect(written).toHaveLength(livePriceText("BETA3", open, { ...live, change_percent: 5.05 }, "open", money).length);
+    expect(liveVolumeText(expected, { kind: "stock", group: "stocks" }, "open")).toMatch(/^Até agora, /);
+    // O papel sem volume normal não tem barra nem linha de volume: o molde também não.
+    expect(expectedLive({ ...untracked, normal_quantity: null }).quantity).toBeNull();
   });
 
   it("o provento e o evento que entraram hoje, já fora da variação", () => {

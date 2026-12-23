@@ -13,6 +13,8 @@ import { fakeMovementNews, type NewsMode } from "./movementNewsFake";
 export type MovementScenario = {
   session_state: SessionState;
   live?: LiveSeed;
+  /** O papel que ninguém seguia: em que resposta o preço dele chega. Sem isto, não chega nunca. */
+  priceAtAnswer?: number;
   /** Papéis sem nenhum negócio hoje. */
   silentToday?: readonly string[];
   /** O provento ou o evento que entrou na abertura de hoje. */
@@ -20,6 +22,8 @@ export type MovementScenario = {
   news?: NewsMode;
   /** Nenhum papel fora do comum no último pregão. */
   quiet?: boolean;
+  /** Um setor com variação e sem volume. */
+  sectorWithoutVolume?: boolean;
   owned?: readonly string[];
   covered?: number;
   uncovered?: UncoveredCount[];
@@ -47,13 +51,15 @@ export const MOVEMENT_SCENARIOS = {
   "andamento-acima": { session_state: OPEN, live: { status: "live", as_of: AT, change: -5.05, ratio: 1.6 } },
   "sem-negocio-hoje": { session_state: OPEN, live: { status: "live", as_of: AT, change: 1.35, ratio: 0.42 }, silentToday: ["FAKE11"] },
   "sem-conexao": { session_state: OPEN, live: { status: "offline", as_of: "2026-12-23T13:10:00-03:00", change: 0.7, ratio: 0.31 } },
-  "comecou-agora": { session_state: OPEN, live: { status: "not_tracked", as_of: AT } },
+  "comecou-agora": { session_state: OPEN, live: { status: "not_tracked", as_of: AT, change: 1.35, ratio: 0.42 }, priceAtAnswer: 3 },
+  "preco-nao-chega": { session_state: OPEN, live: { status: "not_tracked", as_of: AT } },
   "a-caminho": { session_state: state({ state: "awaiting_file" }), live: { status: "live", as_of: "2026-12-23T18:05:00-03:00", change: -5.05, ratio: 1.3 } },
   atrasado: { session_state: state({ state: "awaiting_file", last_session: "2026-12-21" }), live: { status: "live", as_of: "2026-12-22T18:05:00-03:00", change: -2.1, ratio: 1.1 } },
   sabado: { session_state: state({ today: "2026-12-19", closure: "weekend", last_session: "2026-12-18" }) },
   feriado: { session_state: state({ today: "2026-12-25", closure: "christmas", last_session: "2026-12-23" }) },
   "primeiro-uso": { session_state: state({ last_session: null, computing: { sessions_read: 34, sessions_needed: 60 } }) },
   ninguem: { session_state: state(), quiet: true },
+  "setor-sem-volume": { session_state: state(), sectorWithoutVolume: true },
   "meus-nenhum": { session_state: state(), owned: ["ALFA4", "HOLD4", "AERF3", "SOLO3", "HIBR11", "FOFS11", "PAPL11"], covered: 9 },
   "meus-oito": { session_state: state(), owned: ["FORT3", "DELT3", "GAMA11", "BETA3", "CURT3", "FAKE11", "ALFA4", "HOLD4", "AERF3"], covered: 14 },
   "sem-carteira": { session_state: state(), owned: [], covered: 0, uncovered: [] },
@@ -69,9 +75,12 @@ let scenario: MovementScenario = CALM;
 const failing = { asset: false, news: false, market: false, portfolio: false };
 /** Os pregões e as janelas que a tela pediu, na ordem de chegada. */
 export const movementRequests: { market: Array<string | null>; news: string[]; asset: string[] } = { market: [], news: [], asset: [] };
+/** Quantas vezes o preço de hoje de cada papel já foi pedido neste momento. */
+const liveAnswers = new Map<string, number>();
 
 export function setMovementScenario(next: keyof typeof MOVEMENT_SCENARIOS | MovementScenario) {
   scenario = typeof next === "string" ? MOVEMENT_SCENARIOS[next] : next;
+  liveAnswers.clear();
 }
 
 /** Faz falhar cada leitura (500, até `resetMovement`). */
@@ -80,7 +89,7 @@ export function failMovement(over: Partial<typeof failing>) {
 }
 
 export function resetMovement() {
-  scenario = CALM;
+  setMovementScenario(CALM);
   Object.assign(failing, { asset: false, news: false, market: false, portfolio: false });
   movementRequests.market = [];
   movementRequests.news = [];
@@ -93,6 +102,7 @@ function options(): MarketOptions {
   return {
     last: scenario.session_state.last_session ?? LAST_SESSION,
     quiet: scenario.quiet,
+    sectorWithoutVolume: scenario.sectorWithoutVolume,
     owned: scenario.owned ?? OWNED,
     covered: scenario.covered ?? 9,
     uncovered: scenario.uncovered ?? UNCOVERED,
@@ -107,10 +117,18 @@ export function movementBrief(symbol: string): { movement: { session: string; re
   return { movement: day ? { session: day.session, reading: day.reading } : null, session_state };
 }
 
+/** O estado do preço nesta resposta: o papel que ninguém seguia passa a tê-lo na resposta combinada. */
+function liveStatus(symbol: string, { status }: LiveSeed): LiveSeed["status"] {
+  const answer = (liveAnswers.get(symbol) ?? 0) + 1;
+  liveAnswers.set(symbol, answer);
+  if (scenario.silentToday?.includes(symbol)) return "no_trade";
+  return answer >= (scenario.priceAtAnswer ?? Infinity) ? "live" : status;
+}
+
 function liveFor(symbol: string) {
-  const { live, session_state, silentToday, notesToday } = scenario;
+  const { live, session_state, notesToday } = scenario;
   if (!live || session_state.state === "idle") return null;
-  return liveOf(symbol, session_state, silentToday?.includes(symbol) ? { ...live, status: "no_trade" } : { ...live, notes: notesToday?.[symbol] });
+  return liveOf(symbol, session_state, { ...live, status: liveStatus(symbol, live), notes: notesToday?.[symbol] });
 }
 
 /** O provento que entrou hoje não entrou também ontem. */

@@ -1059,6 +1059,15 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     auto: false,
   },
   {
+    id: "volume-do-meio",
+    term: "Volume do papel do meio",
+    what: "O volume de cada papel contra o normal dele, em fila: este é o do meio, com metade do grupo ou do setor acima e metade abaixo.",
+    how: "“0,6 vez” quer dizer que metade dos papéis negociou 0,6 vez o normal deles ou menos; um negócio enorme num papel só quase não mexe no número.",
+    group: "movimento",
+    search: ["volume do setor", "volume do mercado", "mediana do volume"],
+    auto: false,
+  },
+  {
     id: "preco-medio-dia",
     term: "Preço médio do dia",
     what: "O volume do dia dividido pelos títulos negociados: o preço em que, na média, os negócios saíram.",
