@@ -133,10 +133,10 @@ frequência? Quanto menos, mais estável.
    companhias que saíram da bolsa entram na conta** (registro de categoria A, com
    ação em bolsa), no setor em que a maioria das que têm a mesma atividade na CVM
    está: sem elas, o setor que quebrou metade das empresas pareceria estável.
-3. **Essencial.** Um segmento é essencial quando as duas valem: a família gasta com
-   ele quase o mesmo com renda alta ou baixa (elasticidade de Engel menor que 1, na
-   Pesquisa de Orçamentos Familiares de 2017–2018), e o volume dele caiu menos que o
-   PIB nas crises de 2015–2016 e de 2020 (IBGE). Segmento sem gasto direto da
+3. **Essencial.** Um segmento é essencial quando as duas valem: o gasto da família com
+   ele cresce menos que a renda (elasticidade de Engel menor que 1, na Pesquisa de
+   Orçamentos Familiares de 2017–2018), e o volume dele caiu menos que o PIB nas
+   crises de 2015–2016 e de 2020 (IBGE). Segmento sem gasto direto da
    família não é essencial.
 4. **A nota do segmento.** Com a parte dos anos no prejuízo do segmento (`s`) e a da
    bolsa (`b`):

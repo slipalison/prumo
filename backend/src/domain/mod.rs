@@ -60,6 +60,7 @@ pub mod seal;
 pub mod sector;
 pub mod simulation;
 pub mod sorting;
+pub mod stability;
 pub mod strategy;
 pub mod tax;
 pub mod tax_book;
