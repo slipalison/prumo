@@ -71,20 +71,24 @@ function marketSubject([only, other]: readonly MovementGroupSummary[]): string {
   return only.group === "stocks" ? "O mercado de ações" : "O mercado de FIIs";
 }
 
+const fell = (change: number | null) => (change ?? 0) < 0;
+const verbOf = (down: boolean) => (down ? "caiu" : "subiu");
+
+/** "caiu 6,08% ou mais"; o segundo grupo, indo para o mesmo lado, não repete o verbo. */
+function halfDid(change: number | null, repeats: boolean): string {
+  const amount = `${moveText(change ?? 0)} ou mais`;
+  return repeats ? `, ${amount}` : ` ${verbOf(fell(change))} ${amount}`;
+}
+
 /** O mercado primeiro: quanto a metade de cada grupo andou. */
 export function marketDayText(groups: readonly MovementGroupSummary[], filter: GroupFilter, session: string, today: string): string | null {
   const days = marketDays(groups, filter);
   const [first] = days;
   if (!first) return null;
-  const down = (first.market_change_percent ?? 0) < 0;
-  const together = days.every((g) => (g.market_change_percent ?? 0) < 0 === down);
-  const verb = down ? "caiu" : "subiu";
-  const parts = days.map((g, index) => {
-    const own = `${moveText(g.market_change_percent ?? 0)} ou mais`;
-    const says = index === 0 || !together ? ` ${(g.market_change_percent ?? 0) < 0 ? "caiu" : "subiu"}` : ",";
-    return `${HALF_OF[g.group]}${says} ${own}`;
-  });
-  const did = together ? verb : "se mexeu muito";
+  const down = fell(first.market_change_percent);
+  const together = days.every((g) => fell(g.market_change_percent) === down);
+  const parts = days.map((g, index) => HALF_OF[g.group] + halfDid(g.market_change_percent, index > 0 && together));
+  const did = together ? verbOf(down) : "se mexeu muito";
   return `${marketSubject(days)} ${did} ${onSessionDay(session, today)}: ${parts.join(", e ")}.`;
 }
 
@@ -384,10 +388,9 @@ export function ownedMarketText(data: PortfolioMovement): string | null {
   const strong = data.market.filter((m) => (m.times_usual ?? 0) >= MARKET_DAY && m.change_percent !== null);
   const [first] = strong;
   if (!first || data.with_market === 0) return null;
-  const down = (first.change_percent ?? 0) < 0;
-  const together = strong.every((m) => (m.change_percent ?? 0) < 0 === down);
-  const verb = down ? "caiu" : "subiu";
-  return `O mercado inteiro ${together ? verb : "se mexeu"}: ${data.with_market} dos seus ${data.covered} ativos ${plural(data.with_market, ["foi", "foram"])} junto.`;
+  const down = fell(first.change_percent);
+  const together = strong.every((m) => fell(m.change_percent) === down);
+  return `O mercado inteiro ${together ? verbOf(down) : "se mexeu"}: ${data.with_market} dos seus ${data.covered} ativos ${plural(data.with_market, ["foi", "foram"])} junto.`;
 }
 
 /** O fim do bloco: o caminho para a página, com quantos são. */

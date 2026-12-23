@@ -461,13 +461,19 @@ export function timelineSubtitle(movement: Pick<AssetMovement, "days" | "group" 
   return `Variação acumulada desde ${shortDay(first.session, today)} e ${MEASURE_NOUN[measure]} por pregão; o tracejado é o normal dele.${compare}`;
 }
 
+/** "14 negócios (normal: 35)". */
+function tradesPair({ trades, normal_trades: normal }: MovementDay): string {
+  if (trades === null) return "";
+  return normal === null ? tradesText(trades) : `${tradesText(trades)} (normal: ${countText(normal)})`;
+}
+
 /** A medida de um pregão por extenso, com o normal daquele dia. */
 function measureText(day: MovementDay, measure: TimelineMeasure, money: Money): string {
   const pair = (value: number | null, normal: number | null, text: (value: number) => string) => {
     if (value === null) return "";
     return normal === null ? text(value) : `${text(value)} (normal: ${text(normal)})`;
   };
-  if (measure === "trades") return day.trades === null ? "" : `${tradesText(day.trades)}${day.normal_trades === null ? "" : ` (normal: ${countText(day.normal_trades)})`}`;
+  if (measure === "trades") return tradesPair(day);
   if (measure === "volume") return pair(day.volume, day.normal_volume, money.compact);
   return pair(day.issued_share_percent, day.normal_issued_share_percent, issuedText);
 }

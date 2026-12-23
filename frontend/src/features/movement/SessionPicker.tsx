@@ -14,11 +14,13 @@ type SessionPickerProps = {
   className?: string;
 };
 
+const END_OF: Record<string, string> = { "‹": "Não há pregão anterior na lista", "›": "Não há pregão seguinte na lista" };
+
 type StepProps = Readonly<{ symbol: string; to: string | undefined; today: string; onStep: (session: string) => void }>;
 
 /** A seta diz para que pregão leva; na ponta da lista ela fica no lugar, sem ação, e o foco não se perde. */
 function Step({ symbol, to, today, onStep }: StepProps) {
-  const name = to === undefined ? `Não há pregão ${symbol === "‹" ? "anterior" : "seguinte"} na lista` : `Ver o pregão de ${shortDay(to, today)}`;
+  const name = to === undefined ? END_OF[symbol] : `Ver o pregão de ${shortDay(to, today)}`;
   return (
     <button type="button" className="icon-btn session-picker__step" aria-label={name} title={name} aria-disabled={to === undefined || undefined} onClick={() => to && onStep(to)}>
       {symbol}

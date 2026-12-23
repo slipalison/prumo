@@ -1,0 +1,171 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HIDE_VALUES_KEY } from "../../lib/privacy";
+import { failMovement, MOVEMENT_SCENARIOS, movementRequests, setMovementScenario } from "../../test/movementHandlers";
+import { offendingMovement } from "../../test/movementWords";
+import { renderApp, renderWithProviders } from "../../test/render";
+import { MovementSection } from "./MovementSection";
+
+const section = () => screen.getByRole("region", { name: "Movimento do preço" });
+const steps = () => [...section().querySelectorAll<HTMLElement>(".movement-why__step, .movement-why li")];
+const picker = () => within(section()).getByRole<HTMLSelectElement>("combobox", { name: "Pregão" });
+const spoken = () => within(section()).getAllByRole("status").map((node) => node.textContent);
+const SYMBOLS = ["FORT3", "DELT3", "GAMA11", "FAKE11", "BETA3", "CURT3", "ALFA4", "HOLD4", "AERF3", "SOLO3", "NOVA3", "TIJO11", "RECU3", "PAPL11", "BOVX11", "QBTC11"];
+
+async function open(symbol: string) {
+  const rendered = renderWithProviders(<MovementSection symbol={symbol} />);
+  await waitFor(() => expect(section().querySelector(".movement-section__loading")).toBeNull());
+  return rendered;
+}
+
+/** Tudo o que se lê e o que só o leitor de tela ouve. */
+function texts(): string[] {
+  const labels = [...section().querySelectorAll("[aria-label],[title]")].flatMap((node) => [node.getAttribute("aria-label") ?? "", node.getAttribute("title") ?? ""]);
+  return [section().textContent ?? "", ...labels];
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.location.hash = "";
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+describe("Movimento do preço: a leitura e o porquê", () => {
+  it("a frase, o nome da leitura, o limite e as cinco linhas", async () => {
+    await open("BETA3");
+    expect(within(section()).getByRole("heading", { name: "BETA3 caiu 8,40% na terça, 22/12, com 14 negócios." })).toBeInTheDocument();
+    expect(section()).toHaveTextContent("Preço frágil");
+    expect(section()).toHaveTextContent(/não diz se o preço volta/i);
+    expect(steps()).toHaveLength(5);
+    const questions = ["Mexeu mais do que costuma?", "O preço médio do dia foi junto?", "Saiu de quantos negócios?", "Quanto volume?", "Quanto das ações emitidas?"];
+    questions.forEach((question, index) => expect(steps()[index]).toHaveTextContent(question));
+  });
+
+  it("sem leitura não há porquê, origem nem período: só o motivo e os 60 pregões", async () => {
+    await open("NOVA3");
+    expect(section()).toHaveTextContent("NOVA3 tem 12.");
+    expect(steps()).toHaveLength(0);
+    expect(section()).not.toHaveTextContent("De onde veio");
+  });
+
+  it("ETF e cripto: diz que fica de fora, sem pedir o que não existe", async () => {
+    await open("QBTC11");
+    expect(section()).not.toHaveTextContent("Pregão");
+    expect(section().querySelector(".movement-section__out")).not.toBeNull();
+  });
+
+  it("falhou: diz e tenta de novo", async () => {
+    failMovement({ asset: true });
+    const { user } = renderWithProviders(<MovementSection symbol="BETA3" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui ler o movimento de BETA3 agora.");
+    failMovement({ asset: false });
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(section()).toHaveTextContent("BETA3 caiu 8,40%"));
+  });
+});
+
+describe("Movimento do preço: trocar de pregão", () => {
+  it("pela seta, a frase troca, o leitor ouve e o foco fica", async () => {
+    const { user } = await open("BETA3");
+    const back = within(section()).getByRole("button", { name: "Ver o pregão de 21/12" });
+    await user.click(back);
+    await waitFor(() => expect(picker()).toHaveValue("2026-12-21"));
+    expect(spoken().some((text) => /^Pregão de 21\/12\/2026: /.test(text ?? ""))).toBe(true);
+    expect(section()).toHaveTextContent("Pregão escolhido");
+    expect(section().querySelector(".session-picker__step")).toHaveFocus();
+    await user.click(within(section()).getByRole("button", { name: "Voltar ao último pregão" }));
+    await waitFor(() => expect(picker()).toHaveValue("2026-12-22"));
+  });
+
+  it("o endereço escolhe o pregão, e um link novo vence a escolha", async () => {
+    window.location.hash = "#/mercado/ativo/BETA3?secao=movimento&pregao=2026-12-18";
+    await open("BETA3");
+    expect(picker()).toHaveValue("2026-12-18");
+    act(() => {
+      window.location.hash = "#/mercado/ativo/BETA3?secao=movimento&pregao=2026-12-16";
+      window.dispatchEvent(new Event("hashchange"));
+    });
+    await waitFor(() => expect(picker()).toHaveValue("2026-12-16"));
+  });
+
+  it("cada pregão pede as notícias dele", async () => {
+    const { user } = await open("BETA3");
+    await waitFor(() => expect(movementRequests.news.some((url) => url.includes("session=2026-12-22"))).toBe(true));
+    await user.selectOptions(picker(), "2026-12-17");
+    await waitFor(() => expect(movementRequests.news.some((url) => url.includes("session=2026-12-17"))).toBe(true));
+  });
+});
+
+describe("Movimento do preço: o que a seção diz", () => {
+  it("o bloco de hoje nunca leva o nome de uma leitura", async () => {
+    for (const name of ["andamento", "andamento-acima", "sem-negocio-hoje", "sem-conexao", "comecou-agora", "a-caminho", "atrasado"] as const) {
+      for (const symbol of ["FORT3", "FAKE11", "DELT3"]) {
+        setMovementScenario(name);
+        const { unmount } = await open(symbol);
+        const block = section().querySelector(".movement-live");
+        expect(block, `${name} ${symbol}`).not.toBeNull();
+        expect(block?.textContent, `${name} ${symbol}`).not.toMatch(/Euforia|Pânico|Com lastro|Poucos negócios|Preço frágil|Com o mercado|Dia comum/);
+        unmount();
+      }
+    }
+  }, 60_000);
+
+  it("nenhum papel e nenhum momento tem palavra proibida, nem “preço médio” sozinho", async () => {
+    for (const symbol of SYMBOLS) {
+      const { unmount } = await open(symbol);
+      await waitFor(() => expect(section().querySelector(".skeleton")).toBeNull());
+      expect(offendingMovement(texts()), symbol).toEqual([]);
+      expect(section().textContent, symbol).not.toMatch(/preço médio(?! do dia)/i);
+      unmount();
+    }
+    for (const name of Object.keys(MOVEMENT_SCENARIOS) as Array<keyof typeof MOVEMENT_SCENARIOS>) {
+      setMovementScenario(name);
+      const { unmount } = await open("FORT3");
+      expect(offendingMovement(texts()), name).toEqual([]);
+      unmount();
+    }
+  }, 90_000);
+
+  it("com o olho fechado, nenhum R$ com número e nenhuma seta", async () => {
+    window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+    setMovementScenario("andamento");
+    await open("FORT3");
+    const text = texts().join(" ");
+    expect(text).toMatch(/R\$\s*•/);
+    expect(text).not.toMatch(/R\$\s*\d/);
+    expect(text).not.toMatch(/[▲▼]/);
+  });
+
+  it("a frase das quedas sem comunicado aparece na ação, nunca no FII", async () => {
+    const { unmount } = await open("BETA3");
+    await waitFor(() => expect(section()).toHaveTextContent("3 em cada 4 quedas fortes não têm fato relevante nem resultado"));
+    unmount();
+    await open("FAKE11");
+    await waitFor(() => expect(section()).toHaveTextContent("Não achar nada aqui não diz nada sobre o preço."));
+    expect(section()).not.toHaveTextContent("em cada");
+  });
+});
+
+describe("Movimento do preço: na Página do ativo e na busca", () => {
+  it("a caixa do topo leva à seção, com o dia", async () => {
+    renderApp("mercado/ativo/FORT3");
+    const reading = await screen.findByText((_, node) => node?.classList.contains("movement-stat__value") === true || node?.classList.contains("movement-stat") === true);
+    expect(reading.closest(".stat, li, div")).toHaveTextContent("Euforia");
+  });
+
+  it("Tudo acha a página por euforia e por pânico, e a seção por volume", async () => {
+    const { user } = renderApp("tudo");
+    const field = await screen.findByRole("searchbox");
+    for (const word of ["euforia", "pânico"]) {
+      await user.clear(field);
+      await user.type(field, word);
+      await waitFor(() => expect(screen.getAllByRole("link", { name: /Movimentos/ }).length, word).toBeGreaterThan(0));
+    }
+    await user.clear(field);
+    await user.type(field, "volume");
+    await waitFor(() => expect(document.querySelector("main")).toHaveTextContent("Movimento do preço"));
+  });
+});
