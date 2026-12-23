@@ -77,6 +77,40 @@ describe("Movimentos: a página", () => {
     expect(list()).toHaveTextContent(/Os filtros deixaram \d+ de \d+\./);
   });
 
+  it("altas, só os meus e o setor somam no endereço, e Limpar filtros tira tudo", async () => {
+    const { user } = await open();
+    await user.click(within(list()).getByRole("button", { name: /^Altas · / }));
+    await user.click(within(list()).getByRole("button", { name: /^Todos · / }));
+    await user.click(within(list()).getByRole("button", { name: /^Só os meus ativos/ }));
+    await waitFor(() => expect(window.location.hash).toContain("meus=1"));
+    expect(window.location.hash).toContain("lado=altas");
+    expect(window.location.hash).toContain("ver=todos");
+    for (const row of rowsOf(list())) expect(row).toHaveTextContent("na carteira");
+    await user.click(within(list()).getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/${PATH}`));
+  });
+
+  it("voltar a Fora do comum solta as fichas que só existem em Todos", async () => {
+    const { user } = await open(`${PATH}?ver=todos`);
+    await user.click(within(list()).getByRole("button", { name: /^Dia comum/ }));
+    await waitFor(() => expect(window.location.hash).toContain("leitura=common"));
+    await user.click(within(list()).getByRole("button", { name: /^Fora do comum · / }));
+    await waitFor(() => expect(window.location.hash).not.toContain("leitura"));
+    expect(rowsOf(list()).length).toBeGreaterThan(0);
+  });
+
+  it("no período, a faixa de volume filtra; o grupo escolhido fica no aparelho", async () => {
+    const { user } = await open(`${PATH}?periodo=20`);
+    const bands = within(list()).getByRole("group", { name: "Filtrar pelo volume no período" });
+    const above = within(bands).getByRole("button", { name: /^Acima/ });
+    const count = Number(/\d+/.exec(above.textContent ?? "")?.[0]);
+    await user.click(above);
+    await waitFor(() => expect(rowsOf(list())).toHaveLength(count));
+    await user.click(screen.getByRole("button", { name: "FIIs" }));
+    await waitFor(() => expect(answer()).toMatch(/FIIs/));
+    expect(window.location.hash).not.toContain("grupo");
+  });
+
   it("a busca procura em todas as leituras e, sem ninguém, diz o quê", async () => {
     const { user } = await open();
     const field = within(list()).getByRole("searchbox", { name: "Buscar papel" });

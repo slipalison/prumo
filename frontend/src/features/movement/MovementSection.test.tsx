@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEWS_POLL_LIMIT, NEWS_POLL_MS, NEWS_SLOW_POLL_MS, newsPoll } from "../../api/movement";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
@@ -102,6 +102,45 @@ describe("Movimento do preço: trocar de pregão", () => {
       window.dispatchEvent(new Event("hashchange"));
     });
     await waitFor(() => expect(picker()).toHaveValue("2026-12-16"));
+  });
+
+  it("tocar no desenho escolhe o pregão, apontar só lê, arrastar não faz nada", async () => {
+    await open("BETA3");
+    const plot = section().querySelector(".timeline__plot");
+    const readout = () => section().querySelector(".timeline__readout")?.textContent ?? "";
+    if (!plot) throw new Error("O desenho dos 60 pregões não montou");
+    expect(readout()).toMatch(/^ter\., 22\/12 · Preço frágil · −8,40% · 14 negócios/);
+    fireEvent.pointerMove(plot, { clientX: 50, clientY: 10 });
+    expect(readout()).not.toMatch(/22\/12/);
+    expect(picker()).toHaveValue("2026-12-22");
+    fireEvent.pointerLeave(plot);
+    expect(readout()).toMatch(/22\/12/);
+    fireEvent.pointerDown(plot, { clientX: 50, clientY: 10 });
+    fireEvent.pointerUp(plot, { clientX: 50, clientY: 90 });
+    expect(picker()).toHaveValue("2026-12-22");
+    fireEvent.pointerDown(plot, { clientX: 50, clientY: 10 });
+    fireEvent.pointerUp(plot, { clientX: 52, clientY: 12 });
+    const first = picker().options[picker().options.length - 1]?.value;
+    await waitFor(() => expect(picker()).toHaveValue(first));
+  });
+
+  it("os dias fora do comum e a tabela escolhem o mesmo pregão", async () => {
+    const { user } = await open("FORT3");
+    const days = within(section()).getByRole("group", { name: "Dias fora do comum" });
+    const buttons = within(days).getAllByRole("button");
+    expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
+    const other = buttons[1];
+    if (!other) throw new Error("FORT3 precisa de dois dias fora do comum");
+    await user.click(other);
+    await waitFor(() => expect(picker()).not.toHaveValue("2026-12-22"));
+    const chosen = picker().value;
+    await user.click(within(section()).getByRole("button", { name: "Tabela" }));
+    const table = await within(section()).findByRole("table", { name: /^Os 60 pregões de FORT3/ });
+    expect(within(table).getAllByRole("row")).toHaveLength(61);
+    expect(within(table).getAllByRole("button", { pressed: true })).toHaveLength(1);
+    await user.click(within(table).getByRole("button", { name: /^Fechamento/ }));
+    await user.click(within(table).getAllByRole("button", { pressed: false })[0] ?? table);
+    await waitFor(() => expect(picker()).not.toHaveValue(chosen));
   });
 
   it("cada pregão pede as notícias dele", async () => {
