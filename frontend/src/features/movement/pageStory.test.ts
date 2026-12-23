@@ -5,6 +5,8 @@ import { MOVEMENT_SCENARIOS } from "../../test/movementHandlers";
 import { marketMovements, portfolioMovement } from "../../test/movementMarket";
 import { filterCounts, filterRows, NO_FILTERS, periodStart, readAddress, writeAddress, type MovementFilters } from "./movementFilter";
 import {
+  dayDetail,
+  dayTitle,
   directionCounts,
   inGroup,
   leftOutText,
@@ -116,6 +118,30 @@ describe("os outros títulos", () => {
   it("os movimentos fortes com volume, em % do grupo", () => {
     const [stocks] = calm.groups;
     expect(stocks && strongText({ ...stocks, strong_up: 4, strong_down: 1, strong_base: 100 })).toBe("alta forte com volume 4%, queda 1%");
+  });
+
+  it("o título do dia: quem não mudou de preço, com um, vários e nenhum", () => {
+    expect(dayTitle("stocks", { up: 168, down: 129, flat: 13 })).toBe("Ações: 168 subiram, 129 caíram e 13 não mudaram");
+    expect(dayTitle("stocks", { up: 1, down: 1, flat: 1 })).toBe("Ações: 1 subiu, 1 caiu e 1 não mudou");
+    expect(dayTitle("funds", { up: 168, down: 129, flat: 0 })).toBe("FIIs: 168 subiram e 129 caíram");
+  });
+
+  it("o detalhe do dia: o volume é o do papel do meio, e o texto diz de quem é", () => {
+    const [stocks] = calm.groups;
+    if (!stocks) throw new Error("O pregão calmo ficou sem o grupo das ações");
+    const detail = (market: number | null, volume: number | null) => dayDetail({ ...stocks, market_change_percent: market, volume_ratio: volume }).replaceAll("\u00a0", " ");
+    expect(detail(-0.97, 0.6)).toBe("Metade caiu 0,97% ou mais · volume do papel do meio: 0,6 vez o normal dele");
+    expect(detail(0.41, 2.6)).toBe("Metade subiu 0,41% ou mais · volume do papel do meio: 2,6 vezes o normal dele");
+    expect(detail(0, 1.1)).toBe("O papel do meio da fila ficou no mesmo lugar · volume do papel do meio: 1,1 vez o normal dele");
+    expect(detail(-0.97, null)).toBe("Metade caiu 0,97% ou mais");
+  });
+
+  it("no banco falso, setor com 5 papéis e um sem volume normal tem variação e não tem volume", () => {
+    const scenario = MOVEMENT_SCENARIOS["setor-sem-volume"];
+    const { sectors } = marketMovements(scenario.session_state, LAST_SESSION, { ...options, sectorWithoutVolume: true });
+    const blank = sectors.filter((sector) => sector.change_percent !== null && sector.volume_ratio === null);
+    expect(blank.map((sector) => sector.name)).toEqual(["Comunicações"]);
+    expect(calm.sectors.filter((sector) => sector.change_percent !== null && sector.volume_ratio === null)).toEqual([]);
   });
 
   it("a lista: grupo, meus, período e nenhum", () => {

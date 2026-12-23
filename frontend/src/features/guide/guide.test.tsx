@@ -118,6 +118,13 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     expect(labelsOf(query)).toContain("Selo Prumo");
   });
 
+  it("“volume” acha o movimento do preço, e “volume do setor”, o verbete do papel do meio", () => {
+    expect(labelsOf("volume")).toEqual(expect.arrayContaining(["Movimento do preço", "Volume", "Volume do papel do meio"]));
+    expect(labelsOf("volume").indexOf("Volume")).toBeLessThan(labelsOf("volume").indexOf("Volume do papel do meio"));
+    for (const query of ["volume do setor", "volume do mercado", "mediana do volume"]) expect(labelsOf(query), query).toContain("Volume do papel do meio");
+    expect(searchGlossary("volume do setor").map((entry) => entry.id)).toEqual(["volume-do-meio"]);
+  });
+
   it("“perene”, o nome antigo da nota, ainda acha a página e o verbete, sem aparecer em nenhum dos dois", () => {
     expect(labelsOf("perene")).toEqual(expect.arrayContaining(["Selo Prumo", "Nota de estabilidade"]));
     expect(searchGlossary("perene").map((entry) => entry.id)).toEqual(["nota-segmento"]);

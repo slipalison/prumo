@@ -1,12 +1,12 @@
 import type { MovementGroupSummary, MovementRow } from "../../api/movementTypes";
-import { InfoTip } from "../../components/InfoTip";
-import { plural } from "../../lib/format";
+import { TermText } from "../../components/TermText";
+import { TipText } from "../../components/TipText";
 import { staggerIndex } from "../../lib/motion";
 import { useWidth } from "../../lib/useElementSize";
 import { useScrub } from "../contributions/useScrub";
-import { BIN_EDGE, binText, type DayBin } from "./movementDrawing";
-import { countText, TIP } from "./movementText";
-import { dayDetail, dayTitle, directionCounts, strongText } from "./pageStory";
+import { BIN_EDGE, binReadout, type DayBin } from "./movementDrawing";
+import { TIP } from "./movementText";
+import { dayDetail, dayTitle, directionCounts, MIDDLE_VOLUME, PART_BREAK, strongText } from "./pageStory";
 import "./movement.css";
 import "./movements.css";
 
@@ -22,9 +22,23 @@ const DIVISIONS = [-BIN_EDGE, -5, 5, BIN_EDGE] as const;
 /** A beira de coluna em que cada divisão cai: a do meio é de quem fechou no mesmo preço. */
 const edgeOf = (column: number) => (column < 0 ? BIN_EDGE + 1 + column : BIN_EDGE + 2 + column);
 
-function readout(bin: DayBin, step: number): string {
-  const papers = `${countText(bin.total)} ${plural(bin.total, ["papel", "papéis"])} ${binText(bin.at, step)}`;
-  return bin.unusual === 0 ? papers : `${papers}; ${countText(bin.unusual)} fora do comum`;
+/** O que o grupo fez, embaixo do desenho; o termo do volume só leva a marca onde o painel a pede. */
+function Detail({ summary, marksVolume }: Readonly<{ summary: MovementGroupSummary; marksVolume: boolean }>) {
+  const detail = dayDetail(summary);
+  const strong = strongText(summary);
+  return (
+    <>
+      <TermText text={detail} marks={marksVolume ? [MIDDLE_VOLUME] : []} />
+      {strong && (
+        <>
+          {detail && PART_BREAK}
+          <TipText text={strong} label={TIP.strong.label}>
+            {TIP.strong.text}
+          </TipText>
+        </>
+      )}
+    </>
+  );
 }
 
 type DayHistogramProps = {
@@ -36,6 +50,8 @@ type DayHistogramProps = {
   step: number;
   /** A coluna mais alta entre os grupos: os dois desenhos têm a mesma escala. */
   top: number;
+  /** O termo do volume é marcado neste desenho: uma vez por painel. */
+  marksVolume: boolean;
 };
 
 /**
@@ -43,7 +59,7 @@ type DayHistogramProps = {
  * os fora do comum na cor da mensagem, empilhados sobre o resto. O passo é de 1
  * ponto e alarga no dia em que muita gente passa de 10%.
  */
-export function DayHistogram({ summary, rows, bins, step, top }: Readonly<DayHistogramProps>) {
+export function DayHistogram({ summary, rows, bins, step, top, marksVolume }: Readonly<DayHistogramProps>) {
   const { ref, width } = useWidth(480);
   const { active, plotProps, scrubProps } = useScrub(bins.length, (ratio) => Math.floor(ratio * bins.length));
   const slot = (width - PLOT.left - PLOT.right) / bins.length;
@@ -51,9 +67,8 @@ export function DayHistogram({ summary, rows, bins, step, top }: Readonly<DayHis
   const size = (count: number) => (count / Math.max(top, 1)) * PLOT.bars;
   const tallest = bins.reduce((best, bin, index) => (bin.total > (bins[best]?.total ?? 0) ? index : best), 0);
   const title = dayTitle(summary.group, directionCounts(rows));
-  const strong = strongText(summary);
   const pointed = active === null ? undefined : bins[active];
-  const spoken = bins.filter((bin) => bin.total > 0).map((bin) => readout(bin, step));
+  const spoken = bins.filter((bin) => bin.total > 0).map((bin) => binReadout(bin, step));
   return (
     <section className="day-histogram" aria-label={title}>
       <h3 className="day-histogram__title">{title}</h3>
@@ -97,25 +112,16 @@ export function DayHistogram({ summary, rows, bins, step, top }: Readonly<DayHis
               igual
             </text>
           </svg>
-          <input type="range" {...scrubProps} aria-label={`Percorrer as variações: ${title}`} aria-valuetext={pointed ? readout(pointed, step) : undefined} />
+          <input type="range" {...scrubProps} aria-label={`Percorrer as variações: ${title}`} aria-valuetext={pointed && binReadout(pointed, step)} />
         </div>
       </figure>
-      <p className="day-histogram__detail">
-        {pointed ? (
-          <span className="day-histogram__readout">{readout(pointed, step)}</span>
-        ) : (
-          <>
-            {dayDetail(summary)}
-            {strong && (
-              <>
-                {" "}
-                · {strong}
-                <InfoTip label={TIP.strong.label}>{TIP.strong.text}</InfoTip>
-              </>
-            )}
-          </>
-        )}
-      </p>
+      {/* O detalhe continua no lugar, sem tinta, enquanto a coluna apontada fala por cima dele: o que vem embaixo não anda. */}
+      <div className="day-histogram__detail">
+        <p className="day-histogram__text" data-away={pointed ? "" : undefined}>
+          <Detail summary={summary} marksVolume={marksVolume} />
+        </p>
+        {pointed && <p className="day-histogram__readout">{binReadout(pointed, step)}</p>}
+      </div>
     </section>
   );
 }

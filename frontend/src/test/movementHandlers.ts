@@ -22,6 +22,8 @@ export type MovementScenario = {
   news?: NewsMode;
   /** Nenhum papel fora do comum no último pregão. */
   quiet?: boolean;
+  /** Um setor com variação e sem volume. */
+  sectorWithoutVolume?: boolean;
   owned?: readonly string[];
   covered?: number;
   uncovered?: UncoveredCount[];
@@ -57,6 +59,7 @@ export const MOVEMENT_SCENARIOS = {
   feriado: { session_state: state({ today: "2026-12-25", closure: "christmas", last_session: "2026-12-23" }) },
   "primeiro-uso": { session_state: state({ last_session: null, computing: { sessions_read: 34, sessions_needed: 60 } }) },
   ninguem: { session_state: state(), quiet: true },
+  "setor-sem-volume": { session_state: state(), sectorWithoutVolume: true },
   "meus-nenhum": { session_state: state(), owned: ["ALFA4", "HOLD4", "AERF3", "SOLO3", "HIBR11", "FOFS11", "PAPL11"], covered: 9 },
   "meus-oito": { session_state: state(), owned: ["FORT3", "DELT3", "GAMA11", "BETA3", "CURT3", "FAKE11", "ALFA4", "HOLD4", "AERF3"], covered: 14 },
   "sem-carteira": { session_state: state(), owned: [], covered: 0, uncovered: [] },
@@ -99,6 +102,7 @@ function options(): MarketOptions {
   return {
     last: scenario.session_state.last_session ?? LAST_SESSION,
     quiet: scenario.quiet,
+    sectorWithoutVolume: scenario.sectorWithoutVolume,
     owned: scenario.owned ?? OWNED,
     covered: scenario.covered ?? 9,
     uncovered: scenario.uncovered ?? UNCOVERED,
