@@ -5,6 +5,7 @@
 pub mod disclosures;
 pub mod market;
 pub mod mcp;
+pub mod memory;
 pub mod seal;
 
 use std::collections::HashMap;

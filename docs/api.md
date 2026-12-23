@@ -954,6 +954,9 @@ retry: 3000
   de atraso (tempo real na B3 exige licença paga de distribuidor), EUA e
   câmbio com 1–2 s, cripto a cada ~5 s. Nos EUA o streamer inclui o pré e o
   pós-mercado.
+- O streamer traz também o volume do dia de cada papel, gravado com a cotação
+  ([mercado.md](mercado.md#o-volume-do-dia-ao-vivo)). Ele não sai neste fluxo e
+  não provoca evento.
 
 ### `PUT /api/v1/goals`
 
@@ -6325,6 +6328,82 @@ Datas em `aaaa-mm-dd`; instantes em RFC 3339. Campo que a fonte não traz vem
 `null` (a tela diz "Não informado" se a fonte foi lida e "Não lido" se não foi,
 `sources[].status`), nunca vazio nem inventado. Os códigos são estáveis; o texto
 que a pessoa lê é da tela.
+
+### `GET /api/v1/market/assets/{symbol}/movement/news?session=AAAA-MM-DD&scope=asset|sector&window=near|30d`
+
+O que saiu perto de um pregão, do papel ou do setor dele: as manchetes e os
+comunicados, em duas listas ([agenda.md](agenda.md#9-o-que-saiu-perto-de-um-pregão)).
+Vale para ação, unit e FII da tabela do mercado (`404` fora dela). Fictício:
+
+```json
+{
+  "from": "2026-12-21", "to": "2026-12-29",
+  "headlines": {
+    "status": "ready", "kept_since": "2026-11-08",
+    "checked_at": "2026-12-23T17:30:00Z", "peers": [],
+    "items": [
+      { "published_at": "2026-12-22T14:40:00Z", "title": "Beta Indústria (BETA3) cai",
+        "outlet": "Veículo Fictício", "url": "https://news.google.com/rss/articles/…",
+        "symbols": ["BETA3"], "sessions_from": 0 }
+    ]
+  },
+  "documents": {
+    "status": "ready", "source": "cvm", "published_through": "2026-12-18",
+    "items": [
+      { "date": "2026-12-18", "sessions_from": -1, "type": "material_fact",
+        "title": null, "subject": "Contrato de fornecimento", "symbol": "BETA3",
+        "issuer": "Beta Indústria", "url": "https://www.rad.cvm.gov.br/…",
+        "is_clarification": false }
+    ]
+  }
+}
+```
+
+| Parâmetro | Valores | Sem ele |
+|---|---|---|
+| `session` | um pregão da B3, de 1º de janeiro do ano passado até hoje (`422` fora disso) | o último pregão da tabela do mercado |
+| `scope` | `asset` (o papel) ou `sector` (o setor, sem a empresa dele) | `asset` |
+| `window` | `near` (da véspera a três pregões depois) ou `30d` (os últimos 30 dias, até hoje) | `near` |
+
+- `from` e `to`: a janela, por extenso. O que saiu em dia sem pregão antes de
+  `from` conta em `from` e entra na lista.
+- `sessions_from`: a quantos pregões de `session` o item saiu: −1 na véspera, 0
+  no dia, 1 no pregão seguinte. Dia sem pregão conta no pregão seguinte.
+- **A ordem**: em `near`, do mais perto do dia para o mais longe; em `30d`, do
+  mais novo para o mais velho. No mesmo dia, manchete pela hora e comunicado pelo
+  papel mais negociado. Cada lista tem no máximo 300 itens.
+- **A rota não espera a fonte.** Com `searching`, a busca foi pedida e os itens
+  são os que já havia: peça de novo em alguns segundos.
+
+`headlines.status`:
+
+| Valor | Quando |
+|---|---|
+| `ready` | a busca está em dia; ou a janela inteira é de antes de `kept_since`, e buscar não traria nada |
+| `searching` | a busca de algum dos papéis foi pedida agora |
+| `failed` | a fonte falhou há pouco, pediu espera ou está desligada |
+
+`checked_at` é a busca mais velha entre os papéis (`null` sem nenhuma). `peers`,
+só em `sector`, são os papéis consultados (até 5, os mais negociados do setor);
+com `ready`, só os que responderam.
+
+`documents.status`:
+
+| Valor | Quando |
+|---|---|
+| `ready` | a fonte foi lida até `published_through` |
+| `searching` | só FII: os documentos dele nunca foram lidos, e a busca foi pedida agora |
+| `failed` | a fonte ainda não foi lida para este papel, ou falhou sem nada guardado |
+| `not_linked` | não se sabe o código da companhia na CVM (ou o CNPJ do fundo) |
+
+`documents.source` é `cvm` (ação e unit) ou `fundosnet` (FII).
+`published_through` é o último dia **inteiro** que a fonte cobre: a CVM publica
+uma vez por semana, então os últimos dias costumam faltar. `type` é
+`material_fact`, `market_notice`, `shareholder_notice`, `meeting` ou `results`; em
+`sector`, só `material_fact` e `results`. O resultado aparece uma vez por entrega:
+a versão em inglês e a reapresentação ficam de fora. `is_clarification` marca a
+resposta a um pedido de esclarecimento da B3 ou da CVM, que vem depois do
+movimento. `title` e `subject` são o texto da fonte e podem ser `null`.
 
 ### `GET /api/v1/market/assets/{symbol}/profile`
 
