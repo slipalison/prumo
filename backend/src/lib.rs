@@ -39,6 +39,7 @@ pub mod itag;
 pub mod live;
 pub mod market;
 pub mod mcp;
+pub mod movement;
 pub mod news;
 pub mod objectives;
 pub mod performance;
@@ -515,6 +516,9 @@ fn spawn_cvm_and_b3(
         .with_yahoo(Arc::new(history::yahoo::YahooHistory::new(http.clone()))),
     )
     .spawn(b3_history::CHECK_EVERY);
+    // O movimento dos papéis nos últimos 60 pregões, refeito quando o
+    // histórico ganha um pregão ou um evento (só o banco).
+    Arc::new(movement::MovementService::new(background.clone())).spawn(movement::CHECK_EVERY);
     // A renda por cota do universo (ações, units, FIIs e ETFs da B3 fora da
     // carteira): só o banco, quando o dado que ela lê muda; a primeira volta
     // é na subida.

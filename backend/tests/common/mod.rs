@@ -4,6 +4,7 @@
 
 pub mod market;
 pub mod mcp;
+pub mod movement;
 pub mod seal;
 
 use std::collections::HashMap;

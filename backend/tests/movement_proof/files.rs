@@ -49,6 +49,15 @@ fn reader(variable: &str) -> csv::Reader<File> {
     csv::Reader::from_path(path(variable)).unwrap()
 }
 
+/// Os pregões e as classes, linha a linha.
+pub fn quotes() -> csv::Reader<File> {
+    reader("PRUMO_MOVEMENT_QUOTES")
+}
+
+pub fn classes() -> csv::Reader<File> {
+    reader("PRUMO_MOVEMENT_CLASSES")
+}
+
 /// As linhas de um arquivo da pasta dos eventos, pelo nome da coluna.
 pub fn table(name: &str) -> Vec<Row> {
     csv::Reader::from_path(path("PRUMO_MOVEMENT_DATA").join(name))
@@ -60,7 +69,7 @@ pub fn table(name: &str) -> Vec<Row> {
 
 impl Files {
     pub fn read(from: &str) -> Self {
-        let mut classes = reader("PRUMO_MOVEMENT_CLASSES");
+        let mut classes = classes();
         let columns: HashMap<String, usize> = classes
             .headers()
             .unwrap()
@@ -110,7 +119,7 @@ impl Files {
 /// Os papéis, em ordem de ISIN, com os pregões de `dates`.
 fn papers(dates: &[Date]) -> Vec<Paper> {
     let mut papers: HashMap<String, Paper> = HashMap::new();
-    for row in reader("PRUMO_MOVEMENT_QUOTES").records() {
+    for row in quotes().records() {
         let row = row.unwrap();
         let date = day(&row[4]);
         if date < dates[0] {

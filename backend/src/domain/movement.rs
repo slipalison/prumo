@@ -8,7 +8,9 @@
 //! vem depois.
 //!
 //! - [`adjusted`]: dos pregões crus e dos eventos aos dias que a conta lê.
+//! - [`coverage`]: que papéis têm leitura, e o que os outros são.
 //! - [`issued`]: quantos títulos da espécie do papel existem.
+//! - [`moment`]: o pregão de hoje em andamento, à espera do arquivo, ou nada.
 //! - [`names`]: a classe da regra, a leitura que a tela mostra e os motivos.
 //! - [`reading`]: a série de um papel e o que cada pregão dela diz.
 //! - [`period`]: a mesma pergunta sobre os últimos 5 e 20 pregões.
@@ -22,16 +24,20 @@
 //! (`tests/movement_measure.rs`).
 
 pub mod adjusted;
+pub mod coverage;
 pub mod issued;
 pub mod market;
+pub mod moment;
 pub mod names;
 pub mod panel;
 pub mod period;
 pub mod reading;
 pub mod trade_count;
 
+pub use coverage::Coverage;
 pub use issued::{Capital, IssuedGap};
 pub use market::{Counts, Crowd, CrowdDay};
+pub use moment::{session_state, SessionState};
 pub use names::{Class, Group, Reading, Reason};
 pub use panel::{CrowdHistory, Panel, PanelPaper};
 pub use period::{PeriodGap, PeriodReading};

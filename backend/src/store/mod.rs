@@ -31,6 +31,7 @@ pub mod market;
 pub mod market_income;
 pub mod market_returns;
 pub mod market_snapshot;
+pub mod movement;
 mod news;
 pub mod portfolios;
 pub mod profiles;

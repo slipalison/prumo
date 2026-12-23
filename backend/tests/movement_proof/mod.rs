@@ -1,4 +1,6 @@
-//! O que a prova do movimento lê, ajusta e compara (`movement_measure.rs`).
+//! O que a prova do movimento lê, ajusta e compara (`movement_measure.rs`), e
+//! os arquivos que a medida da carga também lê (`movement_load.rs`).
+#![allow(dead_code)]
 
 pub mod compare;
 pub mod files;
