@@ -17,6 +17,7 @@ mod movement_proof;
 use std::collections::HashMap;
 use std::time::Instant;
 
+use common::memory::{mib, peak_resident};
 use movement_proof::files::{day, quotes, table};
 use prumo::domain::movement::{INPUT_SESSIONS, KEPT_SESSIONS};
 use prumo::movement::{MovementService, EVENTS_EVERY};
@@ -27,26 +28,6 @@ use time::{Date, OffsetDateTime};
 
 /// Linhas por gravação da semente.
 const CHUNK: usize = 500;
-
-/// O pico de memória residente do processo, em bytes (como em
-/// `tests/b3_history_measure.rs`).
-fn peak_resident() -> u64 {
-    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
-        let line = status.lines().find(|l| l.starts_with("VmHWM:")).unwrap();
-        let kib: u64 = line.split_whitespace().nth(1).unwrap().parse().unwrap();
-        return kib * 1024;
-    }
-    let script = format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id());
-    let out = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
-}
-
-fn mib(bytes: u64) -> f64 {
-    bytes as f64 / (1024.0 * 1024.0)
-}
 
 /// Grava `rows` em `table`, pelos nomes das colunas.
 async fn insert(pool: &PgPool, table: &str, columns: &str, rows: Vec<Value>) {
@@ -251,7 +232,7 @@ async fn one_round() {
     };
     let hours: i32 = std::env::var(HOURS).unwrap().parse().unwrap();
     let store = Store::connect_background(&url, 1).await.unwrap();
-    let before = peak_resident();
+    let before = peak_resident().unwrap();
     let started = Instant::now();
     let report = MovementService::new(store)
         .round(OffsetDateTime::now_utc() + EVENTS_EVERY * hours)
@@ -260,7 +241,7 @@ async fn one_round() {
     println!(
         "{:.2} s, pico {:.1} MiB (antes da volta, {:.1}); {report:?}",
         started.elapsed().as_secs_f64(),
-        mib(peak_resident()),
+        mib(peak_resident().unwrap()),
         mib(before),
     );
 }

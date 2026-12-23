@@ -7,15 +7,19 @@
 
 mod common;
 
+use std::time::Duration;
+
 use axum::http::StatusCode;
 use axum::Router;
 use common::movement::*;
 use common::*;
 use prumo::domain::income::today_in_brazil;
+use prumo::http::movement::asset_movement_of;
+use prumo::live::{DayVolume, Tick};
 use prumo::movement::MovementService;
 use rust_decimal_macros::dec;
 use serde_json::{json, Value};
-use time::macros::date;
+use time::macros::{date, datetime};
 use time::{Date, OffsetDateTime};
 
 const EMAIL: &str = "movimentos@prumo.test";
@@ -71,6 +75,14 @@ impl World {
         reply.body
     }
 
+    /// O papel às `now`, sem a rota: a hora diz se há pregão em andamento.
+    async fn at(&self, symbol: &str, now: OffsetDateTime) -> Value {
+        let user = self.db.store.ensure_user(EMAIL).await.unwrap();
+        let quotes = &self.app.state.quotes;
+        let body = asset_movement_of(&self.db.store, quotes, user, symbol, now).await;
+        serde_json::to_value(body.unwrap()).unwrap()
+    }
+
     async fn status(&self, uri: &str) -> StatusCode {
         get(self.router(), &format!("/api/v1{uri}")).await.status
     }
@@ -81,6 +93,18 @@ impl World {
         let created = post(self.router(), &format!("/api/v1{prefix}/assets"), body).await;
         assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
         created.body["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Espera a cotação que a página pediu à parte chegar ao banco.
+    async fn quoted(&self, symbol: &str) {
+        let arrived = async {
+            while self.exchange.count("quotes").await == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), arrived)
+            .await
+            .unwrap_or_else(|_| panic!("a cotação de {symbol} não chegou"));
     }
 
     async fn follow(&self, symbol: &str) {
@@ -238,7 +262,6 @@ async fn a_paper_shows_its_sixty_sessions() {
     assert_eq!(beta["sibling"], json!({ "symbol": "BETA4" }));
     assert_eq!(beta["judicial_recovery"], false);
     assert_eq!(beta["typical_unusual_days"], 0);
-    assert_eq!(beta["live"], Value::Null);
     let days = beta["days"].as_array().unwrap();
     assert_eq!(days.len(), 60);
     let day = &days[59];
@@ -438,6 +461,72 @@ async fn the_asset_page_carries_the_last_reading() {
     assert_eq!(page["session_state"]["today"], today);
     let page = w.read("/market/assets/NEXT3").await;
     assert_eq!(page["movement"], Value::Null);
+}
+
+/// Segunda-feira, o pregão seguinte ao último lido.
+const TODAY: OffsetDateTime = datetime!(2026-12-21 14:32 -3);
+
+#[tokio::test]
+async fn the_session_underway_has_a_price_and_no_reading() {
+    let w = World::open(130).await;
+    let quotes = &w.app.state.quotes;
+    // Fora do pregão não há bloco de hoje, nem ninguém é acompanhado.
+    for idle in [
+        datetime!(2026-12-19 14:32 -3),
+        datetime!(2026-12-21 09:30 -3),
+    ] {
+        assert_eq!(w.at("BETA3", idle).await["live"], Value::Null);
+    }
+    assert_eq!(w.exchange.count("live_watches").await, 0);
+
+    // A página abriu no pregão: o papel passa a ser acompanhado.
+    let first = w.at("BETA3", TODAY).await;
+    assert_eq!(first["session_state"]["state"], "open");
+    assert_eq!(first["live"]["status"], "not_tracked");
+    assert_eq!(first["live"]["price"], Value::Null);
+    assert_eq!(first["live"]["previous_session"], LAST.to_string());
+    assert_eq!(first["days"].as_array().unwrap().len(), 60);
+    assert_eq!(w.exchange.count("live_watches").await, 1);
+
+    // Seguido e com preço: contra o último fechamento, já sem o provento que
+    // saiu do preço na abertura.
+    let close = first["live"]["previous_close"].as_f64().unwrap();
+    w.quoted("BETA3.SA").await;
+    w.follow("BETA3").await;
+    w.exchange.record_cash("BETA3", LAST, 1.0).await;
+    let tick = Tick {
+        symbol: "BETA3.SA".into(),
+        price: dec!(18.5),
+        traded_at: TODAY,
+        volume: DayVolume::new(50_000, TODAY),
+    };
+    w.db.store.apply_ticks(&[tick], TODAY).await.unwrap();
+    quotes.live().connection().set(true);
+    let live = &w.at("BETA3", TODAY).await["live"];
+    assert_eq!(
+        (&live["status"], &live["price"]),
+        (&json!("live"), &json!(18.5))
+    );
+    let expected = ((18.5 + 1.0) / close - 1.0) * 100.0;
+    assert!(
+        (live["change_percent"].as_f64().unwrap() - expected).abs() < 1e-3,
+        "{live}"
+    );
+    assert_eq!(
+        live["notes"],
+        json!([{ "type": "ex_income", "amount": 1.0 }])
+    );
+    // Títulos com títulos: metade de um dia inteiro comum, 5% de 1 milhão.
+    assert_eq!(live["quantity"], 50_000.0);
+    assert_eq!(live["normal_quantity"], 100_000.0);
+    assert_eq!(live["issued_share_percent"], 5.0);
+    assert_eq!(live["normal_issued_share_percent"], 10.0);
+    assert!(live["usual_move_percent"].as_f64().unwrap() > 0.0);
+
+    // Fechado, o arquivo da B3 ainda não chegou: o preço do fim fica.
+    let evening = w.at("BETA3", datetime!(2026-12-21 19:00 -3)).await;
+    assert_eq!(evening["session_state"]["state"], "awaiting_file");
+    assert_eq!(evening["live"]["status"], "live");
 }
 
 #[tokio::test]

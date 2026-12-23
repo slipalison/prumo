@@ -1,14 +1,18 @@
 //! O movimento dos papéis (docs/movimento.md; contrato em docs/api.md,
 //! "Movimentos"): `GET /market/assets/{symbol}/movement`, `GET
 //! /market/movements` e `GET /portfolio/movement`. Só lê a última rodada da
-//! tarefa (`crate::movement`); nada é calculado na hora, nem busca fora.
+//! tarefa (`crate::movement`); nada é calculado na hora. O pregão de hoje
+//! ([`live`]) vem do preço ao vivo, sem leitura.
 //!
 //! Percentual em pontos (`-8.4` é −8,40%), razão em vezes, dinheiro em reais.
 //! O que falta é `null`, com o motivo no campo ao lado.
 //!
 //! O MCP (`get_movements`, `get_asset_movement`) lê os mesmos corpos.
 
+pub mod live;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::Json;
@@ -16,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use self::live::{live_of, LiveDto};
 use super::us_fundamentals::valid_us_symbol;
 use super::{ApiPath, ApiQuery, AppState, CurrentUser};
 use crate::b3_history::read::normalize_symbol;
@@ -26,6 +31,7 @@ use crate::domain::movement::{
 };
 use crate::domain::portfolio::Scope;
 use crate::error::{ApiError, ApiResult};
+use crate::service::QuoteService;
 use crate::store::movement::read::{CrowdRow, DayRow, ListRow, PaperRow, PeriodRow, Periods};
 use crate::store::{Asset, Store, StoreError};
 
@@ -190,9 +196,9 @@ pub enum NoteDto {
     Bonus,
 }
 
-fn notes(day: &DayRow) -> Vec<NoteDto> {
-    let income = (day.cash > 0.0).then_some(NoteDto::ExIncome { amount: day.cash });
-    let event = day.stock_event.as_deref().and_then(StockEvent::parse);
+/// `cash`: os proventos do dia, em reais por título.
+fn notes(cash: f64, event: Option<StockEvent>) -> Vec<NoteDto> {
+    let income = (cash > 0.0).then_some(NoteDto::ExIncome { amount: cash });
     let event = event.map(|event| match event {
         StockEvent::Split => NoteDto::Split,
         StockEvent::ReverseSplit => NoteDto::ReverseSplit,
@@ -282,28 +288,12 @@ impl MovementDayDto {
                 reading,
             }),
             periods: periods(&day.periods.0),
-            notes: notes(day),
+            notes: notes(
+                day.cash,
+                day.stock_event.as_deref().and_then(StockEvent::parse),
+            ),
         }
     }
-}
-
-/// O pregão de hoje, em andamento ou à espera do arquivo: preço e quantidade,
-/// sem leitura.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct LiveDto {
-    pub status: &'static str,
-    #[serde(with = "time::serde::rfc3339::option")]
-    pub as_of: Option<OffsetDateTime>,
-    pub price: Option<f64>,
-    pub change_percent: Option<f64>,
-    pub previous_close: Option<f64>,
-    #[serde(with = "iso_date::option")]
-    pub previous_session: Option<Date>,
-    pub quantity: Option<f64>,
-    pub normal_quantity: Option<f64>,
-    pub usual_move_percent: Option<f64>,
-    pub issued_share_percent: Option<f64>,
-    pub normal_issued_share_percent: Option<f64>,
 }
 
 /// `GET /market/assets/{symbol}/movement`.
@@ -360,7 +350,8 @@ impl AssetMovementDto {
     }
 }
 
-/// `GET /market/assets/{symbol}/movement`: os últimos 60 pregões do papel.
+/// `GET /market/assets/{symbol}/movement`: os últimos 60 pregões do papel e o
+/// de hoje, em andamento.
 pub async fn asset(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -368,13 +359,15 @@ pub async fn asset(
 ) -> ApiResult<Json<AssetMovementDto>> {
     let now = OffsetDateTime::now_utc();
     Ok(Json(
-        asset_movement_of(&state.store, user.id, &symbol, now).await?,
+        asset_movement_of(&state.store, &state.quotes, user.id, &symbol, now).await?,
     ))
 }
 
-/// O corpo de [`asset`], que o assistente também lê.
-pub(crate) async fn asset_movement_of(
+/// O corpo de [`asset`], que o assistente também lê. `now`: a hora de quem
+/// pergunta, que diz se há pregão em andamento.
+pub async fn asset_movement_of(
     store: &Store,
+    quotes: &Arc<QuoteService>,
     user: Uuid,
     raw: &str,
     now: OffsetDateTime,
@@ -394,7 +387,9 @@ pub(crate) async fn asset_movement_of(
         .market_screen_rows(std::slice::from_ref(&symbol))
         .await?;
     let gap = paper.issued_gap.as_ref();
+    let live = live_of(store, quotes, &paper, &days, session_state, now).await?;
     Ok(AssetMovementDto {
+        live,
         judicial_recovery: listed
             .get(&symbol)
             .is_some_and(|row| row.judicial_recovery == Some(true)),

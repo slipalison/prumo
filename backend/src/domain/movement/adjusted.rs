@@ -7,6 +7,7 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use time::Date;
 
+use super::reading::step;
 use super::{trade_count, StockEvent, TradedDay};
 use crate::domain::b3_history::{session_steps, PriceEvent, SessionStep, YahooSplit};
 use crate::domain::income_auto::StockEventKind;
@@ -100,6 +101,52 @@ pub fn traded_days(days: &[RawDay], events: &[PriceEvent], yahoo: &[YahooSplit])
         .collect();
     trade_count::restore(&mut out);
     out
+}
+
+/// O preço de agora contra o último fechamento, já sem o provento e o evento em
+/// ações que entraram na abertura de hoje.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Underway {
+    /// `None`: o evento de hoje, ou um salto grande sem explicação, não deixa
+    /// comparar os dois preços.
+    pub change: Option<f64>,
+    /// Quantos títulos um título de ontem virou.
+    pub multiplier: f64,
+    pub cash: f64,
+    pub event: Option<StockEvent>,
+}
+
+/// O pregão que ainda não está no histórico, pelo mesmo ajuste dos outros.
+/// `previous`: o último com negócio; `now`: hoje e o preço de agora.
+pub fn underway(
+    previous: (Date, Decimal),
+    now: (Date, Decimal),
+    events: &[PriceEvent],
+    yahoo: &[YahooSplit],
+) -> Option<Underway> {
+    if previous.1.min(now.1) <= Decimal::ZERO {
+        return None;
+    }
+    // Só o preço conta: do pregão em andamento o resto ainda não existe.
+    let raw = |session, (date, close)| RawDay {
+        session,
+        date,
+        close,
+        average: 0.0,
+        trades: 0.0,
+        quantity: 0.0,
+        value: 0.0,
+    };
+    let days = traded_days(&[raw(0, previous), raw(1, now)], events, yahoo);
+    let [before, today] = days.as_slice() else {
+        return None;
+    };
+    Some(Underway {
+        change: step(Some(before), today).growth.map(|growth| growth - 1.0),
+        multiplier: today.multiplier,
+        cash: today.cash,
+        event: today.event,
+    })
 }
 
 #[cfg(test)]
@@ -209,6 +256,28 @@ mod tests {
         assert!(last(&[dec!(100), dec!(100)], &[], &yahoo(dec!(3))).broken);
         let confirmed = last(&[dec!(90), dec!(30)], &[], &yahoo(dec!(3)));
         assert_eq!((confirmed.multiplier, confirmed.broken), (3.0, false));
+    }
+
+    #[test]
+    fn the_session_underway_discounts_what_left_the_price_at_the_open() {
+        let now = |close, events: &[PriceEvent]| {
+            underway((day(0), dec!(100)), (day(1), close), events, &[]).unwrap()
+        };
+        let plain = now(dec!(95), &[]);
+        assert!((plain.change.unwrap() + 0.05).abs() < 1e-12);
+        assert_eq!((plain.multiplier, plain.cash), (1.0, 0.0));
+        // Caiu só o que pagou: não se mexeu.
+        let income = now(dec!(99), &[cash(0, dec!(1))]);
+        assert_eq!((income.change, income.cash), (Some(0.0), 1.0));
+        let doubled = now(dec!(49), &[split(0, dec!(2))]);
+        assert!((doubled.change.unwrap() + 0.02).abs() < 1e-12);
+        assert_eq!(doubled.event, Some(StockEvent::Split));
+        // O provento de amanhã ainda não saiu do preço.
+        assert_eq!(now(dec!(99), &[cash(1, dec!(1))]).cash, 0.0);
+        // Pela metade sem explicação: não há o que comparar.
+        assert_eq!(now(dec!(40), &[]).change, None);
+        let free = (day(0), Decimal::ZERO);
+        assert_eq!(underway(free, (day(1), dec!(1)), &[], &[]), None);
     }
 
     #[test]

@@ -30,7 +30,7 @@ mod live;
 pub(crate) mod market;
 pub(crate) mod market_references;
 mod mcp;
-pub(crate) mod movement;
+pub mod movement;
 pub(crate) mod movement_news;
 pub(crate) mod news;
 pub(crate) mod objective_need;

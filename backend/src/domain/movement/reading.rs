@@ -61,12 +61,12 @@ pub struct TradedDay {
 
 /// O passo do negócio anterior a este.
 #[derive(Debug, Clone, Copy)]
-struct Step {
+pub(super) struct Step {
     /// Os pregões desde o negócio anterior; vazio no primeiro.
-    gap: Option<usize>,
+    pub(super) gap: Option<usize>,
     /// O que virou cada real, com proventos; vazio na quebra e no primeiro.
-    growth: Option<f64>,
-    broken: bool,
+    pub(super) growth: Option<f64>,
+    pub(super) broken: bool,
 }
 
 /// A série de um papel na janela.
@@ -181,7 +181,7 @@ fn classify(
 }
 
 /// O passo até `day` a partir de `previous`.
-fn step(previous: Option<&TradedDay>, day: &TradedDay) -> Step {
+pub(super) fn step(previous: Option<&TradedDay>, day: &TradedDay) -> Step {
     let near = previous.filter(|p| day.session - p.session <= LOOKBACK_SESSIONS);
     let Some(previous) = near else {
         return Step {
