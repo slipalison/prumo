@@ -30,6 +30,7 @@ mod live;
 pub(crate) mod market;
 pub(crate) mod market_references;
 mod mcp;
+pub(crate) mod movement;
 pub(crate) mod news;
 pub(crate) mod objective_need;
 pub(crate) mod objectives;
@@ -464,6 +465,10 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
             "/market/us/{symbol}/references",
             get(market_references::us_references),
         )
+        // De quanta gente saiu o movimento: um papel, o mercado e a carteira.
+        .route("/market/assets/{symbol}/movement", get(movement::asset))
+        .route("/market/movements", get(movement::movements))
+        .route("/portfolio/movement", get(movement::portfolio))
         .route("/market/assets/{symbol}/profile", get(profile::b3_profile))
         .route("/market/us/{symbol}/profile", get(profile::us_profile))
         .route(
