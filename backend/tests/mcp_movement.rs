@@ -138,7 +138,7 @@ async fn the_assistant_lists_the_session_with_filters() {
     );
 
     for (arguments, says) in [
-        (json!({ "session": "2001-01-02" }), "ultimos 60"),
+        (json!({ "session": "2001-01-02" }), "últimos 60"),
         (json!({ "session": "ontem" }), "AAAA-MM-DD"),
         (json!({ "readings": ["calm"] }), "euphoria, panic"),
         (json!({ "readings": [] }), "lista vazia"),
