@@ -193,21 +193,28 @@ pub fn due(
     wanted: &BTreeSet<i32>,
     now: OffsetDateTime,
 ) -> Option<Mode> {
+    if outdated(source.reader_version(), state, now) {
+        return Some(Mode::Full);
+    }
     let mode = due_with(source.company_file(), state, wanted, now);
     match state {
-        Some(state)
-            if state.checked_at.is_some()
-                && state.reader_version < source.reader_version()
-                && !failed_recently(state, now) =>
-        {
-            Some(Mode::Full)
-        }
         // Lido (o 404 não deixa validador, e o arquivo ausente se confere).
         Some(state) if source.settled() && !state.validators.is_empty() => {
             mode.filter(|m| *m != Mode::Revalidate)
         }
         _ => mode,
     }
+}
+
+/// Se o arquivo já foi lido, mas por um leitor de versão menor que
+/// `reader_version`: é hora de ler de novo, inteiro. Depois de uma falha, espera
+/// [`RETRY_AFTER`] como sempre.
+pub fn outdated(reader_version: i32, state: Option<&SourceState>, now: OffsetDateTime) -> bool {
+    state.is_some_and(|state| {
+        state.checked_at.is_some()
+            && state.reader_version < reader_version
+            && !failed_recently(state, now)
+    })
 }
 
 /// A mesma regra para qualquer arquivo da CVM (a Agenda lê outros):

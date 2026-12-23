@@ -1,6 +1,11 @@
 //! Agenda no Postgres (migração 0028): os documentos entregues pelas
-//! companhias (CVM IPE) e pelos FIIs (Fundos.NET) da carteira, a data de
-//! entrega de cada ITR e DFP e a vez de cada réplica buscar um fundo.
+//! companhias (CVM IPE) e pelos FIIs (Fundos.NET), a data de entrega de cada ITR
+//! e DFP das companhias da carteira e a vez de cada réplica buscar um fundo.
+//!
+//! O IPE é de todas as companhias do universo (migração 0094), para a tela do
+//! movimento: quem lê para a Agenda passa os códigos dos ativos da pessoa
+//! ([`Store::agenda_documents`]), e a entrega de resultado do IPE mora à parte
+//! (`corporate_results`), que a Agenda não lê.
 //!
 //! Tudo é referência compartilhada entre as carteiras, como os fundamentos: o
 //! fato relevante de uma companhia é o mesmo para todo mundo. Toda escrita é
@@ -10,10 +15,10 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use sqlx::FromRow;
+use sqlx::{FromRow, Postgres, Transaction};
 use time::{Date, OffsetDateTime};
 
-use super::fundamentals::{lock, mark_checked};
+use super::fundamentals::{lock, mark_checked, set_reader_version};
 use super::{decode_error, Store, StoreError};
 use crate::agenda::cvm::{CompanyDocument, FilingReceipt};
 use crate::agenda::fundos_net::FundDocument;
@@ -91,6 +96,7 @@ struct Columns<'a> {
 }
 
 impl<'a> Columns<'a> {
+    /// Só o documento com link entra: sem ele não há original para abrir.
     fn of(list: impl Iterator<Item = (&'a str, &'a Document)>) -> Self {
         let mut columns = Columns {
             ids: Vec::new(),
@@ -103,7 +109,6 @@ impl<'a> Columns<'a> {
             urls: Vec::new(),
         };
         for (id, document) in list {
-            // Sem link não há documento original para abrir: não entra.
             let Some(url) = document.url.as_deref() else {
                 continue;
             };
@@ -120,70 +125,294 @@ impl<'a> Columns<'a> {
     }
 }
 
+/// Um documento de companhia, como as duas tabelas o devolvem juntas.
+#[derive(FromRow)]
+struct CompanyRow {
+    document_id: String,
+    cvm_code: i32,
+    category: String,
+    title: Option<String>,
+    subject: Option<String>,
+    reference_date: Option<Date>,
+    delivered_on: Date,
+    version: i32,
+    url: String,
+}
+
+impl CompanyRow {
+    fn document(self) -> Result<CompanyDocument, sqlx::Error> {
+        let category =
+            DocumentCategory::parse(&self.category).ok_or_else(|| decode_error(&self.category))?;
+        Ok(CompanyDocument {
+            cvm_code: self.cvm_code,
+            document_id: self.document_id,
+            document: Document {
+                source: DocumentSource::CvmIpe,
+                category,
+                title: self.title,
+                subject: self.subject,
+                reference_date: self.reference_date,
+                delivered_on: self.delivered_on,
+                version: self.version,
+                url: Some(self.url),
+                filing: None,
+            },
+        })
+    }
+}
+
+/// O fim da leitura de um IPE: o que o arquivo tinha das companhias lidas e até
+/// onde ele cobre.
+#[derive(Debug, Clone, Copy)]
+pub struct IpeReading<'a> {
+    /// O ano do arquivo, pela data de entrega.
+    pub year: i32,
+    /// As companhias lidas nesta passada.
+    pub read: &'a BTreeSet<i32>,
+    /// Os documentos delas que o arquivo tem, pelo número.
+    pub documents: &'a BTreeSet<u64>,
+    pub covered_until: Option<Date>,
+    pub reader_version: i32,
+}
+
+/// Grava um lote nas categorias da Agenda (`corporate_documents`).
+async fn upsert_documents(
+    tx: &mut Transaction<'_, Postgres>,
+    batch: &[&CompanyDocument],
+    now: OffsetDateTime,
+) -> Result<u64, StoreError> {
+    let columns = Columns::of(batch.iter().map(|d| (d.document_id.as_str(), &d.document)));
+    let done = sqlx::query(
+        "insert into corporate_documents as d
+            (source, document_id, cvm_code, category, title, subject, reference_date,
+             delivered_on, version, url, updated_at)
+         select 'cvm_ipe', id, code, category, title, subject, reference, delivered, version,
+                url, $10
+           from unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::text[], $6::date[],
+                       $7::date[], $8::int[], $9::text[])
+                as b (id, code, category, title, subject, reference, delivered, version, url)
+         on conflict (source, document_id) do update set
+            cvm_code = excluded.cvm_code, category = excluded.category,
+            title = excluded.title, subject = excluded.subject,
+            reference_date = excluded.reference_date, delivered_on = excluded.delivered_on,
+            version = excluded.version, url = excluded.url, updated_at = excluded.updated_at
+          where (d.cvm_code, d.category, d.title, d.subject, d.reference_date, d.delivered_on,
+                 d.version, d.url)
+             is distinct from
+                (excluded.cvm_code, excluded.category, excluded.title, excluded.subject,
+                 excluded.reference_date, excluded.delivered_on, excluded.version, excluded.url)",
+    )
+    .bind(&columns.ids)
+    .bind(owners(batch))
+    .bind(&columns.categories)
+    .bind(&columns.titles)
+    .bind(&columns.subjects)
+    .bind(&columns.references)
+    .bind(&columns.delivered)
+    .bind(&columns.versions)
+    .bind(&columns.urls)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// Grava um lote de entregas de resultado (`corporate_results`).
+async fn upsert_results(
+    tx: &mut Transaction<'_, Postgres>,
+    batch: &[&CompanyDocument],
+    now: OffsetDateTime,
+) -> Result<u64, StoreError> {
+    let columns = Columns::of(batch.iter().map(|d| (d.document_id.as_str(), &d.document)));
+    let done = sqlx::query(
+        "insert into corporate_results as r
+            (document_id, cvm_code, title, subject, reference_date, delivered_on, version, url,
+             updated_at)
+         select id, code, title, subject, reference, delivered, version, url, $9
+           from unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::date[], $6::date[],
+                       $7::int[], $8::text[])
+                as b (id, code, title, subject, reference, delivered, version, url)
+         on conflict (document_id) do update set
+            cvm_code = excluded.cvm_code, title = excluded.title, subject = excluded.subject,
+            reference_date = excluded.reference_date, delivered_on = excluded.delivered_on,
+            version = excluded.version, url = excluded.url, updated_at = excluded.updated_at
+          where (r.cvm_code, r.title, r.subject, r.reference_date, r.delivered_on, r.version,
+                 r.url)
+             is distinct from
+                (excluded.cvm_code, excluded.title, excluded.subject, excluded.reference_date,
+                 excluded.delivered_on, excluded.version, excluded.url)",
+    )
+    .bind(&columns.ids)
+    .bind(owners(batch))
+    .bind(&columns.titles)
+    .bind(&columns.subjects)
+    .bind(&columns.references)
+    .bind(&columns.delivered)
+    .bind(&columns.versions)
+    .bind(&columns.urls)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// A companhia de cada documento de [`Columns::of`], na mesma ordem.
+fn owners(batch: &[&CompanyDocument]) -> Vec<i32> {
+    batch
+        .iter()
+        .filter(|d| d.document.url.is_some())
+        .map(|d| d.cvm_code)
+        .collect()
+}
+
 impl Store {
-    /// Grava os documentos lidos de um arquivo IPE (`year`, pela data de
-    /// entrega) para as companhias `read`: o que a CVM tirou do arquivo sai
-    /// daqui também. Marca o arquivo como lido com esta versão.
+    /// Grava um lote de documentos de um IPE, numa transação curta: a leitura do
+    /// arquivo continua enquanto isso, e a conexão das tarefas volta entre um
+    /// lote e outro. Só escreve o que é novo ou mudou (o arquivo republicado
+    /// repete quase tudo) e devolve quantos foram. Lote que parou no meio não
+    /// estraga nada: o arquivo só fica lido em [`Store::finish_ipe`].
     pub async fn save_company_documents(
         &self,
+        batch: &[CompanyDocument],
+        now: OffsetDateTime,
+    ) -> Result<u64, StoreError> {
+        let (results, documents): (Vec<&CompanyDocument>, Vec<&CompanyDocument>) = batch
+            .iter()
+            .partition(|d| d.document.category == DocumentCategory::Results);
+        let mut tx = self.pool.begin().await?;
+        let mut written = upsert_documents(&mut tx, &documents, now).await?;
+        written += upsert_results(&mut tx, &results, now).await?;
+        tx.commit().await?;
+        Ok(written)
+    }
+
+    /// Fecha a leitura de um IPE: o que a CVM tirou do arquivo sai daqui também
+    /// (só das companhias lidas), e o arquivo fica marcado como lido com esta
+    /// versão, até onde ele cobre.
+    pub async fn finish_ipe(
+        &self,
         file: FileVersion<'_>,
-        year: i32,
-        documents: &[CompanyDocument],
-        read: &BTreeSet<i32>,
-    ) -> Result<usize, StoreError> {
-        let codes: Vec<i32> = read.iter().copied().collect();
+        reading: IpeReading<'_>,
+    ) -> Result<(), StoreError> {
+        let codes: Vec<i32> = reading.read.iter().copied().collect();
+        let kept: Vec<String> = reading.documents.iter().map(u64::to_string).collect();
         let mut tx = self.pool.begin().await?;
         lock(&mut tx, file.key).await?;
         sqlx::query(
             "delete from corporate_documents
               where source = 'cvm_ipe' and cvm_code = any($1)
-                and delivered_on >= make_date($2, 1, 1) and delivered_on < make_date($2 + 1, 1, 1)",
+                and delivered_on >= make_date($2, 1, 1) and delivered_on < make_date($2 + 1, 1, 1)
+                and document_id <> all($3)",
         )
         .bind(&codes)
-        .bind(year)
+        .bind(reading.year)
+        .bind(&kept)
         .execute(&mut *tx)
         .await?;
-        let columns = Columns::of(
-            documents
-                .iter()
-                .map(|d| (d.document_id.as_str(), &d.document)),
-        );
-        let owners: Vec<i32> = documents
-            .iter()
-            .filter(|d| d.document.url.is_some())
-            .map(|d| d.cvm_code)
-            .collect();
-        let written = sqlx::query(
-            "insert into corporate_documents
-                (source, document_id, cvm_code, category, title, subject, reference_date,
-                 delivered_on, version, url, updated_at)
-             select 'cvm_ipe', id, code, category, title, subject, reference, delivered, version,
-                    url, $10
-               from unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::text[], $6::date[],
-                           $7::date[], $8::int[], $9::text[])
-                    as d (id, code, category, title, subject, reference, delivered, version, url)
-             on conflict (source, document_id) do update set
-                cvm_code = excluded.cvm_code, category = excluded.category,
-                title = excluded.title, subject = excluded.subject,
-                reference_date = excluded.reference_date, delivered_on = excluded.delivered_on,
-                version = excluded.version, url = excluded.url, updated_at = excluded.updated_at",
+        sqlx::query(
+            "delete from corporate_results
+              where cvm_code = any($1)
+                and delivered_on >= make_date($2, 1, 1) and delivered_on < make_date($2 + 1, 1, 1)
+                and document_id <> all($3)",
         )
-        .bind(&columns.ids)
-        .bind(&owners)
-        .bind(&columns.categories)
-        .bind(&columns.titles)
-        .bind(&columns.subjects)
-        .bind(&columns.references)
-        .bind(&columns.delivered)
-        .bind(&columns.versions)
-        .bind(&columns.urls)
-        .bind(file.now)
+        .bind(&codes)
+        .bind(reading.year)
+        .bind(&kept)
         .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        .await?;
         mark_checked(&mut tx, file.key, file.validators, file.scanned, file.now).await?;
+        set_reader_version(&mut tx, file.key, reading.reader_version).await?;
+        sqlx::query("update cvm_sources set covered_until = $2 where source = $1")
+            .bind(file.key)
+            .bind(reading.covered_until)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
-        Ok(usize::try_from(written).unwrap_or(usize::MAX))
+        Ok(())
+    }
+
+    /// Os documentos da companhia `cvm_code` entregues em `[from, to]`, com as
+    /// entregas de resultado, do mais novo para o mais velho. O papel de cada um
+    /// ao lado do movimento é `domain::agenda::disclosure`.
+    pub async fn company_documents(
+        &self,
+        cvm_code: i32,
+        from: Date,
+        to: Date,
+    ) -> Result<Vec<CompanyDocument>, StoreError> {
+        self.ipe_documents(&[cvm_code], &DocumentCategory::ALL, from, to, None)
+            .await
+    }
+
+    /// Os documentos das companhias `codes` (um setor) nas `categories` pedidas,
+    /// entregues em `[from, to]`: os `limit` mais novos. As assembleias e os
+    /// avisos são metade do que um setor entrega; quem quer só os fatos pede só
+    /// `MaterialFact` e `Results`.
+    pub async fn sector_documents(
+        &self,
+        codes: &[i32],
+        categories: &[DocumentCategory],
+        from: Date,
+        to: Date,
+        limit: u32,
+    ) -> Result<Vec<CompanyDocument>, StoreError> {
+        self.ipe_documents(codes, categories, from, to, Some(i64::from(limit)))
+            .await
+    }
+
+    async fn ipe_documents(
+        &self,
+        codes: &[i32],
+        categories: &[DocumentCategory],
+        from: Date,
+        to: Date,
+        limit: Option<i64>,
+    ) -> Result<Vec<CompanyDocument>, StoreError> {
+        if codes.is_empty() || categories.is_empty() {
+            return Ok(Vec::new());
+        }
+        let categories: Vec<&str> = categories.iter().map(|c| c.as_str()).collect();
+        let rows: Vec<CompanyRow> = sqlx::query_as(
+            "select document_id, cvm_code, category, title, subject, reference_date, delivered_on,
+                    version, url
+               from (select document_id, cvm_code, category, title, subject, reference_date,
+                            delivered_on, version, url
+                       from corporate_documents
+                      where cvm_code = any($1) and delivered_on between $3 and $4
+                     union all
+                     select document_id, cvm_code, 'results', title, subject, reference_date,
+                            delivered_on, version, url
+                       from corporate_results
+                      where cvm_code = any($1) and delivered_on between $3 and $4) d
+              where category = any($2)
+              order by delivered_on desc, cvm_code, document_id desc
+              limit $5",
+        )
+        .bind(codes)
+        .bind(&categories)
+        .bind(from)
+        .bind(to)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(CompanyRow::document)
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(StoreError::from)
+    }
+
+    /// Até que dia de entrega a CVM publicou os documentos da companhia
+    /// `cvm_code`. A fonte é semanal: depois desse dia não se sabe se houve fato,
+    /// e a tela diz até quando vai. `None`: o arquivo ainda não foi lido para ela.
+    pub async fn company_documents_until(&self, cvm_code: i32) -> Result<Option<Date>, StoreError> {
+        let (until,): (Option<Date>,) = sqlx::query_as(
+            "select max(covered_until) from cvm_sources
+              where source like 'documents:%' and $1 = any(scanned_codes)",
+        )
+        .bind(cvm_code)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(until)
     }
 
     /// Grava a entrega de cada ITR ou DFP lida do índice. Uma versão menor
@@ -228,13 +457,20 @@ impl Store {
     }
 
     /// Apaga os documentos entregues antes de `before` (a Agenda não mostra
-    /// mais que isso para trás).
+    /// mais que isso para trás, e o movimento só olha o ano corrente e o anterior).
     pub async fn prune_corporate_documents(&self, before: Date) -> Result<u64, StoreError> {
-        let done = sqlx::query("delete from corporate_documents where delivered_on < $1")
-            .bind(before)
-            .execute(&self.pool)
-            .await?;
-        Ok(done.rows_affected())
+        let mut deleted = 0;
+        for statement in [
+            "delete from corporate_documents where delivered_on < $1",
+            "delete from corporate_results where delivered_on < $1",
+        ] {
+            deleted += sqlx::query(statement)
+                .bind(before)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
+        }
+        Ok(deleted)
     }
 
     /// A vez de buscar os documentos de um fundo: `true` para quem marcou
@@ -379,7 +615,9 @@ impl Store {
     }
 
     /// Os documentos das companhias `codes` e dos fundos `cnpjs` entregues em
-    /// `[from, to]`.
+    /// `[from, to]`, nas categorias da Agenda: a tabela tem os de toda a bolsa, e
+    /// quem filtra pela pessoa são os códigos e os CNPJs dos ativos dela. A
+    /// entrega de resultado do IPE não vem (a da Agenda é a do ITR e da DFP).
     pub async fn agenda_documents(
         &self,
         codes: &[i32],

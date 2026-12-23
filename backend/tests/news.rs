@@ -178,6 +178,39 @@ async fn a_round_fetches_only_held_b3_tickers_and_links_conservatively() {
     assert_eq!(feed.asked.lock().unwrap().len(), 2);
 }
 
+/// O que as companhias entregam à CVM (guardado de toda a bolsa para a tela do
+/// movimento) não é notícia: a tela mostra as manchetes, e só elas.
+#[tokio::test]
+async fn what_the_companies_file_is_not_news() {
+    let db = database().await;
+    let p = person(&db, "fatos@example.com").await;
+    add_asset(&p, "br_stocks", "WEGE3", 5).await;
+    db.store
+        .save_issuer_code(
+            "WEGE",
+            &prumo::fundamentals::b3::IssuerInfo {
+                cvm_code: Some(99_901),
+                total_shares: None,
+            },
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+    let feed = Arc::new(FakeFeed::default());
+    feed.answers.lock().unwrap().insert(
+        "WEGE3".into(),
+        Ok(vec![headline("b1", "WEG (WEGE3) abre fábrica nova", 1)]),
+    );
+    service(&db, &feed).round(OffsetDateTime::now_utc()).await;
+    let before = get(&p.app.router, "/api/v1/news").await;
+    assert_eq!(before.body["items"].as_array().unwrap().len(), 1);
+
+    let today = today_in_brazil(OffsetDateTime::now_utc());
+    disclosures::save_disclosures(&db.store, &[99_901, 99_902], today).await;
+    let after = get(&p.app.router, "/api/v1/news").await;
+    assert_eq!(after.body, before.body);
+}
+
 #[tokio::test]
 async fn the_routes_validate_the_query() {
     let db = database().await;

@@ -199,6 +199,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     let alerts = spawn_alerts(&config, &store, &background, &http);
     let fundamentals = spawn_fundamentals(&config, &background, &http);
     spawn_public_data(&config, &background, &http, &fundamentals, &history);
+    let agenda = spawn_agenda(&config, &background, &http);
     let icons = spawn_icons(&config, &background)?;
     spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
@@ -219,6 +220,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     .with_fundamentals_service(fundamentals)
     .with_history_provider(history)
     .with_us_treasury_service(us_treasury)
+    .with_agenda_service(agenda)
     .with_mcp(mcp_settings(&config, &http));
     serve(&config, state).await
 }
@@ -433,6 +435,25 @@ fn spawn_fundamentals(
     fundamentals
 }
 
+/// Agenda: documentos das companhias (CVM IPE, de todo o universo do mercado, e a
+/// data de entrega do ITR e da DFP) e dos FIIs (Fundos.NET, os das carteiras e os
+/// das páginas abertas). Na chave dos fundamentos.
+fn spawn_agenda(config: &Config, background: &Store, http: &reqwest::Client) -> Arc<AgendaService> {
+    let agenda = Arc::new(if config.fundamentals_enabled {
+        AgendaService::new(
+            background.clone(),
+            http.clone(),
+            Arc::new(FundosNet::new(http.clone())),
+        )
+    } else {
+        AgendaService::disabled(background.clone())
+    });
+    if agenda.enabled() {
+        Arc::clone(&agenda).spawn(agenda::CHECK_EVERY);
+    }
+    agenda
+}
+
 /// As rodadas do dado público dos ativos: as da CVM e da B3 na chave dos
 /// fundamentos, as do Yahoo e do Google Notícias na das cotações, e as que
 /// só leem o banco sempre.
@@ -520,14 +541,6 @@ fn spawn_cvm_and_b3(
     // é na subida.
     Arc::new(market::income::IncomeTask::new(background.clone()))
         .spawn(market::income::CHECK_EVERY);
-    // Agenda: documentos das companhias (CVM IPE, data de entrega do ITR e da
-    // DFP) e dos FIIs (Fundos.NET).
-    Arc::new(AgendaService::new(
-        background.clone(),
-        http.clone(),
-        Arc::new(FundosNet::new(http.clone())),
-    ))
-    .spawn(agenda::CHECK_EVERY);
     // Imóveis dos FIIs: o informe trimestral da CVM, do mesmo jeito dos
     // fundamentos (uma conferência por dia, GET condicional).
     Arc::new(PropertiesService::new(background.clone(), http.clone()))
