@@ -1,6 +1,7 @@
 /*
- * Ajustes › Selo Prumo: o tamanho da tarefa, as notas em linhas e os limites.
- * Densa e regular: uma linha por setor, as três pílulas sempre na mesma vertical.
+ * Ajustes › Selo Prumo: o tamanho do que falta, as notas em tabelas e linhas, a
+ * comparação dos segmentos, o método e os limites. Densa e regular: as três
+ * pílulas sempre na mesma vertical.
  */
 
 .seal-settings .panel__title {
@@ -51,48 +52,240 @@
   color: var(--text-subtle);
 }
 
-.seal-task__progress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+.seal-task__go {
+  justify-self: start;
 }
 
-/* Neutra: é quanto falta, não uma conquista. */
-.seal-task__track {
-  flex: 1;
-  max-width: 22rem;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--r-pill);
-  background: var(--surface-raised);
-}
-
-.seal-task__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--text-muted);
-  transform-origin: left;
-  transition: transform var(--dur-slow) var(--ease-out);
-}
-
-.seal-task__count {
+/* De quem são as notas, em partes. Sem cor: é quanto falta, não uma conquista.
+   Cheia clara é a calculada; cheia forte, a da pessoa; vazada, a que falta. */
+.task-bar {
   position: relative;
-  color: var(--text-muted);
+  display: grid;
+  gap: var(--space-2);
+  max-width: 30rem;
+}
+
+.task-bar__track {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+
+.task-bar__part {
+  min-width: 6px;
+  border-radius: var(--r-2xs);
+  background: var(--series-context);
+}
+
+.task-bar__part[data-owner="person"] {
+  background: var(--text);
+}
+
+.task-bar__part[data-owner="waiting"],
+.task-bar__part[data-owner="missing"] {
+  border: 1.5px dashed var(--text-subtle);
+  background: none;
+}
+
+.task-bar__part[data-owner="waiting"] {
+  border-style: dotted;
+}
+
+.task-bar__labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  white-space: nowrap;
+  list-style: none;
 }
 
-/* A ajuda para dar a nota é outra faixa do painel: o espaço separa da tarefa. */
-.seal-task .grade-guide {
-  margin-top: var(--space-3);
+.task-bar__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-bar__swatch {
+  width: 12px;
+  height: 12px;
 }
 
 @container (min-width: 760px) {
   .seal-task__cols {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Os seus ativos, ao lado dos FIIs quando cabe ---------- */
+
+.seal-settings__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gap-grid);
+}
+
+@container page (min-width: 1200px) {
+  .seal-settings__pair {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  }
+}
+
+.own-grades__search {
+  max-width: 28rem;
+}
+
+.own-grades__notes {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.own-grades__asset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.own-grades__names {
+  display: grid;
+  min-width: 0;
+}
+
+.own-grades__symbol {
+  position: relative;
+  justify-self: start;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.own-grades__symbol:hover {
+  text-decoration: underline;
+}
+
+/* O nome comprido quebra em vez de cortar: numa tabela, cortado, ele ainda
+   pediria a largura inteira. */
+.own-grades__name {
+  max-width: 16rem;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.own-grades__missing {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* Só na linha empilhada, no lugar das colunas do segmento e do histórico. */
+.own-grades__beside {
+  display: none;
+}
+
+/* O botão que abre a linha: o mesmo nas duas tabelas. */
+.grade-toggle {
+  min-height: 32px;
+  padding: 0;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.grade-toggle__chevron {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.grade-toggle[aria-expanded="true"] .grade-toggle__chevron {
+  transform: rotate(180deg);
+}
+
+/* A linha aberta: a conta e a nota da pessoa, sobre um fundo um passo abaixo.
+   Nasce do botão, que está em cima. */
+.grade-detail {
+  padding: var(--space-4);
+  border-radius: var(--r-md);
+  background: var(--surface-sunken);
+  animation: grade-open var(--dur-base) var(--ease-out) backwards;
+  container-type: inline-size;
+}
+
+.grade-detail p {
+  margin: 0;
+}
+
+.grade-detail__cols {
+  display: grid;
+  gap: var(--space-5) var(--space-6);
+}
+
+.grade-detail__own {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.grade-detail__facts {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* As pílulas e as réguas ficam no fundo da linha: a trilha delas sobe um passo. */
+.grade-detail :is(.answer__pills, .band-scale__band:not([data-here])) {
+  background: var(--surface);
+}
+
+@container (min-width: 600px) {
+  .grade-detail__cols {
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 22rem);
+  }
+}
+
+@keyframes grade-open {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+@media (pointer: coarse) {
+  .grade-toggle {
+    min-height: var(--touch);
+  }
+
+  .own-grades__symbol::after {
+    content: "";
+    position: absolute;
+    inset: -10px -4px;
+  }
+}
+
+/* Empilhada, a linha diz numa frase o que as colunas diziam; os rótulos saem:
+   "Estável, calculada" já se explica. */
+@container (max-width: 560px) {
+  .own-grades__table.data-table--stack tbody td::before {
+    content: none;
+  }
+
+  .own-grades__table .own-grades__beside {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+
+  .data-table--stack.own-grades__table .grade-toggle {
+    align-items: flex-start;
+  }
+
+  .data-table--stack:is(.own-grades__table, .segment-compare__table) tbody .data-table__detail > td {
+    grid-column: 1 / -1;
   }
 }
 
@@ -122,17 +315,12 @@
   border-top: 1px solid var(--border);
 }
 
-/* Estreita: nome e "9 segmentos" em cima, o apoio, as pílulas na largura toda
-   e a linha do resultado. */
+/* Estreita: o nome, o apoio, o que vale, as pílulas na largura toda e a linha do
+   resultado. */
 .grade-row__main {
   display: grid;
-  grid-template-areas:
-    "name toggle"
-    "detail detail"
-    "picker picker";
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px var(--space-4);
   padding-block: var(--space-2) var(--space-1);
 }
 
@@ -141,131 +329,403 @@
 }
 
 .grade-row__name {
-  grid-area: name;
   min-height: 24px;
   font-size: var(--text-md);
   font-weight: 650;
   line-height: 24px;
 }
 
-.grade-row__name--asset {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.grade-row__symbol {
-  position: relative;
-  color: var(--text);
-  font-family: var(--font-display);
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.grade-row__symbol:hover {
-  text-decoration: underline;
-}
-
-.grade-row__detail {
-  grid-area: detail;
+.grade-row__detail,
+.grade-row__facts {
   color: var(--text-subtle);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
 
-.grade-row__toggle {
-  grid-area: toggle;
-  min-height: 24px;
-  padding-right: 0;
+.grade-row__facts {
   color: var(--text-muted);
+}
+
+.grade-row__toggle {
+  min-height: 32px;
+  margin-bottom: var(--space-2);
+  padding: 0;
   font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
 .grade-row__chevron {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.is-open > .grade-row__main .grade-row__chevron {
+.grade-row__toggle[aria-expanded="true"] .grade-row__chevron {
   transform: rotate(180deg);
 }
 
 .grade-row__picker {
-  grid-area: picker;
   min-width: 0;
   padding-top: var(--space-1);
 }
 
-/* Larga: tudo numa linha, com as pílulas na mesma vertical em todos os setores. */
+/* O nome do grupo de pílulas à vista: a do setor pega todas as empresas dele. */
+.grade-row__reach {
+  margin-bottom: 2px;
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* Larga: o texto à esquerda e as pílulas na mesma vertical em todas as linhas. */
 @container (min-width: 572px) {
   .grade-row__main {
-    grid-template-areas:
-      "name picker toggle"
-      "detail picker toggle";
-    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem) 7.75rem;
-    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(284px, 22rem);
+    grid-template-rows: repeat(2, auto) 1fr;
     align-items: start;
   }
 
-  /* Sem segmentos para abrir (FIIs e um ativo só), o nome fica com o lugar do
-     botão. O segmento dentro do setor guarda a coluna vazia: as pílulas dele
-     ficam na vertical das do setor. */
-  .grade-row__main--single {
-    grid-template-areas:
-      "name picker"
-      "detail picker";
-    grid-template-columns: minmax(0, 1fr) minmax(284px, 20rem);
-  }
-
-  .grade-row__toggle {
-    justify-self: end;
-    min-height: 44px;
+  .grade-row__main > :not(.grade-row__picker) {
+    grid-column: 1;
   }
 
   .grade-row__picker {
+    grid-row: 1 / -1;
+    grid-column: 2;
     padding-top: 0;
   }
 }
 
-/* Os segmentos de um setor aberto: recuo e um fio ao lado, sem caixa. */
+/* Mais larga: o que vale ganha a coluna do meio, e a linha fica mais baixa. */
+@container (min-width: 960px) {
+  .grade-row__main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(284px, 22rem);
+    grid-template-rows: auto 1fr;
+  }
+
+  .grade-row__main > .grade-row__facts {
+    grid-row: 1 / -1;
+    grid-column: 2;
+    font-size: var(--text-sm);
+    line-height: 24px;
+  }
+
+  .grade-row__picker {
+    grid-column: 3;
+  }
+}
+
+/* Os segmentos de um setor: um fio ao lado, sem caixa e sem recuo no fim, para
+   as pílulas ficarem na vertical das do setor. */
 .grade-row__segments {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-2);
   padding: 0 0 0 var(--space-3);
   border-left: 1px solid var(--border-strong);
   list-style: none;
-  animation: grade-segments-in var(--dur-base) var(--ease-out) backwards;
 }
 
-@keyframes grade-segments-in {
-  from {
-    opacity: 0;
-    translate: 0 -4px;
-  }
+.grade-row__segments--opened {
+  animation: grade-open var(--dur-base) var(--ease-out) backwards;
 }
 
 .grade-row__main--segment .grade-row__name {
   font-size: var(--text-sm);
 }
 
-.asset-grades__search {
-  max-width: 28rem;
-}
-
-/* O painel vai de ponta a ponta da página; a linha, não: as pílulas ficam perto
-   do ativo que recebe a nota. */
-.asset-grades__list {
-  max-width: 52rem;
-}
-
 @media (pointer: coarse) {
-  .grade-row__toggle::after {
-    inset: -10px -4px;
+  .grade-row__toggle {
+    min-height: var(--touch);
+  }
+}
+
+/* Tirar de uma vez as notas em ações: a frase, o botão e, depois, a volta. */
+.back-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-bottom: var(--space-1);
+}
+
+.back-all__text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.back-all__action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* ---------- Comparar segmentos ---------- */
+
+.segment-compare {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.segment-compare__title,
+.grade-method__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 650;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.segment-compare__name {
+  display: grid;
+  min-width: 9rem;
+  line-height: 1.3;
+}
+
+.segment-compare__sector {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+/* Só na linha empilhada: na larga há a coluna "Seus ativos". */
+.segment-compare__mine {
+  display: none;
+}
+
+/* A barra e as linhas da bolsa contam as posições a partir da mesma célula: o
+   recuo dela, a largura que sobra e o lugar guardado para o valor da maior. */
+.segment-compare__table {
+  --loss-pad: var(--space-3);
+  --loss-label: 3.75rem;
+  --loss-room: calc(100% - 2 * var(--loss-pad) - var(--loss-label));
+}
+
+.segment-compare__table :is(td, th):has(> .loss-bar, .loss-scale) {
+  position: relative;
+}
+
+.segment-compare__table td:has(> .loss-bar) {
+  min-width: 15rem;
+}
+
+.loss-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.loss-bar__fill {
+  flex: none;
+  width: calc(var(--at) * (100% - var(--loss-label)));
+  min-width: 2px;
+  height: 14px;
+  border-radius: 0 var(--r-2xs) var(--r-2xs) 0;
+  background: var(--series-context);
+}
+
+.loss-bar__fill.is-own {
+  background: var(--series-focus);
+}
+
+/* O valor cobre a linha da bolsa quando cai em cima dela. */
+.loss-bar__value {
+  position: relative;
+  padding-inline: 2px;
+  border-radius: var(--r-2xs);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Presas à célula, de fio a fio: linha a linha, viram uma reta só pela tabela. */
+.loss-bar__line {
+  position: absolute;
+  inset-block: 0 -1px;
+  left: calc(var(--loss-pad) + var(--at) * var(--loss-room));
+  border-left: 1.5px dashed var(--chart-reference);
+  pointer-events: none;
+}
+
+.loss-bar__line--half {
+  border-left: 1px dotted var(--border-strong);
+}
+
+/* O nome de cada linha no cabeçalho, no lugar dela: "metade" termina no traço e
+   "bolsa" começa nele, para os dois não se encostarem. */
+.loss-scale {
+  display: block;
+  height: 1.3em;
+}
+
+.loss-scale__tick {
+  position: absolute;
+  bottom: var(--space-2);
+  left: calc(var(--loss-pad) + var(--at) * var(--loss-room));
+  translate: 2px 0;
+}
+
+.loss-scale__tick--half {
+  translate: calc(-100% - 2px) 0;
+}
+
+/* Tela média: as três colunas de apoio passam para a linha aberta, que já as
+   diz, em vez de a tabela rolar de lado. A que ordena fica, como na empilhada. */
+@container (min-width: 561px) and (max-width: 1060px) {
+  .segment-compare__table tr:not(.data-table__detail) > :is(:nth-child(5), :nth-child(6), :nth-child(7)):not(.is-sorted, [aria-sort]) {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .segment-compare__table {
+    --loss-pad: 0px;
   }
 
-  .grade-row__symbol::after {
-    content: "";
-    position: absolute;
-    inset: -10px -4px;
+  .segment-compare__table .segment-compare__mine {
+    display: inline;
+    color: var(--text);
+    font-weight: 650;
+  }
+
+  .segment-compare__table.data-table--stack tbody td::before {
+    content: none;
+  }
+
+  .segment-compare__table.data-table--stack tbody td:has(> .loss-bar) {
+    grid-column: 1 / -1;
+    padding-block: var(--space-1);
+  }
+
+  .segment-compare__table .loss-bar__line {
+    inset-block: 0;
+  }
+
+  .data-table--stack.segment-compare__table tbody td.is-end {
+    text-align: right;
+  }
+}
+
+/* ---------- Como a nota é calculada ---------- */
+
+.grade-method__cols {
+  display: grid;
+  gap: var(--space-6) var(--space-8);
+}
+
+.grade-method__block {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.grade-method__steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: grade-method;
+}
+
+.grade-method__step {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.grade-method__step::before {
+  counter-increment: grade-method;
+  content: counter(grade-method);
+  color: var(--text-subtle);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.grade-method strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.grade-method__text,
+.grade-method__limits {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.grade-method__limits {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: 1.1rem;
+}
+
+.grade-method__title:not(:first-child) {
+  margin-top: var(--space-3);
+}
+
+/* A tabela que é o gráfico: o mesmo eixo nas duas colunas, do zero. */
+.accuracy {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+.accuracy th,
+.accuracy td {
+  padding: var(--space-1) 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.accuracy thead th {
+  padding-right: var(--space-3);
+  padding-bottom: var(--space-2);
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  vertical-align: bottom;
+}
+
+.accuracy thead th:first-child {
+  width: 7.5rem;
+}
+
+.accuracy__grade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.accuracy__cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.accuracy__bar {
+  flex: none;
+  width: calc(var(--at) * (100% - 2.75rem));
+  height: 16px;
+  border-radius: 0 var(--r-2xs) var(--r-2xs) 0;
+  background: var(--series-context);
+}
+
+.accuracy__value {
+  font-weight: 650;
+}
+
+@container (min-width: 760px) {
+  .grade-method__cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
