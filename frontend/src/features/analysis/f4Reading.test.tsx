@@ -109,7 +109,7 @@ describe("F4: siglas explicadas no lugar, uma marca por bloco", () => {
     // A mesma ordem da folha: indicadores e fundamentos, histórico anual, proventos (meses), notícias.
     const fundamentals = await screen.findByRole("heading", { name: "Fundamentos" });
     const months = await screen.findByRole("heading", { name: /Meses em que costuma pagar/ });
-    const news = await screen.findByRole("heading", { name: /^Notícias/ });
+    const news = await screen.findByRole("heading", { name: "Notícias" });
     const history = await screen.findByText(/Exercícios de|Histórico ano a ano/);
     const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(before(indicators, fundamentals)).toBe(true);

@@ -88,7 +88,7 @@ export const CAN_READ = [
   "Os lançamentos, os aportes, o caixa, os proventos recebidos e os impostos: a apuração de cada mês, os DARFs, o prejuízo a compensar e o resumo dos EUA.",
   "Os seus seguidos, a sua lista de estudo e o questionário deles e dos ativos da carteira, com a sua resposta e a do dado público.",
   "A ficha pública de qualquer ação ou FII da B3 e de ações e REITs dos EUA; o Selo Prumo, com os seus limites, as notas de estabilidade calculadas e as suas; a busca de ativos e o Rastreador, inclusive com os seus filtros salvos.",
-  "Os movimentos de cada pregão: que ações e FIIs se mexeram fora do comum, de quantos negócios saiu o preço, o setor, o mercado e as notícias e os comunicados perto do dia. A leitura descreve o dia; não prevê nem recomenda.",
+  "Os movimentos de cada pregão: que ações e FIIs se mexeram fora do comum, de quantos negócios saiu o preço, o setor, o mercado e as notícias e os comunicados perto do dia. A leitura descreve o dia; não diz o que vem depois.",
 ] as const;
 
 /** Antes da lista do que ele muda: toda mudança grava na hora, marcada, e se desfaz. */
