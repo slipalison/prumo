@@ -125,7 +125,14 @@
   min-width: 0;
 }
 
+/* O número negativo tem faixa própria embaixo: a de cima, que guardava o lugar do
+   positivo, não é usada, e o desenho não cresce. */
+.year-bars__plot.has-lane {
+  padding-top: 0;
+}
+
 .year-bars__up {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -159,10 +166,18 @@
   box-shadow: inset 0 0 0 1px var(--danger); /* o contorno da barra listrada */
 }
 
-/* O número do ano em destaque, escrito sobre a barra. */
+/* A faixa entre as barras e os anos, em todas as colunas: é dela que sai o número
+   do ano negativo em destaque, longe das barras vizinhas e dos anos. */
+.year-bars__lane {
+  position: relative;
+  flex: none;
+  height: calc(1.5em + 2px);
+  font-size: var(--text-xs);
+}
+
+/* O número do ano em destaque, escrito sobre a barra (a posição vem com ele). */
 .year-bars__value {
   position: absolute;
-  bottom: 100%;
   left: 50%;
   margin-bottom: 2px;
   transform: translateX(-50%);
@@ -186,9 +201,18 @@
 }
 
 .year-bars__value.is-below {
-  top: 100%;
-  bottom: auto;
-  margin-top: 2px;
+  top: 2px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Coluna mais larga que o número: ele volta para o meio da barra dele também nas pontas. */
+@container (min-width: 45rem) {
+  .year-bars__col:is(:first-child, :last-child) .year-bars__value {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
 }
 
 /* Ano sem número: marca baixa e vazada sobre a linha do zero. */
