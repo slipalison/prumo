@@ -13,7 +13,9 @@
 //! e são lidos linha a linha; só as companhias da carteira (de todas as
 //! pessoas) ficam.
 //! O formulário de um ano encerrado de que só se lê o que não muda mais
-//! ([`tag_along`]) é lido uma vez.
+//! ([`tag_along`]) é lido uma vez. O resultado da operação ([`operating`]) sai da
+//! DFP de cada ano para **todas** as companhias do arquivo, um número por
+//! exercício, numa leitura à parte.
 //!
 //! **Duas réplicas, quatro conexões.** Cada arquivo e cada emissor é
 //! *reservado* no banco (quem marca primeiro lê; a outra réplica pula) e cada
@@ -27,6 +29,7 @@
 pub mod b3;
 pub mod cvm;
 pub mod download;
+pub mod operating;
 pub mod reference;
 pub mod tag_along;
 pub mod views;
@@ -79,6 +82,8 @@ pub const REFERENCE_READER_VERSION: i32 = 1;
 /// espécie de controle (as respostas automáticas); a 2, a categoria do registro e
 /// o mercado (a nota de estabilidade).
 pub const REGISTRY_READER_VERSION: i32 = 2;
+/// A versão do leitor do resultado da operação.
+pub const OPERATING_READER_VERSION: i32 = 1;
 /// Pausa entre duas requisições à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Espera depois de um ativo novo, para juntar vários (importação da B3).
@@ -103,6 +108,9 @@ pub enum Source {
     DeclaredTagAlong,
     /// Informe do Código de Governança.
     GovernanceReport(i32),
+    /// O resultado da operação de todas as companhias, da mesma DFP de
+    /// [`Source::Annual`] ([`operating`]).
+    OperatingResults(i32),
 }
 
 impl Source {
@@ -118,13 +126,16 @@ impl Source {
             Source::RegistrationForm(year) => format!("registration_form:{year}"),
             Source::DeclaredTagAlong => format!("declared_tag_along:{}", tag_along::DECLARED_YEAR),
             Source::GovernanceReport(year) => format!("governance_report:{year}"),
+            Source::OperatingResults(year) => format!("operating:{year}"),
         }
     }
 
     pub fn path(self) -> String {
         match self {
             Source::Registry => cvm::REGISTRY_PATH.to_owned(),
-            Source::Annual(year) => cvm::path(FilingKind::Annual, year),
+            Source::Annual(year) | Source::OperatingResults(year) => {
+                cvm::path(FilingKind::Annual, year)
+            }
             Source::Quarterly(year) => cvm::path(FilingKind::Quarterly, year),
             Source::FundMonthly(year) => cvm::fund_monthly_path(year),
             Source::FundQuarterly(year) => cvm::fund_quarterly_path(year),
@@ -156,6 +167,7 @@ impl Source {
             Source::Annual(_) => ANNUAL_READER_VERSION,
             Source::ReferenceForm(_) => REFERENCE_READER_VERSION,
             Source::Registry => REGISTRY_READER_VERSION,
+            Source::OperatingResults(_) => OPERATING_READER_VERSION,
             _ => 0,
         }
     }
@@ -317,18 +329,20 @@ fn same_file(a: &Validators, b: &Validators) -> bool {
     (a.is_empty() && b.is_empty()) || a.same_version(b)
 }
 
+/// Os anos de DFP, do corrente até o primeiro arquivo aberto.
+fn annual_years(year: i32) -> impl Iterator<Item = i32> {
+    (FIRST_ANNUAL_YEAR.min(year)..=year).rev()
+}
+
 /// Os arquivos de uma rodada: os de companhia só com companhia na carteira,
 /// os de FII só com FII. Os anos mais novos primeiro (a tela de hoje usa
-/// eles); depois o histórico, até o primeiro arquivo aberto.
+/// eles); depois o histórico, até o primeiro arquivo aberto. O resultado da
+/// operação vai por último: baixa as DFP de novo, e nenhuma tela espera por ele.
 pub fn sources(year: i32, companies: bool, funds: bool) -> Vec<Source> {
     let mut list = Vec::new();
     if companies {
         list.push(Source::Registry);
-        list.extend(
-            (FIRST_ANNUAL_YEAR.min(year)..=year)
-                .rev()
-                .map(Source::Annual),
-        );
+        list.extend(annual_years(year).map(Source::Annual));
         list.extend([Source::Quarterly(year), Source::Quarterly(year - 1)]);
         list.extend([Source::ReferenceForm(year), Source::ReferenceForm(year - 1)]);
         list.extend([
@@ -352,6 +366,9 @@ pub fn sources(year: i32, companies: bool, funds: bool) -> Vec<Source> {
         for old in older.rev() {
             list.extend([Source::FundMonthly(old), Source::FundQuarterly(old)]);
         }
+    }
+    if companies {
+        list.extend(annual_years(year).map(Source::OperatingResults));
     }
     list
 }
@@ -909,6 +926,15 @@ impl FundamentalsService {
                     .save_governance_answers(&key, year, &rows, &validators, now)
                     .await
             }
+            Source::OperatingResults(year) => {
+                let rows = download
+                    .parse(move |reader| operating::parse_operating_results(reader, year))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                store
+                    .save_operating_results(&key, year, &rows, &validators, now)
+                    .await
+            }
         };
         saved.map(|()| true).map_err(|e| e.to_string())
     }
@@ -1162,13 +1188,38 @@ mod tests {
         assert_eq!(due(source, Some(&failed(7)), &none, now), Some(Mode::Full));
     }
 
+    /// O arquivo é o mesmo da DFP, mas lido para todas: companhia nova na carteira
+    /// não o relê, e a versão do leitor é outra.
+    #[test]
+    fn the_operating_results_do_not_depend_on_the_portfolio() {
+        let now = datetime!(2026-12-23 12:00 UTC);
+        let source = Source::OperatingResults(2025);
+        assert_eq!(due(source, None, &set(&[1]), now), Some(Mode::Full));
+        let mut read = state(Some(time::Duration::hours(2)), None, &[], now);
+        read.reader_version = OPERATING_READER_VERSION;
+        assert_eq!(due(source, Some(&read), &set(&[1, 2]), now), None);
+        read.checked_at = Some(now - time::Duration::hours(21));
+        assert_eq!(
+            due(source, Some(&read), &set(&[1, 2]), now),
+            Some(Mode::Revalidate)
+        );
+        read.reader_version = OPERATING_READER_VERSION - 1;
+        assert_eq!(due(source, Some(&read), &set(&[]), now), Some(Mode::Full));
+        // Falhou há pouco: espera, como os outros.
+        let failed = state(None, Some(time::Duration::hours(1)), &[], now);
+        assert_eq!(due(source, Some(&failed), &set(&[]), now), None);
+        // A mesma DFP, com outro estado.
+        assert_eq!(source.key(), "operating:2025");
+        assert_eq!(source.path(), Source::Annual(2025).path());
+    }
+
     #[test]
     fn the_files_of_a_round() {
         let all = sources(2026, true, true);
         // Cadastro, 17 DFP (2010 a 2026), 2 ITR, 2 FRE, 2 FCA, o tag along
         // declarado e 2 informes de governança; 11 anos de informe mensal e
-        // trimestral de FII (2016 a 2026).
-        assert_eq!(all.len(), 1 + 17 + 2 + 2 + 2 + 3 + 22);
+        // trimestral de FII (2016 a 2026); e as 17 DFP pelo resultado da operação.
+        assert_eq!(all.len(), 1 + 17 + 2 + 2 + 2 + 3 + 22 + 17);
         assert!(all.contains(&Source::DeclaredTagAlong));
         assert!(all.contains(&Source::GovernanceReport(2025)));
         assert!(all.contains(&Source::Annual(2010)));
@@ -1179,6 +1230,13 @@ mod tests {
         assert!(!all.contains(&Source::FundMonthly(2015)));
         // Os anos mais novos primeiro.
         assert_eq!(all[1], Source::Annual(2026));
+        // O resultado da operação depois de tudo, também do mais novo ao mais velho.
+        let last: Vec<Source> = (2010..=2026).rev().map(Source::OperatingResults).collect();
+        assert_eq!(all[all.len() - 17..], last);
+        assert_eq!(
+            sources(2026, true, false).len(),
+            1 + 17 + 2 + 2 + 2 + 3 + 17
+        );
         assert!(sources(2026, false, false).is_empty());
         assert_eq!(sources(2026, false, true).len(), 22);
         assert!(recent_fund_year(2025, 2026));

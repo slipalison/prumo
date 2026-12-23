@@ -37,6 +37,7 @@ pub mod profiles;
 pub mod results;
 pub mod seal;
 pub mod sectors;
+mod stability;
 pub mod study_list;
 pub mod tag_along;
 pub mod tax;

@@ -148,6 +148,11 @@ fn result_rows(
             ],
             _ => vec![
                 ("3.01", "Receita de Venda de Bens e/ou Serviços", top),
+                (
+                    "3.07",
+                    "Resultado Antes dos Tributos sobre o Lucro",
+                    profit * 4 / 3,
+                ),
                 ("3.11", "Lucro/Prejuízo Consolidado do Período", profit),
                 (
                     "3.11.01",
@@ -201,6 +206,7 @@ fn archive(prefix: &str, year: i32, documents: &[(String, i32, Vec<String>)]) ->
         (name("BPA_con"), BALANCE.to_owned()),
         (name("BPP_con"), BALANCE.to_owned()),
         (name("DRE_con"), dre.join("\r\n")),
+        (name("DRE_ind"), FLOW.to_owned()),
     ])
 }
 

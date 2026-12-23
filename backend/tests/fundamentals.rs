@@ -464,12 +464,17 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
         .await;
     assert_eq!(report.codes_fetched, 2);
     assert_eq!(report.failed, 0, "{report:?}");
-    // Cadastro + 5 DFP + 4 informes lidos. Não existem (404): a DFP de 2026 e
-    // as de 2010 a 2020 (o histórico), os dois ITR, o FRE e o FCA dos dois
-    // anos, o FRE de 2022 (o tag along declarado), os dois informes de
-    // governança e os informes de FII de 2016 a 2024.
-    assert_eq!(report.updated, 10, "{report:?}");
-    assert_eq!(report.unchanged, 1 + 11 + 2 + 4 + 3 + 18, "{report:?}");
+    // Cadastro + 5 DFP + 4 informes lidos, e as 5 DFP de novo pelo resultado da
+    // operação. Não existem (404): a DFP de 2026 e as de 2010 a 2020 (o
+    // histórico), nas duas leituras, os dois ITR, o FRE e o FCA dos dois anos, o
+    // FRE de 2022 (o tag along declarado), os dois informes de governança e os
+    // informes de FII de 2016 a 2024.
+    assert_eq!(report.updated, 10 + 5, "{report:?}");
+    assert_eq!(
+        report.unchanged,
+        2 * (1 + 11) + 2 + 4 + 3 + 18,
+        "{report:?}"
+    );
 
     let map = db
         .store
@@ -538,6 +543,12 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
         .await
         .unwrap();
     assert_eq!(stored, 1);
+    // Já o resultado da operação é de todas: as duas do arquivo, nos cinco anos.
+    let operating = db.store.operating_results().await.unwrap();
+    assert_eq!(operating.len(), 10);
+    assert!(operating
+        .iter()
+        .any(|r| (r.cvm_code, r.year, r.result) == (99902, 2025, dec!(-120_000))));
 
     // Uma hora depois: nada venceu, nada vai à rede.
     let again = service(&db.store, &cvm, Arc::clone(&codes))
@@ -552,7 +563,9 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
         ),
         (0, 0, 0, 0)
     );
-    assert_eq!(cvm.hits(DFP_2025).await, (1, 0));
+    // A DFP é baixada duas vezes: pelas companhias da carteira e pelo resultado da
+    // operação de todas.
+    assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
 
     // No dia seguinte: GET condicional, a CVM diz 304, nada é baixado.
     let next_day = service(&db.store, &cvm, Arc::clone(&codes))
@@ -560,7 +573,7 @@ async fn a_round_reads_the_portfolio_companies_and_funds() {
         .await;
     assert_eq!(next_day.failed, 0, "{next_day:?}");
     assert_eq!(next_day.updated, 0, "{next_day:?}");
-    assert_eq!(cvm.hits(DFP_2025).await, (1, 1));
+    assert_eq!(cvm.hits(DFP_2025).await, (2, 2));
     // O emissor achado é conferido de novo uma vez por dia (o número de ações
     // muda); o ETF sem código, só depois de uma semana.
     assert_eq!(codes.calls.load(Ordering::SeqCst), 3);
@@ -617,7 +630,7 @@ async fn a_new_company_reads_the_files_again_for_it_alone() {
     service(&db.store, &cvm, Arc::clone(&codes))
         .round(NOW)
         .await;
-    assert_eq!(cvm.hits(DFP_2025).await, (1, 0));
+    assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
 
     // Outra pessoa compra a companhia 99902 logo depois.
     let other = db.store.ensure_user("outra@teste.local").await.unwrap();
@@ -626,9 +639,10 @@ async fn a_new_company_reads_the_files_again_for_it_alone() {
         .round(NOW + time::Duration::minutes(5))
         .await;
     assert_eq!(report.failed, 0, "{report:?}");
-    // As cinco DFP lidas de novo (sem condicional: a versão tem gente nova).
+    // As cinco DFP lidas de novo (sem condicional: a versão tem gente nova), uma
+    // vez só: o resultado da operação já tinha as duas.
     assert_eq!(report.updated, 5, "{report:?}");
-    assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
+    assert_eq!(cvm.hits(DFP_2025).await, (3, 0));
 
     let map = db
         .store
@@ -770,13 +784,14 @@ async fn two_replicas_split_the_work() {
     let a = service(&db.store, &cvm, Arc::clone(&codes));
     let b = service(&second, &cvm, Arc::clone(&codes));
     let (ra, rb) = tokio::join!(a.round(NOW), b.round(NOW));
-    // Cada arquivo baixado uma vez, cada emissor buscado uma vez.
-    assert_eq!(ra.updated + rb.updated, 10, "{ra:?} {rb:?}");
+    // Cada leitura feita uma vez (a DFP tem duas: a das companhias da carteira e a
+    // do resultado da operação), cada emissor buscado uma vez.
+    assert_eq!(ra.updated + rb.updated, 10 + 5, "{ra:?} {rb:?}");
     assert_eq!(ra.failed + rb.failed, 0);
     assert_eq!(codes.calls.load(Ordering::SeqCst), 2);
     for year in 2021..=2025 {
         let route = format!("/dados/CIA_ABERTA/DOC/DFP/DADOS/dfp_cia_aberta_{year}.zip");
-        assert_eq!(cvm.hits(&route).await, (1, 0), "{route}");
+        assert_eq!(cvm.hits(&route).await, (2, 0), "{route}");
     }
 }
 
@@ -1596,7 +1611,11 @@ async fn the_market_universe_is_read_in_passes() {
         .round(NOW)
         .await;
     assert_eq!(report.failed, 0, "{report:?}");
-    assert_eq!(cvm.hits(DFP_2025).await, (2, 0), "duas passadas");
+    assert_eq!(
+        cvm.hits(DFP_2025).await,
+        (3, 0),
+        "duas passadas e o resultado da operacao"
+    );
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect(&db.url)
         .await
@@ -1617,7 +1636,7 @@ async fn the_market_universe_is_read_in_passes() {
     service(&db.store, &cvm, Arc::clone(&codes))
         .round(NOW + time::Duration::minutes(5))
         .await;
-    assert_eq!(cvm.hits(DFP_2025).await, (2, 0));
+    assert_eq!(cvm.hits(DFP_2025).await, (3, 0));
 }
 
 /// O arquivo muda entre a primeira e a segunda passada: o que a primeira leu
