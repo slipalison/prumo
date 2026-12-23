@@ -148,7 +148,7 @@ export function OwnGradesTable(props: Readonly<OwnGradesTableProps>) {
           sorting={sort}
           empty="Você ainda não tem ativos na carteira nem seguidos. Busque um acima para ver ou trocar a nota dele."
           detailId={detailIdOf}
-          detail={({ asset }) => (open.has(asset.symbol) ? <OwnDetail asset={asset} settings={settings} index={index} flow={flow} onGrade={onGrade} /> : null)}
+          detail={detailOf(open, { settings, index, flow, onGrade })}
         />
       )}
     </Panel>
@@ -160,7 +160,7 @@ function PickedNotes({ picked, seals }: Readonly<{ picked: readonly string[]; se
   const waiting = picked.filter((symbol) => !seals[symbol]);
   const none = picked.flatMap((symbol) => {
     const seal = seals[symbol];
-    return seal && seal.criteria.length === 0 ? [{ symbol, text: noneText(seal.reason).short }] : [];
+    return seal?.criteria.length === 0 ? [{ symbol, text: noneText(seal.reason).short }] : [];
   });
   if (waiting.length === 0 && none.length === 0) return null;
   return (
@@ -267,7 +267,13 @@ function HistoryCell({ calculated }: Readonly<{ calculated: OwnAsset["criterion"
   return <CellPair lead={count} detail={effect} spoken={`${count}, ${effect}`} />;
 }
 
-type OwnDetailProps = { asset: OwnAsset } & Pick<OwnGradesTableProps, "settings" | "index" | "flow" | "onGrade">;
+type OwnDetailShared = Pick<OwnGradesTableProps, "settings" | "index" | "flow" | "onGrade">;
+type OwnDetailProps = { asset: OwnAsset } & OwnDetailShared;
+
+/** A linha de baixo de cada ativo: a conta e as pílulas dos que estão abertos. */
+function detailOf(open: ReadonlySet<string>, shared: OwnDetailShared): (row: OwnRow) => ReactNode {
+  return ({ asset }) => (open.has(asset.symbol) ? <OwnDetail asset={asset} {...shared} /> : null);
+}
 
 function OwnDetail({ asset, settings, index, flow, onGrade }: Readonly<OwnDetailProps>) {
   const { symbol, criterion, kind } = asset;
