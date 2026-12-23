@@ -13,8 +13,10 @@ import {
   followWord,
   headlinesGap,
   liveClosingText,
+  liveGapText,
   liveHeading,
   liveMoment,
+  liveNotes,
   livePriceText,
   liveVolumeText,
   movementStatText,
@@ -186,6 +188,7 @@ describe("o bloco de hoje", () => {
     usual_move_percent: 2.4,
     issued_share_percent: 0.05,
     normal_issued_share_percent: 0.03,
+    notes: [],
   };
 
   it("no presente, com o que é definitivo", () => {
@@ -204,9 +207,37 @@ describe("o bloco de hoje", () => {
     expect(liveMoment(awaiting, live)).toBe("closed");
     expect(liveClosingText(awaiting, live, "closed")).toBe("A leitura sai à noite, quando a B3 publicar o arquivo do dia.");
     const old = { ...live, as_of: "2026-12-22T18:05:00-03:00" };
-    expect(liveMoment(awaiting, old)).toBe("late");
-    expect(liveClosingText(awaiting, old, "late")).toMatch(/^A leitura de 22\/12 ainda não saiu/);
+    const behind: SessionState = { ...awaiting, last_session: "2026-12-21" };
+    expect(liveMoment(behind, old)).toBe("late");
+    expect(liveHeading(behind, old, "late")).toBe("Ter., 22/12 · leitura ainda não saiu");
+    expect(liveClosingText(behind, old, "late")).toMatch(/^A leitura de 22\/12 ainda não saiu/);
     expect(liveMoment({ ...open, state: "idle" }, live)).toBeNull();
+  });
+
+  it("sem negócio hoje, o preço e a hora são os do último negócio, e o bloco continua a falar de hoje", () => {
+    const silent: MovementLive = { ...live, status: "no_trade", as_of: "2026-12-22T20:12:00Z", price: 4.36, change_percent: null, quantity: null, issued_share_percent: null };
+    const awaiting: SessionState = { ...open, state: "awaiting_file" };
+    expect(liveHeading(open, silent, "open")).toBe("Hoje, qua., 23/12 · em andamento");
+    expect(liveMoment(awaiting, silent)).toBe("closed");
+    expect(liveMoment({ ...awaiting, last_session: "2026-12-21" }, silent)).toBe("closed");
+    expect(liveHeading(awaiting, silent, "closed")).toBe("Hoje, qua., 23/12 · fechado, leitura a caminho");
+    expect(liveGapText("BETA3", open, silent, money)).toMatch(/^O Prumo não recebeu nenhum negócio de BETA3 hoje\. O último foi em 22\/12, a R\$\s4,36\.$/);
+    expect(livePriceText("BETA3", open, silent, "open", money)).toBe("");
+    // Sem conexão e com o preço de ontem, não há nada de hoje embaixo da frase.
+    expect(liveGapText("BETA3", open, { ...silent, status: "offline" }, money)).toBe("Sem conexão com o preço ao vivo agora.");
+    expect(liveGapText("BETA3", open, { ...live, status: "offline" }, money)).toBe("Sem conexão com o preço ao vivo agora. O que está aqui é das 14h32.");
+  });
+
+  it("o provento e o evento que entraram hoje, já fora da variação", () => {
+    const noted: MovementLive = { ...live, notes: [{ type: "ex_income", amount: 0.8 }, { type: "split" }, { type: "reverse_split" }, { type: "bonus" }] };
+    expect(liveNotes(noted, "open", money).map((note) => note.replace(/\s/g, " "))).toEqual([
+      "Ficou sem direito ao provento de R$ 0,80 hoje. A variação daqui já desconta isso.",
+      "Teve desdobramento hoje. A variação daqui já desconta isso.",
+      "Teve grupamento hoje. A variação daqui já desconta isso.",
+      "Teve bonificação hoje. A variação daqui já desconta isso.",
+    ]);
+    expect(liveNotes(noted, "late", money)[1]).toBe("Teve desdobramento neste dia. A variação daqui já desconta isso.");
+    expect(liveNotes(live, "open", money)).toEqual([]);
   });
 
   it("nenhuma frase do bloco leva o nome de uma leitura", () => {

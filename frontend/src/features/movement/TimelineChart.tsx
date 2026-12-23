@@ -13,19 +13,29 @@ import { useSessionPointer } from "./useSessionPointer";
 import "./movement.css";
 
 /** As alturas do desenho, em px: a variação em cima, a medida embaixo, as datas no pé. */
-const PLOT = { gutter: 46, right: 8, top: 24, line: 132, gap: 40, bars: 76, dates: 24 } as const;
+const PLOT = { gutter: 52, right: 8, name: 12, top: 24, line: 132, gap: 40, bars: 76, dates: 24 } as const;
 const BARS_TOP = PLOT.top + PLOT.line + PLOT.gap;
 const BARS_BASE = BARS_TOP + PLOT.bars;
 const HEIGHT = BARS_BASE + PLOT.dates;
 
 const MARK = 15;
+/** Um caractere dos números do eixo, em média, e o vão até o desenho. */
+const TICK_CHARACTER = 6.2;
+const TICK_GAP = 8;
 
-const MEASURE_NAME: Record<TimelineMeasure, string> = { trades: "Negócios por pregão", volume: "Volume por pregão", issued: "Parte dos títulos emitidos por pregão" };
+const MEASURE_NAME: Record<TimelineMeasure, string> = { trades: "Negócios por pregão", volume: "Volume por pregão, em R$", issued: "Parte dos títulos emitidos por pregão" };
 
+/** O teto das barras, na coluna dos números; o "R$" fica no nome do desenho. */
 function axisText(value: number, measure: TimelineMeasure, money: Money): string {
-  if (measure === "volume") return money.axis(value);
+  if (measure === "volume") return money.axis(value).replace(/^R\$\s*/, "");
   return measure === "issued" ? issuedText(value) : countText(value);
 }
+
+/** A coluna dos números do eixo: 52 px, ou o que o teto das barras pedir ("147,5 mi"). */
+const gutterFor = (topText: string) => Math.max(PLOT.gutter, Math.ceil(topText.length * TICK_CHARACTER) + TICK_GAP);
+
+/** A linha de um pregão nos dois desenhos, parada no vão entre eles: o nome do de baixo mora ali. */
+const sessionLine = (x: number, bottom: number) => `M${x.toFixed(1)} ${PLOT.top}V${PLOT.top + PLOT.line}M${x.toFixed(1)} ${BARS_TOP}V${bottom}`;
 
 type TimelineChartProps = {
   days: readonly MovementDay[];
@@ -56,8 +66,8 @@ function PriceLine({ days, frame }: Readonly<{ days: readonly MovementDay[]; fra
     <>
       {scale.ticks.map((tick) => (
         <g key={tick}>
-          <line className="timeline__grid" data-zero={tick === 0 || undefined} x1={PLOT.gutter} x2={frame.width - PLOT.right} y1={y(tick)} y2={y(tick)} />
-          <text className="timeline__tick" x={PLOT.gutter - 8} y={y(tick)} dy="0.32em" textAnchor="end">
+          <line className="timeline__grid" data-zero={tick === 0 || undefined} x1={frame.left} x2={frame.width - PLOT.right} y1={y(tick)} y2={y(tick)} />
+          <text className="timeline__tick" x={frame.left - TICK_GAP} y={y(tick)} dy="0.32em" textAnchor="end">
             {tick === 0 ? "0%" : formatSignedPercent(tick, 0)}
           </text>
         </g>
@@ -84,8 +94,8 @@ function MeasureBars({ days, items, frame, active, topText }: BarsProps) {
   const wide = Math.max(1, frame.slot * 0.68);
   return (
     <>
-      <line className="timeline__grid" x1={PLOT.gutter} x2={frame.width - PLOT.right} y1={BARS_TOP} y2={BARS_TOP} />
-      <text className="timeline__tick" x={frame.width - PLOT.right} y={BARS_TOP - 6} textAnchor="end">
+      <line className="timeline__grid" x1={frame.left} x2={frame.width - PLOT.right} y1={BARS_TOP} y2={BARS_TOP} />
+      <text className="timeline__tick" x={frame.left - TICK_GAP} y={BARS_TOP} dy="0.32em" textAnchor="end">
         {topText}
       </text>
       {items.map(({ value }, index) => {
@@ -108,14 +118,14 @@ function MeasureBars({ days, items, frame, active, topText }: BarsProps) {
           </g>
         );
       })}
-      <line className="timeline__grid" data-zero x1={PLOT.gutter} x2={frame.width - PLOT.right} y1={BARS_BASE} y2={BARS_BASE} />
+      <line className="timeline__grid" data-zero x1={frame.left} x2={frame.width - PLOT.right} y1={BARS_BASE} y2={BARS_BASE} />
       <path
         className="timeline__normal chart-fade"
         style={staggerIndex(6)}
         d={stepPath(
           items.map((item) => item.normal),
           frame.slot,
-          PLOT.gutter,
+          frame.left,
           y,
         )}
       />
@@ -132,29 +142,30 @@ function MeasureBars({ days, items, frame, active, topText }: BarsProps) {
  */
 export function TimelineChart({ days, measure, selected, onSelect, onWhy, today, money }: Readonly<TimelineChartProps>) {
   const { ref, width } = useWidth(640);
-  const frame = sessionFrame(days.length, width, PLOT.gutter, PLOT.right);
-  const { pointed, plotProps } = useSessionPointer(days.length, PLOT.gutter, frame.slot, (index) => {
+  const items = days.map((day) => measured(day, measure));
+  const topText = axisText(measureTop(items), measure, money);
+  const frame = sessionFrame(days.length, width, gutterFor(topText), PLOT.right);
+  const { pointed, plotProps } = useSessionPointer(days.length, frame.left, frame.slot, (index) => {
     const day = days[index];
     if (day) onSelect(day.session);
   });
   const chosen = days.findIndex((day) => day.session === selected);
   const active = pointed ?? (chosen < 0 ? null : chosen);
   const shown = active === null ? undefined : days[active];
-  const items = days.map((day) => measured(day, measure));
   return (
     <figure className="timeline">
       <figcaption className="sr-only">{timelineSummary(days, today)}.</figcaption>
       <div ref={ref} className="timeline__plot" {...plotProps}>
         <svg width="100%" height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} aria-hidden="true">
-          <text className="timeline__name" x={0} y={12}>
+          <text className="timeline__name" x={0} y={PLOT.top - PLOT.name}>
             Variação acumulada
           </text>
-          <text className="timeline__name" x={0} y={BARS_TOP - 6}>
+          <text className="timeline__name" x={0} y={BARS_TOP - PLOT.name}>
             {MEASURE_NAME[measure]}
           </text>
-          {chosen >= 0 && <line className="timeline__chosen" x1={frame.center(chosen)} x2={frame.center(chosen)} y1={PLOT.top} y2={BARS_BASE + 4} />}
-          {pointed !== null && pointed !== chosen && <line className="timeline__pointed" x1={frame.center(pointed)} x2={frame.center(pointed)} y1={PLOT.top} y2={BARS_BASE} />}
-          <MeasureBars days={days} items={items} frame={frame} active={active} topText={axisText(measureTop(items), measure, money)} />
+          {chosen >= 0 && <path className="timeline__chosen" d={sessionLine(frame.center(chosen), BARS_BASE + 4)} />}
+          {pointed !== null && pointed !== chosen && <path className="timeline__pointed" d={sessionLine(frame.center(pointed), BARS_BASE)} />}
+          <MeasureBars days={days} items={items} frame={frame} active={active} topText={topText} />
           <PriceLine days={days} frame={frame} />
           <SessionAxis sessions={days.map((day) => day.session)} frame={frame} chosen={chosen} y={BARS_BASE + 17} today={today} />
         </svg>

@@ -69,6 +69,9 @@ describe("primeira direção e frases", () => {
     expect(directionParts({ kind: "text" }, "asc")).toEqual(["De A a Z", ""]);
     expect(directionParts({ kind: "status" }, "asc")).toEqual(["Pede atenção primeiro", ""]);
     expect(directionParts({ kind: "number", phrases: ["Mais perto primeiro", "Mais longe primeiro"] }, "asc")).toEqual(["Mais perto primeiro", ""]);
+    // A frase própria encurta só com o começo escrito para isso.
+    const own = { kind: "number", phrases: ["Mais perto do comum primeiro", "Mais longe do comum primeiro"], shortPhrases: ["Mais perto", "Mais longe"] } as const;
+    expect(directionParts(own, "desc")).toEqual(["Mais longe", " do comum primeiro"]);
   });
 });
 

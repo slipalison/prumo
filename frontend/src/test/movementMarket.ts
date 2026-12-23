@@ -45,6 +45,16 @@ const FUND_SECTORS: ReadonlyArray<readonly [name: string, word: string, papers: 
   ["Fundo de fundos", "FUNDO DE FUNDOS", 21],
 ];
 
+/** Com menos negócios que isto num dia comum, o papel é parado: dele saem Poucos negócios e o Preço frágil de menos de 20. */
+const THIN = 160;
+const isThin = (paper: Paper) => paper.trades < THIN;
+
+/** Quantos negócios o papel tem num dia comum: dois em cada cinco são parados. */
+function usualTrades(isFund: boolean, random: Random): number {
+  if (random() < 0.4) return Math.round(between(random, 8, THIN - 10));
+  return Math.round(THIN + random() ** 2.4 * (isFund ? 1_900 : 9_000));
+}
+
 /** `0` → `AA`, `27` → `BB`: as letras do ticker inventado. */
 const letters = (index: number) => String.fromCodePoint(65 + (Math.floor(index / 26) % 26), 65 + (index % 26));
 
@@ -59,6 +69,9 @@ function fillerPaper(group: MovementGroup, index: number): Paper {
   const suffix = isFund ? "11" : (preferred && "4") || "3";
   const symbol = `${isFund ? "QY" : "QX"}${letters(index)}${suffix}`;
   const price = Number(between(random, isFund ? 8 : 1.4, isFund ? 118 : 62).toFixed(2));
+  const trades = usualTrades(isFund, random);
+  // O tamanho médio de um negócio, em R$: é ele que liga os negócios ao volume.
+  const ticket = isFund ? between(random, 500, 4_200) : between(random, 1_400, 9_500);
   return {
     symbol,
     name: `${isFund ? "FII " : ""}${FIRST_NAMES[index % FIRST_NAMES.length] ?? ""} ${word}`,
@@ -68,9 +81,10 @@ function fillerPaper(group: MovementGroup, index: number): Paper {
     sector,
     price,
     usual: Number(between(random, isFund ? 0.35 : 0.9, isFund ? 1.2 : 3.4).toFixed(3)),
-    trades: Math.round(between(random, 1, isFund ? 9 : 70) ** 2 + 24),
-    volume: Math.round(between(random, 1, 60) ** 2 * (isFund ? 1400 : 9000) + 30_000),
+    trades,
+    volume: Math.round(trades * ticket),
     issued: Number(between(random, 0.01, isFund ? 0.09 : 0.6).toFixed(3)),
+    drawn: (session, last) => drawnDay(symbol, session, last),
   };
 }
 
@@ -91,7 +105,8 @@ export function fillerPapers(group: MovementGroup): Paper[] {
 /* ---------- Quantos em cada leitura ---------- */
 
 type Direction = "up" | "down" | "flat";
-type Slot = { reading: Reading; side: Direction };
+/** Um lugar no pregão: a leitura, o lado e, no Preço frágil, se é o de menos de 20 negócios. */
+type Slot = { reading: Reading; side: Direction; thin?: boolean };
 
 type Plan = {
   /** Fora do comum: quantos subindo e quantos caindo, por leitura. */
@@ -132,10 +147,10 @@ const NOBODY: Plan = { unusual: {}, common: [150, 148, 12], withMarket: [0, 0], 
 const repeat = (count: number, slot: Slot) => Array.from({ length: Math.max(0, count) }, () => slot);
 
 function slotsOf(plan: Plan): Slot[] {
-  const unusual = Object.entries(plan.unusual).flatMap(([reading, [up, down]]) => [
-    ...repeat(up, { reading: reading as Reading, side: "up" }),
-    ...repeat(down, { reading: reading as Reading, side: "down" }),
-  ]);
+  const unusual = Object.entries(plan.unusual)
+    .flatMap(([reading, [up, down]]) => [...repeat(up, { reading: reading as Reading, side: "up" }), ...repeat(down, { reading: reading as Reading, side: "down" })])
+    // De cada três preços frágeis, dois são de menos de 20 negócios; o outro fechou longe da média.
+    .map((slot, index) => ({ ...slot, thin: slot.reading === "few_trades" || (slot.reading === "fragile" && index % 3 !== 0) }));
   const [up, down, flat] = plan.common;
   return [
     ...unusual,
@@ -216,11 +231,19 @@ function moveOf(slot: Slot, market: number, usual: number, random: Random): Pick
   return slot.reading === "with_market" ? sweptMove(market, usual, random) : unusualMove(slot, market, usual, random);
 }
 
-function tradesOf(reading: Reading, normal: number, random: Random): number {
-  if (reading === "few_trades") return Math.round(between(random, 21, 98));
-  if (reading === "fragile") return random() < 0.7 ? Math.round(between(random, 1, 19)) : Math.round(between(random, 40, 700));
-  const many = Math.round(normal * between(random, 0.6, 2.4));
-  return reading === "common" || reading === "with_market" ? many : Math.max(many, 100 + Math.round(random() * 900));
+const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+
+/** Quantos negócios houve e quantas vezes o normal foi o volume: um anda com o outro, a menos do tamanho dos negócios do dia. */
+function activityOf({ reading, thin }: Slot, normal: number, random: Random): Pick<RawDay, "trades" | "volumeRatio"> {
+  const size = between(random, 0.8, 1.25);
+  if (thin) {
+    const [low, high] = reading === "few_trades" ? [between(random, 21, 40), between(random, 70, 98)] : [1, between(random, 5, 19)];
+    const trades = Math.round(within(normal * between(random, 0.2, 1.4), low, high));
+    return { trades, volumeRatio: (trades / normal) * size };
+  }
+  const volumeRatio = volumeOf(reading, random);
+  const quiet = reading === "common" || reading === "with_market";
+  return { trades: Math.max(Math.round((normal * volumeRatio) / size), quiet ? 1 : 100), volumeRatio };
 }
 
 function followOf(reading: Reading, trades: number, random: Random): number {
@@ -230,21 +253,50 @@ function followOf(reading: Reading, trades: number, random: Random): number {
 
 function volumeOf(reading: Reading, random: Random): number {
   if (reading === "euphoria" || reading === "panic") return between(random, 3.05, 4.2) + random() ** 5 * 40;
-  return between(random, 0.35, reading === "backed" ? 2.9 : 1.9);
+  return between(random, reading === "backed" ? 0.8 : 0.5, reading === "backed" ? 2.9 : 1.9);
 }
 
 function rawOf(paper: Paper, slot: Slot, session: string): RawDay {
   const random = randomFrom(`${paper.symbol}:${session}:${slot.reading}`);
   const market = marketChange(paper.group, session);
   const { change, usual } = moveOf(slot, market, paper.usual, random);
-  const trades = tradesOf(slot.reading, paper.trades, random);
-  return { change: Number(change.toFixed(4)), market, usual, trades, follow: followOf(slot.reading, trades, random), volumeRatio: Number(volumeOf(slot.reading, random).toFixed(3)) };
+  const { trades, volumeRatio } = activityOf(slot, paper.trades, random);
+  return { change: Number(change.toFixed(4)), market, usual, trades, follow: followOf(slot.reading, trades, random), volumeRatio: Number(volumeRatio.toFixed(3)) };
 }
+
+type Seat = { paper: Paper; slot: Slot };
+
+/** Quem ocupa cada lugar: o de poucos negócios pede papel parado; o de 100 ou mais, papel que negocia; o dia comum, qualquer um. */
+function seatsOf(slots: readonly Slot[], papers: readonly Paper[], random: Random): Seat[] {
+  const thin = shuffled(papers.filter(isThin), random);
+  const busy = shuffled(
+    papers.filter((paper) => !isThin(paper)),
+    random,
+  );
+  const seat = (slot: Slot, pool: Paper[]): Seat[] => {
+    const paper = pool.pop();
+    return paper ? [{ paper, slot }] : [];
+  };
+  const anyone = (slot: Slot) => slot.thin === undefined;
+  const chosen = slots.filter((slot) => !anyone(slot)).flatMap((slot) => seat(slot, slot.thin ? thin : busy));
+  return [...chosen, ...slots.filter(anyone).flatMap((slot) => seat(slot, thin.length > busy.length ? thin : busy))];
+}
+
+/** O dia de um papel de recheio como a lista daquele pregão o sorteou. */
+function drawnDay(symbol: string, session: string, last: string): RawDay | undefined {
+  const group = symbol.endsWith("11") ? "funds" : "stocks";
+  const seat = seatsIn(group, session, { last }).find(({ paper }) => paper.symbol === symbol);
+  return seat && seat.slot.reading !== "no_reading" ? rawOf(seat.paper, seat.slot, session) : undefined;
+}
+
+const NO_PERIOD = { from: null, change_percent: null, beyond_market_percent: null, times_usual: null, unusual: null, volume_ratio: null };
 
 function fillerPeriod(paper: Paper, session: string, days: 5 | 20, sessions: readonly string[]): MovementPeriod {
   const random = randomFrom(`${paper.symbol}:${session}:${days}`);
-  const from = sessions[Math.max(0, sessions.indexOf(session) - days + 1)] ?? session;
-  if (random() < 0.04) return { from, change_percent: null, beyond_market_percent: null, times_usual: null, unusual: null, volume_ratio: null, gap: random() < 0.5 ? "corporate_event" : "few_sessions" };
+  // A partida é o fechamento de antes do primeiro pregão do período.
+  const from = sessions[sessions.indexOf(session) - days] ?? null;
+  if (from === null) return { ...NO_PERIOD, gap: "short_history" };
+  if (random() < 0.04) return { ...NO_PERIOD, ...(random() < 0.5 ? { from, gap: "corporate_event" } : { gap: "few_sessions" }) };
   const times = random() ** 4 * 3.4;
   const beyond = (random() < 0.5 ? -1 : 1) * times * paper.usual * Math.sqrt(days);
   const change = beyond + between(random, -0.8, 0.9);
@@ -276,7 +328,7 @@ function fillerRow(paper: Paper, slot: Slot, session: string, sessions: readonly
     issued_gap: paper.issuedGap ?? null,
   };
   if (slot.reading === "no_reading") {
-    return { ...identity, ...NO_NUMBER, reading: "no_reading", reasons: ["short_history"], trades: Math.round(paper.trades / 4), volume: Math.round(paper.volume / 6), periods: {} };
+    return { ...identity, ...NO_NUMBER, reading: "no_reading", reasons: ["short_history"], trades: Math.round(paper.trades / 4), volume: Math.round(paper.volume / 4), periods: {} };
   }
   const raw = rawOf(paper, slot, session);
   const beyond = raw.change - raw.market;
@@ -333,15 +385,18 @@ export type MarketOptions = {
   uncovered: UncoveredCount[];
 };
 
+/** O que decide o sorteio de um pregão. */
+type Day = Pick<MarketOptions, "last" | "quiet">;
+
 /** O plano do pregão; o último de qualquer cenário é o calmo da especificação. */
-function planFor(group: MovementGroup, session: string, options: MarketOptions): Plan {
+function planFor(group: MovementGroup, session: string, options: Day): Plan {
   if (options.quiet) return NOBODY;
   const measured = session === options.last && session !== CRASH ? PLANS[LAST_SESSION] : PLANS[session];
   return measured?.[group] ?? ordinaryPlan(group, session);
 }
 
 /** Os papéis com nome que ficam comuns quando o cenário pede um dia sem ninguém. */
-function namedRows(group: MovementGroup, session: string, options: MarketOptions): MovementRow[] {
+function namedRows(group: MovementGroup, session: string, options: Day): MovementRow[] {
   return PAPERS.filter((paper) => paper.group === group).flatMap((paper) => {
     const day = daysOf(paper.symbol, options.last).find((d) => d.session === session);
     if (!day) return [];
@@ -351,6 +406,19 @@ function namedRows(group: MovementGroup, session: string, options: MarketOptions
   });
 }
 
+const seatsMemory = new Map<string, Seat[]>();
+
+/** Os papéis de recheio do pregão, cada um no lugar dele. */
+function seatsIn(group: MovementGroup, session: string, options: Day): Seat[] {
+  const key = `${group}:${session}:${options.last}:${options.quiet === true}`;
+  const known = seatsMemory.get(key);
+  if (known) return known;
+  const slots = withoutNamed(slotsOf(planFor(group, session, options)), namedRows(group, session, options));
+  const seats = seatsOf(slots, fillerPapers(group), randomFrom(`mix:${group}:${session}`));
+  seatsMemory.set(key, seats);
+  return seats;
+}
+
 const rowsMemory = new Map<string, MovementRow[]>();
 
 function rowsOf(session: string, options: MarketOptions): MovementRow[] {
@@ -358,12 +426,10 @@ function rowsOf(session: string, options: MarketOptions): MovementRow[] {
   const known = rowsMemory.get(key);
   if (known) return known;
   const sessions = sessionsUntil(options.last);
-  const rows = (["stocks", "funds"] as const).flatMap((group) => {
-    const named = namedRows(group, session, options);
-    const slots = shuffled(withoutNamed(slotsOf(planFor(group, session, options)), named), randomFrom(`mix:${group}:${session}`));
-    const papers = fillerPapers(group);
-    return [...named, ...slots.flatMap((slot, index) => (papers[index] ? [fillerRow(papers[index], slot, session, sessions)] : []))];
-  });
+  const rows = (["stocks", "funds"] as const).flatMap((group) => [
+    ...namedRows(group, session, options),
+    ...seatsIn(group, session, options).map(({ paper, slot }) => fillerRow(paper, slot, session, sessions)),
+  ]);
   rowsMemory.set(key, rows);
   return rows;
 }
@@ -415,7 +481,7 @@ function groupSummary(group: MovementGroup, session: string, rows: readonly Move
     volume_ratio: session === CRASH ? 2.6 : (group === "stocks" && 1.1) || 0.9,
     strong_up: read.filter((row) => isStrong(row) && (row.change_percent ?? 0) > 0).length,
     strong_down: read.filter((row) => isStrong(row) && (row.change_percent ?? 0) < 0).length,
-    strong_base: read.length,
+    strong_base: read.filter((row) => (row.trades ?? 0) >= 100).length,
     typical_unusual: median(sessions.map((s) => (s[group]?.unusual_up ?? 0) + (s[group]?.unusual_down ?? 0))),
   };
 }

@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEWS_POLL_LIMIT, NEWS_POLL_MS, NEWS_SLOW_POLL_MS, newsPoll } from "../../api/movement";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { failMovement, MOVEMENT_SCENARIOS, movementRequests, setMovementScenario } from "../../test/movementHandlers";
+import { daysOf, LAST_SESSION } from "../../test/movementFake";
 import { fakeMovementNews } from "../../test/movementNewsFake";
 import { offendingMovement } from "../../test/movementWords";
 import { renderApp, renderWithProviders } from "../../test/render";
+import { MovementPeriods } from "./MovementPeriods";
 import { MovementSection } from "./MovementSection";
 
 const section = () => screen.getByRole("region", { name: "Movimento do preço" });
@@ -185,6 +187,59 @@ describe("Movimento do preço: o que a seção diz", () => {
       }
     }
   }, 60_000);
+
+  it("o provento de hoje aparece no bloco de hoje, e só nele", async () => {
+    setMovementScenario("andamento");
+    const { unmount } = await open("FAKE11");
+    const NOTE = /Ficou sem direito ao provento de R\$\s0,80 hoje\. A variação daqui já desconta isso\./;
+    expect(section().querySelector(".movement-live")).toHaveTextContent(NOTE);
+    expect(section().querySelector(".movement-why")).not.toHaveTextContent(/provento/);
+    unmount();
+    await open("FORT3");
+    expect(section().querySelector(".movement-live")).not.toHaveTextContent(/provento/);
+  });
+
+  it("período sem pregão de partida: o traço, com o motivo na dica", async () => {
+    const day = daysOf("FORT3", LAST_SESSION).at(-1);
+    if (!day) throw new Error("FORT3 ficou sem pregão");
+    const empty = { from: null, change_percent: null, beyond_market_percent: null, times_usual: null, unusual: null, volume_ratio: null, gap: "few_sessions" as const };
+    const { user } = renderWithProviders(<MovementPeriods day={{ ...day, periods: { ...day.periods, "20": empty } }} label="Períodos de FORT3" />);
+    const rows = within(screen.getByRole("table", { name: "Períodos de FORT3" })).getAllByRole("row").slice(1);
+    for (const row of rows) expect(row.querySelector("td:last-child")).toHaveTextContent(/^—/);
+    await user.click(screen.getByRole("button", { name: "Por que 20 pregões está sem número" }));
+    expect(screen.getByText("Negociou em poucos desses pregões.")).toBeInTheDocument();
+  });
+
+  it("a diferença para o mercado leva a unidade no nome da linha", async () => {
+    await open("FORT3");
+    const table = section().querySelector<HTMLElement>(".movement-periods");
+    const beyond = table?.querySelector('[data-row="beyond"]');
+    expect(beyond?.querySelector("th")).toHaveTextContent("Além do mercado, em p.p.");
+    // O número vai sozinho, para não quebrar no celular.
+    for (const cell of beyond?.querySelectorAll("td") ?? []) expect(cell.textContent).toMatch(/^([+−]?\d+,\d{2}|—.*)$/);
+  });
+
+  it("o teto das barras fica na coluna dos números, à esquerda, longe da linha do pregão escolhido", async () => {
+    const { user } = await open("DELT3");
+    for (const view of ["Negócios", "Volume", "Emitidas"]) {
+      await user.click(within(section()).getByRole("button", { name: view }));
+      const ticks = [...section().querySelectorAll<SVGTextElement>(".timeline__tick")];
+      expect(ticks.length).toBeGreaterThan(2);
+      const line = section().querySelector(".timeline__chosen")?.getAttribute("d") ?? "";
+      const chosen = Number(/^M([\d.]+) /.exec(line)?.[1]);
+      for (const tick of ticks) {
+        expect(tick.getAttribute("text-anchor"), view).toBe("end");
+        expect(Number(tick.getAttribute("x")), view).toBeLessThan(60);
+        expect(Number(tick.getAttribute("x")), view).toBeLessThan(chosen);
+      }
+      expect(ticks.map((tick) => tick.textContent).join(" ")).not.toContain("R$");
+      // E a linha para no vão entre os dois desenhos: não risca o nome do de baixo.
+      const [, upperEnd, lowerStart] = (/V([\d.]+)M[\d.]+ ([\d.]+)V/.exec(line) ?? []).map(Number);
+      const name = Number([...section().querySelectorAll(".timeline__name")][1]?.getAttribute("y"));
+      expect(name - 10, view).toBeGreaterThan(upperEnd ?? Infinity);
+      expect(name, view).toBeLessThan(lowerStart ?? 0);
+    }
+  });
 
   it("nenhum papel e nenhum momento tem palavra proibida, nem “preço médio” sozinho", async () => {
     for (const symbol of SYMBOLS) {

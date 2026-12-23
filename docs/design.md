@@ -407,6 +407,9 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 - Embaixo do título, o **`subtitle` do `Panel`**: o que se mede, a unidade e o
   período ("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026"). Ele
   descreve a região (`aria-describedby`). Explicação de método continua no ⓘ.
+- **O ⓘ segue a última palavra do título**, em `Panel` e em `PageHeader`: os dois
+  correm no mesmo bloco de texto, e a folga do ⓘ é reservada no fim do título. Quando
+  o título quebra, ele quebra junto; nunca sobra sozinho numa linha.
 - O resumo do desenho para o leitor de tela (`aria-label`) **começa pelo
   título-conclusão** e depois traz os números.
 - Painel que não é gráfico (lista, formulário, tabela de consulta) continua
@@ -563,7 +566,10 @@ por qualquer campo que está escrito na linha.
   volta sozinho ao padrão.
 - **Ordenar por**: sempre à vista, em toda largura, acima da tabela ou da
   lista e no fim da linha dos filtros. Tem um `<select>` com os campos e um
-  botão com o sentido em palavras. A ordem padrão tem nome: é a opção
+  botão com o sentido em palavras. Frase própria comprida leva também a versão
+  curta (`shortPhrases`: "Mais longe" para "Mais longe do comum primeiro"), que
+  é a do botão no celular; o nome lido continua inteiro. A ordem padrão tem
+  nome: é a opção
   "Padrão: …" ou o campo marcado "(padrão)", e é por ela que se volta.
 - **Comparação**: sem dado vai para o fim nos dois sentidos. Empate mantém a
   ordem padrão. Texto em pt-BR, sem acento nem caixa, com números em ordem
@@ -4190,7 +4196,11 @@ prevê o que vem depois. O código mora em `features/movement/`.
    diferença para o mercado sai da conta com os números que estão na tela.
 7. **O pregão de hoje não tem leitura antes de o arquivo da B3 sair.** O bloco de
    hoje diz o preço, quanto já negociou e quando a leitura chega; nenhum nome de
-   leitura aparece nele. O volume só é julgado quando já passou de um dia inteiro.
+   leitura aparece nele. O volume só é julgado quando já passou de um dia inteiro. O
+   provento e o evento em ações que entraram na abertura de hoje saem ali, com o
+   texto das notas do dia ("Ficou sem direito ao provento de R$ 0,80 hoje. A variação
+   daqui já desconta isso."). Sem negócio hoje, o preço e a hora são os do último
+   negócio, e o bloco continua a falar de hoje.
 8. **Notícia e comunicado ficam pela data, sem causa.** A frase da base histórica
    (3 em cada 4 quedas fortes não têm fato relevante nem resultado) aparece também
    quando há notícia, e nunca em FII.
@@ -4218,7 +4228,12 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
   eixo duplo. Em cima, a variação acumulada com a leitura nos dias fora do comum;
   embaixo, a medida escolhida contra o normal de cada dia. Apontar lê na linha de
   baixo; tocar escolhe. No teclado, quem escolhe é o seletor e os botões dos dias
-  fora do comum: 60 colunas não viram 60 paradas.
+  fora do comum: 60 colunas não viram 60 paradas. Todo número de escala fica na
+  coluna da esquerda, e a linha do pregão escolhido para no vão entre os dois
+  desenhos: nenhum texto fica embaixo dela.
+- **O período** (`MovementPeriods`): a unidade mora no nome da linha ("Além do
+  mercado, em p.p."), para o número não quebrar no celular. Sem número, o traço e o
+  motivo na dica.
 - **Notícias e comunicados** (`MovementNews`): o papel de um lado e o setor do outro,
   com a distância do pregão escrita ("véspera", "no dia", "1 pregão depois"). O que o
   servidor ainda procura diz "Buscando manchetes de…" ou "Buscando comunicados de…"
@@ -4231,13 +4246,25 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
 **Mercado › Movimentos** (`#/mercado/movimentos`)
 
 - O título é a pergunta ("O que se mexeu fora do comum na bolsa?") e o resumo, a
-  resposta. No dia em que o mercado inteiro andou, ele vem primeiro.
+  resposta. No dia em que o mercado inteiro andou, ele vem primeiro. O título ocupa
+  a linha inteira em toda largura, e os controles ficam embaixo dele.
 - Três contextos antes da lista: **O dia** (`DayHistogram`, quantos papéis em cada
-  passo de 1 ponto, ações e FIIs com a mesma altura de escala), **60 pregões**
+  passo da variação, ações e FIIs com a mesma escala), **60 pregões**
   (`SessionsBars`, altas para cima e quedas para baixo; tocar escolhe o pregão da
   página) e **Por setor** (tocar no nome filtra a lista). Na cor, o que é notícia:
   no dia, o fora do comum; nos 60 pregões, Euforia e Pânico. A legenda está escrita
   em cima de cada desenho.
+- **O passo do dia acompanha o dia** (`dayStep`): 1 ponto num dia comum, com as pontas
+  em 10%; quando mais de um em cada dez papéis de um dos grupos cairia na ponta, o
+  passo alarga (2, 3, 5 ou 10 pontos), igual nos dois, até caber. A legenda diz
+  "Cada barra: 3 pontos de variação".
+- **A escala dos 60 pregões é a dos dias comuns** (`sessionsTop`): o dia que passa de
+  três vezes o pregão do meio sai cortado, com a marca de corte e o número na ponta
+  da barra. Números de dias vizinhos descem em degraus, cada um com o fio até a barra
+  dele; num grupo de mais de três, os três maiores levam o número. Num dia cortado, a
+  parte de Euforia ou Pânico guarda a proporção.
+- **Por setor abre do que mais andou para o que menos** ("Andou", pelo tamanho, sem
+  olhar o sinal): a primeira linha é o setor do título.
 - **Os papéis**: abre em "Fora do comum" e diz quantos ficaram de fora, por motivo,
   com "Ver todos". Cada filtro mostra quantos papéis traria com os outros como
   estão. Em 5 e em 20 pregões não há leitura: as fichas viram faixas de volume. A
@@ -4741,3 +4768,8 @@ tela fica com quem integra.
 | O setor vai repetido no endereço. | "Petróleo, Gás e Biocombustíveis" quebraria uma lista separada por vírgula. |
 | A tabela não desliza ao ordenar acima de 50 linhas, e a busca não espera a tabela. | São até 617 linhas: o movimento custaria o quadro em que a pessoa clicou. |
 | Um pregão que saiu dos 60 mostra o erro com "Ver o último pregão". | Link guardado envelhece; "Tentar de novo" sozinho falharia sempre. |
+| O dia extremo é cortado e leva o número; a escala é a dos dias comuns. | Um dia de 325 papéis deixava os outros 59 num risco, e o desenho existe para comparar os dias. |
+| O passo do histograma alarga quando mais de 10% de um grupo cairia na ponta. | Com 279 ações numa barra só, o desenho não dizia o tamanho da queda. |
+| "Por setor" abre pelo tamanho do movimento. | O setor do título era a última linha: título e tabela contavam histórias diferentes. |
+| O ⓘ entra no fluxo do texto do título, em todo `Panel` e `PageHeader`. | Numa caixa ao lado, ele ficava longe do fim do texto quando o título quebrava. |
+| No celular, a medida que ordena vai alinhada à direita, sem o ponto de separação. | Separador que cai no começo da linha parece sujeira. |

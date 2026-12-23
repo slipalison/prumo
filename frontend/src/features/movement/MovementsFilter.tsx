@@ -135,12 +135,14 @@ export function MovementsFilter({ filters, onChange, counts, period, owned, chil
             onChange={(event) => set({ search: event.target.value })}
           />
         </div>
-        {hasFilters(filters) && (
-          <button type="button" className="link-btn movements-filter__clear" onClick={() => onChange(NO_FILTERS)}>
-            Limpar filtros
-          </button>
-        )}
-        {children}
+        <div className="movements-filter__tail">
+          {hasFilters(filters) && (
+            <button type="button" className="link-btn" onClick={() => onChange(NO_FILTERS)}>
+              Limpar filtros
+            </button>
+          )}
+          {children}
+        </div>
       </div>
       {filters.search.trim() !== "" && <p className="movements-filter__hint">A busca procura em todas as leituras, não só no que está fora do comum.</p>}
     </div>

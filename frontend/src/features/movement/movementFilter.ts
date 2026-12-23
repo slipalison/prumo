@@ -196,3 +196,19 @@ export function writeAddress(current: URLSearchParams, address: PageAddress): UR
 export function periodDays(period: PeriodChoice): PeriodDays | null {
   return period === "day" ? null : period;
 }
+
+/**
+ * O pregão de partida da lista: o da maioria. Quem não negociou nele parte de um
+ * antes, e quem não tem partida vem sem.
+ */
+export function periodStart(rows: readonly MovementRow[], period: PeriodChoice): string | null {
+  const days = periodDays(period);
+  if (days === null) return null;
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const from = row.periods[days]?.from;
+    if (from) counts.set(from, (counts.get(from) ?? 0) + 1);
+  }
+  const [first] = [...counts].sort(([, a], [, b]) => b - a);
+  return first?.[0] ?? null;
+}

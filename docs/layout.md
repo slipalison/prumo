@@ -1791,9 +1791,20 @@ renderizadas ainda não foi medida no navegador.
   cabeçalho fica preso no alto (abaixo de 960 px, sob a barra do celular). Da segunda
   tela em diante, uma barra de 44 px com a contagem e "Voltar aos filtros" fica
   presa, e o cabeçalho para embaixo dela.
+- **60 pregões**: o desenho ocupa a altura que sobra no cartão, de 220 a 340 px. O
+  número do dia cortado mora entre a barra e a data, em faixas de 14 px (uma por
+  número vizinho, até três), e a faixa do pregão escolhido para na ponta das barras.
+- **Filtros da lista**: a partir de 1.150 px de contêiner, Setor, Buscar e "Ordenar
+  por" ficam numa linha de base só, com o último encostado à direita. Abaixo disso,
+  "Ordenar por" desce para a linha seguinte.
+- **Cabeçalho da página**: o título na linha inteira, os controles embaixo, em toda
+  largura.
+- **Celular estreito** (conteúdo de até 18 rem, a tela de 320 px): os segmentados do
+  painel ocupam a largura toda com o texto um passo menor, e a tabelinha de períodos
+  desce um passo de texto. Nenhum número nem cabeçalho dela quebra.
 - **Lista no celular** (até 560 px de contêiner): duas linhas por papel, com 56 px no
   mínimo: ticker, leitura e variação; embaixo, negócios, volume e, se for outra, a
-  medida que ordena. A linha inteira é o link. As que estão fora da tela não são
+  medida que ordena, à direita. A linha inteira é o link. As que estão fora da tela não são
   desenhadas (`content-visibility`): são até 325 no dia extremo e 617 em "Todos".
 - **Seção do ativo**. Porquê, origem e notícias em duas colunas onde o painel tem
   lugar, uma na folha e no celular. Régua: 48 px de desenho e uma faixa de rótulo de

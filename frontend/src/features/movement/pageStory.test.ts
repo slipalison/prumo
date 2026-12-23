@@ -3,7 +3,7 @@ import type { MovementRow, SessionState } from "../../api/movementTypes";
 import { CRASH, LAST_SESSION } from "../../test/movementFake";
 import { MOVEMENT_SCENARIOS } from "../../test/movementHandlers";
 import { marketMovements, portfolioMovement } from "../../test/movementMarket";
-import { filterCounts, filterRows, NO_FILTERS, readAddress, writeAddress, type MovementFilters } from "./movementFilter";
+import { filterCounts, filterRows, NO_FILTERS, periodStart, readAddress, writeAddress, type MovementFilters } from "./movementFilter";
 import {
   directionCounts,
   inGroup,
@@ -16,6 +16,7 @@ import {
   ownedMarketText,
   ownedTitle,
   pageMomentText,
+  periodRangeText,
   readingCounts,
   sectorsTitle,
   sessionReadout,
@@ -116,6 +117,18 @@ describe("os outros títulos", () => {
     expect(listTitle({ ...base, mine: true, count: 3, period: "5" })).toBe("3 dos seus papéis fora do comum em 5 pregões");
     expect(listTitle({ ...base, filter: "stocks", count: 0 })).toBe("Nenhuma ação fora do comum");
     expect(listTitle({ ...base, filter: "stocks", mine: true, count: 0 })).toBe("Nenhuma das suas ações fora do comum");
+  });
+
+  it("a partida do período é a da maioria, e sem nenhuma o texto diz só até quando", () => {
+    const from = (start: string | null) => ({ periods: { "5": { from: start } } }) as MovementRow;
+    const rows = [from("2026-12-11"), from(null), from("2026-12-15"), from("2026-12-15")];
+    expect(periodStart(rows, "5")).toBe("2026-12-15");
+    expect(periodStart(rows, "20")).toBeNull();
+    expect(periodStart(rows, "day")).toBeNull();
+    expect(periodStart([from(null)], "5")).toBeNull();
+    expect(periodRangeText("2026-12-15", LAST_SESSION)).toMatch(/^De 15\/12 a 22\/12\/2026\. No período não há/);
+    expect(periodRangeText(null, LAST_SESSION)).toMatch(/^Até 22\/12\/2026\. No período não há/);
+    expect(calm.rows.find((row) => row.symbol === "FORT3")?.periods["5"]?.from).toBe("2026-12-15");
   });
 
   it("as faixas de volume pelos cortes", () => {

@@ -36,15 +36,38 @@
   min-width: 0;
 }
 
-.page-header__heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.page-header__heading,
+.page-header__title {
+  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
 }
 
 .page-header__title {
-  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
   font-weight: 650;
+}
+
+/* O ⓘ colado no fim do título, também quando o título quebra: em fluxo de
+   texto, o título guarda depois da última palavra o lugar do ⓘ (o recheio
+   dela, que não se separa dela), e o ⓘ volta para dentro desse lugar. Como
+   dois itens de uma caixa flexível, o título que quebrava ia até a borda e o ⓘ
+   ficava solto, longe da última palavra. */
+.page-header__heading,
+.panel__heading {
+  --tip-room: 22px;
+
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.page-header__heading:has(> .toggletip) > .page-header__title,
+.panel__heading > .panel__title {
+  display: inline;
+  padding-inline-end: calc(var(--space-2) + var(--tip-room));
+}
+
+.page-header__heading > .toggletip,
+.panel__heading > .toggletip {
+  margin-block: -4px;
+  margin-inline-start: calc(var(--tip-room) * -1);
 }
 
 .page-header__summary {
@@ -230,9 +253,8 @@
   row-gap: var(--space-2);
 }
 
-/* No painel mais estreito que o título, ele deixa o lugar do ⓘ na mesma linha. */
-.panel__head:has(> .panel__actions > .segmented) > .panel__title {
-  flex: 1 1 min(16rem, 100% - 44px);
+.panel__head:has(> .panel__actions > .segmented) > :is(.panel__title, .panel__heading) {
+  flex: 1 1 min(16rem, 100%);
   min-width: 0;
 }
 

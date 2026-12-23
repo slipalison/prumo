@@ -6,6 +6,7 @@ import {
   liveGapText,
   liveHeading,
   liveIssuedText,
+  liveNotes,
   livePriceText,
   liveVolumeText,
   type LiveMoment,
@@ -64,6 +65,11 @@ export function MovementLive({ movement, live, moment, money }: Readonly<Movemen
       </p>
       {gap && <p className="movement-live__gap">{gap}</p>}
       {price && <p className="movement-live__price">{price}</p>}
+      {liveNotes(live, moment, money).map((note) => (
+        <p key={note} className="movement-live__line">
+          {note}
+        </p>
+      ))}
       {quantity !== null && normal !== null && normal > 0 && <QuantityBar quantity={quantity} normal={normal} open={moment === "open"} />}
       {lines.map((line) => (
         <p key={line} className="movement-live__line">

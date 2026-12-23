@@ -6,13 +6,15 @@
 
 /* ---------- O cabeçalho ---------- */
 
+/* O título e a resposta na linha inteira, os controles embaixo, em toda
+   largura: ao lado deles o título quebrava e a resposta virava quatro linhas. */
 .movements > .page-header {
   align-items: flex-start;
   row-gap: var(--space-3);
 }
 
 .movements .page-header__titles {
-  flex: 1 1 26rem;
+  flex: 1 1 100%;
 }
 
 .movements-answer {
@@ -158,7 +160,12 @@
   gap: 6px;
 }
 
-.series-key > li::before {
+/* Sem amostra de cor: quanto vale uma barra. */
+.series-key > li:not([data-key]) {
+  color: var(--text-subtle);
+}
+
+.series-key > li[data-key]::before {
   width: 10px;
   height: 10px;
   border-radius: var(--r-2xs);
@@ -188,14 +195,42 @@
 
 /* ---------- Os 60 pregões do mercado ---------- */
 
+/* O desenho fica com a sobra de altura do cartão: o SVG sai do fluxo, e é a
+   caixa dele que cresce, sem depender do que está desenhado. */
+.movements-sessions > .panel__body {
+  flex: 1 1 auto;
+}
+
 .sessions-bars {
-  display: grid;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
 }
 
 .sessions-bars__plot {
+  flex: 1 1 auto;
+  min-height: 220px;
+  max-height: 340px;
   cursor: pointer;
+}
+
+.sessions-bars__plot > svg {
+  position: absolute;
+  inset: 0;
+}
+
+/* O número da barra cortada, na ponta dela, e o fio de quem subiu de faixa. */
+.sessions-bars__count {
+  fill: var(--text);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.sessions-bars__leader {
+  stroke: var(--text-subtle);
 }
 
 .sessions-bars__chosen {
@@ -225,6 +260,11 @@
 
 .sector-moves__table thead .sort-head {
   white-space: normal;
+}
+
+/* O nome com termo e a seta dele são duas peças: juntas, ou a seta cai para a linha de baixo. */
+.sector-moves__table thead .sort-head--term {
+  white-space: nowrap;
 }
 
 .sector-moves__table thead th {
@@ -379,23 +419,59 @@
   font-size: var(--text-sm);
 }
 
+/* Setor e busca repartem a linha; "Limpar filtros" e "Ordenar por" fecham a de
+   baixo ou, com largura, a mesma: aí o centro deles é o centro dos campos, e
+   todo texto fica numa linha de base só. */
 .movements-filter__fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  align-items: end;
+  --field-height: 50px;
+  --field-label: calc(var(--text-sm) * 1.5 + 6px);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: var(--space-3) var(--space-4);
 }
 
 .movements-filter__fields > .field {
+  flex: 1 1 14rem;
   min-width: 0;
 }
 
-.movements-filter__clear {
-  justify-self: start;
+.movements-filter__tail {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.movements-filter__tail:empty {
+  display: none;
 }
 
 .movements-filter__sort {
-  justify-self: end;
+  margin-inline-start: auto;
+}
+
+@container (min-width: 1150px) {
+  .movements-filter__fields {
+    flex-wrap: nowrap;
+  }
+
+  .movements-filter__fields > .field {
+    flex-basis: 0;
+    max-width: 24rem;
+  }
+
+  .movements-filter__tail {
+    flex: none;
+    flex-wrap: nowrap;
+    margin-inline-start: auto;
+    min-height: var(--field-height);
+    margin-top: var(--field-label);
+  }
 }
 
 /* No celular o segmentado ocupa a linha e o texto quebra dentro do botão, em vez de sair da tela. */
@@ -411,9 +487,6 @@
     line-height: 1.2;
   }
 
-  .movements-filter__sort {
-    justify-self: stretch;
-  }
 }
 
 @container page (max-width: 560px) {
@@ -534,7 +607,9 @@
 }
 
 /* No celular, duas linhas por papel: o ticker, a leitura e a variação; embaixo,
-   os negócios e o volume (e a medida que ordena). A linha inteira é o link. */
+   os negócios e o volume e, à direita, sob a variação, a medida que ordena. Ela
+   não leva "·": se um dia não couber, desce sozinha, sem ponto solto na
+   frente. A linha inteira é o link. */
 @container (max-width: 560px) {
   .movements-table.data-table--stack tbody tr {
     position: relative;
@@ -585,8 +660,13 @@
     content: "· ";
   }
 
+  .movements-table.data-table--stack td.is-sorted:is([data-label="Média do dia"], [data-label="Dos emitidos"], [data-label="Além do mercado"], [data-label^="Leitura em"]),
+  .movements-table:not(.movements-table--period).data-table--stack td[data-label="Vezes o que costuma"] {
+    margin-left: auto;
+  }
+
   .movements-table.data-table--stack td:is([data-label="Média do dia"], [data-label="Dos emitidos"], [data-label="Além do mercado"], [data-label^="Leitura em"])::before {
-    content: "· " attr(data-label) " ";
+    content: attr(data-label) " ";
   }
 
   .movements-table.data-table--stack td[data-label="Volume"]::before {
@@ -603,8 +683,7 @@
     font-size: var(--text-md);
   }
 
-  .movements-table.data-table--stack td:is([data-label="Leitura"], [data-label="No dia"], [data-label="Variação"], [data-label="Negócios"])::before,
-  .movements-table--period.data-table--stack td[data-label="Vezes o que costuma"]::before {
+  .movements-table.data-table--stack td:is([data-label="Leitura"], [data-label="No dia"], [data-label="Variação"], [data-label="Negócios"], [data-label="Vezes o que costuma"])::before {
     content: none;
   }
 
@@ -621,6 +700,16 @@
     position: absolute;
     inset: 0;
     content: "";
+  }
+}
+
+@container (max-width: 18rem) {
+  .movements-table.data-table--stack tbody td:not([data-label="No dia"], [data-label="Variação"]) {
+    font-size: var(--text-xs);
+  }
+
+  .movements-table.data-table--stack td[data-label="Volume"] {
+    margin-left: calc(var(--space-1) * -1);
   }
 }
 

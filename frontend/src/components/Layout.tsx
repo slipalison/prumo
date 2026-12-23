@@ -159,6 +159,11 @@ export function Panel({
   const swap = useViewSwapHost();
   const hasHead = title !== undefined || actions !== undefined;
   const tipLabel = infoLabel ?? (typeof title === "string" ? `Sobre ${title}` : "Sobre este painel");
+  const heading = title !== undefined && (
+    <Title id={titleId} className="panel__title">
+      {title}
+    </Title>
+  );
   return (
     <GlassCard
       as={as}
@@ -171,12 +176,14 @@ export function Panel({
       <ViewSwapProvider value={swap.trigger}>
       {hasHead && (
         <header className="panel__head">
-          {title !== undefined && (
-            <Title id={titleId} className="panel__title">
-              {title}
-            </Title>
+          {info ? (
+            <div className="panel__heading">
+              {heading}
+              <InfoTip label={tipLabel}>{info}</InfoTip>
+            </div>
+          ) : (
+            heading
           )}
-          {info && <InfoTip label={tipLabel}>{info}</InfoTip>}
           {actions && <div className="panel__actions">{actions}</div>}
         </header>
       )}

@@ -37,12 +37,17 @@ function Paper({ row, session }: Readonly<{ row: MovementRow; session: string }>
   );
 }
 
-function Times({ value }: Readonly<{ value: number | null | undefined }>) {
+/** `brief`: no celular, embaixo da variação, só "5,6 vezes" à vista; o resto da frase é o nome da ordem, logo acima da lista. */
+function Times({ value, brief = false }: Readonly<{ value: number | null | undefined; brief?: boolean }>) {
   if (value === null || value === undefined) return MISSING;
   return (
     <>
       {formatTimes(value)}
-      <InLine> {timesWord(value)} o que costuma</InLine>
+      <InLine>
+        {" "}
+        {timesWord(value)}
+        <span className={brief ? "sr-only" : undefined}> o que costuma</span>
+      </InLine>
     </>
   );
 }
@@ -92,7 +97,7 @@ function dayColumns(session: string, money: Money): Column[] {
       sortBy: "average_change",
       cell: (row) => percent(row.average_change_percent),
     },
-    { key: "times", label: "Vezes o que costuma", header: TIMES_HEAD, align: "end", wideOnly: true, sortBy: "times_usual", cell: (row) => <Times value={row.times_usual} /> },
+    { key: "times", label: "Vezes o que costuma", header: TIMES_HEAD, align: "end", wideOnly: true, sortBy: "times_usual", cell: (row) => <Times value={row.times_usual} brief /> },
     { key: "trades", label: "Negócios", header: <TermById id="numero-negocios">Negócios</TermById>, align: "end", sortBy: "trades", cell: (row) => <Trades row={row} /> },
     { key: "volume", label: "Volume", header: VOLUME_HEAD, align: "end", sortBy: "volume_ratio", cell: (row) => <Volume row={row} money={money} /> },
     {

@@ -49,7 +49,8 @@ export type SessionState = {
 export type MovementNote = { type: "ex_income"; amount: number } | { type: "split" | "reverse_split" | "bonus" };
 
 export type MovementPeriod = {
-  from: string;
+  /** O pregão de partida; `null` quando não há um, com o motivo em `gap`. */
+  from: string | null;
   change_percent: number | null;
   beyond_market_percent: number | null;
   times_usual: number | null;
@@ -105,8 +106,10 @@ export type MovementDay = {
 /** O pregão em andamento (ou fechado, sem o arquivo da B3): nunca leva o nome de uma leitura. */
 export type MovementLive = {
   status: "live" | "no_trade" | "not_tracked" | "offline";
+  /** A hora do último negócio, de hoje ou de antes: sem negócio hoje, o preço e a hora são os do último. */
   as_of: string | null;
   price: number | null;
+  /** Contra o último fechamento; `null` sem negócio hoje. */
   change_percent: number | null;
   previous_close: number | null;
   previous_session: string | null;
@@ -116,6 +119,8 @@ export type MovementLive = {
   usual_move_percent: number | null;
   issued_share_percent: number | null;
   normal_issued_share_percent: number | null;
+  /** O que entrou na abertura de hoje, já descontado em `change_percent`. */
+  notes: MovementNote[];
 };
 
 export type AssetMovement = {
@@ -154,7 +159,8 @@ export type MovementDocument = {
   date: string;
   sessions_from: number;
   type: MovementDocumentType;
-  title: string;
+  /** O texto da fonte; pode faltar. */
+  title: string | null;
   subject: string | null;
   symbol: string | null;
   issuer: string | null;

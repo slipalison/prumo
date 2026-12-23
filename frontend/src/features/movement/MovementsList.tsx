@@ -10,7 +10,7 @@ import { isoDay } from "../../lib/dates";
 import { jumpToSection } from "../../lib/jumpTo";
 import type { SortSpec } from "../../lib/sort";
 import { useSort, useStableOrder } from "../../lib/useSort";
-import { filterCounts, filterRows, hasFilters, NO_FILTERS, periodDays, standsOut, type MovementFilters } from "./movementFilter";
+import { filterCounts, filterRows, hasFilters, NO_FILTERS, periodStart, standsOut, type MovementFilters } from "./movementFilter";
 import { DAY_SORT, periodSort } from "./movementSort";
 import { HOW_MEASURES, HOW_SCALE } from "./movementText";
 import { MovementsFilter } from "./MovementsFilter";
@@ -112,12 +112,6 @@ function LeftOut({ base, count, filters, period, onAll }: NoteProps) {
       {left} <EmptyAction onClick={onAll}>Ver todos</EmptyAction>
     </>
   );
-}
-
-function periodStart(rows: readonly MovementRow[], period: PeriodChoice): string | null {
-  const days = periodDays(period);
-  if (days === null) return null;
-  return rows.find((row) => row.periods[days]?.from)?.periods[days]?.from ?? null;
 }
 
 type MovementsListProps = {

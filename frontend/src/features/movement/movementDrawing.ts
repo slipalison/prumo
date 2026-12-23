@@ -155,29 +155,45 @@ export function diverging(values: ReadonlyArray<number | null>): Diverging {
 /* ---------- O histograma do dia ---------- */
 
 export type DayBin = {
-  /** O ponto inteiro da coluna: −10 junta "10% ou mais" de queda; 0, quem fechou no mesmo preço. */
+  /** A coluna: −1 é a primeira queda, −11 a ponta que junta o resto; 0, quem fechou no mesmo preço. */
   at: number;
   common: number;
   unusual: number;
   total: number;
 };
 
+/** Quantas colunas há de cada lado antes da ponta. */
 export const BIN_EDGE = 10;
+/** De quantos em quantos pontos as colunas andam. */
+const BIN_STEPS = [1, 2, 3, 5, 10] as const;
+/** Até quanto de um grupo as pontas juntam sem esconder o desenho do dia. */
+const CROWDED_END = 0.1;
 
-function binOf(change: number): number {
+/**
+ * O passo das colunas: 1 ponto num dia comum; quando mais de um papel em cada
+ * dez de algum grupo cairia nas pontas, o menor passo que os abre. Vale para
+ * os dois grupos: a mesma coluna quer dizer a mesma variação nos dois.
+ */
+export function dayStep(groups: ReadonlyArray<readonly MovementRow[]>): number {
+  const sizes = groups.map((rows) => rows.flatMap((row) => (row.change_percent === null ? [] : [Math.abs(row.change_percent)])));
+  const opens = (step: number) => sizes.every((group) => group.filter((size) => size >= step * BIN_EDGE).length <= group.length * CROWDED_END);
+  return BIN_STEPS.find(opens) ?? 10;
+}
+
+function binOf(change: number, step: number): number {
   // Abaixo de meio centésimo a tela mostra 0,00%: fechou no mesmo preço.
   if (Math.abs(change) < 0.005) return 0;
-  const whole = Math.floor(Math.abs(change) + 1e-9) + 1;
+  const whole = Math.floor(Math.abs(change) / step + 1e-9) + 1;
   return Math.sign(change) * Math.min(whole, BIN_EDGE + 1);
 }
 
-/** As colunas, de 1 em 1 ponto: "caiu até 1%", "caiu de 1% a 2%"… e as pontas "10% ou mais". */
-export function dayBins(rows: readonly MovementRow[]): DayBin[] {
+/** As colunas, de `step` em `step` pontos: "caiu até 1%", "caiu de 1% a 2%"… e as pontas "10% ou mais". */
+export function dayBins(rows: readonly MovementRow[], step: number): DayBin[] {
   const bins = new Map<number, DayBin>();
   for (let at = -(BIN_EDGE + 1); at <= BIN_EDGE + 1; at += 1) bins.set(at, { at, common: 0, unusual: 0, total: 0 });
   for (const row of rows) {
     if (row.change_percent === null) continue;
-    const bin = bins.get(binOf(row.change_percent));
+    const bin = bins.get(binOf(row.change_percent, step));
     if (!bin) continue;
     if (isUnusual(row.reading)) bin.unusual += 1;
     else bin.common += 1;
@@ -186,13 +202,81 @@ export function dayBins(rows: readonly MovementRow[]): DayBin[] {
   return [...bins.values()];
 }
 
-/** O que a coluna conta: "caiu de 1% a 2%", "subiu mais de 10%", "ficou igual". */
-export function binText(at: number): string {
+/** O que a coluna conta: "caiu de 1% a 2%", "subiu 10% ou mais", "ficou igual". */
+export function binText(at: number, step: number): string {
   if (at === 0) return "ficou igual";
   const did = at < 0 ? "caiu" : "subiu";
   const top = Math.abs(at);
-  if (top > BIN_EDGE) return `${did} ${BIN_EDGE}% ou mais`;
-  return top === 1 ? `${did} até 1%` : `${did} de ${top - 1}% a ${top}%`;
+  if (top > BIN_EDGE) return `${did} ${BIN_EDGE * step}% ou mais`;
+  return top === 1 ? `${did} até ${step}%` : `${did} de ${(top - 1) * step}% a ${top * step}%`;
+}
+
+/* ---------- Os 60 pregões do mercado ---------- */
+
+/** De quantas vezes o pregão do meio em diante o dia é extremo e não manda na escala. */
+const EXTREME_DAY = 3;
+/** Com menos papéis que isto por lado, nenhum dia é extremo: 2 contra 7 é acaso. */
+const FEW_PAPERS = 4;
+/** Quanto a barra cortada passa da maior das outras: ela continua sendo a mais alta. */
+const CUT_ROOM = 1.3;
+
+/**
+ * O teto das barras dos 60 pregões. A escala é a dos dias comuns: um, dois ou
+ * três dias muito acima do pregão do meio são cortados, com o número escrito, em
+ * vez de achatar os outros a um risco. Sem dia assim, o teto é o maior deles.
+ */
+export function sessionsTop(highs: readonly number[]): number {
+  const sorted = [...highs].sort((a, b) => a - b);
+  const highest = sorted.at(-1) ?? 0;
+  const typical = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  const limit = Math.max(typical, FEW_PAPERS) * EXTREME_DAY;
+  const common = sorted.filter((high) => high <= limit).at(-1) ?? 0;
+  return Math.max(1, Math.min(highest, common * CUT_ROOM));
+}
+
+/** A barra de um lado do dia, em partes do teto: a inteira, a de Euforia ou Pânico e se foi cortada (aí a parte guarda a proporção). */
+export function sessionBar(total: number, strong: number, top: number): { full: number; strong: number; cut: boolean } {
+  const full = Math.min(total, top) / top;
+  return { full, strong: total === 0 ? 0 : (full * strong) / total, cut: total > top };
+}
+
+/** O número de uma barra cortada: onde a barra está, quanto ela vale e a largura do texto. */
+export type CountMark = { id: string; x: number; value: number; width: number };
+export type CountPlace = { id: string; left: number; lane: number };
+
+/** Quantos números cabem empilhados na ponta das barras. */
+const COUNT_LANES = 3;
+/** O fio de um número passa ao lado do número da faixa de baixo com esta folga. */
+const COUNT_GAP = 4;
+
+/** As barras cortadas em grupos: no mesmo grupo, os números centrados se encostariam. */
+function crowds(marks: readonly CountMark[]): CountMark[][] {
+  const groups: CountMark[][] = [];
+  for (const mark of [...marks].sort((a, b) => a.x - b.x)) {
+    const last = groups.at(-1);
+    const previous = last?.at(-1);
+    if (last && previous && mark.x - previous.x < Math.max(mark.width, previous.width) * 1.5 + 2 * COUNT_GAP) last.push(mark);
+    else groups.push([mark]);
+  }
+  return groups;
+}
+
+/**
+ * Onde vai o número de cada barra cortada: centrado nela. Dias vizinhos sobem
+ * em degraus, da esquerda para a direita, e cada número termina antes do fio do
+ * seguinte: nenhum encosta no outro nem fica sobre a barra do lado. Com mais de
+ * três juntos, ficam os três maiores; os outros se leem na linha de baixo.
+ */
+export function placeCounts(width: number, marks: readonly CountMark[]): CountPlace[] {
+  return crowds(marks).flatMap((crowd) => {
+    const largest = [...crowd].sort((a, b) => b.value - a.value).slice(0, COUNT_LANES);
+    const kept = crowd.filter((mark) => largest.includes(mark));
+    return kept.map((mark, lane) => {
+      const centered = Math.min(mark.x - mark.width / 2, width - mark.width);
+      const next = kept[lane + 1];
+      return { id: mark.id, lane, left: next ? Math.min(centered, next.x - COUNT_GAP - mark.width) : centered };
+    });
+  });
 }
 
 /* ---------- Os 60 pregões ---------- */

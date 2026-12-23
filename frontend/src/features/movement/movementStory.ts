@@ -1,4 +1,4 @@
-import type { AssetMovement, MovementDay, MovementLive, MovementNews, MovementPeriod, NewsWindow, PeriodDays, Reading, SessionState } from "../../api/movementTypes";
+import type { AssetMovement, MovementDay, MovementLive, MovementNews, MovementNote, MovementPeriod, NewsWindow, PeriodDays, Reading, SessionState } from "../../api/movementTypes";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import {
@@ -322,19 +322,19 @@ export function whySteps(day: MovementDay, group: AssetMovement["group"], money:
   }));
 }
 
+/** O provento ou o evento em ações que entrou na abertura, já fora da variação. */
+function noteText(note: MovementNote, when: "neste dia" | "hoje", money: Money): string {
+  const what = note.type === "ex_income" ? `Ficou sem direito ao provento de ${perShareText(money, note.amount)}` : `Teve ${EVENT_NOTE[note.type]}`;
+  return `${what} ${when}. A variação daqui já desconta isso.`;
+}
+
 /** O que mais aconteceu no dia e muda como o número se lê. */
 export function dayNotes(day: MovementDay, judicialRecovery: boolean, money: Money): string[] {
   const notes: string[] = [];
   if (day.close !== null && day.close > 0 && day.close < 1) {
     notes.push(`Um centavo é ${formatPercent(1 / day.close, 1)} deste preço: ele muda muito em % com pouco dinheiro.`);
   }
-  for (const note of day.notes) {
-    notes.push(
-      note.type === "ex_income"
-        ? `Ficou sem direito ao provento de ${perShareText(money, note.amount)} neste dia. A variação daqui já desconta isso.`
-        : `Teve ${EVENT_NOTE[note.type]} neste dia. A variação daqui já desconta isso.`,
-    );
-  }
+  notes.push(...day.notes.map((note) => noteText(note, "neste dia", money)));
   if (judicialRecovery) notes.push("Em recuperação judicial: ele se mexe tanto que muita coisa grande passa por dia comum.");
   return notes;
 }
@@ -498,17 +498,29 @@ export type LiveMoment = "open" | "closed" | "late";
 export function liveMoment(state: SessionState, live: MovementLive | null): LiveMoment | null {
   if (state.state === "idle" || live === null) return null;
   if (state.state === "open") return "open";
-  return live.as_of !== null && dayOfInstant(live.as_of) < state.today ? "late" : "closed";
+  return isLate(state, live) ? "late" : "closed";
 }
 
-/** O dia de que o bloco fala. */
-function liveDay(state: SessionState, live: MovementLive): string {
-  return live.as_of === null ? state.today : dayOfInstant(live.as_of);
+/** O preço é de um pregão de antes que ainda não tem leitura. Sem negócio hoje, a hora é a do último negócio e não diz isso. */
+function isLate({ today, last_session: last }: SessionState, { status, as_of: asOf }: MovementLive): boolean {
+  if (status === "no_trade" || asOf === null) return false;
+  const day = dayOfInstant(asOf);
+  return day < today && (last === null || day > last);
+}
+
+/** O dia de que o bloco fala: hoje, a não ser no pregão de antes à espera do arquivo. */
+function liveDay(state: SessionState, live: MovementLive, moment: LiveMoment): string {
+  return moment === "late" && live.as_of !== null ? dayOfInstant(live.as_of) : state.today;
+}
+
+/** O provento ou o evento de hoje, com o texto das notas do dia. */
+export function liveNotes(live: MovementLive, moment: LiveMoment, money: Money): string[] {
+  return live.notes.map((note) => noteText(note, moment === "late" ? "neste dia" : "hoje", money));
 }
 
 /** "Hoje, qua., 23/12 · em andamento". */
 export function liveHeading(state: SessionState, live: MovementLive, moment: LiveMoment): string {
-  const day = liveDay(state, live);
+  const day = liveDay(state, live, moment);
   const name = `${weekdayShort(day)}, ${shortDay(day, state.today)}`;
   if (moment === "open") return `Hoje, ${name} · em andamento`;
   if (moment === "closed") return `Hoje, ${name} · fechado, leitura a caminho`;
@@ -555,7 +567,7 @@ export function liveIssuedText(live: MovementLive, group: AssetMovement["group"]
 
 /** Quando a leitura chega. */
 export function liveClosingText(state: SessionState, live: MovementLive, moment: LiveMoment): string {
-  if (moment === "late") return `A leitura de ${shortDay(liveDay(state, live), state.today)} ainda não saiu: a B3 não publicou o arquivo desse dia.`;
+  if (moment === "late") return `A leitura de ${shortDay(liveDay(state, live, moment), state.today)} ainda não saiu: a B3 não publicou o arquivo desse dia.`;
   if (moment === "closed") return "A leitura sai à noite, quando a B3 publicar o arquivo do dia.";
   const { previous_session: previous } = live;
   const missing = previous !== null && state.last_session !== null && previous > state.last_session;
@@ -570,8 +582,10 @@ export function liveGapText(symbol: string, state: SessionState, live: MovementL
     return `O Prumo não recebeu nenhum negócio de ${symbol} hoje.${last}`;
   }
   if (live.status === "not_tracked") return `O Prumo começou a acompanhar ${symbol} agora; o preço de hoje aparece em instantes.`;
-  if (live.status === "offline" && live.as_of !== null) return `Sem conexão com o preço ao vivo agora. O que está aqui é das ${clockText(live.as_of)}.`;
-  return live.status === "offline" ? "Sem conexão com o preço ao vivo agora." : null;
+  if (live.status !== "offline") return null;
+  // Sem negócio hoje não há preço de hoje embaixo: só a falta de conexão.
+  const shown = live.as_of !== null && live.change_percent !== null ? ` O que está aqui é das ${clockText(live.as_of)}.` : "";
+  return `Sem conexão com o preço ao vivo agora.${shown}`;
 }
 
 /* ---------- Notícias e comunicados ---------- */

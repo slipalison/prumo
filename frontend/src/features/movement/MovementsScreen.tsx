@@ -9,12 +9,13 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
+import { plural } from "../../lib/format";
 import { jumpToSection } from "../../lib/jumpTo";
 import { useViewChoice } from "../../lib/viewChoice";
 import { PageIndex } from "../market/PageIndex";
 import { ComputingFirst } from "./ComputingFirst";
 import { DayHistogram } from "./DayHistogram";
-import { dayBins } from "./movementDrawing";
+import { dayBins, dayStep } from "./movementDrawing";
 import { NO_FILTERS } from "./movementFilter";
 import { closureText } from "./movementStory";
 import { pickerDay } from "./movementText";
@@ -46,20 +47,21 @@ const INDEX = [
 ];
 
 const DAY_TIP =
-  "Quantos papéis em cada passo de variação, de 1 em 1 ponto. Em cinza, o dia comum e o que foi com o mercado; na cor, o que se mexeu fora do comum para o próprio papel.";
+  "Quantos papéis em cada passo de variação. Em cinza, o dia comum e o que foi com o mercado; na cor, o que se mexeu fora do comum para o próprio papel. A barra é de 1 ponto; no dia em que muitos papéis passam de 10%, ela fica mais larga, igual nos dois desenhos.";
 const SESSIONS_TIP =
-  "Em cada pregão, as altas fora do comum para cima e as quedas para baixo. Na cor, a parte que é Euforia ou Pânico. O pregão comum é a metade dos 60: há dias com mais, há dias com menos.";
+  "Em cada pregão, as altas fora do comum para cima e as quedas para baixo. Na cor, a parte que é Euforia ou Pânico. O pregão comum é a metade dos 60: há dias com mais, há dias com menos. O dia muito acima dos outros tem a barra cortada, com o número escrito.";
 const SECTORS_TIP = "A variação do papel do meio de cada setor: metade andou mais, metade menos. Ações pelo setor da B3; FIIs pelo tipo, lido do balanço de cada fundo.";
 
 type Loaded = MarketMovements & { session: string };
 const isLoaded = (data: MarketMovements | undefined): data is Loaded => data !== undefined && data.session !== null;
 
-/** O que cada cor quer dizer, à vista: a da mensagem e a do contexto. */
-function SeriesKey({ focus, context }: Readonly<{ focus: string; context: string }>) {
+/** O que cada cor quer dizer, à vista: a da mensagem e a do contexto; no fim, quanto vale uma barra. */
+function SeriesKey({ focus, context, unit }: Readonly<{ focus: string; context: string; unit?: string }>) {
   return (
     <ul className="series-key">
       <li data-key="focus">{focus}</li>
-      <li>{context}</li>
+      <li data-key="context">{context}</li>
+      {unit && <li>{unit}</li>}
     </ul>
   );
 }
@@ -99,23 +101,20 @@ type BlocksProps = Readonly<{ data: Loaded; group: GroupFilter; busy: boolean; o
 /** O dia, contra os 60 pregões e por setor: o contexto antes da lista. */
 function Context({ data, group, busy, onSession, onSector }: BlocksProps) {
   const today = data.session_state.today;
-  const groups = data.groups
-    .filter((summary) => inGroup(group, summary.group))
-    .map((summary) => {
-      const rows = data.rows.filter((row) => row.group === summary.group);
-      return { summary, rows, bins: dayBins(rows) };
-    });
+  const members = data.groups.filter((summary) => inGroup(group, summary.group)).map((summary) => ({ summary, rows: data.rows.filter((row) => row.group === summary.group) }));
+  const step = dayStep(members.map(({ rows }) => rows));
+  const groups = members.map((member) => ({ ...member, bins: dayBins(member.rows, step) }));
   const top = Math.max(1, ...groups.flatMap(({ bins }) => bins.map((bin) => bin.total)));
   return (
     <div className={cx("movements-context", busy && "is-refreshing")} aria-busy={busy || undefined}>
       <div className="movements-context__side">
         <Panel id={SECTION.day} tabIndex={-1} title="O dia" info={DAY_TIP} infoLabel="Como ler o desenho do dia" className="movements-day">
-          <SeriesKey focus="Fora do comum" context="Dia comum ou com o mercado" />
+          <SeriesKey focus="Fora do comum" context="Dia comum ou com o mercado" unit={`Cada barra: ${step} ${plural(step, ["ponto", "pontos"])} de variação`} />
           {groups.map(({ summary, rows, bins }) => (
-            <DayHistogram key={`${summary.group}-${data.session}`} summary={summary} rows={rows} bins={bins} top={top} />
+            <DayHistogram key={`${summary.group}-${data.session}`} summary={summary} rows={rows} bins={bins} step={step} top={top} />
           ))}
         </Panel>
-        <Panel id={SECTION.sessions} tabIndex={-1} title={sessionsTitle(data.sessions, group, data.session)} info={SESSIONS_TIP} infoLabel="Como ler os 60 pregões">
+        <Panel id={SECTION.sessions} tabIndex={-1} title={sessionsTitle(data.sessions, group, data.session)} info={SESSIONS_TIP} infoLabel="Como ler os 60 pregões" className="movements-sessions">
           <SeriesKey focus="Euforia ou Pânico" context="As outras leituras fora do comum" />
           <SessionsBars sessions={data.sessions} filter={group} selected={data.session} onSelect={onSession} today={today} />
         </Panel>

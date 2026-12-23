@@ -39,6 +39,8 @@ export type SortField<T> = {
   first?: SortDirection;
   /** Troca as frases do sentido: `[crescente, decrescente]`. */
   phrases?: readonly [asc: string, desc: string];
+  /** O começo de cada frase própria, que basta no painel estreito ("Mais longe", de "Mais longe do comum primeiro"). */
+  shortPhrases?: readonly [asc: string, desc: string];
   /** Quando a coluna mistura moedas: o código da moeda da linha (§ 2.5 da spec). */
   currency?: (row: T) => string;
 };
@@ -132,11 +134,12 @@ export function directionPhrase(field: Pick<SortField<unknown>, "kind" | "when" 
  * A frase do sentido em duas partes, `[curta, resto]`, com `curta + resto` =
  * `directionPhrase`: no painel estreito o botão mostra só a curta ("Maior"),
  * e o nome acessível continua com a frase inteira. Frase própria do campo
- * (`phrases`) e os tipos sem comparativo não encurtam (o resto é vazio).
+ * (`phrases`) encurta pela `shortPhrases` dela; sem ela, e nos tipos sem
+ * comparativo, não encurta (o resto é vazio).
  */
-export function directionParts(field: Pick<SortField<unknown>, "kind" | "when" | "phrases">, dir: SortDirection): readonly [string, string] {
+export function directionParts(field: Pick<SortField<unknown>, "kind" | "when" | "phrases" | "shortPhrases">, dir: SortDirection): readonly [string, string] {
   const phrase = directionPhrase(field, dir);
-  const short = field.phrases ? undefined : SHORT[phraseKey(field)];
+  const short = field.phrases ? field.shortPhrases : SHORT[phraseKey(field)];
   const lead = short ? byDirection(short, dir) : undefined;
   return lead && phrase.startsWith(lead) ? [lead, phrase.slice(lead.length)] : [phrase, ""];
 }

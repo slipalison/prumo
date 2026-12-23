@@ -3,6 +3,7 @@ import type { MovementRow, Reading } from "../api/movementTypes";
 import { CRASH, daysOf, LAST_SESSION, movementOf, PAPERS } from "./movementFake";
 import { CALM } from "./movementHandlers";
 import { marketMovements } from "./movementMarket";
+import { fakeMovementNews } from "./movementNewsFake";
 
 const UNUSUAL: readonly Reading[] = ["euphoria", "panic", "backed", "few_trades", "fragile"];
 const options = { last: LAST_SESSION, owned: [], covered: 0, uncovered: [] };
@@ -34,6 +35,42 @@ describe("o pregão falso", () => {
     for (const { rows } of [calm, crash]) {
       expect(rows.filter((row) => row.reading === "euphoria" && (row.change_percent ?? 0) <= 0)).toEqual([]);
       expect(rows.filter((row) => row.reading === "panic" && (row.change_percent ?? 0) >= 0)).toEqual([]);
+    }
+  });
+
+  it("negócios e volume andam juntos: quem costuma negociar milhares de vezes não aparece com meia dúzia", () => {
+    for (const { rows } of [calm, crash]) {
+      for (const row of rows) {
+        const { symbol, trades, normal_trades: normal, volume, normal_volume: usual } = row;
+        if (trades === null || normal === null || volume === null || usual === null) continue;
+        const [times, money] = [trades / normal, volume / usual];
+        // O tamanho médio de um negócio no dia fica perto do de sempre; quem tem dois ou três negócios varia mais.
+        if (trades >= 20 && normal >= 100) expect(money / times, symbol).toBeGreaterThan(0.4);
+        if (trades >= 20 && normal >= 100) expect(money / times, symbol).toBeLessThan(2.5);
+        if (trades < 20) expect(normal, symbol).toBeLessThan(300);
+      }
+    }
+  });
+
+  it("a página do papel mostra o mesmo dia da lista", () => {
+    for (const reading of ["euphoria", "panic", "backed", "few_trades", "fragile"] as const) {
+      const row = calm.rows.find((candidate) => candidate.reading === reading && candidate.symbol.startsWith("Q"));
+      const day = daysOf(row?.symbol ?? "", LAST_SESSION).at(-1);
+      expect(day, reading).toMatchObject({ reading, trades: row?.trades, change_percent: row?.change_percent, volume_ratio: row?.volume_ratio });
+    }
+  });
+
+  it("as notícias vêm da mais perto do dia para a mais longe; nos últimos 30 dias, da mais nova", () => {
+    for (const scope of ["asset", "sector"] as const) {
+      for (const mode of ["ready", "many"] as const) {
+        const near = fakeMovementNews({ symbol: "BETA3", session: LAST_SESSION, scope, window: "near" }, mode);
+        for (const items of [near.headlines.items, near.documents.items]) {
+          const away = items.map((item) => Math.abs(item.sessions_from));
+          expect(away, `${scope} ${mode}`).toEqual([...away].sort((a, b) => a - b));
+        }
+        const month = fakeMovementNews({ symbol: "BETA3", session: LAST_SESSION, scope, window: "30d" }, mode).headlines.items.map((item) => item.sessions_from);
+        expect(month, `${scope} ${mode}`).toEqual([...month].sort((a, b) => b - a));
+      }
     }
   });
 

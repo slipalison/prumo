@@ -1,5 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { NewsScope, NewsWindow, Reading, SessionState, UncoveredCount } from "../api/movementTypes";
+import type { AssetMovement, MovementNote, NewsScope, NewsWindow, Reading, SessionState, UncoveredCount } from "../api/movementTypes";
 import { coverageOf, CRASH, daysOf, isSession, LAST_SESSION, liveOf, movementOf, paperOf, sessionsUntil, type LiveSeed } from "./movementFake";
 import { marketMovements, portfolioMovement, type MarketOptions } from "./movementMarket";
 import { fakeMovementNews, type NewsMode } from "./movementNewsFake";
@@ -15,6 +15,8 @@ export type MovementScenario = {
   live?: LiveSeed;
   /** Papéis sem nenhum negócio hoje. */
   silentToday?: readonly string[];
+  /** O provento ou o evento que entrou na abertura de hoje. */
+  notesToday?: Readonly<Record<string, MovementNote[]>>;
   news?: NewsMode;
   /** Nenhum papel fora do comum no último pregão. */
   quiet?: boolean;
@@ -41,7 +43,7 @@ const AT = "2026-12-23T14:32:00-03:00";
 export const MOVEMENT_SCENARIOS = {
   calmo: CALM,
   extremo: { session_state: state({ today: "2026-10-27", last_session: CRASH }) },
-  andamento: { session_state: OPEN, live: { status: "live", as_of: AT, change: 1.35, ratio: 0.42 } },
+  andamento: { session_state: OPEN, live: { status: "live", as_of: AT, change: 1.35, ratio: 0.42 }, notesToday: { FAKE11: [{ type: "ex_income", amount: 0.8 }] } },
   "andamento-acima": { session_state: OPEN, live: { status: "live", as_of: AT, change: -5.05, ratio: 1.6 } },
   "sem-negocio-hoje": { session_state: OPEN, live: { status: "live", as_of: AT, change: 1.35, ratio: 0.42 }, silentToday: ["FAKE11"] },
   "sem-conexao": { session_state: OPEN, live: { status: "offline", as_of: "2026-12-23T13:10:00-03:00", change: 0.7, ratio: 0.31 } },
@@ -106,9 +108,15 @@ export function movementBrief(symbol: string): { movement: { session: string; re
 }
 
 function liveFor(symbol: string) {
-  const { live, session_state, silentToday } = scenario;
+  const { live, session_state, silentToday, notesToday } = scenario;
   if (!live || session_state.state === "idle") return null;
-  return liveOf(symbol, session_state, silentToday?.includes(symbol) ? { ...live, status: "no_trade" } : live);
+  return liveOf(symbol, session_state, silentToday?.includes(symbol) ? { ...live, status: "no_trade" } : { ...live, notes: notesToday?.[symbol] });
+}
+
+/** O provento que entrou hoje não entrou também ontem. */
+function withNotesOfToday(movement: AssetMovement): AssetMovement {
+  if (!scenario.notesToday?.[movement.symbol]) return movement;
+  return { ...movement, days: movement.days.map((day, index, days) => (index === days.length - 1 ? { ...day, notes: [] } : day)) };
 }
 
 /** Símbolo que o app não conhece: a rota responde 404. */
@@ -120,7 +128,7 @@ export const movementHandlers: HttpHandler[] = [
     movementRequests.asset.push(symbol);
     if (failing.asset) return problem(500, "internal", "falha");
     if (isUnknown(symbol)) return problem(404, "not_found", "nao encontrado");
-    return HttpResponse.json(movementOf(symbol, scenario.session_state, liveFor(symbol)));
+    return HttpResponse.json(withNotesOfToday(movementOf(symbol, scenario.session_state, liveFor(symbol))));
   }),
   http.get("/api/v1/market/assets/:symbol/movement/news", ({ params, request }) => {
     const symbol = String(params.symbol).toUpperCase();

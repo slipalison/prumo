@@ -16,14 +16,14 @@ const HEIGHT = BASE + PLOT.axis;
 /** De quanto em diante o número cabe em cima de toda coluna; abaixo disso, só na mais alta. */
 const ROOM_FOR_COUNT = 21;
 
-/** As divisões escritas no eixo, em pontos. */
+/** As divisões escritas no eixo, em colunas: o ponto é a coluna vezes o passo. */
 const DIVISIONS = [-BIN_EDGE, -5, 5, BIN_EDGE] as const;
 
 /** A beira de coluna em que cada divisão cai: a do meio é de quem fechou no mesmo preço. */
-const edgeOf = (point: number) => (point < 0 ? BIN_EDGE + 1 + point : BIN_EDGE + 2 + point);
+const edgeOf = (column: number) => (column < 0 ? BIN_EDGE + 1 + column : BIN_EDGE + 2 + column);
 
-function readout(bin: DayBin): string {
-  const papers = `${countText(bin.total)} ${plural(bin.total, ["papel", "papéis"])} ${binText(bin.at)}`;
+function readout(bin: DayBin, step: number): string {
+  const papers = `${countText(bin.total)} ${plural(bin.total, ["papel", "papéis"])} ${binText(bin.at, step)}`;
   return bin.unusual === 0 ? papers : `${papers}; ${countText(bin.unusual)} fora do comum`;
 }
 
@@ -32,15 +32,18 @@ type DayHistogramProps = {
   /** Os papéis do grupo no pregão. */
   rows: readonly MovementRow[];
   bins: readonly DayBin[];
+  /** De quantos em quantos pontos as colunas andam: o mesmo nos dois grupos. */
+  step: number;
   /** A coluna mais alta entre os grupos: os dois desenhos têm a mesma escala. */
   top: number;
 };
 
 /**
- * Como o grupo andou no pregão, de 1 em 1 ponto: quantos papéis em cada passo,
- * com os fora do comum na cor da mensagem, empilhados sobre o resto.
+ * Como o grupo andou no pregão: quantos papéis em cada passo de variação, com
+ * os fora do comum na cor da mensagem, empilhados sobre o resto. O passo é de 1
+ * ponto e alarga no dia em que muita gente passa de 10%.
  */
-export function DayHistogram({ summary, rows, bins, top }: Readonly<DayHistogramProps>) {
+export function DayHistogram({ summary, rows, bins, step, top }: Readonly<DayHistogramProps>) {
   const { ref, width } = useWidth(480);
   const { active, plotProps, scrubProps } = useScrub(bins.length, (ratio) => Math.floor(ratio * bins.length));
   const slot = (width - PLOT.left - PLOT.right) / bins.length;
@@ -50,7 +53,7 @@ export function DayHistogram({ summary, rows, bins, top }: Readonly<DayHistogram
   const title = dayTitle(summary.group, directionCounts(rows));
   const strong = strongText(summary);
   const pointed = active === null ? undefined : bins[active];
-  const spoken = bins.filter((bin) => bin.total > 0).map(readout);
+  const spoken = bins.filter((bin) => bin.total > 0).map((bin) => readout(bin, step));
   return (
     <section className="day-histogram" aria-label={title}>
       <h3 className="day-histogram__title">{title}</h3>
@@ -78,14 +81,14 @@ export function DayHistogram({ summary, rows, bins, top }: Readonly<DayHistogram
               );
             })}
             <line className="timeline__grid" data-zero x1={0} x2={width} y1={BASE} y2={BASE} />
-            {DIVISIONS.map((point) => {
-              const x = PLOT.left + slot * edgeOf(point);
+            {DIVISIONS.map((column) => {
+              const x = PLOT.left + slot * edgeOf(column);
               return (
-                <g key={point}>
+                <g key={column}>
                   <line className="timeline__grid" data-zero x1={x} x2={x} y1={BASE} y2={BASE + 4} />
                   <text className="timeline__tick" x={x} y={BASE + 16} textAnchor="middle">
-                    {point < 0 ? "−" : "+"}
-                    {Math.abs(point)}%
+                    {column < 0 ? "−" : "+"}
+                    {Math.abs(column) * step}%
                   </text>
                 </g>
               );
@@ -94,12 +97,12 @@ export function DayHistogram({ summary, rows, bins, top }: Readonly<DayHistogram
               igual
             </text>
           </svg>
-          <input type="range" {...scrubProps} aria-label={`Percorrer as variações: ${title}`} aria-valuetext={pointed ? readout(pointed) : undefined} />
+          <input type="range" {...scrubProps} aria-label={`Percorrer as variações: ${title}`} aria-valuetext={pointed ? readout(pointed, step) : undefined} />
         </div>
       </figure>
       <p className="day-histogram__detail">
         {pointed ? (
-          <span className="day-histogram__readout">{readout(pointed)}</span>
+          <span className="day-histogram__readout">{readout(pointed, step)}</span>
         ) : (
           <>
             {dayDetail(summary)}

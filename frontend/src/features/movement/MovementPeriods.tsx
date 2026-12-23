@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { MovementDay, MovementPeriod } from "../../api/movementTypes";
 import { InfoTip } from "../../components/InfoTip";
 import { beyondShown, periodWord } from "./movementStory";
-import { changeText, hasReading, isUnusual, PERIOD_DAYS, PERIOD_GAP_TEXT, signedPointsText, timesText } from "./movementText";
+import { changeText, hasReading, isUnusual, PERIOD_DAYS, PERIOD_GAP_TEXT, signedPointsNumber, timesText } from "./movementText";
 import "./movement.css";
 
 /** O que cada coluna mostra: o dia, 5 e 20 pregões. */
@@ -28,7 +28,8 @@ function columnsOf(day: MovementDay): Column[] {
 
 const ROWS: ReadonlyArray<{ id: string; label: string; value: (column: Column) => string | null }> = [
   { id: "change", label: "Variação", value: (c) => (c.change_percent === null ? null : changeText(c.change_percent)) },
-  { id: "beyond", label: "Além do mercado", value: (c) => (c.beyond_market_percent === null ? null : signedPointsText(c.beyond_market_percent)) },
+  // A unidade fica no nome da linha: junto do número, "p.p." quebrava no celular.
+  { id: "beyond", label: "Além do mercado, em p.p.", value: (c) => (c.beyond_market_percent === null ? null : signedPointsNumber(c.beyond_market_percent)) },
   { id: "volume", label: "Volume", value: (c) => (c.volume_ratio === null ? null : timesText(c.volume_ratio)) },
   { id: "word", label: "Para ele", value: (c) => (c.unusual === null ? null : periodWord(c.unusual)) },
 ];

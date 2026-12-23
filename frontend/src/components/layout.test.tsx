@@ -87,6 +87,22 @@ describe("Panel", () => {
     expect(within(region).getByRole("status")).toHaveTextContent("Recebido cheio, a receber listrado.");
   });
 
+  it("o ⓘ fica no mesmo bloco de texto do título, sem espaço entre os dois e fora do nome dele", () => {
+    const { rerender } = render(
+      <Panel title="Um título comprido que quebra no celular" info="dica">
+        x
+      </Panel>,
+    );
+    const heading = screen.getByRole("heading", { level: 2 });
+    expect(heading.parentElement).toHaveClass("panel__heading");
+    expect(heading.nextSibling).toBe(screen.getByRole("button").closest(".toggletip"));
+    expect(heading).toHaveTextContent(/^Um título comprido que quebra no celular$/);
+    rerender(<Panel title="Sem explicação">x</Panel>);
+    expect(screen.getByRole("heading", { level: 2 }).parentElement).toHaveClass("panel__head");
+    rerender(<PageHeader title="Uma tela?" info="dica" />);
+    expect(screen.getByRole("heading", { level: 1 }).nextSibling).toBe(screen.getByRole("button").closest(".toggletip"));
+  });
+
   it("compacto, sem recheio e com h3; sem título não tem cabeçalho", () => {
     const { container, rerender } = render(
       <Panel title={<span>Rico</span>} titleAs="h3" compact flush spotlight={false} info="dica" as="article">

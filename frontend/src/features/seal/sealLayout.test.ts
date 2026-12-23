@@ -105,7 +105,10 @@ describe("nada do selo empurra a página para o lado", () => {
     expect(narrow).toMatch(/\.segmented__option \{\s*flex: auto;\s*padding: 0 var\(--space-2\);/);
     // As duas palavras na Inter a 13,6 px e peso 600, o recheio delas e o da cápsula, no painel de uma tela de 320 px.
     expect(56 + 136 + 4 * 8 + 2 * 4).toBeLessThanOrEqual(320 - 2 * 16 - 2 * 16);
-    expect(layout).toContain("flex: 1 1 min(16rem, 100% - 44px);");
+    // O título e o ⓘ são um bloco de texto só, que ocupa a linha antes do seletor.
+    expect(layout).toMatch(/> :is\(\.panel__title, \.panel__heading\) \{\s*flex: 1 1 min\(16rem, 100%\);/);
+    expect(layout).toMatch(/\.panel__heading > \.panel__title \{\s*display: inline;\s*padding-inline-end: calc\(var\(--space-2\) \+ var\(--tip-room\)\);/);
+    expect(layout).toMatch(/\.panel__heading > \.toggletip \{\s*margin-block: -4px;\s*margin-inline-start: calc\(var\(--tip-room\) \* -1\);/);
   });
 
   it("a faixa da marca parte de fora, à esquerda: não sobra para a direita em lugar nenhum da régua", () => {

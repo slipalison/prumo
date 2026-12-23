@@ -137,7 +137,7 @@ export function readDay(raw: RawDay): Verdict {
 
 /* ---------- Os papéis ---------- */
 
-type Override = Partial<RawDay> & { sector?: number; sibling?: { change_percent: number; reading: Reading }; notes?: MovementNote[] };
+export type Override = Partial<RawDay> & { sector?: number; sibling?: { change_percent: number; reading: Reading }; notes?: MovementNote[] };
 
 /** Por que o último pregão não tem leitura. */
 type NoReading = { reading: "no_reading" | "no_trade"; reason?: ReadingReason; since: number };
@@ -169,6 +169,8 @@ export type Paper = {
   unusual?: Readonly<Record<number, Override>>;
   /** O caso do dia em que o mercado inteiro caiu. */
   crash?: Override;
+  /** O dia sorteado na lista do pregão (os papéis de recheio): a página do ativo mostra o mesmo. */
+  drawn?: (session: string, last: string) => Override | undefined;
 };
 
 const INDUSTRIALS = { name: "Bens Industriais", papers: 31 };
@@ -284,7 +286,7 @@ export const PAPERS: readonly Paper[] = [
   fund({ symbol: "PAPL11", name: "FII PAPEL RECEBÍVEIS", sector: PAPER, price: 9.6, usual: 0.6, trades: 14, volume: 31_000, issued: 0.01, none: { reading: "no_trade", since: 3 } }),
   fund({ symbol: "HIBR11", name: "FII HÍBRIDO RENDA", sector: HYBRID, price: 101.2, usual: 0.7, trades: 640, volume: 5_600_000, issued: 0.09, last: { change: 0.3, follow: 0.6, trades: 590, volumeRatio: 1, sector: 0.04 } }),
   // Parou a um passo do corte: 1,96 vez é dia comum e não pode aparecer como 2,0.
-  fund({ symbol: "FOFS11", name: "FII FUNDO DE FUNDOS", sector: FUND_OF_FUNDS, price: 8.4, usual: 0.5, trades: 210, volume: 900_000, issued: 0.05, last: { change: -1.06, follow: 0.7, trades: 190, volumeRatio: 2.97, sector: -0.2 } }),
+  fund({ symbol: "FOFS11", name: "FII FUNDO DE FUNDOS", sector: FUND_OF_FUNDS, price: 8.4, usual: 0.5, trades: 210, volume: 900_000, issued: 0.05, last: { change: -1.06, follow: 0.7, trades: 560, volumeRatio: 2.97, sector: -0.2 } }),
 ];
 
 /** Os tipos sem leitura, pelos papéis fictícios que o app já usa. */
@@ -318,16 +320,22 @@ export function paperOf(symbol: string): Paper {
 function ordinary(paper: Paper, session: string): Override {
   const random = randomFrom(`${paper.symbol}:${session}`);
   const market = marketChange(paper.group, session);
+  const change = round(market + between(random, -1.3, 1.3) * paper.usual * (0.4 + random() * 0.6), 2);
+  const follow = between(random, 0.3, 1);
+  const busy = between(random, 0.6, 1.5);
   return {
-    change: round(market + between(random, -1.3, 1.3) * paper.usual * (0.4 + random() * 0.6), 2),
-    follow: between(random, 0.3, 1),
-    trades: Math.max(1, Math.round(paper.trades * between(random, 0.6, 1.5))),
-    volumeRatio: round(between(random, 0.45, 1.9), 3),
+    change,
+    follow,
+    trades: Math.max(1, Math.round(paper.trades * busy)),
+    // O volume anda com os negócios, a menos do tamanho deles no dia.
+    volumeRatio: round(busy * between(random, 0.8, 1.25), 3),
     sector: round(market + between(random, -0.6, 0.6), 2),
   };
 }
 
-function overrideOf(paper: Paper, session: string, ago: number): Override {
+function overrideOf(paper: Paper, session: string, ago: number, last: string): Override {
+  const drawn = paper.drawn?.(session, last);
+  if (drawn) return drawn;
   if (session === CRASH) return { ...ordinary(paper, session), ...(paper.crash ?? { change: marketChange(paper.group, session) + 0.4 * paper.usual }) };
   if (ago === 0 && paper.last) return paper.last;
   return paper.unusual?.[ago] ?? ordinary(paper, session);
@@ -349,9 +357,10 @@ const NO_NUMBERS = {
 /** O período de 5 ou 20 pregões: a variação composta dos dias dele contra a do mercado. */
 function periodOf(paper: Paper, days: readonly MovementDay[], at: number, count: number): NonNullable<MovementPeriods["5"]> {
   const window = days.slice(at - count + 1, at + 1);
-  const from = window[0]?.session ?? days[at]?.session ?? "";
+  // A partida é o fechamento de antes do primeiro pregão do período.
+  const from = days[at - count]?.session ?? null;
   const empty = { from, change_percent: null, beyond_market_percent: null, times_usual: null, unusual: null, volume_ratio: null };
-  if (window.length < count) return { ...empty, gap: "short_history" };
+  if (from === null || window.length < count) return { ...empty, gap: "short_history" };
   if (window.some((day) => day.notes.some((note) => note.type !== "ex_income"))) return { ...empty, gap: "corporate_event" };
   const traded = window.filter((day) => day.change_percent !== null);
   if (traded.length < count * 0.6) return { ...empty, gap: "few_sessions" };
@@ -400,11 +409,12 @@ function silentDay(paper: Paper, sessions: readonly string[], index: number): Mo
   };
 }
 
-function tradedDay(paper: Paper, session: string, ago: number, close: number): MovementDay {
-  const over = overrideOf(paper, session, ago);
+function tradedDay(paper: Paper, session: string, ago: number, close: number, last: string): MovementDay {
+  const over = overrideOf(paper, session, ago, last);
+  const usual = over.usual ?? paper.usual;
   const market = marketChange(paper.group, session);
   const change = over.change ?? 0;
-  const raw: RawDay = { change, market, usual: paper.usual, follow: over.follow ?? 0.6, trades: over.trades ?? paper.trades, volumeRatio: over.volumeRatio ?? 1 };
+  const raw: RawDay = { change, market, usual, follow: over.follow ?? 0.6, trades: over.trades ?? paper.trades, volumeRatio: over.volumeRatio ?? 1 };
   const beyond = change - market;
   const average = round(market + raw.follow * beyond, 2);
   const previous = close / (1 + change / 100);
@@ -428,8 +438,8 @@ function tradedDay(paper: Paper, session: string, ago: number, close: number): M
     market_change_percent: market,
     market_times_usual: marketTimesUsual(paper.group, session),
     beyond_market_percent: round(beyond, 2),
-    usual_move_percent: silent ? null : paper.usual,
-    times_usual: silent ? null : round(Math.abs(beyond) / paper.usual, 4),
+    usual_move_percent: silent ? null : usual,
+    times_usual: silent ? null : round(Math.abs(beyond) / usual, 4),
     follow_through: round(raw.follow, 3),
     trades: raw.trades,
     normal_trades: silent ? null : paper.trades,
@@ -464,7 +474,7 @@ export function daysOf(symbol: string, last: string): MovementDay[] {
     const ago = sessions.length - 1 - index;
     if (paper.history !== undefined && ago >= paper.history) break;
     const quiet = paper.none !== undefined && ago < (paper.none.reading === "no_trade" ? paper.none.since : 1);
-    const day = quiet ? silentDay(paper, sessions, index) : tradedDay(paper, sessions[index] ?? "", ago, close);
+    const day = quiet ? silentDay(paper, sessions, index) : tradedDay(paper, sessions[index] ?? "", ago, close, last);
     days.unshift(day);
     if (!quiet) close = close / (1 + (day.change_percent ?? 0) / 100);
   }
@@ -475,7 +485,7 @@ export function daysOf(symbol: string, last: string): MovementDay[] {
 
 /* ---------- O dia de hoje ---------- */
 
-export type LiveSeed = { status: MovementLive["status"]; as_of: string; change?: number; ratio?: number };
+export type LiveSeed = { status: MovementLive["status"]; as_of: string; change?: number; ratio?: number; notes?: MovementNote[] };
 
 /** O bloco de hoje de um papel, contra o último fechamento. */
 export function liveOf(symbol: string, state: SessionState, seed: LiveSeed): MovementLive {
@@ -484,11 +494,13 @@ export function liveOf(symbol: string, state: SessionState, seed: LiveSeed): Mov
   const change = seed.change ?? 1.2;
   const ratio = seed.ratio ?? 0.42;
   const normal = Math.round(paper.volume / previous);
-  const gone = seed.status === "no_trade" || seed.status === "not_tracked";
+  const silent = seed.status === "no_trade";
+  const gone = silent || seed.status === "not_tracked";
+  // Sem negócio hoje, o preço e a hora são os do último negócio.
+  const last = silent && state.last_session !== null ? { as_of: `${state.last_session}T20:12:00Z`, price: previous } : { as_of: null, price: null };
   return {
     status: seed.status,
-    as_of: gone ? null : seed.as_of,
-    price: gone ? null : round(previous * (1 + change / 100), 2),
+    ...(gone ? last : { as_of: seed.as_of, price: round(previous * (1 + change / 100), 2) }),
     change_percent: gone ? null : change,
     previous_close: previous,
     previous_session: state.last_session,
@@ -497,6 +509,7 @@ export function liveOf(symbol: string, state: SessionState, seed: LiveSeed): Mov
     usual_move_percent: paper.usual,
     issued_share_percent: gone || paper.issued === null ? null : round(paper.issued * ratio, 3),
     normal_issued_share_percent: paper.issued,
+    notes: gone ? [] : (seed.notes ?? []),
   };
 }
 

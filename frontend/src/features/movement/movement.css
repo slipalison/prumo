@@ -208,6 +208,31 @@
   max-width: 100%;
 }
 
+/* No celular o seletor de visão ocupa a linha e as opções repartem a sobra: as
+   quatro ("Negócios | Volume | Emitidas | Tabela") cabem até em 320 px. */
+@container (max-width: 560px) {
+  .movement-block__actions {
+    flex: 1 1 100%;
+  }
+
+  .movement-block__actions > .segmented {
+    display: flex;
+  }
+
+  .movement-block__actions .segmented__option {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: var(--space-2);
+  }
+}
+
+@container (max-width: 18rem) {
+  .movement-block__actions .segmented__option {
+    padding-inline: var(--space-1);
+    font-size: var(--text-xs);
+  }
+}
+
 /* ---------- A resposta ---------- */
 
 .movement-answer {
@@ -749,6 +774,27 @@
   font-size: var(--text-xs);
 }
 
+/* Número e nome de coluna nunca quebram; quem quebra é o nome da linha e a palavra ("fora do comum"). */
+.movement-periods :is(thead th, tr:not([data-row="word"]) > td) {
+  white-space: nowrap;
+}
+
+@container (max-width: 560px) {
+  .movement-periods :is(th, td):not(:first-child) {
+    padding-left: var(--space-2);
+  }
+}
+
+@container (max-width: 18rem) {
+  .movement-periods {
+    font-size: var(--text-xs);
+  }
+
+  .movement-periods thead th {
+    font-size: var(--text-2xs);
+  }
+}
+
 .movement-periods [data-row="change"] > td,
 .movement-periods td[data-unusual] {
   font-weight: 650;
@@ -1153,9 +1199,11 @@
   list-style: none;
 }
 
+/* A etiqueta do dia e o título dividem a linha de base, com letras de tamanhos diferentes. */
 .movement-news__item {
   display: grid;
   grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: baseline;
   gap: var(--space-2);
   font-size: var(--text-sm);
   line-height: 1.4;
@@ -1164,7 +1212,6 @@
 .movement-news__tag {
   color: var(--text-subtle);
   font-size: var(--text-xs);
-  line-height: calc(var(--text-sm) * 1.4);
 }
 
 /* O mesmo dia da linha de cima: quem vê lê a coluna de uma vez; quem ouve, linha a linha. */

@@ -25,6 +25,14 @@ function headline(title: string, session: string, distance: number, symbol: stri
   };
 }
 
+/** Da mais perto do pregão para a mais longe, como o servidor manda; no mesmo passo, o dia antes do depois. */
+function nearestFirst<T extends { sessions_from: number }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => Math.abs(a.sessions_from) - Math.abs(b.sessions_from) || a.sessions_from - b.sessions_from);
+}
+
+/** Nos últimos 30 dias, do mais novo para o mais velho. */
+const newestFirst = <T extends { sessions_from: number }>(items: readonly T[]): T[] => [...items].sort((a, b) => b.sessions_from - a.sessions_from);
+
 function assetHeadlines(symbol: string, session: string, many: boolean): MovementHeadline[] {
   const company = capital(paperOf(symbol).name);
   const titles = [`${company} muda a data da reunião com investidores`, `${company} (${symbol}) anuncia novo diretor financeiro`, `O que muda para ${company} com a nova tarifa`];
@@ -46,7 +54,7 @@ function companyDocuments(symbol: string, session: string, many: boolean): Movem
   return [
     ...list,
     { ...base, date: shiftSession(session, 1), sessions_from: 1, type: "market_notice", title: "Comunicado ao mercado", subject: "Esclarecimento sobre oscilação atípica", url: `https://example.com/doc-${symbol.toLowerCase()}-2`, is_clarification: true },
-    { ...base, date: shiftSession(session, -1), sessions_from: -1, type: "meeting", title: "Assembleia", subject: "Edital de convocação", url: null },
+    { ...base, date: shiftSession(session, -1), sessions_from: -1, type: "meeting", title: null, subject: "Edital de convocação", url: null },
   ];
 }
 
@@ -84,8 +92,9 @@ export function fakeMovementNews({ symbol, session, scope, window }: NewsRequest
   const many = mode === "many";
   const peers = scope === "sector" ? peersOf(symbol) : [];
   const silent = mode === "none" || mode === "old" || mode === "searching" || mode === "failed";
-  const headlines = scope === "sector" ? sectorHeadlines(peers, session, many) : assetHeadlines(symbol, session, many);
-  const documents = scope === "sector" ? sectorDocuments(peers, session, many) : companyDocuments(symbol, session, many);
+  const ordered = <T extends { sessions_from: number }>(items: readonly T[]) => (window === "near" ? nearestFirst(items) : newestFirst(items));
+  const headlines = ordered(scope === "sector" ? sectorHeadlines(peers, session, many) : assetHeadlines(symbol, session, many));
+  const documents = ordered(scope === "sector" ? sectorDocuments(peers, session, many) : companyDocuments(symbol, session, many));
   // O arquivo da CVM sai uma vez por semana: no dia a dia ele ainda não alcança o pregão.
   const reaches = mode === "none" || many;
   const through = shiftSession(session, reaches ? 3 : -1);

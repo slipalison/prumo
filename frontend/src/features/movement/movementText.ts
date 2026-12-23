@@ -154,6 +154,11 @@ export function signedPointsText(value: number): string {
   return formatSignedPoints(value, 2);
 }
 
+/** `−12,82`: só o número, quando a unidade já está no nome da linha. */
+export function signedPointsNumber(value: number): string {
+  return formatSignedPercent(value, 2).replace("%", "");
+}
+
 /** "caiu", "subiu". */
 export function moved(value: number): "subiu" | "caiu" {
   return value < 0 ? "caiu" : "subiu";

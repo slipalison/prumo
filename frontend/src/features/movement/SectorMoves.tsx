@@ -53,7 +53,7 @@ function Moved({ change, scale }: Readonly<{ change: number; scale: Diverging }>
 function columnsFor(scale: Diverging, onPick: Pick): DataColumn<MovementSector>[] {
   return [
     { key: "name", label: "Setor", rowHeader: true, sortBy: "name", cell: (sector) => <SectorName sector={sector} onPick={onPick} /> },
-    { key: "change", label: "Andou", align: "end", sortBy: "change", cell: (sector) => <Moved change={sector.change_percent ?? 0} scale={scale} /> },
+    { key: "change", label: "Andou", align: "end", sortBy: "moved", cell: (sector) => <Moved change={sector.change_percent ?? 0} scale={scale} /> },
     {
       key: "volume",
       label: "Volume",
