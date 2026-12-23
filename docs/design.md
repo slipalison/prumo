@@ -4055,7 +4055,8 @@ sempre vale no lugar da calculada. O código mora em `features/seal/`.
 - Ordem da página: o que falta, os ativos da pessoa, os FIIs (ao lado deles a
   partir de 1.200 px), as ações, como a nota é calculada, os limites e os níveis.
 - O título do primeiro painel é o tamanho da tarefa ("Faltam 2 notas de
-  estabilidade para os seus 14 ativos"), muda a cada nota e, no fim, é só a frase
+  estabilidade, para 5 dos seus 14 ativos": a nota é por segmento, a barra embaixo
+  conta ativos, e os dois números juntos não parecem erro de conta), muda a cada nota e, no fim, é só a frase
   "Os seus 14 ativos têm nota de estabilidade". A barra em partes diz de quem são
   as notas: cheia clara, calculada; cheia forte, da pessoa; vazada, sem nota. O
   rótulo de cada parte é escrito embaixo, com a mesma amostra. O botão principal
@@ -4622,4 +4623,6 @@ muda.
 | Na barra do topo, "2 sem nota", não "2 faltam". | Ao lado de "9 calculadas" e "3 suas", o rótulo descreve notas; o verbo mudava de assunto. |
 | Na comparação, cada célula desenha o seu pedaço das duas linhas da bolsa, de fio a fio, só com CSS e no mesmo eixo; a barra entra por escala e nada mais se move. | Linha a linha, viram uma reta só pela tabela inteira, sem medir nada por código: mais de 60 segmentos rolam e se reordenam sem custo. |
 | Em largura média, três colunas da comparação vão para a linha aberta; a que ordena fica. | Sem isso a barra, que é a comparação, teria a menor coluna da tabela. |
+| Nas tabelas, a nota vai em cima e a origem embaixo, menor e mais apagada (`CellPair`); o histórico também ("2 de 16 anos" e "não muda"). O leitor de tela ouve a frase inteira. | A quebra é sempre no mesmo lugar, no ritmo do código e do nome do ativo, e não onde a largura da coluna mandar. |
+| No gráfico por ano, o número do ano negativo tem faixa própria entre as barras e os anos; o do positivo sobe para o alto do desenho quando há barra mais alta por perto. | Na coluna estreita o número é mais largo que a barra e caía em cima da vizinha. |
 | Nome comprido de ativo quebra em vez de cortar. | Numa tabela, o texto cortado ainda pede a largura inteira e empurra as outras colunas. |
