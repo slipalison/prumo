@@ -713,6 +713,9 @@ fn price_confirms(factor: Decimal, step: Decimal) -> bool {
 pub struct ConfirmedSplits {
     pub events: Vec<PriceEvent>,
     pub issues: Vec<Issue>,
+    /// O pregão e o fator de cada um que o preço não confirmou (os mesmos de
+    /// `issues`).
+    pub denied: Vec<(Date, Decimal)>,
 }
 
 fn yahoo_label(factor: Decimal) -> String {
@@ -730,6 +733,16 @@ pub fn confirm_yahoo_splits(
     events: &[PriceEvent],
     yahoo: &[YahooSplit],
 ) -> ConfirmedSplits {
+    let closes: Vec<(Date, Decimal)> = bars.iter().map(|b| (b.date, b.close)).collect();
+    confirm_by_closes(&closes, events, yahoo)
+}
+
+/// [`confirm_yahoo_splits`] só com a data e o fechamento cru de cada pregão.
+fn confirm_by_closes(
+    closes: &[(Date, Decimal)],
+    events: &[PriceEvent],
+    yahoo: &[YahooSplit],
+) -> ConfirmedSplits {
     let b3_dates: Vec<Date> = events
         .iter()
         .filter(|e| !matches!(e.kind, PriceEventKind::Cash { .. }))
@@ -738,21 +751,21 @@ pub fn confirm_yahoo_splits(
     let mut by_session: std::collections::BTreeMap<usize, Decimal> =
         std::collections::BTreeMap::new();
     for split in yahoo.iter().filter(|s| s.factor > Decimal::ZERO) {
-        let at = bars.partition_point(|b| b.date < split.ex_date);
+        let at = closes.partition_point(|(date, _)| *date < split.ex_date);
         let near_b3 = b3_dates
             .iter()
             .any(|&d| (split.ex_date - d).whole_days().abs() <= SAME_EVENT_DAYS);
-        if at > 0 && at < bars.len() && !near_b3 {
+        if at > 0 && at < closes.len() && !near_b3 {
             *by_session.entry(at).or_insert(Decimal::ONE) *= split.factor;
         }
     }
     let mut out = ConfirmedSplits::default();
     for (at, factor) in by_session.into_iter().filter(|(_, f)| *f != Decimal::ONE) {
-        let (before, after) = (&bars[at - 1], &bars[at]);
-        let step = after.close / before.close;
+        let ((before, base), (after, close)) = (closes[at - 1], closes[at]);
+        let step = close / base;
         if price_confirms(factor, step) {
             out.events.push(PriceEvent {
-                record_date: before.date,
+                record_date: before,
                 label: yahoo_label(factor),
                 kind: PriceEventKind::Split {
                     multiplier: factor,
@@ -760,10 +773,11 @@ pub fn confirm_yahoo_splits(
                 },
             });
         } else {
+            out.denied.push((after, factor));
             out.issues.push(Issue {
-                date: after.date,
+                date: after,
                 kind: IssueKind::UnconfirmedEvent,
-                previous: Some(before.date),
+                previous: Some(before),
                 ratio: Some(step.round_dp(6)),
                 label: Some(yahoo_label(factor)),
             });
@@ -862,6 +876,58 @@ fn step<'a>(events: &'a [PriceEvent], previous: Date, date: Date) -> Step<'a> {
         splits,
         unadjusted,
     }
+}
+
+/// O que o ajuste sabe do passo que chega a um pregão do papel, para quem
+/// anda a série por conta própria (`domain::movement`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionStep {
+    /// Quantas ações uma ação do pregão anterior virou, e o rótulo do evento
+    /// que fez isso (o primeiro, se houver mais de um).
+    pub multiplier: Decimal,
+    pub label: Option<String>,
+    /// Os proventos em dinheiro do passo, por ação do pregão anterior.
+    pub cash: Decimal,
+    /// Evento em ações que o Prumo não ajusta (cisão, incorporação...).
+    pub unadjusted: bool,
+    /// O fator do evento que o Yahoo lista e o preço não confirma: fica fora
+    /// do ajuste.
+    pub denied: Option<Decimal>,
+}
+
+/// O passo que chega a cada pregão de `closes` (em ordem de data, com o
+/// fechamento cru), pelas mesmas regras de [`adjust_series`]: o retorno total
+/// do passo é `(multiplier × fechamento + cash) ÷ fechamento anterior`. O
+/// primeiro não tem passo: sai neutro.
+pub fn session_steps(
+    closes: &[(Date, Decimal)],
+    events: &[PriceEvent],
+    yahoo: &[YahooSplit],
+) -> Vec<SessionStep> {
+    let confirmed = confirm_by_closes(closes, events, yahoo);
+    let mut all: Vec<PriceEvent> = events.to_vec();
+    all.extend(confirmed.events);
+    all.sort_by_key(|e| e.record_date);
+    let mut previous: Option<Date> = None;
+    closes
+        .iter()
+        .map(|&(date, _)| {
+            // Sem pregão anterior, nenhum evento cai entre os dois.
+            let from = previous.replace(date).unwrap_or(date);
+            let step = step(&all, from, date);
+            SessionStep {
+                multiplier: step.multiplier,
+                label: step.splits.first().map(|e| e.label.clone()),
+                cash: step.cash,
+                unadjusted: !step.unadjusted.is_empty(),
+                denied: confirmed
+                    .denied
+                    .iter()
+                    .find(|(at, _)| *at == date)
+                    .map(|(_, factor)| *factor),
+            }
+        })
+        .collect()
 }
 
 /// Os fechamentos na base de ações do último pregão (cada um dividido pelos
@@ -1537,6 +1603,63 @@ mod tests {
         let same = [split(1, dec!(2)), cash(1, dec!(2))];
         let out = adjust_series(&input(&bars, &same), Adjust::TotalReturn);
         assert_eq!(out.bars[0].close, out.bars[1].close);
+    }
+
+    #[test]
+    fn the_steps_are_the_ones_the_adjusted_series_walks() {
+        let bars = [
+            bar(0, dec!(100)),
+            bar(1, dec!(100)),
+            bar(2, dec!(49)),
+            bar(3, dec!(48)),
+            bar(4, dec!(48)),
+            bar(5, dec!(47)),
+        ];
+        let events = [
+            split(1, dec!(2)),
+            cash(2, dec!(1.5)),
+            PriceEvent {
+                record_date: day(4),
+                label: "CISAO".into(),
+                kind: PriceEventKind::Other,
+            },
+        ];
+        // O do Yahoo três dias depois do da B3 é o mesmo evento; o que o
+        // preço não confirma fica de fora, com o fator à mão.
+        let yahoo_splits = [yahoo(4, dec!(1.1))];
+        let closes: Vec<(Date, Decimal)> = bars.iter().map(|b| (b.date, b.close)).collect();
+        let far_events = &events[1..2];
+        let steps = session_steps(&closes, &events, &[]);
+        let facts: Vec<(Decimal, Decimal, bool)> = steps
+            .iter()
+            .map(|s| (s.multiplier, s.cash, s.unadjusted))
+            .collect();
+        assert_eq!(
+            facts,
+            vec![
+                (dec!(1), dec!(0), false),
+                (dec!(1), dec!(0), false),
+                (dec!(2), dec!(0), false),
+                (dec!(1), dec!(1.5), false),
+                (dec!(1), dec!(0), false),
+                (dec!(1), dec!(0), true),
+            ]
+        );
+        assert_eq!(steps[2].label.as_deref(), Some("DESDOBRAMENTO"));
+        assert_eq!(steps[3].label, None);
+        let denied: Vec<Option<Decimal>> = session_steps(&closes, far_events, &yahoo_splits)
+            .iter()
+            .map(|s| s.denied)
+            .collect();
+        assert_eq!(denied, vec![None, None, None, None, Some(dec!(1.1)), None]);
+        // O retorno total de cada passo é o da série ajustada.
+        let adjusted = adjust_series(&input(&bars, &events), Adjust::TotalReturn).bars;
+        for i in 1..bars.len() {
+            let ours = (steps[i].multiplier * bars[i].close + steps[i].cash) / bars[i - 1].close;
+            let theirs = adjusted[i].close / adjusted[i - 1].close;
+            assert_eq!(ours.round_dp(6), theirs.round_dp(6), "passo {i}");
+        }
+        assert!(session_steps(&[], &events, &[]).is_empty());
     }
 
     #[test]

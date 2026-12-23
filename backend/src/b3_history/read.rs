@@ -18,15 +18,17 @@ use std::collections::{BTreeSet, HashMap};
 use rust_decimal::Decimal;
 use time::{Date, Duration};
 
+use super::events::CashRecord;
 use crate::domain::b3_history::{
     adjust_series, stock_event, type_stock_of, yahoo_event, Adjust, Bar, Coverage, EventSource,
     HistoryKind, PriceEvent, PriceEventKind, SeriesInput, StockSource, YahooSplit, FIRST_YEAR,
 };
 use crate::domain::income::today_in_brazil;
 use crate::domain::income_auto::StockAnnouncement;
-use crate::domain::market::distinct_dividends;
-use crate::store::b3_history::HistoryAsset;
-use crate::store::{Store, StoreError};
+use crate::domain::market::{distinct_dividends, CashDividend};
+use crate::store::b3_history::{HistoryAsset, HistoryIssuer};
+use crate::store::b3_history_yahoo::yahoo_symbol;
+use crate::store::{CachedDividends, Store, StoreError};
 
 /// Os anos de proventos que o Yahoo guarda (`dividends::HISTORY_RANGE`).
 const YAHOO_YEARS: i64 = 10;
@@ -199,39 +201,96 @@ pub async fn known_events(
     asset: &HistoryAsset,
     yahoo_splits: Option<&[YahooSplit]>,
 ) -> Result<KnownEvents, StoreError> {
-    let isins = vec![asset.isin.clone()];
-    let recent_stock = store
-        .market_stock_events(&isins)
+    let lists: HashMap<&str, &[YahooSplit]> = yahoo_splits
+        .map(|splits| (asset.isin.as_str(), splits))
+        .into_iter()
+        .collect();
+    Ok(events_of(store, std::slice::from_ref(asset), &lists)
         .await?
         .remove(&asset.isin)
-        .unwrap_or_default();
-    let recent_cash = store
-        .market_dividends(&isins)
-        .await?
-        .remove(&asset.isin)
-        .unwrap_or_default();
-    let market_since = store
-        .market_dividend_coverage(std::slice::from_ref(&asset.issuer))
-        .await?
-        .remove(&asset.issuer);
-    if asset.kind.is_company() {
-        company_events(store, asset, &recent_stock, &recent_cash, market_since).await
-    } else {
-        let recent = Recent {
-            stock: &recent_stock,
-            cash: &recent_cash,
-            since: market_since,
-        };
-        fund_events(store, asset, recent, yahoo_splits).await
+        .unwrap_or_default())
+}
+
+/// Os eventos de vários papéis, pelo ISIN, numa volta só ao banco por fonte.
+/// `yahoo_splits`: as listas lidas do Yahoo, pelo ISIN ([`known_events`]).
+pub async fn events_of(
+    store: &Store,
+    assets: &[HistoryAsset],
+    yahoo_splits: &HashMap<&str, &[YahooSplit]>,
+) -> Result<HashMap<String, KnownEvents>, StoreError> {
+    let isins: Vec<String> = assets.iter().map(|a| a.isin.clone()).collect();
+    let issuers: Vec<String> = distinct(assets.iter().map(|a| &a.issuer));
+    let stock = store.market_stock_events(&isins).await?;
+    let cash = store.market_dividends(&isins).await?;
+    let since = store.market_dividend_coverage(&issuers).await?;
+    let (companies, funds): (Vec<&HistoryAsset>, Vec<&HistoryAsset>) =
+        assets.iter().partition(|a| a.kind.is_company());
+    let history = CompanyHistory::read(store, &companies).await?;
+    let cache = store
+        .dividend_cache(&distinct(funds.iter().map(|a| yahoo_symbol(&a.symbol))))
+        .await?;
+    let recent = |asset: &HistoryAsset| Recent {
+        stock: stock.get(&asset.isin).map_or(&[], Vec::as_slice),
+        cash: cash.get(&asset.isin).map_or(&[], Vec::as_slice),
+        since: since.get(&asset.issuer).copied(),
+    };
+    let mut out = HashMap::with_capacity(assets.len());
+    for asset in companies {
+        let events = company_events(asset, recent(asset), &history);
+        out.insert(asset.isin.clone(), events);
     }
+    for asset in funds {
+        let splits = yahoo_splits.get(asset.isin.as_str()).copied();
+        let cached = cache.get(&yahoo_symbol(&asset.symbol));
+        let events = fund_events(recent(asset), splits, cached);
+        out.insert(asset.isin.clone(), events);
+    }
+    Ok(out)
+}
+
+fn distinct<T: Into<String>>(items: impl Iterator<Item = T>) -> Vec<String> {
+    items
+        .map(Into::into)
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .collect()
 }
 
 /// O que o mercado acumula da página do emissor desde a primeira leitura.
 #[derive(Clone, Copy)]
 struct Recent<'a> {
     stock: &'a [StockAnnouncement],
-    cash: &'a [crate::domain::market::CashDividend],
+    cash: &'a [CashDividend],
     since: Option<Date>,
+}
+
+/// O histórico da B3 dos emissores de um lote de companhias.
+struct CompanyHistory {
+    issuers: HashMap<String, HistoryIssuer>,
+    stock: HashMap<String, Vec<StockAnnouncement>>,
+    cash: HashMap<String, Vec<CashRecord>>,
+}
+
+impl CompanyHistory {
+    async fn read(store: &Store, companies: &[&HistoryAsset]) -> Result<Self, StoreError> {
+        let isins: Vec<String> = companies.iter().map(|a| a.isin.clone()).collect();
+        let issuers = distinct(companies.iter().map(|a| &a.issuer));
+        Ok(Self {
+            issuers: store.b3_history_issuers(&issuers).await?,
+            stock: store.b3_history_stock_events(&isins).await?,
+            cash: store.b3_history_cash(&issuers).await?,
+        })
+    }
+
+    /// Os proventos do papel: os da espécie dele, no emissor.
+    fn cash_of(&self, asset: &HistoryAsset) -> impl Iterator<Item = &CashRecord> {
+        let type_stock = type_stock_of(&asset.isin);
+        self.cash
+            .get(&asset.issuer)
+            .into_iter()
+            .flatten()
+            .filter(move |c| type_stock.as_ref() == Some(&c.type_stock))
+    }
 }
 
 /// Os desdobramentos com que o Yahoo ajustou os proventos dele: a lista do
@@ -256,47 +315,44 @@ fn yahoo_base(yahoo_splits: Option<&[YahooSplit]>, b3: &[PriceEvent]) -> Vec<Pri
         .collect()
 }
 
-async fn company_events(
-    store: &Store,
+fn company_events(
     asset: &HistoryAsset,
-    recent_stock: &[StockAnnouncement],
-    recent_cash: &[crate::domain::market::CashDividend],
-    market_since: Option<Date>,
-) -> Result<KnownEvents, StoreError> {
-    let issuer = store
-        .b3_history_issuer(&asset.issuer)
-        .await?
+    recent: Recent<'_>,
+    history: &CompanyHistory,
+) -> KnownEvents {
+    let issuer = history
+        .issuers
+        .get(&asset.issuer)
         .filter(|i| i.fetched_at.is_some());
     let Some(issuer) = issuer else {
         // Sem a leitura do histórico: só o que o mercado acumula.
-        let mut events = merge_stock([recent_stock, &[]]);
+        let mut events = merge_stock([recent.stock, &[]]);
         events.extend(
-            distinct_dividends(recent_cash)
+            distinct_dividends(recent.cash)
                 .into_iter()
                 .map(|d| cash_event(d.record_date, &d.label, d.rate, EventSource::B3Recent)),
         );
-        return Ok(KnownEvents {
+        return KnownEvents {
             events,
-            splits_from: market_since,
-            dividends_from: market_since,
+            splits_from: recent.since,
+            dividends_from: recent.since,
             dividends_until: None,
-        });
+        };
     };
     let read_on = issuer.fetched_at.map(today_in_brazil);
-    let history_stock = store.b3_history_stock_events(&asset.isin).await?;
-    let mut events = merge_stock([&history_stock, recent_stock]);
-    let history_cash = match type_stock_of(&asset.isin) {
-        Some(type_stock) => store.b3_history_cash(&asset.issuer, &type_stock).await?,
-        None => Vec::new(),
-    };
+    let history_stock = history
+        .stock
+        .get(&asset.isin)
+        .map_or(&[][..], Vec::as_slice);
+    let mut events = merge_stock([history_stock, recent.stock]);
     events.extend(
-        history_cash
-            .iter()
+        history
+            .cash_of(asset)
             .filter(|c| read_on.is_none_or(|day| c.record_date <= day))
             .map(|c| cash_event(c.record_date, &c.label, c.rate, EventSource::B3History)),
     );
     events.extend(
-        distinct_dividends(recent_cash)
+        distinct_dividends(recent.cash)
             .into_iter()
             .filter(|d| read_on.is_some_and(|day| d.record_date > day))
             .map(|d| cash_event(d.record_date, &d.label, d.rate, EventSource::B3Recent)),
@@ -307,20 +363,19 @@ async fn company_events(
     } else {
         None
     };
-    Ok(KnownEvents {
+    KnownEvents {
         events,
         splits_from: first_day,
         dividends_from,
         dividends_until: None,
-    })
+    }
 }
 
-async fn fund_events(
-    store: &Store,
-    asset: &HistoryAsset,
+fn fund_events(
     recent: Recent<'_>,
     yahoo_splits: Option<&[YahooSplit]>,
-) -> Result<KnownEvents, StoreError> {
+    cached: Option<&CachedDividends>,
+) -> KnownEvents {
     let market_since = recent.since;
     let mut events = merge_stock([recent.stock, &[]]);
     let splits = yahoo_base(yahoo_splits, &events);
@@ -330,15 +385,13 @@ async fn fund_events(
             .filter(|d| market_since.is_some_and(|since| d.record_date >= since))
             .map(|d| cash_event(d.record_date, &d.label, d.rate, EventSource::B3Recent)),
     );
-    let ticker = format!("{}.SA", asset.symbol);
-    let yahoo: HashMap<_, _> = store.dividend_cache(std::slice::from_ref(&ticker)).await?;
     let mut known = KnownEvents {
         events,
         splits_from: market_since,
         dividends_from: market_since,
         dividends_until: None,
     };
-    if let Some(cached) = yahoo.get(&ticker).filter(|c| c.currency == "BRL") {
+    if let Some(cached) = cached.filter(|c| c.currency == "BRL") {
         let fetched_on = today_in_brazil(cached.fetched_at);
         let yahoo_from = fetched_on - Duration::days(YAHOO_YEARS * 365);
         known.events.extend(
@@ -357,5 +410,5 @@ async fn fund_events(
             None => (Some(yahoo_from), Some(fetched_on)),
         };
     }
-    Ok(known)
+    known
 }
