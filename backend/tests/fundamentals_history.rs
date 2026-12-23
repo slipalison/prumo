@@ -191,6 +191,8 @@ fn registration(cvm: i32, cnpj: &str, name: &str, sector: &str) -> Registration 
         sector: Some(sector.into()),
         constituted_on: None,
         share_control: None,
+        category: None,
+        market: None,
     }
 }
 

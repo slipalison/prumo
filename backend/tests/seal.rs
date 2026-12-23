@@ -177,6 +177,8 @@ async fn a_company(store: &Store, pool: &PgPool, now: OffsetDateTime) {
                 sector: Some("Energia Elétrica".into()),
                 constituted_on: None,
                 share_control: None,
+                category: None,
+                market: None,
             }],
             &Validators::default(),
             now,

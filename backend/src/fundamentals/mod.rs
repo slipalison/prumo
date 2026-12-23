@@ -76,8 +76,9 @@ pub const ANNUAL_READER_VERSION: i32 = 2;
 /// A versão do leitor do Formulário de Referência.
 pub const REFERENCE_READER_VERSION: i32 = 1;
 /// A versão do leitor do cadastro: a 1 guarda a data de constituição e a
-/// espécie de controle (as respostas automáticas).
-pub const REGISTRY_READER_VERSION: i32 = 1;
+/// espécie de controle (as respostas automáticas); a 2, a categoria do registro e
+/// o mercado (a nota de estabilidade).
+pub const REGISTRY_READER_VERSION: i32 = 2;
 /// Pausa entre duas requisições à B3.
 pub const PAUSE: Duration = Duration::from_millis(800);
 /// Espera depois de um ativo novo, para juntar vários (importação da B3).
@@ -1114,14 +1115,17 @@ mod tests {
     }
 
     #[test]
-    fn the_registry_read_before_the_constitution_is_read_again_in_full() {
+    fn the_registry_read_by_an_older_reader_is_read_again_in_full() {
         let now = datetime!(2026-12-01 12:00 UTC);
         let mut old = state(Some(time::Duration::hours(1)), None, &[], now);
-        old.reader_version = 0;
-        assert_eq!(
-            due(Source::Registry, Some(&old), &BTreeSet::new(), now),
-            Some(Mode::Full)
-        );
+        // A 0 não tem a constituição; a 1, a categoria e o mercado.
+        for version in [0, 1] {
+            old.reader_version = version;
+            assert_eq!(
+                due(Source::Registry, Some(&old), &BTreeSet::new(), now),
+                Some(Mode::Full)
+            );
+        }
         old.reader_version = REGISTRY_READER_VERSION;
         assert_eq!(
             due(Source::Registry, Some(&old), &BTreeSet::new(), now),

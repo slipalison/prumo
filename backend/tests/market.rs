@@ -133,6 +133,8 @@ async fn seed_fundamentals(store: &Store) {
                 sector: None,
                 constituted_on: None,
                 share_control: None,
+                category: None,
+                market: None,
             }],
             &v,
             NOW,
