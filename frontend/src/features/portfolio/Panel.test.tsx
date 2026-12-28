@@ -6,7 +6,9 @@ import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { FakeEventSource } from "../../test/eventSource";
 import { toPortfolio } from "../../test/fixtures";
+import { failMovement, setMovementScenario } from "../../test/movementHandlers";
 import { panelState, sampleMonth } from "../../test/panelHandlers";
+import { quotePortfolioOn } from "../../test/quoteDays";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
 
@@ -312,7 +314,7 @@ describe("Resultado do dia", () => {
     await screen.findByRole("region", { name: "Fundos Imobiliários" });
     const day = screen.getByRole("region", { name: "Resultado do dia" });
     await waitFor(() => expect(day).toHaveTextContent("—Não consegui medir o dia agora."));
-    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Altas e baixas" })).not.toBeInTheDocument();
     await user.click(within(day).getByRole("button", { name: "Tentar de novo" }));
     await waitFor(() => expect(day).toHaveTextContent("+1,51%"));
   });
@@ -327,9 +329,9 @@ describe("Resultado do dia", () => {
   });
 });
 
-describe("Altas e baixas de hoje", () => {
+describe("Altas e baixas", () => {
   /** As altas e baixas ficam abertas, na coluna ao lado das classes: nada a abrir. */
-  const region = () => screen.findByRole("region", { name: "Altas e baixas de hoje" });
+  const region = () => screen.findByRole("region", { name: "Altas e baixas" });
   /** O que o leitor de tela ouve em cada linha: o ativo, a classe, o dia e para onde o toque leva. */
   const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
 
@@ -357,6 +359,44 @@ describe("Altas e baixas de hoje", () => {
     // BTLG11 não mexeu; BTC, TRXF11 e a renda fixa por valor não têm fechamento anterior.
     expect(panel).not.toHaveTextContent("BTLG11");
     expect(panel).not.toHaveTextContent("BTC");
+  });
+
+  it("a segunda linha diz de quando são os números, pelas cotações", async () => {
+    setMovementScenario({ session_state: { state: "open", today: "2026-12-21", closure: null, last_session: "2026-12-18", computing: null } });
+    quotePortfolioOn("2026-12-18");
+    await openPortfolio();
+    // O pregão de segunda abriu e o primeiro preço ainda não chegou.
+    const panel = await region();
+    await waitFor(() => expect(panel).toHaveTextContent("Pregão de sexta, 18/12"));
+    expect(within(panel).getByRole("region", { name: "Maiores altas" })).toHaveTextContent("ITSA4");
+    expect(panel).not.toHaveTextContent(/\bhoje\b/i);
+    expect(await card("Resultado do dia")).toHaveTextContent("desde o fechamento de 17/12");
+
+    quotePortfolioOn("2026-12-21");
+    act(() => FakeEventSource.latest().emit("prices", livePrices()));
+    await waitFor(() => expect(panel).toHaveTextContent("Hoje, ao vivo"));
+  });
+
+  it("com o relógio fora do ar, a data das cotações continua lá, sem dizer hoje", async () => {
+    failMovement({ portfolio: true });
+    await openPortfolio();
+    const panel = await region();
+    await waitFor(() => expect(panel).toHaveTextContent("Pregão de quarta, 25/11/2026"));
+  });
+
+  it("o papel sem negócio no dia sai das listas, da soma e da coluna No dia, pelo nome", async () => {
+    setMovementScenario("andamento");
+    quotePortfolioOn("2026-12-23", { KNRI11: "2026-12-22" });
+    await openPortfolio();
+    const panel = await region();
+    await waitFor(() => expect(panel).toHaveTextContent("Sem preço de hoje: KNRI11."));
+    expect(names(within(panel).getByRole("region", { name: "Maiores altas" }))).toEqual(["ITSA4, Ações Nacionais, mais 1,8% no dia, abrir a página"]);
+    // Os R$ 20,00 de ontem do KNRI11 saem do cartão e da classe, e a posição dele fica na base.
+    expect(await card("Resultado do dia")).toHaveTextContent(/\+R\$\s476,60/);
+    const classes = within(panel).getByRole("list", { name: "Variação do dia por classe" });
+    expect(within(classes).getByRole("button", { name: /FIIs/ })).toHaveTextContent(/−R\$\s23,40/);
+    const row = within(await card("Fundos Imobiliários")).getAllByRole("listitem").find((item) => item.textContent?.includes("KNRI11"));
+    expect(row).toHaveTextContent("sem variação do dia: a cotação é de um dia anterior");
   });
 
   it("mostra o dia por classe e filtra pela classe escolhida", async () => {

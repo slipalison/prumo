@@ -258,7 +258,7 @@ describe("O nome do ativo é link nas outras listas da Carteira", () => {
     expect(nestedTargets()).toHaveLength(0);
   });
 
-  it("Altas e baixas de hoje: quem tem página abre a página; quem não tem, a folha", async () => {
+  it("Altas e baixas: quem tem página abre a página; quem não tem, a folha", async () => {
     getDb().assets = [
       { ...FORT3, quote_price: 110 },
       { ...stored({ id: "x-btc", asset_class: "crypto", symbol: "BTC", display_name: "Bitcoin" }), quote_price: 90 },
@@ -270,7 +270,7 @@ describe("O nome do ativo é link nas outras listas da Carteira", () => {
       ],
     };
     await openPositions();
-    const panel = await screen.findByRole("region", { name: "Altas e baixas de hoje" });
+    const panel = await screen.findByRole("region", { name: "Altas e baixas" });
     const up = await within(panel).findByRole("link", { name: "FORT3, Ações Nacionais, mais 10,0% no dia, abrir a página" });
     expect(up).toHaveAttribute("href", "#/mercado/ativo/FORT3");
     const down = within(panel).getByRole("link", { name: "BTC, Criptomoedas, menos 10,0% no dia, abrir a folha" });

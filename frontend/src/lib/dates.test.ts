@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { isoDay, isoMonthLabel, MONTH_ABBR, MONTH_NAMES, MONTH_SHORT, monthLabel, spansYears } from "./dates";
+import { dayOfInstant, isoDay, isoMonthLabel, MONTH_ABBR, MONTH_NAMES, MONTH_SHORT, monthLabel, spansYears } from "./dates";
 
 describe("datas e meses em pt-BR", () => {
   it("dia do servidor como texto, sem fuso", () => {
     expect(isoDay("2026-11-05")).toBe("05/11");
     expect(isoDay("2026-11-05", true)).toBe("05/11/2026");
     expect(isoDay("x")).toBe("x");
+  });
+
+  it("o instante vira o dia de Brasília: às 23h UTC ainda é o mesmo dia, e às 02h UTC ainda é o anterior", () => {
+    expect(dayOfInstant("2026-12-21T23:00:00Z")).toBe("2026-12-21");
+    expect(dayOfInstant("2026-12-22T02:00:00Z")).toBe("2026-12-21");
+    expect(dayOfInstant("2026-12-22T03:00:00Z")).toBe("2026-12-22");
   });
 
   it("o ano entra quando a série passa de um ano", () => {

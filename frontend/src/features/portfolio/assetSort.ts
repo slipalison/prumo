@@ -1,7 +1,7 @@
 import type { Asset } from "../../api/types";
 import { unitOf } from "../../lib/assetClasses";
 import { readIdeal } from "../../lib/ideal";
-import type { DayMover } from "../../lib/panel";
+import { quoteDay, type DayMover } from "../../lib/panel";
 import { assetName } from "../../lib/rating";
 import { isUnrated } from "../../lib/score";
 import type { SortSpec } from "../../lib/sort";
@@ -10,7 +10,7 @@ import type { SortSpec } from "../../lib/sort";
 export const ASSET_SORT_ID = "carteira.ativos";
 
 /**
- * A variação do dia de cada ativo, a mesma de "Altas e baixas de hoje"
+ * A variação do dia de cada ativo, a mesma de "Altas e baixas"
  * (`dayMovers`): o número, ou por que não há. `undefined` no mapa inteiro
  * enquanto as referências do dia carregam.
  */
@@ -19,23 +19,24 @@ export type DayReading = { percent: number } | { percent: null; reason: string }
 /** Por que um ativo não tem variação do dia, para o leitor de tela (a tela mostra "—"). */
 export const NO_QUOTE = "sem variação do dia: o preço não vem da bolsa";
 export const NO_CLOSE = "sem variação do dia: sem fechamento anterior";
+export const NO_TRADE = "sem variação do dia: a cotação é de um dia anterior";
 
 /**
  * O dia de cada ativo da carteira, pela regra de `dayMovers`: entra na coluna
  * quem entra nas altas e baixas. Preço manual, renda fixa por valor e sem
  * cotação: "o preço não vem da bolsa". Cotado mas sem fechamento anterior
  * (ainda não tem, comprado hoje pela primeira vez): "sem fechamento anterior".
+ * Sem negócio no dia que a tela mostra: "a cotação é de um dia anterior".
  */
 export function dayReadings(assets: readonly Asset[], movers: readonly DayMover[]): Map<string, DayReading> {
-  const byId = new Map(movers.map((mover) => [mover.id, mover.changePercent]));
-  const readings = new Map<string, DayReading>();
-  for (const asset of assets) {
-    const percent = byId.get(asset.id);
-    if (percent !== undefined && percent !== null) readings.set(asset.id, { percent });
-    else if (asset.price_source !== "quote" || asset.unit_price === null) readings.set(asset.id, { percent: null, reason: NO_QUOTE });
-    else readings.set(asset.id, { percent: null, reason: NO_CLOSE });
-  }
-  return readings;
+  const byId = new Map(movers.map((mover) => [mover.id, mover]));
+  return new Map(assets.map((asset) => [asset.id, readingOf(asset, byId.get(asset.id))]));
+}
+
+function readingOf(asset: Asset, mover: DayMover | undefined): DayReading {
+  if (mover && mover.changePercent !== null) return { percent: mover.changePercent };
+  if (mover?.timing === "stale") return { percent: null, reason: NO_TRADE };
+  return { percent: null, reason: quoteDay(asset) === null ? NO_QUOTE : NO_CLOSE };
 }
 
 type AssetSortInput = {

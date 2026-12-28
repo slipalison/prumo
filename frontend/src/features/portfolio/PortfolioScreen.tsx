@@ -1,6 +1,5 @@
 import { motion } from "motion/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { useDayReferences } from "../../api/panel";
 import { useSeals } from "../../api/sealQueries";
 import type { Seal } from "../../api/sealTypes";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
@@ -23,7 +22,6 @@ import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
 import { listItem } from "../../lib/motion";
-import { dayMovers } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
 import { hashQuery, hashSegments } from "../../lib/route";
@@ -54,6 +52,7 @@ import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./po
 import { PortfolioStrip } from "./PortfolioStrip";
 import { ShareCardAction } from "./share/ShareCardAction";
 import { TodayPanel } from "./TodayPanel";
+import { usePortfolioDay } from "./usePortfolioDay";
 
 type PortfolioScreenProps = { portfolio: Portfolio };
 
@@ -158,11 +157,11 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
     setJustCreated(null);
   });
 
-  // O dia de cada ativo, calculado uma vez: o mesmo número em "Altas e baixas de hoje" e na coluna "No dia".
-  const references = useDayReferences();
-  const movers = useMemo(() => dayMovers(portfolio.assets, references.data?.assets ?? []), [portfolio.assets, references.data]);
-  const days = useMemo(() => (references.isSuccess ? dayReadings(portfolio.assets, movers) : undefined), [references.isSuccess, portfolio.assets, movers]);
-  const dayState = dayStateOf(references);
+  // O dia de cada ativo, calculado uma vez: o mesmo número em "Altas e baixas" e na coluna "No dia".
+  const day = usePortfolioDay(portfolio.assets);
+  const { movers } = day;
+  const dayState = dayStateOf(day);
+  const days = useMemo(() => (dayState === "ready" ? dayReadings(portfolio.assets, movers) : undefined), [dayState, portfolio.assets, movers]);
   // O selo de todos os ativos da B3 num pedido só; a linha guarda o lugar enquanto ele não chega.
   const sealsQuery = useSeals(portfolio.assets.filter(sealable).map((a) => a.symbol));
   const seals = sealsQuery.data?.seals ?? NO_SEALS;
@@ -268,7 +267,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 
         <div className="portfolio__aside">
           {/* O dia (altas e baixas) muda de um pregão para o outro. */}
-          <TodayPanel assets={portfolio.assets} movers={movers} ready={references.isSuccess} />
+          <TodayPanel assets={portfolio.assets} day={day} />
         </div>
       </Grid>
 
@@ -503,7 +502,8 @@ function AssetListHead({ withIdeal, withSeal, withPage, sort }: Readonly<AssetLi
  * A variação do dia na linha: a mesma de "Altas e baixas" (seta, sentido e
  * percentual), "—" sem dado (com o motivo para o leitor de tela) e vazia, com a
  * largura guardada, enquanto as referências carregam. No estreito ela fica sob
- * o valor, com "hoje" no lugar do rótulo da coluna.
+ * o valor, com "no dia" no lugar do rótulo da coluna (de que dia, quem diz é
+ * "Altas e baixas").
  */
 function DayCell({ day }: Readonly<{ day: DayCellState }>) {
   if (day === "loading" || day === undefined) return <span className="asset-row__day" />;
@@ -518,7 +518,7 @@ function DayCell({ day }: Readonly<{ day: DayCellState }>) {
   return (
     <span className="asset-row__day">
       <DayChange percent={day.percent} />
-      <span className="asset-row__day-word"> hoje</span>
+      <span className="asset-row__day-word"> no dia</span>
     </span>
   );
 }

@@ -5,29 +5,18 @@ import type { Asset } from "../../api/types";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { InfoTip } from "../../components/InfoTip";
 import { MOVEMENTS_HREF } from "../movement/movementLinks";
-import {
-  closingText,
-  FOLLOWS_ALL_HELD,
-  MARKET_UNREAD,
-  marketRule,
-  momentText,
-  NO_BASE_TEXT,
-  NO_FOLLOWS_MOVERS,
-  NO_QUOTE_TEXT,
-  ownHoursText,
-  staleText,
-  type DayMoment,
-} from "./homeStory";
+import { dayMoment, momentText, ownHoursText, staleText } from "../portfolio/dayMoment";
+import { closingText, FOLLOWS_ALL_HELD, MARKET_UNREAD, marketRule, NO_BASE_TEXT, NO_FOLLOWS_MOVERS, NO_QUOTE_TEXT } from "./homeStory";
 import { FOLLOWS_SHOWN, followsReading, marketRanking, OWN_SHOWN } from "./movers";
 import { MoverColumns, MoversBlock } from "./MoversBlock";
 import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
-import type { HomeDay } from "./useHomeDay";
+import type { HomeDay, SessionClock } from "./useHomeDay";
 
 export const MOVERS_ID = "altas-e-baixas";
 
 const MOVERS_INFO =
-  "Quanto o preço andou contra o fechamento do pregão anterior. Na carteira e nos seguidos, com o preço ao vivo; na bolsa, no último pregão fechado, porque a B3 publica o dia inteiro só à noite. É um retrato do dia, não um sinal de compra ou venda.";
+  "Quanto o preço andou contra o fechamento do pregão anterior. Na carteira e nos seguidos, com o preço ao vivo, no dia da cotação mais nova; na bolsa, no último pregão fechado, porque a B3 publica o dia inteiro só à noite. É um retrato do dia, não um sinal de compra ou venda.";
 
 const SCREENER_HREF = "#/mercado/rastreador";
 
@@ -55,6 +44,7 @@ function OwnMovers({ day, index }: Readonly<OwnMoversProps>) {
       index={index}
       className="home-block--own"
       isPending={day.isPending}
+      note={day.moment && staleText(day.stale, day.moment)}
       footer={<PartLink href="#/carteira">Ver na Carteira</PartLink>}
     >
       {body}
@@ -62,14 +52,15 @@ function OwnMovers({ day, index }: Readonly<OwnMoversProps>) {
   );
 }
 
-type FollowMoversProps = { assets: readonly Asset[]; moment: DayMoment | null; index: number };
+type FollowMoversProps = { assets: readonly Asset[]; clock: SessionClock; index: number };
 
-/** As pontas do que a pessoa segue e não tem. */
-function FollowMovers({ assets, moment, index }: Readonly<FollowMoversProps>) {
+/** As pontas do que a pessoa segue e não tem, no dia dos preços deles: a carteira pode já ter um preço de hoje e eles, não. */
+function FollowMovers({ assets, clock, index }: Readonly<FollowMoversProps>) {
   const query = useFollows();
   const follows = query.data?.follows;
-  const open = moment?.kind === "today" && moment.open;
-  const reading = useMemo(() => followsReading(follows ?? [], assets, open), [follows, assets, open]);
+  const reading = useMemo(() => followsReading(follows ?? [], assets), [follows, assets]);
+  const isPending = query.isPending || clock.isPending;
+  const moment = isPending || reading.day === null ? null : dayMoment(clock.state, { day: reading.day, ownHours: false });
   let body = <MoverColumns ranking={reading.ranking} />;
   if (follows === undefined) body = <PartError what="as altas e baixas dos seguidos" onRetry={() => void query.refetch()} />;
   else if (follows.length === 0) {
@@ -85,8 +76,8 @@ function FollowMovers({ assets, moment, index }: Readonly<FollowMoversProps>) {
       moment={moment && momentText(moment)}
       rows={FOLLOWS_SHOWN}
       index={index}
-      isPending={query.isPending || moment === null}
-      note={staleText(reading.stale)}
+      isPending={isPending}
+      note={isPending ? null : staleText(reading.stale, moment)}
       footer={<PartLink href="#/mercado/seguidos">Ver os seguidos</PartLink>}
     >
       {body}
@@ -123,6 +114,7 @@ function MarketMoversBlock({ index }: Readonly<{ index: number }>) {
 type HomeMoversProps = {
   assets: readonly Asset[];
   day: HomeDay;
+  clock: SessionClock;
   /** Sem nenhum ativo, o bloco da carteira não existe: o convite está no alto. */
   withOwn: boolean;
 };
@@ -132,7 +124,7 @@ type HomeMoversProps = {
  * leva na segunda linha de quando são os números: ao vivo e pregão fechado não
  * se comparam sem a data.
  */
-export function HomeMovers({ assets, day, withOwn }: Readonly<HomeMoversProps>) {
+export function HomeMovers({ assets, day, clock, withOwn }: Readonly<HomeMoversProps>) {
   const ownHours = day.moment && ownHoursText(day.moment, assets);
   return (
     <section id={MOVERS_ID} tabIndex={-1} className="home-section jump-target" aria-labelledby="home-movers-title">
@@ -147,7 +139,7 @@ export function HomeMovers({ assets, day, withOwn }: Readonly<HomeMoversProps>) 
       </div>
       <div className={withOwn ? "home-movers home-movers--own" : "home-movers"}>
         {withOwn && <OwnMovers day={day} index={1} />}
-        <FollowMovers assets={assets} moment={day.moment} index={2} />
+        <FollowMovers assets={assets} clock={clock} index={2} />
         <MarketMoversBlock index={3} />
       </div>
     </section>

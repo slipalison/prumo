@@ -1,11 +1,13 @@
 import { delay, http, HttpResponse, type HttpHandler } from "msw";
 import type { DayReferences } from "../api/panelTypes";
+import { dayOfInstant } from "../lib/dates";
 import { emptyGoals, getDb } from "../test/handlers";
-import { followedNow, followsView, followSymbols, unfollowSymbols } from "../test/marketHandlers";
+import { followedNow, followSymbols, unfollowSymbols } from "../test/marketHandlers";
 import { sampleBenchmarkList } from "../test/benchmarkHandlers";
-import { currentMarket } from "../test/movementHandlers";
+import { currentMarket, currentScenario } from "../test/movementHandlers";
 import { defaultObjectivesResponse } from "../test/objectivesHandlers";
 import { panelState } from "../test/panelHandlers";
+import { datedReferences, followsOn, quotePortfolioOn, weekdayBefore } from "../test/quoteDays";
 import { syncMovementScenario } from "./demoMovement";
 
 /*
@@ -18,8 +20,11 @@ export const HOME_STATES = [
   "carregando",
   "devagar",
   "precos-andando",
+  "cotacoes-de-antes",
+  "papel-parado",
   "carteira-vazia",
   "sem-cotacao",
+  "so-cripto",
   "sem-metas",
   "sem-seguidos",
   "segue-so-o-que-tem",
@@ -80,26 +85,50 @@ function changePortfolio(): undefined {
   once("sem-cotacao", () => {
     db.assets = db.assets.filter((asset) => asset.symbol === null);
   });
+  once("so-cripto", () => {
+    db.assets = db.assets.filter((asset) => asset.asset_class === "crypto" && !asset.listed_on_b3);
+  });
   once("sem-metas", () => {
     db.goals = emptyGoals();
   });
+  datePortfolio();
   return undefined;
+}
+
+/**
+ * O pregão de que são os preços, no momento pedido: o de hoje com ele aberto ou
+ * à espera do arquivo, e o último fora disso. Em "cotacoes-de-antes" o pregão
+ * abriu e o primeiro preço ainda não chegou.
+ */
+function quotedSession(): string {
+  const { live, session_state } = currentScenario();
+  const { state, today, last_session } = session_state;
+  if (state === "idle" || has("cotacoes-de-antes")) return last_session ?? weekdayBefore(today);
+  return live?.as_of ? dayOfInstant(live.as_of) : today;
+}
+
+/** O ativo da carteira que não teve negócio no dia, em "papel-parado". */
+const STOPPED = "KNRI11";
+
+/** As cotações da carteira acompanham o momento do pregão; cripto negocia também no dia em que a bolsa não abre. */
+export function datePortfolio(): void {
+  // A carteira é pedida antes dos movimentos: o momento do endereço vale já para ela.
+  syncMovementScenario(window.location.hash);
+  const day = quotedSession();
+  const others: Record<string, string> = { BTC: currentMarket().session_state.today };
+  if (has("papel-parado")) others[STOPPED] = weekdayBefore(day);
+  quotePortfolioOn(day, others);
 }
 
 const HELD = ["ITSA4", "KNRI11"];
 
-/** O papel que segue sem preço de hoje com o pregão aberto: a tela o nomeia, fora do ranking. */
+/** O seguido que não negocia há dias: a tela o nomeia, fora do ranking. */
 const STALE = "HOLD4";
 
-/** Os seguidos, com o preço ao vivo enquanto o pregão da demonstração está aberto. */
+/** Os seguidos, com os preços no dia do pregão da demonstração. */
 function followsNow(): Response {
-  const view = followsView();
-  if (currentMarket().session_state.state !== "open") return HttpResponse.json(view);
-  const follows = view.follows.map((follow) => {
-    if (follow.asset === null || follow.symbol === STALE) return follow;
-    return { ...follow, asset: { ...follow.asset, now: { ...follow.asset.now, source: "live" as const } } };
-  });
-  return HttpResponse.json({ ...view, follows });
+  const day = quotedSession();
+  return HttpResponse.json(followsOn(day, { [STALE]: weekdayBefore(weekdayBefore(day)) }));
 }
 
 function changeFollows(): Response {
@@ -111,34 +140,24 @@ function changeFollows(): Response {
   return followsNow();
 }
 
-const DAY_MS = 86_400_000;
-
-/** O dia útil antes de um pregão, sem olhar feriado: basta para a demonstração. */
-function dayBefore(session: string): string {
-  let day = Date.parse(`${session}T12:00:00Z`) - DAY_MS;
-  while ([0, 6].includes(new Date(day).getUTCDay())) day -= DAY_MS;
-  return new Date(day).toISOString().slice(0, 10);
-}
-
 /** Quanto cada um andou no dia da demonstração. */
 const DAY_FACTORS = [1.031, 0.9806, 1.0092, 0.9942, 1.0217];
 
-/** O fechamento contra o qual o dia se mede, no calendário do pregão da demonstração. */
+/** O fechamento contra o qual o dia de cada um se mede: o de antes da cotação dele. */
 function dayReferences(): DayReferences {
-  const { today, last_session, state } = currentMarket().session_state;
-  const measured = state === "idle" ? (last_session ?? today) : today;
-  const date = dayBefore(measured);
+  datePortfolio();
   const known = new Set(panelState.references.assets.map((reference) => reference.asset_id));
   // Os outros cotados da carteira falsa também têm fechamento anterior: a lista das pontas fica cheia.
   const others = getDb().assets.filter((asset) => !known.has(asset.id) && asset.symbol !== null && asset.manual_price === null && asset.quote_price);
   const extra = others.map((asset, index) => ({
     asset_id: asset.id,
+    date: "",
     previous_close: (asset.quote_price ?? 0) / (DAY_FACTORS[index % DAY_FACTORS.length] ?? 1),
     previous_quantity: asset.quantity,
     bought: 0,
     sold: 0,
   }));
-  return { assets: [...panelState.references.assets, ...extra].map((reference) => ({ ...reference, date })) };
+  return { assets: datedReferences([...panelState.references.assets, ...extra]) };
 }
 
 const noNews = (updated: string | null) =>

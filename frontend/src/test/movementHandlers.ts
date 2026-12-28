@@ -83,6 +83,9 @@ export function setMovementScenario(next: keyof typeof MOVEMENT_SCENARIOS | Move
   liveAnswers.clear();
 }
 
+/** O momento do dia que vale agora. */
+export const currentScenario = (): MovementScenario => scenario;
+
 /** Faz falhar cada leitura (500, até `resetMovement`). */
 export function failMovement(over: Partial<typeof failing>) {
   Object.assign(failing, over);

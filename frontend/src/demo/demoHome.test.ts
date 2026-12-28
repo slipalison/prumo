@@ -5,6 +5,7 @@ import { newsApi } from "../api/news";
 import { objectivesApi } from "../api/objectives";
 import { panelApi } from "../api/panel";
 import { api } from "../api/client";
+import { quoteDay, shownDay, staleNames } from "../lib/panel";
 import { getDb } from "../test/handlers";
 import { server } from "../test/server";
 import { demoHomeHandlers, homeStatesOf, walkPrices } from "./demoHome";
@@ -28,13 +29,35 @@ describe("os estados do Início na demonstração", () => {
     expect(homeStatesOf("#/inicio").size).toBe(0);
   });
 
-  it("sem pedido, tudo responde, e o fechamento anterior é o do pregão que a tela mede", async () => {
-    open("");
-    const dates = new Set((await panelApi.dayReference()).assets.map((reference) => reference.date));
-    expect([...dates]).toEqual(["2026-12-21"]);
-    open("", "andamento");
-    const today = new Set((await panelApi.dayReference()).assets.map((reference) => reference.date));
-    expect([...today]).toEqual(["2026-12-22"]);
+  /** O dia que a tela mostra, com o fechamento de antes de cada cotação. */
+  async function shown(states: string, moment: string) {
+    open(states, moment);
+    const { assets } = await api.portfolio();
+    const { assets: references } = await panelApi.dayReference();
+    for (const { asset_id, date } of references) {
+      const asset = assets.find((one) => one.id === asset_id);
+      if (asset) expect(date < (quoteDay(asset) ?? "")).toBe(true);
+    }
+    return { day: shownDay(assets)?.day, stale: staleNames(assets) };
+  }
+
+  it.each([
+    ["calmo", "2026-12-22"],
+    ["andamento", "2026-12-23"],
+    ["a-caminho", "2026-12-23"],
+    ["atrasado", "2026-12-22"],
+    ["sabado", "2026-12-18"],
+    ["feriado", "2026-12-23"],
+    ["primeiro-uso", "2026-12-22"],
+  ])("em %s, as cotações são do pregão certo, com o fechamento de antes delas", async (moment, day) => {
+    expect(await shown("", moment)).toEqual({ day, stale: [] });
+  });
+
+  it("o pregão aberto sem preço novo, o papel parado e a carteira só de cripto", async () => {
+    expect(await shown("cotacoes-de-antes", "andamento")).toEqual({ day: "2026-12-22", stale: [] });
+    expect(await shown("papel-parado", "andamento")).toEqual({ day: "2026-12-23", stale: ["KNRI11"] });
+    open("so-cripto", "sabado");
+    expect(shownDay((await api.portfolio()).assets)).toEqual({ day: "2026-12-19", ownHours: true });
   });
 
   it.each([

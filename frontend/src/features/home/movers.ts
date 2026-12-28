@@ -2,7 +2,8 @@ import type { Follow } from "../../api/marketTypes";
 import type { MarketMover, MarketMovers } from "../../api/movementTypes";
 import type { Asset, AssetClass } from "../../api/types";
 import { assetHref, assetPath, sameTicker } from "../../lib/assetPage";
-import { topMovers, type DayMover } from "../../lib/panel";
+import { dayOfInstant } from "../../lib/dates";
+import { newestDay, topMovers, type DayMover } from "../../lib/panel";
 import { DAY_DIGITS } from "./homeStory";
 
 /** Uma linha das altas e baixas: quem é, para onde leva e quanto andou. */
@@ -58,18 +59,25 @@ export type FollowsReading = {
   ranking: Ranking;
   /** Quantos papéis a pessoa segue e não tem. */
   count: number;
-  /** Os que estão sem preço de hoje com o pregão aberto: fora do ranking, pelo nome. */
+  /** O dia mostrado: o mais novo entre os preços deles. `null` sem preço nenhum. */
+  day: string | null;
+  /** Os que não têm preço desse dia: fora do ranking, pelo nome. */
   stale: string[];
 };
 
+/** O dia do preço de um seguido; `null` no papel que a leitura do mercado não conhece. */
+const priceDayOf = ({ asset }: Follow) => (asset === null ? null : dayOfInstant(asset.now.as_of));
+
 /**
- * Os seguidos que a pessoa não tem na carteira. Com o pregão aberto (`open`), o
- * papel cujo preço ainda é o do fechamento sai do ranking: a variação dele é a de
- * outro dia.
+ * Os seguidos que a pessoa não tem na carteira. O dia é o do preço mais novo
+ * entre eles, com o pregão aberto ou fechado; o papel cujo preço é de um dia
+ * anterior sai do ranking, porque a variação dele é a de outro dia. `source` não
+ * diz isso: o servidor devolve `live` também para a cotação do último pregão.
  */
-export function followsReading(follows: readonly Follow[], assets: readonly Asset[], open: boolean): FollowsReading {
+export function followsReading(follows: readonly Follow[], assets: readonly Asset[]): FollowsReading {
   const others = follows.filter(({ symbol }) => !assets.some((asset) => sameTicker(asset.symbol, symbol)));
-  const isStale = ({ asset }: Follow) => open && asset?.now.source !== "live";
+  const day = newestDay(others.map(priceDayOf));
+  const isStale = (follow: Follow) => priceDayOf(follow) !== day || day === null;
   const rows = others.filter((follow) => !isStale(follow)).map(({ symbol, asset }): MoverRow => {
     const change = asset?.now.day_change ?? null;
     return {
@@ -83,7 +91,7 @@ export function followsReading(follows: readonly Follow[], assets: readonly Asse
       mark: null,
     };
   });
-  return { ranking: rankingOf(rows, FOLLOWS_SHOWN), count: others.length, stale: others.filter(isStale).map(({ symbol }) => symbol) };
+  return { ranking: rankingOf(rows, FOLLOWS_SHOWN), count: others.length, day, stale: others.filter(isStale).map(({ symbol }) => symbol) };
 }
 
 function markOf({ in_portfolio, followed }: MarketMover): string | null {

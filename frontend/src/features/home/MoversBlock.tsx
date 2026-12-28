@@ -86,7 +86,7 @@ function MoversWaiting({ rows, label }: Readonly<{ rows: number; label: string }
 
 type MoversBlockProps = {
   title: string;
-  /** De quando são os números: a segunda linha, sempre escrita. `null` enquanto não se sabe. */
+  /** De quando são os números: a segunda linha, sempre escrita. `null` enquanto não se sabe, ou sem número nenhum. */
   moment: string | null;
   /** Quantas linhas guardar por coluna: o bloco tem a mesma altura antes e depois do dado. */
   rows: number;
@@ -96,7 +96,7 @@ type MoversBlockProps = {
   isPending: boolean;
   /** As linhas, a frase de quando não há o que mostrar, ou o erro. */
   children: ReactNode;
-  /** O que o bloco diz depois das linhas: a regra da bolsa, os sem preço de hoje. */
+  /** O que o bloco diz depois das linhas: a regra da bolsa, os sem preço do dia. */
   note?: ReactNode;
   footer: ReactNode;
 };
@@ -104,11 +104,12 @@ type MoversBlockProps = {
 /** Um dos três blocos de altas e baixas: de quem é, de quando é, as linhas e a saída. */
 export function MoversBlock({ title, moment, rows, index, className, isPending, children, note, footer }: Readonly<MoversBlockProps>) {
   const style: CSSProperties = { ...staggerIndex(index), ["--mover-rows" as string]: rows };
+  const waitingMoment = isPending ? <Skeleton height="1em" width="14ch" radius={6} /> : undefined;
   return (
     <Panel
       title={title}
       titleAs="h3"
-      subtitle={moment ?? <Skeleton height="1em" width="14ch" radius={6} />}
+      subtitle={moment ?? waitingMoment}
       className={className ? `home-block m-enter ${className}` : "home-block m-enter"}
       style={style}
     >

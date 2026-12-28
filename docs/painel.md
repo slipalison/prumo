@@ -53,12 +53,16 @@ sobreporiam ficam de fora (a tabela traz tudo). SVG próprio, sem dependência.
 No celular só há as barras empilhadas (uma por classe, legenda escrita). A
 tabela "Ver como tabela" dá valor e fatia de cada item.
 
-## Resultado do dia e altas e baixas de hoje (`GET /portfolio/day-reference`)
+## Resultado do dia e altas e baixas (`GET /portfolio/day-reference`)
 
 O servidor devolve, por ativo cotado, o **fechamento anterior**: o preço na
 última foto diária anterior ao dia da cotação (fim de semana: cotação de sexta
 mede contra quinta). Sem referência: ativo por valor, preço manual, foto a mais
 de 7 dias da cotação ou cotação com mais de 5 dias.
+
+Como a medida depende do dia da cotação, a tela pede de novo quando esse dia
+muda (o primeiro preço do pregão, com a aba aberta desde o dia anterior), e
+enquanto a resposta não chega não usa o fechamento antigo do ativo que mudou.
 
 Junto vai o que os lançamentos **depois** dessa foto mudaram no ativo:
 
@@ -89,20 +93,33 @@ de cada negócio contra o próprio preço: a compra do dia não ganha o pulo des
 o fechamento de ontem, e a venda realiza até o preço de venda. Proventos não
 entram.
 
+**O dia mostrado** é o da cotação mais nova dos papéis da B3 (`shownDay`; a
+carteira sem nenhum usa a cotação mais nova que tiver). Quem não teve negócio
+nele conta como **parado**: `resultado = 0` e `base = quantidade × preço`. Cripto
+e papel dos EUA que já andaram depois, e título do Tesouro, cujo preço sai um dia
+depois, entram com a variação deles. A regra inteira, com os textos, está em
+[design.md](design.md), "Início", "De quando são os números".
+
 - **Resultado do dia** (cartão na faixa do topo, ao lado do Patrimônio): a soma
   dos ativos medidos, em reais, e em % sobre a soma das bases (duas casas).
-  Diz contra qual fechamento mediu (o mais recente). Com os valores ocultos, o
+  Diz contra qual fechamento mediu (o de quem negociou no dia mostrado; no
+  sábado, o de quinta, mesmo que a cripto já se meça contra sexta). Com os valores ocultos, o
   real vira máscara e o percentual fica. Sem nenhum ativo medido, "—"; com a
   API fora, "—" com o motivo e "Tentar de novo": o lugar fica, e o cartão ao lado
   não anda. A rentabilidade no mês faz igual.
-- **Altas e baixas de hoje** (painel aberto no topo da coluna ao lado das
+- **Altas e baixas** (painel aberto no topo da coluna ao lado das
   classes, logo abaixo da distância da meta; o total do dia fica só no cartão): o dia por
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
   pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
-  e ativo vendido inteiro contam no total e na classe, mas não nas listas.
+  e ativo vendido inteiro contam no total e na classe, mas não nas listas. Quem
+  ficou parado também não entra nas listas: aparece pelo nome embaixo delas, e a
+  classe em que ninguém negociou fica de fora.
   Cada linha das listas abre a página do ativo ou, se ele não tem, a folha.
 
 Em ativo no exterior a variação inclui o câmbio (valores em reais).
+
+O resumo do dia que o assistente lê (`get_portfolio`, em `domain::panel`) ainda
+soma o ativo sem negócio no dia: os dois números diferem quando há um.
 
 ## Distância da meta ao longo do tempo (`GET /history/allocation`)
 

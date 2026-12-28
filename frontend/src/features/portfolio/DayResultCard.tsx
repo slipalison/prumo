@@ -1,33 +1,32 @@
-import { useMemo } from "react";
-import { useDayReferences } from "../../api/panel";
 import type { Asset } from "../../api/types";
 import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
-import { dayMovers, dayTotal, signDirection } from "../../lib/panel";
+import { signDirection } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
 import { signedMoney } from "../../lib/money";
 import { DeltaArrow } from "./DeltaArrow";
 import { StatLabel, StatMissing, StatWaiting } from "./StatParts";
+import { usePortfolioDay, type PortfolioDay } from "./usePortfolioDay";
 import "./panel.css";
 
 const INFO =
-  "Quanto a carteira ganhou ou perdeu desde o fechamento do pregão anterior, no preço ao vivo. A compra feita depois do fechamento conta a partir do preço que você pagou, com as taxas, e a venda, até o preço de venda: dinheiro que entra ou sai não é ganho. Fora do pregão, vale a última cotação contra o fechamento antes dela. Ativo com preço manual e renda fixa por valor não entram, nem proventos.";
+  "Quanto a carteira ganhou ou perdeu desde o fechamento do pregão anterior, no preço ao vivo. A compra feita depois do fechamento conta a partir do preço que você pagou, com as taxas, e a venda, até o preço de venda: dinheiro que entra ou sai não é ganho. O dia é o da cotação mais nova dos papéis da B3: fora do pregão, e até o primeiro preço do dia, é o do último pregão. Papel sem negócio nesse dia conta como parado. Ativo com preço manual e renda fixa por valor não entram, nem proventos.";
 
 /** O percentual com duas casas, como a tela mostra: `+0,00%` não existe. */
 const shownPercent = (percent: number) => Math.round(percent * 100) / 100;
 
 type NoResultProps = {
-  references: Pick<ReturnType<typeof useDayReferences>, "isPending" | "isError" | "refetch">;
+  day: Pick<PortfolioDay, "isPending" | "isError" | "retry">;
   /** Algum ativo tem cotação: sem nenhum, não há dia a medir. */
   quoted: boolean;
 };
 
 /** No lugar do número: a caminho, a rota que falhou, ou por que não há resultado. */
-function NoResult({ references, quoted }: Readonly<NoResultProps>) {
-  if (references.isPending) return <StatWaiting label="Carregando o resultado do dia" />;
-  if (references.isError) return <StatMissing reason="Não consegui medir o dia agora." onRetry={() => void references.refetch()} />;
+function NoResult({ day, quoted }: Readonly<NoResultProps>) {
+  if (day.isPending) return <StatWaiting label="Carregando o resultado do dia" />;
+  if (day.isError) return <StatMissing reason="Não consegui medir o dia agora." onRetry={day.retry} />;
   return <StatMissing reason={quoted ? "sem fechamento anterior ainda" : "sem ativo com cotação"} />;
 }
 
@@ -41,9 +40,9 @@ function NoResult({ references, quoted }: Readonly<NoResultProps>) {
  * esqueleto; sem o que medir ou com a rota fora, o travessão e o motivo.
  */
 export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
-  const references = useDayReferences();
+  const day = usePortfolioDay(assets);
   const money = useMoney();
-  const total = useMemo(() => dayTotal(dayMovers(assets, references.data?.assets ?? [])), [assets, references.data]);
+  const { total } = day;
 
   const label = (
     <StatLabel
@@ -61,7 +60,7 @@ export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
     return (
       <section className="stat-card day-result" aria-label="Resultado do dia">
         {label}
-        <NoResult references={references} quoted={assets.some((asset) => asset.price_source === "quote")} />
+        <NoResult day={day} quoted={assets.some((asset) => asset.price_source === "quote")} />
       </section>
     );
   }

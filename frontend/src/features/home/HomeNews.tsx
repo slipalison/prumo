@@ -77,7 +77,7 @@ function useFollowsGap(list: NewsListKey, assets: readonly Asset[]): ReactNode {
       </>
     );
   }
-  return followsReading(follows, assets, false).count === 0 ? FOLLOWS_ALL_HELD : null;
+  return followsReading(follows, assets).count === 0 ? FOLLOWS_ALL_HELD : null;
 }
 
 type FrontListProps = {

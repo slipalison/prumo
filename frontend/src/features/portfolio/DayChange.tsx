@@ -20,7 +20,7 @@ type DayChangeProps = {
 };
 
 /**
- * A variação do dia, igual em "Altas e baixas de hoje" e na coluna "No dia"
+ * A variação do dia, igual em "Altas e baixas" e na coluna "No dia"
  * da lista de ativos: a seta (`DeltaArrow`, nunca os glifos ▲ ▼, que são do
  * preço que acabou de andar), o sentido em palavras para o leitor de tela e o
  * percentual com sinal. A tinta de alta ou de baixa só reforça: seta, sinal e

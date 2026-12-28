@@ -15,7 +15,7 @@ import { DayAnswer } from "./DayAnswer";
 import { HomeMovers, MOVERS_ID } from "./HomeMovers";
 import { HomeNews, NEWS_ID } from "./HomeNews";
 import { ObjectivesSummary, OBJECTIVES_ID } from "./ObjectivesSummary";
-import { useHomeDay } from "./useHomeDay";
+import { useHomeDay, useSessionClock } from "./useHomeDay";
 import "./home.css";
 
 const MOVERS_LINK = { id: MOVERS_ID, label: "Altas e baixas" };
@@ -45,7 +45,8 @@ function HomeNumbers({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
  */
 export function HomeScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const all = useIsAllScope();
-  const day = useHomeDay(portfolio.assets);
+  const clock = useSessionClock();
+  const day = useHomeDay(portfolio.assets, clock);
   const { assets } = portfolio;
   const empty = assets.length === 0;
   return (
@@ -62,7 +63,7 @@ export function HomeScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
           <div className="home__index">
             <PageIndex items={empty ? [MOVERS_LINK, ...REST_LINKS] : [MOVERS_LINK, GOALS_LINK, ...REST_LINKS]} />
           </div>
-          <HomeMovers assets={assets} day={day} withOwn={!empty} />
+          <HomeMovers assets={assets} day={day} clock={clock} withOwn={!empty} />
           <div className="home-plans">
             {!empty && <ClassGoals classes={portfolio.classes} index={4} />}
             <ObjectivesSummary index={5} />

@@ -3,17 +3,20 @@ import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PORTFOLIO_STORAGE_KEY } from "../../app/portfolioScope";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
+import type { SessionState } from "../../api/movementTypes";
 import type { LivePrices } from "../../api/types";
 import { offending, pageTexts } from "../../test/bannedWords";
 import { fakeBenchmarks, sampleBenchmark } from "../../test/benchmarkHandlers";
 import { FakeEventSource } from "../../test/eventSource";
 import { emptyGoals } from "../../test/handlers";
 import { followSymbols, unfollowSymbols, followedNow } from "../../test/marketHandlers";
-import { failMovement, setMovementScenario } from "../../test/movementHandlers";
+import { failMovement, MOVEMENT_SCENARIOS, setMovementScenario } from "../../test/movementHandlers";
 import { failMovers } from "../../test/moversHandlers";
 import { newsHandler, newsItem, sampleNewsItems } from "../../test/newsHandlers";
 import { toPortfolio } from "../../test/fixtures";
 import { achievedObjective, fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
+import { panelState } from "../../test/panelHandlers";
+import { followsOn, quotePortfolioOn } from "../../test/quoteDays";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { useTwoPortfolios } from "../../test/scope";
 import { getDb, resetDb, server } from "../../test/server";
@@ -64,9 +67,29 @@ function livePrices(symbol: string, value: number): LivePrices {
   return { total_value, quotes_updated_at, classes, assets, profit };
 }
 
+/** Os preços da carteira e dos seguidos num dia; `others`, os que são de outro. */
+function pricesOn(day: string, others?: Record<string, string>) {
+  quotePortfolioOn(day, others);
+  server.use(http.get("/api/v1/market/follows", () => HttpResponse.json(followsOn(day, others))));
+}
+
+/** O relógio do servidor na segunda, 21/12, com o pregão aberto; o último pregão lido é o de sexta. */
+const MONDAY_OPEN: SessionState = { state: "open", today: "2026-12-21", closure: null, last_session: "2026-12-18", computing: null };
+const setClock = (session_state: SessionState) => setMovementScenario({ session_state });
+
+const LIVE_BLOCKS = ["Na sua carteira", "Dos que você segue"];
+const answerText = () => main().querySelector(".home-answer")?.textContent?.replaceAll("\u00a0", " ") ?? "";
+
+/** O que a tela diz sobre o dia, fora do título e do aviso do feriado. */
+function saidOfTheDay(): string {
+  const blocks = LIVE_BLOCKS.map((name) => screen.getByRole("region", { name }).textContent);
+  return [answerText(), ...blocks].join(" ").replaceAll("Bolsa fechada hoje, feriado.", "");
+}
+
 beforeEach(() => {
   setMovementScenario("andamento");
   followSymbols(["FORT3", "GAMA11", "NOVA3"]);
+  pricesOn("2026-12-23");
 });
 
 const realMatchMedia = window.matchMedia.bind(window);
@@ -128,17 +151,88 @@ describe("Início: a resposta do dia", () => {
 
 describe("Início: o que se chama de hoje", () => {
   it.each([
-    ["sabado", "Pregão de sexta, 18/12", "Fechamento de sexta, 18/12"],
-    ["feriado", "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12", "Fechamento de quarta, 23/12"],
-  ] as const)("%s: os blocos levam a data do pregão, e nenhuma variação de papel é de hoje", async (scenario, own, market) => {
-    setMovementScenario(scenario);
+    ["segunda às 10h05, com todos os preços ainda de sexta", MONDAY_OPEN, "2026-12-18", "Pregão de sexta, 18/12", "Fechamento de sexta, 18/12"],
+    ["sábado", MOVEMENT_SCENARIOS.sabado.session_state, "2026-12-18", "Pregão de sexta, 18/12", "Fechamento de sexta, 18/12"],
+    ["feriado", MOVEMENT_SCENARIOS.feriado.session_state, "2026-12-23", "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12", "Fechamento de quarta, 23/12"],
+    // O arquivo de sexta não chegou: a bolsa fica em quinta, e os preços ao vivo são os de sexta.
+    ["o arquivo da B3 atrasado", { ...MOVEMENT_SCENARIOS.sabado.session_state, last_session: "2026-12-17" }, "2026-12-18", "Pregão de sexta, 18/12", "Fechamento de quinta, 17/12"],
+  ])("%s: a data é a das cotações, e nada é de hoje", async (_case, state, day, own, market) => {
+    setClock(state);
+    pricesOn(day);
     await openLoaded();
-    for (const name of ["Na sua carteira", "Dos que você segue"]) expect(await region(name)).toHaveTextContent(own);
+    for (const name of LIVE_BLOCKS) expect(await region(name)).toHaveTextContent(own);
     expect(await region("Na bolsa")).toHaveTextContent(market);
-    expect(main().querySelector(".home-answer")).toHaveTextContent(/^No pregão de /);
-    // Fora do título e do aviso do feriado, a palavra não aparece.
-    const said = [main().querySelector(".home-answer")?.textContent, ...["Na sua carteira", "Dos que você segue", "Na bolsa"].map((name) => screen.getByRole("region", { name }).textContent)];
-    expect(said.join(" ").replaceAll("Bolsa fechada hoje, feriado.", "")).not.toMatch(/\bhoje\b/i);
+    expect(answerText()).toMatch(/^No pregão de (sexta, 18|quarta, 23)\/12, a carteira subiu R\$ 496,60 \(\+1,51%\)\./);
+    expect(await region("Resultado do dia")).toHaveTextContent(/\+R\$\s496,60/);
+    expect(saidOfTheDay()).not.toMatch(/\bhoje\b/i);
+  });
+
+  it("segunda às 11h, com um papel ainda em sexta: o dia é hoje, e ele sai das listas e da soma, pelo nome", async () => {
+    setClock(MONDAY_OPEN);
+    pricesOn("2026-12-21", { KNRI11: "2026-12-18" });
+    await openLoaded();
+    const own = await region("Na sua carteira");
+    expect(own).toHaveTextContent("Hoje, ao vivo");
+    expect(own).toHaveTextContent("Sem preço de hoje: KNRI11.");
+    expect(symbolsOf(own, "Maiores altas")).toEqual(["ITSA4"]);
+    // Os R$ 20,00 de sexta do KNRI11 não são de hoje: a frase e o cartão tiram os dois.
+    expect(answerText()).toMatch(/^Hoje a carteira sobe R\$ 476,60 \(\+1,45%\)\. Maior alta: ITSA4/);
+    const card = await region("Resultado do dia");
+    expect(card).toHaveTextContent(/\+R\$\s476,60/);
+    expect(card).toHaveTextContent("+1,45% desde o fechamento de 18/12");
+  });
+
+  it("os seguidos têm o dia dos preços deles: a carteira já é de hoje e eles, não", async () => {
+    setClock(MONDAY_OPEN);
+    quotePortfolioOn("2026-12-21");
+    server.use(http.get("/api/v1/market/follows", () => HttpResponse.json(followsOn("2026-12-18"))));
+    await openLoaded();
+    expect(await region("Na sua carteira")).toHaveTextContent("Hoje, ao vivo");
+    expect(await region("Dos que você segue")).toHaveTextContent("Pregão de sexta, 18/12");
+  });
+
+  it("com o pregão fechado, o seguido parado há dias sai do ranking e fica pelo nome", async () => {
+    unfollowSymbols(followedNow());
+    followSymbols(["FORT3", "GAMA11", "HOLD4"]);
+    setMovementScenario("sabado");
+    pricesOn("2026-12-18", { HOLD4: "2026-12-09" });
+    await openLoaded();
+    const follows = await region("Dos que você segue");
+    expect(follows).toHaveTextContent("Sem preço de sexta, 18/12: HOLD4.");
+    expect([...symbolsOf(follows, "Maiores altas"), ...symbolsOf(follows, "Maiores baixas")]).not.toContain("HOLD4");
+  });
+
+  it("só cripto, no sábado: fala da cotação de hoje, sem chamar de pregão", async () => {
+    resetDb({ assets: getDb().assets.filter((asset) => asset.asset_class === "crypto") });
+    panelState.references = { assets: [{ asset_id: "a-btc", previous_close: 340_000, date: "", previous_quantity: getDb().assets[0]?.quantity ?? 0, bought: 0, sold: 0 }] };
+    setMovementScenario("sabado");
+    pricesOn("2026-12-19");
+    await openLoaded();
+    expect(answerText()).toMatch(/^Hoje a carteira subiu R\$ [\d,.]+ \(\+1,64%\)\. Maior alta: BTC, \+1,64%\.$/);
+    expect(await region("Na sua carteira")).toHaveTextContent("Hoje, na última cotação");
+    expect(await region("Na sua carteira")).not.toHaveTextContent(/pregão/i);
+  });
+
+  it("na aba aberta desde sexta, o primeiro preço de segunda troca o dia e o fechamento contra o qual se mede", async () => {
+    setClock(MONDAY_OPEN);
+    resetDb({ assets: getDb().assets.filter((asset) => asset.symbol === "ITSA4") });
+    pricesOn("2026-12-18");
+    const itsa = () => getDb().assets[0];
+    // Como o servidor mede: contra o fechamento de antes do dia da cotação que ele tem.
+    server.use(
+      http.get("/api/v1/portfolio/day-reference", () => {
+        const monday = itsa()?.quote_at?.startsWith("2026-12-21");
+        const [previous_close, date] = monday ? [11.2, "2026-12-18"] : [11, "2026-12-17"];
+        return HttpResponse.json({ assets: [{ asset_id: "a-itsa", previous_close, date, previous_quantity: 2500, bought: 0, sold: 0 }] });
+      }),
+    );
+    await openLoaded();
+    expect(answerText()).toMatch(/^No pregão de sexta, 18\/12, a carteira subiu R\$ 500,00/);
+    quotePortfolioOn("2026-12-21");
+    act(() => FakeEventSource.latest().emit("prices", livePrices("ITSA4", 11.31)));
+    // 2.500 × (11,31 − 11,20), e não × (11,31 − 11,00).
+    await waitFor(() => expect(answerText()).toMatch(/^Hoje a carteira sobe R\$ 275,00/));
+    expect(await region("Resultado do dia")).toHaveTextContent("desde o fechamento de 18/12");
   });
 
   it("com o pregão aberto, os seus são ao vivo e a bolsa é a do último fechamento, com a data e a regra em texto", async () => {
@@ -298,7 +392,7 @@ describe("Início: cada parte falha sozinha", () => {
     failMovement({ portfolio: true, market: true });
     await openLoaded();
     const own = await region("Na sua carteira");
-    expect(own).toHaveTextContent("Último pregão");
+    expect(own).toHaveTextContent("Pregão de quarta, 23/12/2026");
     expect(own).not.toHaveTextContent(/hoje/i);
     expect(symbolsOf(own, "Maiores altas")).toEqual(["ITSA4", "KNRI11"]);
   });

@@ -1036,21 +1036,51 @@ carteiras hoje?" e "a soma das 2 carteiras".
    saiu numa lista não volta na seguinte, reconhecida pelo endereço ou por título e
    veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir.
 
-**O que se pode chamar de "hoje"** sai de um lugar só (`dayMoment`, em
-`homeStory.ts`), pelo relógio do servidor (`session_state`):
+**De quando são os números.** O dia sai das **cotações**, e não do relógio
+(`shownDay`, em `lib/panel.ts`): é o mais novo entre os preços dos papéis da B3, no
+fuso de Brasília. O pregão abre às 10h e o primeiro preço chega uns 15 minutos
+depois; até lá todos são do último pregão, e a tela diz a data dele. Do relógio do
+servidor (`session_state`) saem só três coisas: se esse dia é hoje, se o pregão está
+aberto e se é feriado (`dayMoment`, em `features/portfolio/dayMoment.ts`; a Carteira
+usa a mesma regra).
 
-| Momento | A frase | A segunda linha dos blocos |
-|---|---|---|
-| Pregão aberto | "Hoje a carteira sobe…" | "Hoje, ao vivo" |
-| Fechou hoje | "Hoje a carteira subiu…" | "Hoje, no fechamento" |
-| Antes da abertura, sábado | "No pregão de sexta, 18/12, a carteira subiu…" | "Pregão de sexta, 18/12" |
-| Feriado | a mesma, com a data | "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12" |
-| O servidor não sabe | "No último pregão, …" | "Último pregão" |
+| O preço mais novo da B3 | O relógio | A frase | A segunda linha dos blocos |
+|---|---|---|---|
+| de hoje | aberto | "Hoje a carteira sobe…" | "Hoje, ao vivo" |
+| de hoje | fechado | "Hoje a carteira subiu…" | "Hoje, no fechamento" |
+| de sexta | segunda às 10h05, sábado, antes da abertura | "No pregão de sexta, 18/12, a carteira subiu…" | "Pregão de sexta, 18/12" |
+| de quarta | feriado | a mesma, com a data | "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12" |
+| de sexta | fora do ar | a mesma, com o ano na data | "Pregão de sexta, 18/12/2026" |
+
+- **Cripto e papéis dos EUA não decidem o dia**: a cripto negocia no sábado, e o papel
+  dos EUA, no feriado daqui. Quando já andaram depois do pregão mostrado, continuam na
+  conta, e o ⓘ avisa quem os tem.
+- **Carteira sem nenhum papel da B3 com cotação** (só cripto, por exemplo): vale a
+  cotação mais nova que ela tiver, e a tela fala de cotação, nunca de pregão: "Hoje a
+  carteira subiu…" com "Hoje, na última cotação", ou "Na cotação de sexta, 18/12, a
+  carteira subiu…" com "Cotação de sexta, 18/12". É a única data verdadeira que
+  existe ali. O verbo fica no passado porque não há pregão aberto a que se referir, e o
+  feriado da B3 não é citado.
+- **Papel sem negócio no dia mostrado** sai das listas e aparece pelo nome, na carteira e
+  nos seguidos, com o pregão aberto ou fechado: "Sem preço de hoje: KNRI11.", "Sem
+  preço de sexta, 18/12: HOLD4." A variação que o preço dele guarda é a de outro dia. Na
+  soma ele conta como parado: nenhum real, e a posição na base do percentual, porque a
+  carteira é ele também. Vale também para o papel dos EUA antes da abertura de lá.
+- **Título do Tesouro** é a exceção: o preço sai um dia depois, sempre. A variação dele
+  entra uma vez só, no dia em que chega, e o ⓘ diz isso. Tirá-lo como parado faria o
+  rendimento dele não aparecer em dia nenhum.
+- **Os seguidos têm o dia dos preços deles** (`followsReading`), e não o da carteira: às
+  10h16 a carteira pode ter um preço de hoje e eles, nenhum.
+- **O fechamento anterior acompanha a cotação.** O servidor o mede contra o dia do preço
+  de cada ativo; por isso `useDayReferences` pede de novo quando esse dia muda. A aba
+  aberta desde sexta, na segunda, mede contra sexta, e não contra quinta.
+
+A frase, o cartão "Resultado do dia", o bloco "Na sua carteira" e a Carteira leem a mesma
+conta (`usePortfolioDay`): dizem o mesmo número e falam do mesmo dia.
 
 A bolsa leva sempre a data ("Fechamento de terça, 22/12"), porque a B3 publica o dia
 inteiro só à noite, e a regra de quem entra fica escrita no bloco ("Só papéis que
-costumam negociar R$ 1 milhão ou mais por dia."). Com o pregão aberto, o seguido que
-ainda está no preço de ontem sai do ranking e aparece pelo nome.
+costumam negociar R$ 1 milhão ou mais por dia.").
 
 **Estados.** Cada parte carrega e falha sozinha: o esqueleto tem a altura do que
 vem, e o erro fica no lugar dele, com "Tentar de novo". O número do resumo que falta é
@@ -1075,7 +1105,9 @@ está na lista: um link não foge do dedo, e os números continuam andando
 Na demonstração, `?inicio=` no fim do endereço liga os estados (`demo/demoHome.ts`,
 vários com vírgula: `sem-metas`, `sem-seguidos`, `sem-objetivos`, `carteira-vazia`,
 `buscando-noticias`, `devagar`, `precos-andando`, `erro-bolsa` e os outros de
-`HOME_STATES`), e `?movimento=`, o momento do pregão.
+`HOME_STATES`), e `?movimento=`, o momento do pregão. As cotações acompanham o momento;
+`cotacoes-de-antes` é o pregão aberto sem preço novo, `papel-parado`, um ativo sem
+negócio no dia, e `so-cripto`, a carteira sem papel da B3.
 
 ### 1. Aportar
 
@@ -1269,10 +1301,12 @@ nenhuma, o resumo diz isso e leva às Metas.
   A **rosca por classe** (com a legenda escrita e o título "Renda Fixa é
   69,8% da carteira") é a outra visão, no seletor do cabeçalho (chave
   `carteira.classes`).
-- **Altas e baixas de hoje** (`TodayPanel`, antes "Hoje na carteira"), aberto
-  no topo da coluna da direita, logo abaixo da Distância da meta: o dia por
-  classe (que filtra) e as cinco maiores altas e baixas, lado a lado quando a
-  coluna passa de 360 px. O total do dia não se repete (está no cartão da
+- **Altas e baixas** (`TodayPanel`), aberto no topo da coluna da direita, logo
+  abaixo da Distância da meta. A segunda linha diz de quando são os números,
+  pela regra do Início ("Hoje, ao vivo", "Pregão de sexta, 18/12"): o título não
+  promete "hoje". O dia por classe (que filtra) e as cinco maiores altas e
+  baixas, lado a lado quando a coluna passa de 360 px; embaixo, pelo nome, quem
+  não teve negócio nesse dia. O total do dia não se repete (está no cartão da
   faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
   Cada linha das altas e baixas é um link: abre a página do ativo ou, se ele não
   tem, a folha. O leitor de tela ouve o destino ("FORT3, Ações Nacionais, mais
@@ -1377,10 +1411,10 @@ nenhuma, o resumo diz isso e leva às Metas.
   conhecido, nem PM nem rentabilidade aparecem — nada de "0%" que não é
   verdade. A rentabilidade anda com o preço ao vivo.
 - A **variação do dia** é a coluna "No dia", entre Valor e Rentabilidade (no
-  estreito, abaixo do valor, com "hoje"). É o mesmo número de "Altas e baixas
-  de hoje", com a mesma seta e o sinal escrito. O ▲ ▼ em texto continua sendo
-  só do preço que acabou de andar. Sem cotação da bolsa, "—". Ordenável; o
-  preço ao vivo não move a linha.
+  estreito, abaixo do valor, com "no dia"). É o mesmo número de "Altas e
+  baixas", com a mesma seta e o sinal escrito. O ▲ ▼ em texto continua sendo
+  só do preço que acabou de andar. Sem cotação da bolsa, ou sem negócio no dia
+  mostrado, "—". Ordenável; o preço ao vivo não move a linha.
 - O botão **Adicionar ativo** abre uma folha (sheet) com **um campo só**: digita o
   ticker, aparece o autocompletar (`/symbols`), escolhe, a classe já vem
   sugerida em chips (troca com um toque), informa a quantidade, pronto. Para
@@ -4406,7 +4440,7 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
   aparelho só lembra o grupo e a ordem: filtro esquecido engana.
 - As leituras e as regras fecham a página, em lista de definição.
 
-**Carteira › Altas e baixas de hoje** (`OwnMovements`): os até três ativos que mais
+**Carteira › Altas e baixas** (`OwnMovements`): os até três ativos que mais
 se afastaram do que costumam no último pregão lido, com o dia no título, porque o
 painel em volta é o preço de agora. Sem nenhum, o bloco continua e diz quantos foram
 olhados.
@@ -4936,6 +4970,11 @@ dois temas.
 | A abertura passa de Aportar para Início. | O app é aberto muito mais vezes do que se aporta. Aportar segue a um toque. |
 | Desempenho sai da barra do celular. | Consulta de período. O número dele está no Início e leva até lá. |
 | Altas e baixas em três blocos abertos, cada um com o momento escrito. | Ao vivo e pregão fechado não se comparam sem a data. |
+| O dia mostrado vem das cotações; do relógio, só se é hoje, se está aberto e se é feriado. | Entre as 10h e o primeiro preço, a tela dizia "hoje" sobre a variação de sexta. |
+| Papel sem negócio no dia sai das listas, conta como parado na soma e aparece pelo nome. | A variação dele é a de outro dia; somá-la afirma um ganho que hoje não houve, e escondê-lo faria parecer que não existe. |
+| O título do Tesouro continua na soma com o preço do dia anterior, e o ⓘ diz isso. | O preço sai sempre um dia depois: tirá-lo faria o rendimento nunca aparecer. |
+| Sem papel da B3, vale a cotação mais nova, e a tela diz "cotação", não "pregão". | É a única data verdadeira ali; inventar um pregão para a cripto seria falso. |
+| "Altas e baixas de hoje", da Carteira, vira "Altas e baixas" com a data na segunda linha. | O título prometia hoje também no sábado. No estreito, "hoje" ao lado da variação vira "no dia". |
 | A bolsa só lista papéis com volume normal de R$ 1 milhão ou mais por dia. | Sem corte, papel de poucos negócios domina e engana. |
 | Metas e Objetivos em painéis separados, com unidade e desenho diferentes. | Os dois são "%", e lidos juntos parecem a mesma coisa. |
 | Três listas de notícias abertas, sem seletor nem carrossel. | Recolher é tirar. |

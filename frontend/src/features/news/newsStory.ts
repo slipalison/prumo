@@ -1,7 +1,6 @@
 import type { NewsItem, NewsListKey, NewsSymbolCount } from "../../api/newsTypes";
-import { isoDay } from "../../lib/dates";
+import { dayOfInstant, isoDay } from "../../lib/dates";
 import { formatRelative, joinNames, plural } from "../../lib/format";
-import { dayOfInstant } from "../movement/movementText";
 
 /** O nome de cada lista, com as palavras da pessoa. */
 export const NEWS_LIST_LABEL: Record<NewsListKey, string> = {

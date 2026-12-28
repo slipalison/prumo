@@ -10,9 +10,13 @@ const { assets } = toPortfolio(defaultAssets(), defaultGoals(), defaultChecklist
 const mover = (asset: Asset, changePercent: number | null): DayMover =>
   ({ id: asset.id, label: asset.symbol ?? asset.display_name, assetClass: asset.asset_class, changePercent, delta: 0, base: 1 }) as unknown as DayMover;
 
-/** Um papel seguido, com o preço ao vivo ou o do fechamento. */
-const follow = (symbol: string, dayChange: number | null, source: "live" | "close" = "live", kind: "stock" | "fund" = "stock"): Follow =>
-  ({ symbol, followed_at: "2026-11-30T12:00:00Z", asset: { name: `${symbol} S.A.`, kind, now: { day_change: dayChange, source } }, questionnaire: null }) as unknown as Follow;
+/** As 14h30 de quarta, 23/12. */
+const TODAY = "2026-12-23T17:30:00Z";
+type FollowSeed = { at?: string; source?: "live" | "close"; kind?: "stock" | "fund" };
+
+/** Um papel seguido, com a variação e a hora do preço dele. */
+const follow = (symbol: string, dayChange: number | null, { at = TODAY, source = "live", kind = "stock" }: FollowSeed = {}): Follow =>
+  ({ symbol, followed_at: "2026-11-30T12:00:00Z", asset: { name: `${symbol} S.A.`, kind, now: { day_change: dayChange, source, as_of: at } }, questionnaire: null }) as unknown as Follow;
 
 describe("As altas e baixas da carteira", () => {
   it("até cinco de cada lado, da maior para a menor; sem variação não entra em nenhum", () => {
@@ -35,25 +39,42 @@ describe("As altas e baixas da carteira", () => {
 
 describe("As altas e baixas dos seguidos", () => {
   it("tira os que a pessoa já tem, em qualquer grafia", () => {
-    const reading = followsReading([follow("itsa4", 0.03), follow("FORT3", 0.05), follow("GAMA11", -0.02, "live", "fund")], assets, true);
+    const reading = followsReading([follow("itsa4", 0.03), follow("FORT3", 0.05), follow("GAMA11", -0.02, { kind: "fund" })], assets);
     expect(reading.count).toBe(2);
     expect(reading.ranking.up.map((row) => [row.symbol, row.changePercent])).toEqual([["FORT3", 5]]);
     expect(reading.ranking.down.map((row) => [row.symbol, row.assetClass])).toEqual([["GAMA11", "br_reits"]]);
   });
 
-  it("com o pregão aberto, quem ainda está no preço de ontem sai do ranking e fica pelo nome", () => {
-    const follows = [follow("FORT3", 0.05), follow("HOLD4", 0.09, "close"), { ...follow("NOVA3", null), asset: null } as Follow];
-    const open = followsReading(follows, assets, true);
-    expect(open.ranking.up.map((row) => row.symbol)).toEqual(["FORT3"]);
-    expect(open.stale).toEqual(["HOLD4", "NOVA3"]);
-    // Com ele fechado, a variação de todos é a do mesmo pregão.
-    const closed = followsReading(follows, assets, false);
-    expect(closed.ranking.up.map((row) => row.symbol)).toEqual(["HOLD4", "FORT3"]);
-    expect(closed.stale).toEqual([]);
+  it("quem está num preço de outro dia sai do ranking e fica pelo nome, ainda que o servidor o chame de ao vivo", () => {
+    const friday = "2026-12-18T20:55:00Z";
+    const follows = [follow("FORT3", 0.05), follow("HOLD4", 0.09, { at: friday }), { ...follow("NOVA3", null), asset: null } as Follow];
+    const reading = followsReading(follows, assets);
+    expect(reading.day).toBe("2026-12-23");
+    expect(reading.ranking.up.map((row) => row.symbol)).toEqual(["FORT3"]);
+    expect(reading.stale).toEqual(["HOLD4", "NOVA3"]);
+  });
+
+  it("com todos no mesmo dia, o dia é esse, ao vivo ou no fechamento", () => {
+    const friday = "2026-12-18T20:00:00Z";
+    const reading = followsReading([follow("FORT3", 0.05, { at: friday }), follow("HOLD4", 0.09, { at: friday, source: "close" })], assets);
+    expect(reading.day).toBe("2026-12-18");
+    expect(reading.ranking.up.map((row) => row.symbol)).toEqual(["HOLD4", "FORT3"]);
+    expect(reading.stale).toEqual([]);
+  });
+
+  it("o dia é o de Brasília: 23h UTC de segunda e 02h UTC de terça são os dois de segunda", () => {
+    const reading = followsReading([follow("FORT3", 0.05, { at: "2026-12-21T23:00:00Z" }), follow("HOLD4", 0.09, { at: "2026-12-22T02:00:00Z" })], assets);
+    expect(reading.day).toBe("2026-12-21");
+    expect(reading.stale).toEqual([]);
+  });
+
+  it("nenhum com preço: não há dia, e todos ficam pelo nome", () => {
+    const reading = followsReading([{ ...follow("NOVA3", null), asset: null }], assets);
+    expect([reading.day, reading.stale, reading.ranking.rows]).toEqual([null, ["NOVA3"], []]);
   });
 
   it("todos já na carteira: nenhum para mostrar", () => {
-    expect(followsReading([follow("ITSA4", 0.03)], assets, true).count).toBe(0);
+    expect(followsReading([follow("ITSA4", 0.03)], assets).count).toBe(0);
   });
 });
 

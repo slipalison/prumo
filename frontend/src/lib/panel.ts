@@ -1,5 +1,6 @@
 import type { DayReference } from "../api/panelTypes";
 import type { Asset, AssetClass } from "../api/types";
+import { dayOfInstant } from "./dates";
 import { assetName } from "./rating";
 
 /** Diferença menor que um centavo é igual. */
@@ -46,15 +47,82 @@ export function previousMonthStart(iso: string): string {
   return month === 1 ? `${year - 1}-12-01` : `${year}-${String(month - 1).padStart(2, "0")}-01`;
 }
 
+/** O que basta de um ativo para dizer de quando é o preço dele. */
+type QuotedAsset = Pick<Asset, "price_source" | "unit_price" | "quote_updated_at">;
+
+/** O dia de Brasília da cotação (`YYYY-MM-DD`). `null` sem cotação: preço manual, renda fixa por valor, papel ainda sem preço. */
+export function quoteDay({ price_source, unit_price, quote_updated_at }: QuotedAsset): string | null {
+  return price_source === "quote" && unit_price !== null && quote_updated_at !== null ? dayOfInstant(quote_updated_at) : null;
+}
+
+/** O mais novo dos dias; `null` sem nenhum. */
+export function newestDay(days: Iterable<string | null>): string | null {
+  let newest: string | null = null;
+  for (const day of days) if (day !== null && (newest === null || day > newest)) newest = day;
+  return newest;
+}
+
+/** O dia que a tela mostra. */
+export type ShownDay = {
+  day: string;
+  /** Nenhum papel da B3 tem cotação: o dia é o de quem negocia em horário próprio, e não um pregão. */
+  ownHours: boolean;
+};
+
+/**
+ * De que dia é a variação da carteira: o mais novo entre as cotações dos papéis
+ * da B3. Quem diz é o preço, e não o relógio: o pregão abre às 10h e o primeiro
+ * preço chega uns 15 minutos depois, e até lá todos ainda são do último pregão.
+ * Cripto negocia no sábado e o papel dos EUA, no feriado daqui: eles não decidem
+ * o dia. Só a carteira sem nenhum papel da B3 com cotação usa a cotação mais
+ * nova que tiver (`ownHours`). `null` sem cotação nenhuma.
+ */
+export function shownDay(assets: ReadonlyArray<QuotedAsset & Pick<Asset, "listed_on_b3">>): ShownDay | null {
+  const onB3 = newestDay(assets.filter((asset) => asset.listed_on_b3).map(quoteDay));
+  if (onB3 !== null) return { day: onB3, ownHours: false };
+  const any = newestDay(assets.map(quoteDay));
+  return any === null ? null : { day: any, ownHours: true };
+}
+
+/**
+ * De quando é a cotação do ativo contra o dia mostrado:
+ * - `day`: é desse dia;
+ * - `own`: segue um calendário próprio. Cripto e papel dos EUA já andaram depois
+ *   dele, ou é título do Tesouro, cujo preço sai com um dia de atraso e entra uma
+ *   vez só, no dia em que chega;
+ * - `stale`: é de um dia anterior, e o ativo não teve negócio no dia mostrado.
+ */
+type Timing = "day" | "own" | "stale";
+
+function timingOf(asset: Pick<Asset, "treasury">, day: string, shown: string): Timing {
+  if (day === shown) return "day";
+  return day > shown || asset.treasury ? "own" : "stale";
+}
+
+/** Os ativos da carteira sem negócio no dia mostrado, pelo nome: a variação deles é a de outro dia. */
+export function staleNames(assets: readonly Asset[]): string[] {
+  const shown = shownDay(assets);
+  if (shown === null) return [];
+  return assets
+    .filter((asset) => {
+      const day = quoteDay(asset);
+      return asset.quantity > 0 && day !== null && timingOf(asset, day, shown.day) === "stale";
+    })
+    .map(assetName);
+}
+
 /** Um ativo e como ele andou no dia. */
 export type DayMover = {
   id: string;
   label: string;
   assetClass: AssetClass;
+  /** De quando é a cotação contra o dia mostrado: sem negócio nele (`stale`), o ativo ficou parado. */
+  timing: Timing;
   /**
    * Variação do preço contra o fechamento anterior, em %. `null` quando não há
    * o que mostrar nas listas de altas e baixas: o ativo comprado hoje pela
-   * primeira vez (não tinha fechamento) e o que foi vendido inteiro.
+   * primeira vez (não tinha fechamento), o que foi vendido inteiro e o que não
+   * teve negócio no dia.
    */
   changePercent: number | null;
   /**
@@ -65,8 +133,8 @@ export type DayMover = {
   delta: number;
   /** A base do percentual: a posição no fechamento mais o que se comprou depois. */
   base: number;
-  /** O dia do fechamento anterior (`YYYY-MM-DD`). */
-  since: string;
+  /** O dia do fechamento anterior (`YYYY-MM-DD`); `null` em quem não teve negócio no dia. */
+  since: string | null;
 };
 
 /** O que a tela mostra, com `digits` casas: o que arredonda a zero não é alta nem baixa. */
@@ -77,35 +145,57 @@ export function dayDirection(percent: number, digits = 1): Direction {
   return signDirection(rounded(percent, digits), 0.5 * 10 ** -digits);
 }
 
+/** O que se mede de um ativo no dia; o resto do `DayMover` é quem ele é. */
+type Measure = Pick<DayMover, "changePercent" | "delta" | "base" | "since">;
+
+/** Sem negócio no dia mostrado, o ativo ficou parado: nenhum real, e a posição inteira na base do percentual. */
+const stopped = (quantity: number, price: number): Measure => ({ changePercent: null, delta: 0, base: quantity * price, since: null });
+
 /**
- * O dia de cada ativo cotado com referência. Ativo sem cotação (preço manual,
- * renda fixa por valor) ou sem referência fica de fora: o dia dele não é
- * medido. Sem fechamento anterior, as cotas que já havia entram pelo preço de
- * agora (não há o que medir nelas) e só o negócio conta.
+ * O dia de um ativo contra o fechamento anterior. Sem fechamento, as cotas que
+ * já havia entram pelo preço de agora (não há o que medir nelas) e só o negócio
+ * conta.
  */
-export function dayMovers(assets: Asset[], references: DayReference[]): DayMover[] {
+function measure(quantity: number, price: number, reference: DayReference): Measure {
+  const close = reference.previous_close !== null && reference.previous_close > 0 ? reference.previous_close : null;
+  const previousValue = reference.previous_quantity * (close ?? price);
+  return {
+    changePercent: close !== null && quantity > 0 ? (price / close - 1) * 100 : null,
+    delta: quantity * price - previousValue - reference.bought + reference.sold,
+    base: previousValue + reference.bought,
+    since: reference.date,
+  };
+}
+
+/**
+ * O dia de um ativo, no dia mostrado. Quem não teve negócio nele entra parado: a
+ * variação que o preço guarda é a de outro dia. `null` quando não há o que
+ * medir: sem cotação, sem referência, ou com uma que não é de antes da cotação
+ * (a de um preço que esta tela ainda não tem).
+ */
+function moverOf(asset: Asset, shown: string, reference: DayReference | undefined): DayMover | null {
+  const day = quoteDay(asset);
+  if (day === null || asset.unit_price === null) return null;
+  const who = { id: asset.id, label: assetName(asset), assetClass: asset.asset_class, timing: timingOf(asset, day, shown) };
+  if (who.timing === "stale") return { ...who, ...stopped(asset.quantity, asset.unit_price) };
+  if (reference === undefined || reference.date >= day) return null;
+  return { ...who, ...measure(asset.quantity, asset.unit_price, reference) };
+}
+
+/**
+ * O dia de cada ativo cotado, no dia que a tela mostra (`shownDay`). Ativo sem
+ * cotação (preço manual, renda fixa por valor) ou sem referência fica de fora: o
+ * dia dele não é medido.
+ */
+export function dayMovers(assets: readonly Asset[], references: readonly DayReference[]): DayMover[] {
+  const shown = shownDay(assets);
+  if (shown === null) return [];
   const byAsset = new Map(references.map((r) => [r.asset_id, r]));
-  const movers: DayMover[] = [];
-  for (const asset of assets) {
-    const reference = byAsset.get(asset.id);
-    if (reference === undefined || asset.price_source !== "quote" || asset.unit_price === null) continue;
-    const price = asset.unit_price;
-    const close = reference.previous_close !== null && reference.previous_close > 0 ? reference.previous_close : null;
-    const previousValue = reference.previous_quantity * (close ?? price);
-    const base = previousValue + reference.bought;
-    // Nada no fechamento e nada comprado: não há dia a medir.
-    if (base <= 0) continue;
-    movers.push({
-      id: asset.id,
-      label: assetName(asset),
-      assetClass: asset.asset_class,
-      changePercent: close !== null && asset.quantity > 0 ? (price / close - 1) * 100 : null,
-      delta: asset.quantity * price - previousValue - reference.bought + reference.sold,
-      base,
-      since: reference.date,
-    });
-  }
-  return movers;
+  return assets.flatMap((asset) => {
+    const mover = moverOf(asset, shown.day, byAsset.get(asset.id));
+    // Base zero: nada no fechamento e nada comprado depois.
+    return mover === null || mover.base <= 0 ? [] : [mover];
+  });
 }
 
 export type DayTotal = {
@@ -113,19 +203,31 @@ export type DayTotal = {
   delta: number;
   /** O mesmo sobre a posição no fechamento mais o que se comprou depois, em %. */
   percent: number;
-  /** Quantos ativos foram medidos. */
+  /** Quantos ativos foram medidos (quem ficou parado não conta). */
   count: number;
-  /** O fechamento mais recente contra o qual se mediu (`YYYY-MM-DD`). */
+  /** O fechamento contra o qual o dia mostrado se mediu (`YYYY-MM-DD`): o mais recente. */
   since: string;
 };
 
-/** O dia da carteira inteira: a soma dos ativos medidos. `null` sem nenhum. */
-export function dayTotal(movers: DayMover[]): DayTotal | null {
-  if (movers.length === 0) return null;
-  const delta = movers.reduce((sum, m) => sum + m.delta, 0);
+/** A soma do dia. O parado não soma reais, mas pesa na base: a carteira é ele também. */
+function sumOf(movers: readonly DayMover[]): Pick<DayTotal, "delta" | "percent" | "count"> | null {
+  const measured = movers.filter((m) => m.timing !== "stale");
+  if (measured.length === 0) return null;
+  const delta = measured.reduce((sum, m) => sum + m.delta, 0);
   const base = movers.reduce((sum, m) => sum + m.base, 0);
-  const since = movers.reduce((latest, m) => (m.since > latest ? m.since : latest), movers[0]?.since ?? "");
-  return { delta, percent: base > 0 ? (delta / base) * 100 : 0, count: movers.length, since };
+  return { delta, percent: base > 0 ? (delta / base) * 100 : 0, count: measured.length };
+}
+
+/**
+ * O dia da carteira inteira. `null` sem nenhum ativo medido. O fechamento que a
+ * tela escreve é o de quem negociou no dia mostrado: no sábado, o da cripto já é
+ * o de sexta, e o pregão de sexta se mede contra quinta.
+ */
+export function dayTotal(movers: readonly DayMover[]): DayTotal | null {
+  const sum = sumOf(movers);
+  if (sum === null) return null;
+  const since = newestDay(movers.filter((m) => m.timing === "day").map((m) => m.since)) ?? newestDay(movers.map((m) => m.since)) ?? "";
+  return { ...sum, since };
 }
 
 export type ClassDay = {
@@ -136,14 +238,11 @@ export type ClassDay = {
   percent: number;
 };
 
-/** O dia por classe, na ordem em que as classes aparecem em `order`. */
-export function classDays(movers: DayMover[], order: readonly AssetClass[]): ClassDay[] {
+/** O dia por classe, na ordem em que as classes aparecem em `order`; a que não teve negócio no dia fica de fora. */
+export function classDays(movers: readonly DayMover[], order: readonly AssetClass[]): ClassDay[] {
   return order.flatMap((assetClass) => {
-    const own = movers.filter((m) => m.assetClass === assetClass);
-    if (own.length === 0) return [];
-    const delta = own.reduce((sum, m) => sum + m.delta, 0);
-    const base = own.reduce((sum, m) => sum + m.base, 0);
-    return [{ assetClass, count: own.length, delta, percent: base > 0 ? (delta / base) * 100 : 0 }];
+    const sum = sumOf(movers.filter((m) => m.assetClass === assetClass));
+    return sum === null ? [] : [{ assetClass, ...sum }];
   });
 }
 
