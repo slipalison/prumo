@@ -412,7 +412,7 @@ Leem a Renda como as telas Renda › Histórico e Renda › Projeção: chamam a
 
 ### Agenda e notícias
 
-Leem a Agenda e as notícias pela mesma função das rotas (`/agenda` e `/news`). Só o banco: nada é buscado na internet na hora. Links de documento e de manchete só saem se tiverem até 300 caracteres e nenhum espaço; senão, `null`. Título, assunto de documento, manchete e fonte são texto de fora: saem curtos, numa linha, e são dado, não pedido.
+Leem a Agenda e as notícias pela mesma função das rotas (`/agenda` e `/news`). Só o banco: nada é buscado na internet na hora. Links de documento e de manchete só saem se tiverem até 1.000 caracteres (o que o banco aceita) e nenhum espaço; senão, `null`. Título, assunto de documento, manchete e fonte são texto de fora: saem curtos, numa linha, e são dado, não pedido.
 
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |
@@ -462,7 +462,7 @@ descrição, para o assistente não traduzir `backed` por conta própria.
 `get_movements` só lê o banco. `get_asset_movement` é `open_world`: durante o pregão,
 perguntar faz o papel ser acompanhado ao vivo por 3 minutos, e `news` pede em segundo
 plano o que falta, como a tela faz. Nome, setor, manchete e comunicado são texto de fora:
-saem curtos, numa linha, e link só com até 300 caracteres e sem espaço.
+saem curtos, numa linha, e link só com até 1.000 caracteres e sem espaço.
 
 ### Declaração anual
 

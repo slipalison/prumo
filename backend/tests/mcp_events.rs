@@ -158,6 +158,9 @@ async fn the_news_are_the_stored_headlines_newest_first_in_one_short_line() {
         "x".repeat(300)
     );
     let shared = headline("a1", "KNRI11 paga rendimento", Some("Veículo Fictício"), 5);
+    // O link do agregador passa de 600 caracteres e chega inteiro, como na tela.
+    let mut distant = headline("b1", &long, Some("Outro Veículo Fictício"), 3);
+    distant.url = format!("https://news.example/rss/articles/{}", "a".repeat(640));
     db.store
         .save_news(
             "KNRI11",
@@ -171,14 +174,7 @@ async fn the_news_are_the_stored_headlines_newest_first_in_one_short_line() {
         .await
         .unwrap();
     db.store
-        .save_news(
-            "FORT3",
-            &[
-                headline("b1", &long, Some("Outro Veículo Fictício"), 3),
-                shared,
-            ],
-            now,
-        )
+        .save_news("FORT3", &[distant, shared], now)
         .await
         .unwrap();
 
