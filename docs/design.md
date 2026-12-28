@@ -314,6 +314,8 @@ usa estas; gráfico antigo migra quando a tela dele é revista.
 | Linha, área | `LineChart` (recorte por série, `chartDraw`) | desenha da esquerda para a direita em 480 ms; **de novo quando o período muda**; a série ligada depois se desenha sozinha; o rótulo da ponta chega com o fim do traço |
 | Traço pequeno | `Sparkline` (`.chart-draw`) | idem, por `clip-path` |
 | Rosca | `Donut` (máscara, `chartDraw`) | **varre** no sentido do relógio a partir do topo; quando os valores mudam, cada arco escorrega (`SPRING.value`) |
+| Faixas da meta | `GoalBands` (`.chart-draw`, `goal-pour`, `.chart-fade`) | a carteira de hoje se estende da esquerda, as fitas descem em cascata e o contorno da meta acende quando elas chegam: ~800 ms ao todo |
+| Anéis da meta | `GoalRings` (máscara, `chartDraw`) | o de hoje varre a partir do topo e o da meta vem logo atrás |
 | Barra horizontal | `.chart-grow-x` (ou `scaleX` + `chartGrow(i)` no `motion`) | cresce do zero em 360 ms, em cascata |
 | Barra vertical | `.chart-grow-y` (`--down` para a negativa); em SVG, `height`/`y` + `chartGrow(i)` | cresce da linha do zero |
 | Barra com rótulo junto | `.chart-rise` (`--down`) | revelada por recorte, para o texto não esticar; o rótulo aparece quando ela termina |
@@ -525,6 +527,7 @@ tela dele é revista. Os dois pilotos que mostram o padrão inteiro são
 | Evolução no tempo | linha (barras quando são poucos períodos) |
 | Parte do todo | uma barra empilhada; rosca só com duas ou três fatias |
 | Distância de uma meta | barra com o marcador da meta e a diferença em p.p. escrita |
+| A divisão inteira contra a divisão da meta | as duas na mesma escala, cheio para hoje e contorno para a meta, com a diferença de cada parte escrita (`GoalBands`, `GoalRings`) |
 | Distribuição | histograma |
 | Relação entre duas medidas | dispersão (bolhas só quando o tamanho também informa) |
 | Um número só | número grande com a comparação (`Delta`) |
@@ -1321,14 +1324,13 @@ nenhuma, o resumo diz isso e leva às Metas.
 - Layout de Posições (docs/layout.md § 7.3 e § 22): `<Page>` com a pergunta e os botões
   **Compartilhar** (secundário: abre a folha do cartão da carteira, em imagem ou
   PDF, `docs/painel.md`) e **Adicionar ativo** (o único primário) no cabeçalho e, abaixo,
-  a grade `main-aside` com quatro áreas: no alto, **a resposta** — a
-  **Distância da meta**, à esquerda — e, ao lado, **o resumo** (os cinco números
-  num bloco só, com a mesma altura); embaixo, um painel por classe à esquerda
-  (com as classes sem meta e sem ativo em chips no fim) e, à direita, as
-  **altas e baixas de hoje**, abertas. No DOM e no celular a ordem é a mesma:
+  a grade `main-aside` com quatro áreas. À esquerda, no alto, **a resposta** — o
+  **quadro da meta**, da altura do que ele mostra — e, logo embaixo, um painel por
+  classe (com as classes sem meta e sem ativo em chips no fim). À direita, **o
+  resumo** (os cinco números num bloco só) e, embaixo dele, as **altas e baixas**,
+  abertas. As duas colunas não esperam uma pela outra: a sobra da altura do resumo
+  é das classes. No DOM e no celular a ordem é a mesma:
   resposta, resumo, classes, o dia.
-  Em 1440×900 a tela mede ~1,9 (antes ~2,6 com a história e a composição
-  embaixo); no celular ~3,8 (antes ~7,0).
 - **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
   cada número é uma região com nome, sem moldura própria; o patrimônio em
   destaque na linha de cima e os outros quatro com o mesmo peso, dois a dois —
@@ -1353,18 +1355,35 @@ nenhuma, o resumo diz isso e leva às Metas.
     Renda e em Carteira › Aportes.
   - No celular, o mesmo bloco, logo abaixo da resposta: o patrimônio na linha
     inteira e os outros quatro dois a dois.
-- **Distância da meta** (`ClassGoalPanel`, `GoalDistance`): o título é a mesma
-  conclusão do resumo; o subtítulo "Fatia de hoje menos a meta, em p.p.; até
-  0,5 p.p. é na meta". Uma barra divergente por classe a partir da meta (o
-  zero, tracejado, com "meta" escrito no alto), para a direita acima e para a
-  esquerda abaixo, da mais longe para a mais perto; cinza, com a classe do
-  título em dourado; a distância escrita na ponta da linha ("34,8 p.p. acima",
-  "na meta"). O leitor de tela ouve a lista com a fatia e a meta de cada uma.
-  A **rosca por classe** (com a legenda escrita e o título "Renda Fixa é
-  69,8% da carteira") é a outra visão, no seletor do cabeçalho (chave
-  `carteira.classes`).
-- **Altas e baixas** (`TodayPanel`), aberto no topo da coluna da direita, logo
-  abaixo da Distância da meta. A segunda linha diz de quando são os números,
+- **O quadro da meta** (`ClassGoalPanel`): o título é a conclusão, e todas as
+  classes ficam à vista, com o nome, a distância ("22,0 p.p. acima", "na meta") e
+  a conta ("47,0% · meta 25,0%"). **Tocar numa classe leva ao painel dela**, com o
+  foco no título (`useClassTrace`); apontar para uma, no desenho ou na célula,
+  acende as duas pontas dela e apaga o resto.
+  - **A gramática é uma só:** cheio é o que a carteira tem, contorno é a meta, e a
+    cor é a da classe. O prumo dourado marca "Meta". Acima e abaixo são palavras:
+    sem setas e sem verde ou vermelho, porque longe da meta não é bom nem ruim.
+  - **Duas visões**, no seletor do cabeçalho (`carteira.metas`; a chave antiga,
+    `carteira.classes`, não vale mais). **Faixas** (`GoalBands`, `bandLayout.ts`)
+    abre primeiro: hoje em cima, a meta embaixo e uma fita por classe entre as duas;
+    ela afina em quem está acima e abre em quem está abaixo. As classes vão da mais
+    acima para a mais abaixo, e as duas do título ficam nas pontas. **Anéis**
+    (`GoalRings`, `ringLayout.ts`): hoje por fora, a meta por dentro, na ordem do
+    tamanho, e no centro a **distância da meta** da carteira inteira (a mesma conta
+    do Aportar e do Desempenho). A lista vai da mais longe para a mais perto.
+  - **A célula é a mesma nas duas** (`GoalCells`), com os mesmos nomes e números. O
+    leitor de tela ouve uma frase por classe; o desenho fica fora da leitura.
+  - A ordem das classes espera enquanto alguém aponta ou está com o foco no quadro:
+    o preço ao vivo não tira o alvo do lugar.
+  - **Sem metas**, só a divisão de hoje, com o título "Renda Fixa é 47,0% da
+    carteira" e o convite "Definir as metas" no lugar da faixa que falta; em
+    "Todas", o mesmo sem o convite. **Sem valor**, o lugar de hoje fica tracejado,
+    com "Nenhum valor ainda" (nos Anéis, "sem valor"). **Uma classe só** fica na
+    célula, sem desenho nem seletor.
+  - Os nove estados abrem na demonstração por `#/carteira?metas=<estado>`
+    (`demo/demoGoals.ts`).
+- **Altas e baixas** (`TodayPanel`), aberto na coluna da direita, logo
+  abaixo do resumo. A segunda linha diz de quando são os números,
   pela regra do Início ("Hoje, ao vivo", "Pregão de sexta, 18/12"): o título não
   promete "hoje". O dia por classe (que filtra, e soma todos: fecha com o
   cartão) e as cinco maiores altas e baixas, só de quem tem preço do dia
@@ -5091,3 +5110,23 @@ dois temas.
 | Na tabela empilhada, duas colunas iguais e o nome da coluna acima do valor, à esquerda; a ação fecha o bloco numa linha só dela. | A segunda coluna, no tamanho do conteúdo, tomava a linha toda: em Seguidos, "Preço" ficava embaixo de "No dia" e "Questionário" embaixo de "Nota". Vale para toda tabela do app. |
 | No celular, a régua da Cesta fica em cima de "0 não" e, até 375 px, a linha tem duas colunas; a barra da parte do risco cede ao número; em "Fora do comum", a 320 px, a leitura desce de linha. | Três sobreposições do mesmo tipo, achadas ao medir toda tabela empilhada de 320 a 412 px. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |
+
+### 2026-12-28 — O quadro da meta em Faixas e Anéis (frente meta-da-carteira)
+
+Estrutura e texto do designer, com três direções montadas e fotografadas; a pessoa
+ficou com duas. Medido no navegador a 1440, 1280, 390 e 320 px, nos dois temas.
+
+| Decisão | Motivo |
+|---|---|
+| As barras de distância e a rosca saem deste quadro; entram Faixas e Anéis. | As barras tomavam 514 px a 1440 para dizer seis números, e a rosca não mostrava a meta. O Aportar continua com as dele. |
+| O quadro tem a altura do que mostra, e as classes sobem para baixo dele. | Esticado até o resumo, ele empurrava os ativos para fora da primeira tela. A primeira classe foi de 783 para 497 px. |
+| Hoje é cheio e a meta é contorno, na cor da classe; sem setas, verde ou vermelho. | Estar acima da meta não é ganho nem erro. As duas divisões se leem com a mesma chave. |
+| Nas Faixas, as classes vão da mais acima para a mais abaixo da meta. | As duas classes do título ficam nas pontas, e a faixa se lê do que sobra para o que falta. |
+| As fitas chegam à meta com metade da cor. | Escurecendo até quase sumir, o olho perdia a ligação com a faixa de baixo. |
+| A célula de cada classe é igual nas duas visões, com 48 px no mínimo. | É ela que diz o número inteiro e que se toca; trocar de visão não pode trocar o texto. |
+| Com até seis classes, as duas visões têm a mesma altura no computador. | Trocar de uma para a outra não move os ativos embaixo. |
+| No celular, os Anéis ficam à esquerda, com as três classes mais longe ao lado. | Com o anel em cima e as seis embaixo, o quadro passava de 420 px. |
+| No centro dos Anéis, a distância da carteira inteira; com tudo na meta, "na meta". | Oito décimos espalhados por seis classes contradiriam o título. |
+| No meio da largura, "p.p." sai da célula e, no celular estreito, a meta desce de linha. | Com distâncias de dois dígitos em todas as classes, seis células não cabiam numa linha. A unidade está no título e no subtítulo. |
+| O seletor tem 38 px no toque, com alvo de 44. | Com 52 px, ele sozinho tomava um sexto da altura do quadro. |
+| Ao chegar na classe tocada, um véu da cor dela passa pelo cabeçalho, uma vez. | As últimas classes param no meio da tela, e sem ele não se sabe qual foi a tocada. |
