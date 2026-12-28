@@ -1,0 +1,737 @@
+/*
+ * O quadro "A carteira está na meta?" (Carteira › Posições), em Faixas e em
+ * Anéis. A mesma gramática nas duas: cheio é o que a carteira tem, contorno é a
+ * meta, e a cor é a da classe. Acima e abaixo são palavras; nenhuma cor de bom
+ * ou ruim.
+ */
+
+/* ================= O cabeçalho ================= */
+
+/* Dois andares: o título na linha inteira e, embaixo, o subtítulo ao lado do
+   seletor. Com largura, o seletor sobe para o lado do título. */
+.class-goal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title title"
+    "subtitle views"
+    "body body";
+  gap: 0 var(--space-3);
+}
+
+.class-goal > .panel__head {
+  display: contents;
+}
+
+/* O texto que quebra se divide em linhas parecidas, sem palavra sozinha. */
+.class-goal > .panel__head > :is(.panel__heading, .panel__title),
+.class-goal > .panel__subtitle {
+  text-wrap: balance;
+}
+
+.class-goal > .panel__head > :is(.panel__heading, .panel__title) {
+  grid-area: title;
+}
+
+.class-goal > .panel__subtitle {
+  grid-area: subtitle;
+  align-self: center;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: 15px;
+}
+
+.class-goal > .panel__head > .panel__actions {
+  grid-area: views;
+  width: auto;
+  align-self: center;
+  margin-top: var(--space-1);
+}
+
+.class-goal .segmented__option {
+  padding-inline: 10px;
+}
+
+.class-goal > .panel__body {
+  grid-area: body;
+  margin-top: var(--space-2);
+}
+
+@container goal (min-width: 560px) {
+  .class-goal {
+    grid-template-areas:
+      "title views"
+      "subtitle subtitle"
+      "body body";
+    column-gap: var(--space-4);
+  }
+
+  .class-goal > .panel__head > :is(.panel__heading, .panel__title) {
+    align-self: center;
+  }
+
+  .class-goal > .panel__subtitle {
+    margin-top: 2px;
+    font-size: var(--text-sm);
+    line-height: 20px;
+  }
+
+  .class-goal > .panel__head > .panel__actions {
+    margin-block: -1px;
+  }
+
+  .class-goal .segmented__option {
+    padding-inline: var(--space-3);
+  }
+
+  .class-goal > .panel__body {
+    margin-top: 10px;
+  }
+}
+
+/* O título inteiro e o seletor cabem numa linha: o subtítulo divide a altura dele. */
+@container goal (min-width: 800px) {
+  .class-goal {
+    grid-template-areas:
+      "title views"
+      "subtitle views"
+      "body body";
+  }
+
+  .class-goal > .panel__head > :is(.panel__heading, .panel__title) {
+    align-self: end;
+  }
+}
+
+/* No toque, o seletor continua do tamanho do ponteiro: os 44 px do alvo vêm da
+   margem invisível (o jeito dos controles densos), e o quadro não cresce por
+   ela. O ⓘ, logo acima, alcança para cima e deixa o seletor livre. */
+@media (pointer: coarse) {
+  .class-goal .segmented {
+    padding: 3px;
+  }
+
+  .class-goal .segmented__option {
+    min-height: 32px;
+  }
+
+  .class-goal .segmented__option::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  .class-goal .panel__heading .info-tip::after {
+    inset-block: -24px 0;
+  }
+}
+
+/* ================= As células das classes ================= */
+
+/* Uma peça só nas duas visões: nome, distância e "47,0% · meta 25,0%". As
+   palavras que mudam com a largura são ligadas e desligadas por variável. */
+.goal-cells {
+  --cell-inset: var(--space-2);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2) 0;
+  margin: 0 calc(var(--cell-inset) * -1);
+  padding: 0;
+  list-style: none;
+}
+
+.goal-cell {
+  --long-name: none;
+  --short-name: inline;
+  --unit: none;
+  --sep-wide: none;
+  --sep-mid: inline;
+  --sep-slim: none;
+  --target: inline;
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 var(--cell-inset);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  text-align: start;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+/* O fundo passa 3 px do texto, sem pedir altura à célula. */
+.goal-cell.is-active {
+  background: var(--surface-hover);
+  box-shadow: 0 0 0 3px var(--surface-hover);
+}
+
+.goal-cell:active {
+  scale: 0.98;
+}
+
+.goal-cell__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 550;
+}
+
+.goal-cell__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--class-color);
+}
+
+.goal-cell__full {
+  display: var(--long-name);
+}
+
+.goal-cell__short {
+  display: var(--short-name);
+}
+
+.goal-cell__unit {
+  display: var(--unit);
+}
+
+.goal-cell__sep--wide {
+  display: var(--sep-wide);
+}
+
+.goal-cell__sep--mid {
+  display: var(--sep-mid);
+}
+
+.goal-cell__sep--slim {
+  display: var(--sep-slim);
+}
+
+.goal-cell__value {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.goal-cell__share {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+.goal-cell__target {
+  display: var(--target);
+}
+
+/* As classes do título: o mesmo destaque do desenho. */
+.goal-cell.is-lead :is(.goal-cell__name, .goal-cell__value) {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.goal-cell.is-lead .goal-cell__now {
+  color: var(--text);
+}
+
+/* Tudo na meta: ninguém precisa sair na frente, e nada fica apagado. */
+.goal-cells:not(:has(.is-lead)) :is(.goal-cell__name, .goal-cell__value) {
+  color: var(--text);
+}
+
+/* No celular estreito, as colunas têm a largura do texto delas, não um terço. */
+@container (max-width: 339px) {
+  .goal-cells {
+    --cell-inset: var(--space-1);
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+  }
+}
+
+/* No mais estreito, "47,0% de 25,0%" não cabe em três colunas, e a meta desce. */
+@container (max-width: 299px) {
+  .goal-cell {
+    --sep-mid: none;
+    --sep-slim: inline;
+    --target: block;
+  }
+
+  .goal-cell__name {
+    gap: 5px;
+    font-size: var(--text-xs);
+  }
+
+  .goal-cell__value {
+    font-size: 0.8rem;
+  }
+}
+
+@container (min-width: 720px) {
+  .goal-cell {
+    --unit: inline;
+  }
+}
+
+@container (min-width: 800px) {
+  .goal-cell {
+    --long-name: inline;
+    --short-name: none;
+    --sep-wide: inline;
+    --sep-mid: none;
+  }
+}
+
+/* O apontado fica, o resto recua: o desenho até `--chart-dim`; o texto, que
+   ainda se lê, um pouco menos. */
+.is-tracing .goal-cell:not(.is-active) {
+  opacity: 0.5;
+}
+
+/* ================= Faixas ================= */
+
+.goal-bands {
+  --goal-today: 32px;
+  --goal-ribbon: 26px;
+  --goal-label: 42px;
+  --goal-label-gap: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 32 + 34 + 18 do desenho, 12 de vão e 48 das células: os 144 px do anel, para
+   trocar de visão não mexer nas classes de baixo. A fita mais alta não achata
+   quando anda mais para o lado. */
+@container (min-width: 560px) {
+  .goal-bands {
+    --goal-ribbon: 34px;
+    --goal-label-gap: var(--space-3);
+    gap: var(--space-3);
+  }
+
+  /* Sem metas: a faixa que falta é o convite, e a de hoje cresce no lugar da fita. */
+  .goal-bands--plain:has(> .goal-bands__invite) {
+    --goal-today: 40px;
+  }
+
+  /* "Todas": só a faixa de hoje, na altura do anel de fora sozinho. */
+  .goal-bands--plain:not(:has(> .goal-bands__invite)) {
+    --goal-today: 56px;
+  }
+
+  .goal-bands .goal-cells[data-count="7"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* As seis classes numa linha, na ordem das faixas; com distâncias de dois
+   dígitos em todas elas, o recuo menor é o que as faz caber. */
+@container (min-width: 620px) {
+  .goal-bands .goal-cells:not([data-count="7"]) {
+    --cell-inset: var(--space-1);
+    grid-template-columns: repeat(auto-fit, minmax(0, max-content));
+    justify-content: space-between;
+  }
+}
+
+.goal-bands__drawing {
+  display: grid;
+  grid-template-columns: var(--goal-label) minmax(0, 1fr);
+  grid-template-rows: var(--goal-today) var(--goal-ribbon) 18px;
+  align-items: center;
+  column-gap: var(--goal-label-gap);
+}
+
+.goal-bands--plain .goal-bands__drawing {
+  grid-template-rows: var(--goal-today);
+}
+
+.goal-bands__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* A meta é sempre a terceira linha, com ou sem as fitas no meio. */
+.goal-bands__label--goal,
+.goal-bands__track--goal {
+  grid-row: 3;
+}
+
+.goal-plumb {
+  flex: none;
+  fill: var(--gold);
+  filter: drop-shadow(0 0 4px var(--gold-glow));
+}
+
+.goal-bands__track {
+  position: relative;
+  grid-column: 2;
+  align-self: stretch;
+}
+
+/* O lugar que ainda não tem nada: a carteira sem valor, a divisão por definir. */
+.goal-bands__empty,
+.goal-bands__invite {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-xs);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.goal-bands__empty {
+  height: 100%;
+}
+
+.goal-bands__invite {
+  position: relative;
+  min-height: 32px;
+  margin-inline-start: calc(var(--goal-label) + var(--goal-label-gap));
+  font-size: var(--text-sm);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.goal-bands__invite > span {
+  color: var(--gold-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.goal-bands__invite:hover {
+  background: var(--surface-hover);
+}
+
+/* 32 px à vista, 44 de alvo. */
+.goal-bands__invite::after {
+  content: "";
+  position: absolute;
+  inset: -7px -1px;
+}
+
+.goal-band {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  border-radius: var(--r-2xs);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+/* As pontas da carteira inteira são mais redondas que as divisões dela. */
+.goal-band:first-child {
+  border-start-start-radius: var(--r-xs);
+  border-end-start-radius: var(--r-xs);
+}
+
+.goal-band:last-child {
+  border-start-end-radius: var(--r-xs);
+  border-end-end-radius: var(--r-xs);
+}
+
+/* Cheio: o que a carteira tem. A tinta sobe um tom no alto da faixa (dois tons
+   vizinhos, na direção do texto do tema: o contraste do número só aumenta). */
+.goal-band--today {
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--class-color) 84%, var(--text)), var(--class-color));
+  color: var(--bg);
+}
+
+.goal-band__name {
+  font-weight: 600;
+}
+
+.goal-band__percent {
+  font-weight: 700;
+}
+
+/* Contorno: a divisão da meta. */
+.goal-band--goal {
+  background: color-mix(in srgb, var(--class-color) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--class-color);
+  color: var(--text);
+  font-size: var(--text-2xs);
+}
+
+.goal-ribbons {
+  display: block;
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  height: var(--goal-ribbon);
+}
+
+.goal-ribbon {
+  opacity: 0.72;
+  cursor: pointer;
+  animation: goal-pour var(--chart-dur-grow) var(--ease-out) backwards;
+  animation-delay: calc(160ms + min(var(--i, 0), var(--stagger-max)) * var(--stagger));
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.goal-ribbon.is-lead,
+.goal-ribbons:not(:has(.is-lead)) .goal-ribbon {
+  opacity: 1;
+}
+
+/* A cor chega à meta: enfraquece no caminho, mas o olho ainda liga uma faixa à outra. */
+.goal-ribbon__from,
+.goal-ribbon__to {
+  stop-color: var(--class-color);
+  stop-opacity: 0.84;
+}
+
+.goal-ribbon__to {
+  stop-opacity: 0.5;
+}
+
+.is-tracing .goal-band:not(.is-active) {
+  opacity: var(--chart-dim);
+}
+
+.is-tracing .goal-ribbon:not(.is-active) {
+  opacity: 0.2;
+}
+
+.is-tracing .goal-ribbon.is-active {
+  opacity: 1;
+}
+
+/* A entrada: a carteira de hoje se estende da esquerda, as fitas descem de uma
+   faixa à outra e o contorno da meta acende quando elas chegam. */
+.goal-bands__track--today {
+  animation: chart-draw var(--chart-dur-draw) var(--ease-out) backwards;
+}
+
+.goal-bands__track--goal {
+  animation: chart-fade var(--chart-dur-pop) var(--ease-out) backwards;
+  animation-delay: 380ms;
+}
+
+@keyframes goal-pour {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* ================= Anéis ================= */
+
+.goal-rings {
+  --ring: 144px;
+  display: grid;
+}
+
+.goal-rings__figure {
+  position: relative;
+  width: var(--ring);
+  height: var(--ring);
+}
+
+.goal-rings__drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.goal-ring {
+  cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.goal-ring--goal {
+  fill: color-mix(in srgb, var(--class-color) 18%, transparent);
+  stroke: var(--class-color);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+
+.goal-ring--empty {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+
+.goal-rings__hole {
+  fill: transparent;
+}
+
+.is-tracing .goal-ring:not(.is-active) {
+  opacity: 0.22;
+}
+
+/* O texto não tira o ponteiro do desenho; só o termo, que se toca. */
+.goal-rings__center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.goal-rings__center .term {
+  pointer-events: auto;
+}
+
+/* O termo ocupa duas linhas, e o balão abre a partir da peça inteira. */
+.goal-rings .goal-rings__caption .toggletip {
+  display: inline-block;
+}
+
+.goal-rings__number,
+.goal-rings__phrase {
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.goal-rings__phrase {
+  font-size: var(--text-sm);
+}
+
+.goal-rings__unit {
+  font-size: var(--text-2xs);
+  letter-spacing: 0;
+}
+
+.goal-rings__caption {
+  max-width: 58px;
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  line-height: 13px;
+  text-align: center;
+}
+
+/* Estreito: o anel à esquerda, as três classes mais longe da meta ao lado e as
+   outras embaixo. A lista é uma só: ela ocupa a peça inteira, as três primeiras
+   recuam para o lado do anel, e ele fica por cima do recuo, centrado nelas. */
+@container (max-width: 499px) {
+  .goal-rings__figure,
+  .goal-rings > .goal-cells {
+    grid-area: 1 / 1;
+  }
+
+  .goal-rings__figure {
+    z-index: 1;
+    margin-top: calc((3 * 48px + 2 * var(--space-1) - var(--ring)) / 2);
+  }
+
+  .goal-rings > .goal-cells {
+    row-gap: var(--space-1);
+  }
+
+  .goal-rings > .goal-cells > :nth-child(-n + 3) {
+    grid-column: 1 / -1;
+    margin-inline-start: calc(var(--ring) + 14px);
+  }
+
+  .goal-rings > .goal-cells > :nth-child(n + 4) {
+    margin-top: var(--space-1);
+  }
+
+  .goal-rings > .goal-cells:not(:has(> :nth-child(4))) {
+    align-self: center;
+  }
+}
+
+@container (max-width: 299px) {
+  .goal-rings {
+    --ring: 132px;
+  }
+
+  .goal-rings__number {
+    font-size: var(--text-md);
+  }
+
+  /* Ao lado do anel há largura para as três linhas de sempre. */
+  .goal-rings > .goal-cells > :nth-child(-n + 3) > .goal-cell {
+    --sep-mid: inline;
+    --sep-slim: none;
+    --target: inline;
+  }
+}
+
+@container (min-width: 500px) {
+  .goal-rings {
+    grid-template-columns: var(--ring) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(var(--space-5), 4%, var(--space-8));
+  }
+
+  .goal-rings--plain {
+    --ring: 116px;
+  }
+
+  .goal-rings > .goal-cells {
+    row-gap: var(--space-3);
+  }
+}
+
+/* ================= A chegada ================= */
+
+/* O salto termina no painel da classe: um véu da cor dela no cabeçalho diz qual
+   é, e some. Uma vez só, e depois da rolagem (as últimas classes param no meio
+   da tela, e sem ele não se sabe qual foi a tocada). */
+.class-panel__head {
+  position: relative;
+}
+
+.class-panel__head:has(> .class-panel__title:focus)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: linear-gradient(to right, color-mix(in srgb, var(--class-color) 38%, transparent), transparent 80%);
+  opacity: 0;
+  animation: goal-arrive 1.5s linear 250ms;
+}
+
+@keyframes goal-arrive {
+  from {
+    opacity: 0;
+  }
+
+  15%,
+  55% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}

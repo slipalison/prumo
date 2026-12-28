@@ -244,32 +244,30 @@
 
 /* ---------- Colunas ---------- */
 
-/* A resposta (a distância da meta) vem primeiro no DOM e na tela: no alto da
-   coluna da esquerda, com o resumo dos números ao lado; embaixo, as classes à
-   esquerda e o dia e o histórico à direita. No celular, a mesma ordem do DOM:
-   resposta, resumo, classes, o dia, o histórico. As duas peças de cima têm a
-   mesma altura (a linha da grade estica as duas). */
+/* A resposta (o quadro da meta) vem primeiro no DOM e na tela: no alto da coluna
+   da esquerda, com as classes logo embaixo; ao lado, o resumo dos números e,
+   depois dele, o dia. No celular, a mesma ordem do DOM: resposta, resumo,
+   classes, o dia.
+
+   O quadro fica do tamanho dele, sem esticar até o resumo. A segunda linha não
+   tem peça só dela: é nela que cai a sobra da altura do resumo, e as classes
+   sobem para ocupá-la. */
 @container (min-width: 1000px) {
   .portfolio__layout {
     grid-template-areas:
       "goal summary"
+      "classes summary"
       "classes aside";
+    grid-template-rows: auto auto 1fr;
     align-items: start;
   }
 
-  /* Só aqui o painel da meta estica até o resumo: as linhas da Distância
-     crescem até 64 px para repartir a altura (fora daqui ficam em 32 px). Vai
-     por variável herdada porque, lá dentro, a consulta de contêiner valeria
-     contra o painel, não contra a página. */
   .portfolio__goal {
     grid-area: goal;
-    align-self: stretch;
-    --goal-row-max: 64px;
   }
 
   .portfolio__summary {
     grid-area: summary;
-    align-self: stretch;
   }
 
   .portfolio__classes {
@@ -305,8 +303,9 @@
   font-size: var(--text-sm);
 }
 
+/* O quadro da meta se arruma pela largura do lugar dele, não da página. */
 .portfolio__goal {
-  min-width: 0;
+  container: goal / inline-size;
 }
 
 .portfolio__classes {
@@ -1010,174 +1009,6 @@
   .asset-row__qty:empty {
     display: block;
   }
-}
-
-/* ---------- Painel lateral ---------- */
-
-/* ---------- Distância da meta ---------- */
-
-/* Nome · barra divergente a partir da meta · a distância escrita. As linhas
-   dividem as colunas (subgrid), para as barras começarem todas no mesmo x.
-
-   Ao lado do resumo, o painel estica até a altura dele: em vez de sobrar um
-   vão embaixo das barras, as linhas crescem (até 64 px cada) e repartem a
-   altura. As linhas se encostam (sem vão entre elas), então a meta é um
-   tracejado contínuo de cima a baixo, e cada barra fica no meio da sua linha. */
-.class-goal .panel__body:has(> .goal-distance) {
-  flex: 1;
-}
-
-/* O nome cresce até caber numa linha, mas encolhe até a palavra mais longa
-   quando falta espaço ("Renda Fixa Internacional" quebra em duas a 390 px):
-   com `max-content` rígido a grade passava da largura do painel. */
-.goal-distance {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(min-content, max-content) minmax(72px, 1fr) max-content;
-  grid-template-rows: auto 1fr;
-  gap: var(--space-1) var(--space-3);
-}
-
-.goal-distance__scale {
-  position: relative;
-  grid-column: 2;
-  height: 14px;
-}
-
-.goal-distance__list {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  grid-auto-rows: minmax(32px, var(--goal-row-max, auto));
-  align-content: start;
-  row-gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.goal-distance__row {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-}
-
-.goal-distance__name {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
-.goal-distance__row.is-focus .goal-distance__name {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.goal-distance__track {
-  position: relative;
-  align-self: stretch;
-}
-
-/* A meta é o zero: a linha tracejada de referência atravessa todas as linhas. */
-.goal-distance__zero {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--goal-zero);
-  border-left: 1.5px dashed var(--chart-reference);
-}
-
-/* A barra cresce da meta para fora (`scaleX` pelo `motion`, origem na meta);
-   `translate` centra na linha sem brigar com o `transform` dele. */
-.goal-distance__bar {
-  position: absolute;
-  top: 50%;
-  height: 12px;
-  border-radius: var(--r-pill);
-  background: var(--series-context);
-  translate: 0 -50%;
-}
-
-.goal-distance__row.is-focus .goal-distance__bar {
-  background: var(--series-focus);
-}
-
-.goal-distance__value {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.goal-distance__row.is-focus .goal-distance__value {
-  color: var(--text);
-}
-
-.goal-distance__row.is-on-target .goal-distance__value {
-  color: var(--text-subtle);
-  font-weight: 500;
-}
-
-/* O rótulo "meta" no alto da linha tracejada, alinhado com a coluna das barras. */
-.goal-distance__meta {
-  position: absolute;
-  left: var(--goal-zero);
-  transform: translateX(-50%);
-  color: var(--chart-label);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 14px;
-  white-space: nowrap;
-}
-
-/* Painel estreito: o nome e a distância numa linha, a barra embaixo. */
-@container (max-width: 299px) {
-  .goal-distance {
-    grid-template-columns: minmax(0, 1fr) max-content;
-  }
-
-  .goal-distance__scale {
-    grid-column: 1 / -1;
-  }
-
-  .goal-distance__list {
-    grid-auto-rows: auto;
-    row-gap: var(--space-1);
-  }
-
-  .goal-distance__row {
-    grid-template-areas:
-      "name value"
-      "track track";
-    row-gap: 4px;
-    padding-bottom: var(--space-1);
-  }
-
-  .goal-distance__name {
-    grid-area: name;
-  }
-
-  .goal-distance__value {
-    grid-area: value;
-  }
-
-  .goal-distance__track {
-    grid-area: track;
-    height: 14px;
-  }
-}
-
-.class-donut__body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.class-donut__legend {
-  flex: 1 1 150px;
 }
 
 .more-classes {

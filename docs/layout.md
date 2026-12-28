@@ -1477,9 +1477,10 @@ conteúdo ÷ altura da folha), antes → depois:
 | Folha do checklist aberta do plano (aba Nota) | 3,52 → 1,00 | 5,47 → 1,10 |
 | Transferir (aba Lançamentos) | 3,36 → 1,00 | 5,26 → 1,51 |
 
-- **Posições**: a grade `main-aside` ganhou quatro áreas — "goal summary" em
-  cima (a resposta e o resumo dos números, mesma altura) e "classes aside"
-  embaixo. A faixa de cinco cartões virou um vidro só, em duas colunas (quatro
+- **Posições**: a grade `main-aside` ganhou quatro áreas: a resposta e as
+  classes à esquerda, o resumo dos números e o dia à direita (a grade de hoje
+  está em "O quadro da meta", no fim desta seção). A faixa de cinco cartões
+  virou um vidro só, em duas colunas (quatro
   quando o bloco passa de 620 px), com o patrimônio na linha inteira. O que
   ia embaixo das classes (história e composição) foi para Composição: no
   celular a tela caiu à metade sem recolher nada.
@@ -1504,11 +1505,7 @@ conteúdo ÷ altura da folha), antes → depois:
 Medido na demonstração (Chromium sem janela, modo de desenvolvimento), sem
 mudar estrutura, ordem nem texto:
 
-- **Resumo e Distância da meta (1440).** Os dois continuam com a mesma altura;
-  a Distância reparte a altura em linhas de até 64 px (32 px no mínimo), sem
-  vão entre elas, e a barra (12 px) fica no meio da linha. No celular o painel
-  não estica e as linhas ficam em 32 px. Os rótulos das quatro células do
-  resumo caem na mesma linha.
+- **Resumo.** Os rótulos das quatro células caem na mesma linha.
 - **Setores.** Linha flexível: painel com desenho `2 1 380px`, painel só com a
   frase `1 1 260px`.
 - **Folha do ativo.** A altura da folha acompanha a aba (como antes), agora
@@ -1518,6 +1515,45 @@ mudar estrutura, ordem nem texto:
   `-reduzido.txt` (sonda `pw-aporte/f1e-probe.mjs`, valor cru por quadro; as
   animações do documento a 1/10 da velocidade pelo CDP, porque o headless desta
   máquina dá ~6 quadros/s).
+
+### O quadro da meta (frente meta-da-carteira)
+
+A grade de Posições, a partir de 1000 px de conteúdo:
+
+```
+grid-template-areas:            grid-template-rows: auto auto 1fr
+  "goal    summary"             o quadro, na altura do que ele mostra
+  "classes summary"             as classes sobem até ele; a sobra do resumo é delas
+  "classes aside"               o dia, embaixo do resumo
+```
+
+O quadro responde à largura do lugar dele (`container: goal`), não à da janela.
+Alturas do quadro na demonstração (`?metas=longe`), em px; "1ª classe" é a distância
+do topo da página ao primeiro painel de classe, antes → depois:
+
+| Janela | Antes | Faixas | Anéis | 1ª classe |
+|---|---|---|---|---|
+| 1440 | 514 | 228 | 228 | 783 → 497 |
+| 1280 (título em duas linhas) | 514 | 250 | 250 | 783 → 519 |
+| 390 | 404 | 311 | 351 | 1402 → 1309 e 1349 |
+| 320 | 496 | 382 | 415 | 1739 → 1625 e 1658 |
+
+Com sete classes: 284 e 252 a 1440; 367 e 407 a 390. Sem metas: 228 a 1440, 295 e
+315 a 390. Em "Todas": 200 a 1440, 253 e 315 a 390.
+
+| Largura do conteúdo | O que muda |
+|---|---|
+| até 299 px | anel de 132 px; "meta 25,0%" desce para a quarta linha da célula |
+| até 339 px | as colunas das células têm a largura do texto, não um terço |
+| até 499 px | anel à esquerda, três classes ao lado e as outras embaixo |
+| 560 px | o seletor sobe para a linha do título; a fita passa de 26 a 34 px |
+| 620 px | nas Faixas, as seis classes numa linha |
+| 720 px | "p.p." volta para a célula |
+| 800 px | nomes inteiros e "47,0% · meta 25,0%" |
+
+Conferido em 22 larguras, de 320 a 1440 px, e em quatro estados: nenhum texto
+encosta no vizinho nem passa da borda. Alvos no toque: seletor, ⓘ e convite com
+44 px de altura, células com 48 ou mais.
 
 ## 23. Revisão de usabilidade, fase 2: Desempenho e Risco (frente F3)
 

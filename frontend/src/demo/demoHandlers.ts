@@ -34,6 +34,7 @@ import { demoNeedHandler, demoObjectivesHandler } from "./demoObjectivesDesign";
 import { demoPathPlans, demoPlanWithStrategy, demoStrategiesHandlers } from "./demoStrategies";
 import type { PathsBody } from "../test/strategyPlan";
 import { demoResults } from "../test/resultsHandlers";
+import { demoGoalHandlers } from "./demoGoals";
 import { demoHomeHandlers } from "./demoHome";
 import { demoIncomeLedger, demoIncomeSummary } from "./demoIncome";
 import { demoIncomeHistoryHandlers } from "./demoIncomeHistory";
@@ -622,7 +623,8 @@ const asPeriod = (request: Request): PerformancePeriod =>
   (new URL(request.url).searchParams.get("period") as PerformancePeriod | null) ?? "12m";
 
 export const demoHandlers: HttpHandler[] = [
-  // Antes de todos: os estados do Início pedidos no endereço.
+  // Antes de todos: os estados do quadro da meta e os do Início pedidos no endereço.
+  ...demoGoalHandlers,
   ...demoHomeHandlers,
   ...demoAgendaHandlers,
   http.post("/api/v1/plans", async ({ request }) => {

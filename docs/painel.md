@@ -1,8 +1,8 @@
 # Painel da Carteira
 
 O que a faixa do topo da Carteira conta do mês e do dia, a composição
-(recolhida no fim da tela) e as altas e baixas de hoje (abertas no topo da
-coluna ao lado das classes). Informa o que aconteceu; não recomenda nada.
+(recolhida no fim da tela) e as altas e baixas de hoje (abertas na
+coluna ao lado das classes, embaixo do resumo). Informa o que aconteceu; não recomenda nada.
 Abaixo da grade das classes, três painéis abertos contam a história da
 carteira: a distância da meta mês a mês, a concentração e as posições no lucro e
 no prejuízo (seções no fim deste arquivo).
@@ -119,8 +119,8 @@ os números".
   real vira máscara e o percentual fica. Sem nenhum ativo medido, "—"; com a
   API fora, "—" com o motivo e "Tentar de novo": o lugar fica, e o cartão ao lado
   não anda. A rentabilidade no mês faz igual.
-- **Altas e baixas** (painel aberto no topo da coluna ao lado das
-  classes, logo abaixo da distância da meta; o total do dia fica só no cartão): o dia por
+- **Altas e baixas** (painel aberto na coluna ao lado das
+  classes, logo abaixo do resumo dos números; o total do dia fica só no cartão): o dia por
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
   pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
   e ativo vendido inteiro contam no total e na classe, mas não nas listas. Quem tem

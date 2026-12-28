@@ -1,102 +1,87 @@
-import { useState } from "react";
+import type { ReactNode } from "react";
 import type { ClassSummary } from "../../api/types";
-import { Donut } from "../../components/Donut";
 import { Panel } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
-import { CLASS_META, classColor } from "../../lib/assetClasses";
-import { cx } from "../../lib/cx";
-import { formatPercent, plural } from "../../lib/format";
+import { Term } from "../../components/Term";
+import { plural } from "../../lib/format";
 import { useViewChoice } from "../../lib/viewChoice";
-import { GoalDistance } from "./GoalDistance";
-import { TermText } from "../../components/TermText";
-import { classGaps, classShares, GOAL_SUBTITLE, goalTitle, hasTargets, SHARE_SUBTITLE, shareTitle } from "./portfolioStory";
+import { GoalBands } from "./GoalBands";
+import { GoalRings } from "./GoalRings";
+import { classGaps, classShares, goalTitle, hasTargets, SHARE_SUBTITLE, shareTitle } from "./portfolioStory";
+import "./goal.css";
 
-/** "p.p." ganha a explicação no subtítulo, uma vez, e não em cada distância escrita. */
-const PP = [{ word: "p.p.", id: "pp" }] as const;
+const TAP = "Toque na classe para ver os ativos.";
 
-type ClassView = "bars" | "donut";
-const VIEWS: readonly SegmentedOption<ClassView>[] = [
-  { id: "bars", label: "Barras" },
-  { id: "donut", label: "Rosca" },
+type GoalView = "bands" | "rings";
+
+const VIEWS: readonly SegmentedOption<GoalView>[] = [
+  { id: "bands", label: "Faixas" },
+  { id: "rings", label: "Anéis" },
 ];
+
+const HOW: Readonly<Record<GoalView, string>> = {
+  bands:
+    "A faixa de cima é a carteira de hoje; a de baixo, em contorno, é a divisão que você definiu. A fita liga cada classe a ela mesma: quando afina, a classe está acima da meta; quando abre, está abaixo. O que sobra de um lado é o que falta do outro. A inclinação da fita não quer dizer nada: ela só acompanha o lugar da classe nas duas faixas.",
+  rings:
+    "O anel de fora é a carteira de hoje; o de dentro, em contorno, é a divisão que você definiu. A distância da meta, no centro, é quanto da carteira teria de mudar de classe para ela ficar na meta: a metade da soma das distâncias.",
+};
+
+/**
+ * O que o desenho mostra e o que o toque faz, sob o título. "p.p." ganha a
+ * explicação aqui, uma vez, e não em cada distância escrita; o número vai na
+ * mesma linha dele.
+ */
+function subtitleOf(view: GoalView, goals: boolean, assetCount: number): ReactNode {
+  if (!goals) return `${SHARE_SUBTITLE}. ${TAP}`;
+  const count = `${assetCount} ${plural(assetCount, ["ativo", "ativos"])}`;
+  return (
+    <>
+      {view === "bands" ? "Até " : `${count}; hoje por fora, meta por dentro; até `}
+      <span className="term-glue">
+        0,5 <Term id="pp">p.p.</Term>
+      </span>{" "}
+      é na meta. {TAP}
+    </>
+  );
+}
 
 type ClassGoalPanelProps = {
   classes: ClassSummary[];
   assetCount: number;
-  /** `false` em "Todas": sem meta, só a distribuição real (a rosca), sem a troca de visão. */
+  /** `false` em "Todas": cada carteira tem as suas metas, e aqui só há a divisão de hoje. */
   withGoals?: boolean;
 };
 
 /**
- * A carteira por classe, ao lado das classes: a visão principal é a
- * "Distância da meta" (responde à pergunta da tela); a rosca, com a legenda
- * escrita, é a outra visão do mesmo dado, a um clique no cabeçalho, e a
- * escolha fica lembrada. Cada visão tem o seu título-conclusão.
+ * "A carteira está na meta?": a carteira de hoje contra a divisão que a pessoa
+ * definiu, e o índice das classes embaixo. O título é a conclusão, a mesma do
+ * Início; o desenho mostra as classes na cor delas (cheio é hoje, contorno é a
+ * meta); as células dizem tudo em palavras e levam aos ativos de cada uma.
+ *
+ * Duas visões do mesmo dado, com a escolha lembrada: enquanto houver desenho, as
+ * duas valem. Com uma classe só não há o que comparar: sai o desenho, e o
+ * seletor com ele.
  */
 export function ClassGoalPanel({ classes, assetCount, withGoals = true }: Readonly<ClassGoalPanelProps>) {
-  const [chosen, setView] = useViewChoice<ClassView>("carteira.classes", ["bars", "donut"], "bars");
-  // A linha da legenda sob o ponteiro destaca a fatia dela na rosca.
-  const [active, setActive] = useState<string | null>(null);
-  const view = withGoals ? chosen : "donut";
-  const shares = classShares(classes);
-  const held = classes.filter((c) => c.current_value > 0);
-  const heldShares = held.map((c) => `${CLASS_META[c.asset_class].label} ${formatPercent(c.current_percent)}`).join(", ");
-  const title =
-    view === "bars"
-      ? (goalTitle(shares) ?? "Distância da meta")
-      : (shareTitle(shares.map((s) => ({ assetClass: s.assetClass, share: s.current }))) ?? "Carteira por classe");
+  // A chave não é a do quadro antigo ("carteira.classes"): quem tinha Barras ou Rosca guardado abre em Faixas.
+  const [chosen, setView] = useViewChoice<GoalView>("carteira.metas", ["bands", "rings"], "bands");
+  const read = classShares(classes);
+  const shares = withGoals ? read : read.map((share) => ({ ...share, target: 0 }));
+  const goals = hasTargets(shares);
+  const drawn = classGaps(shares).length > 1;
+  const view = drawn ? chosen : "bands";
+  const share = shareTitle(shares.map((one) => ({ assetClass: one.assetClass, share: one.current })));
 
   return (
     <Panel
       className="class-goal"
-      title={title}
-      subtitle={view === "bars" ? <TermText text={GOAL_SUBTITLE} marks={PP} /> : SHARE_SUBTITLE}
-      actions={
-        withGoals ? <Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} /> : undefined
-      }
+      title={(goals ? goalTitle(shares) : share) ?? "Carteira por classe"}
+      subtitle={subtitleOf(view, goals, assetCount)}
+      info={goals && drawn ? HOW[view] : undefined}
+      infoLabel="Como ler o desenho"
+      actions={drawn ? <Segmented label="Ver a carteira por classe como" options={VIEWS} value={view} onChange={setView} /> : undefined}
     >
-      {view === "bars" &&
-        (hasTargets(shares) ? (
-          <GoalDistance gaps={classGaps(shares)} />
-        ) : (
-          <p className="field__hint">
-            Sem metas por classe ainda. <a href="#/ajustes/metas">Defina em Metas</a> para ver a distância de cada classe.
-          </p>
-        ))}
-      {view === "donut" && (
-        <div className="class-donut__body">
-          <Donut
-            size={112}
-            thickness={13}
-            label={`Carteira por classe: ${heldShares}`}
-            active={active}
-            segments={classes.map((c) => ({
-              key: c.asset_class,
-              value: c.current_value,
-              color: classColor(c.asset_class),
-              label: CLASS_META[c.asset_class].label,
-            }))}
-          >
-            <strong className="donut__number donut__number--sm">{assetCount}</strong>
-            <span className="donut__caption">{plural(assetCount, ["ativo", "ativos"])}</span>
-          </Donut>
-          <ul className="sector-legend class-donut__legend" onPointerLeave={() => setActive(null)}>
-            {[...held]
-              .sort((a, b) => b.current_percent - a.current_percent)
-              .map((c) => (
-                <li
-                  key={c.asset_class}
-                  className={cx("sector-legend__item", active === c.asset_class && "is-active")}
-                  onPointerEnter={() => setActive(c.asset_class)}
-                >
-                  <span className="sector-legend__dot" style={{ background: classColor(c.asset_class) }} aria-hidden="true" />
-                  <span className="sector-legend__name">{CLASS_META[c.asset_class].label}</span>
-                  <span className="sector-legend__value">{formatPercent(c.current_percent)}</span>
-                </li>
-              ))}
-          </ul>
-        </div>
-      )}
+      {view === "bands" ? <GoalBands shares={shares} canSetGoals={withGoals} /> : <GoalRings shares={shares} assetCount={assetCount} canSetGoals={withGoals} />}
     </Panel>
   );
 }
