@@ -539,8 +539,8 @@ menos (o mapa do site está certo); e as miniaturas do Bing, que o `robots.txt` 
   dele, até 60 s), e o `robots.txt` de cada servidor lido antes, inclusive o de imagens, e
   guardado por 24 horas (RFC 9309: sem o arquivo, liberado; com erro, nada é pedido ali por
   uma hora). Quem responde `429` ou `503` fica 3 horas sem pedido.
-- **O que sai do app:** nada da pessoa. São endereços públicos, com a identificação
-  genérica do app, sem cookie.
+- **O que sai do app:** nada da pessoa. São endereços públicos, e o Prumo se apresenta só
+  pelo nome do programa e a versão, sem cookie.
 - **Endereço de fora é suspeito.** O da matéria, o da imagem e o de cada
   redirecionamento (no máximo 3) só passam com `https`, na porta 443, com nome, sem
   usuário e senha. O nome é resolvido pelo app, e só vale o IP da internet: nunca privado,

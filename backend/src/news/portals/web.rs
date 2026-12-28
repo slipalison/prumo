@@ -44,6 +44,13 @@ const ROBOTS_RETRY: Duration = Duration::from_secs(60 * 60);
 /// Quantos servidores se lembra. Os portais e as fotos deles são umas dezenas; o teto
 /// é para um feed que traga um endereço diferente em cada foto.
 const MAX_HOSTS: usize = 500;
+/// O nome com que o Prumo se apresenta aos portais: só o do programa, sem o endereço
+/// do repositório que o cliente do app leva. É também o do `robots.txt`.
+const AGENT: &str = concat!(
+    "Mozilla/5.0 (compatible; prumo/",
+    env!("CARGO_PKG_VERSION"),
+    ")"
+);
 /// Sem AVIF: o servidor que negocia o formato manda um dos três que se lê.
 const IMAGE_TYPES: &str = "image/webp,image/jpeg,image/png";
 
@@ -137,10 +144,11 @@ pub struct HttpWeb {
 }
 
 impl HttpWeb {
-    /// `builder`: o cliente do app, com a identificação dele. O redirecionamento e a
-    /// resolução de nome passam a ser os daqui, e nenhum proxy do ambiente vale.
+    /// `builder`: o cliente do app. O nome, o redirecionamento e a resolução de nome
+    /// passam a ser os daqui, e nenhum proxy do ambiente vale.
     pub fn new(builder: reqwest::ClientBuilder) -> Result<Self, reqwest::Error> {
         let http = builder
+            .user_agent(AGENT)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .https_only(true)
