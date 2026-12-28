@@ -408,6 +408,7 @@ fn timing_of(quote: QuoteDay, shown: Date) -> Timing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayMove {
     pub timing: Timing,
+    pub market: Market,
     /// A variação do preço contra o fechamento anterior, em fração. `None` para
     /// o ativo comprado pela primeira vez depois do fechamento (não tinha
     /// fechamento), para o vendido inteiro e para o parado: não há preço a
@@ -435,17 +436,18 @@ pub fn day_move(
     reference: Option<&DayReference>,
 ) -> Option<DayMove> {
     match (timing_of(quote, shown.day), reference) {
-        (Timing::Stale, _) => stopped(quantity, price),
-        (Timing::Own, None) if quote.day < shown.day => stopped(quantity, price),
-        (timing, Some(reference)) => measured(timing, quantity, price, reference),
+        (Timing::Stale, _) => stopped(quote.market, quantity, price),
+        (Timing::Own, None) if quote.day < shown.day => stopped(quote.market, quantity, price),
+        (timing, Some(reference)) => measured((timing, quote.market), quantity, price, reference),
         (_, None) => None,
     }
 }
 
-fn stopped(quantity: Decimal, price: Decimal) -> Option<DayMove> {
+fn stopped(market: Market, quantity: Decimal, price: Decimal) -> Option<DayMove> {
     let base = quantity * price;
     (base > Decimal::ZERO).then_some(DayMove {
         timing: Timing::Stale,
+        market,
         change: None,
         delta: Decimal::ZERO,
         base,
@@ -457,7 +459,7 @@ fn stopped(quantity: Decimal, price: Decimal) -> Option<DayMove> {
 /// (não há o que medir nelas) e só o negócio conta. `None` com nada no
 /// fechamento e nada comprado.
 fn measured(
-    timing: Timing,
+    (timing, market): (Timing, Market),
     quantity: Decimal,
     price: Decimal,
     reference: &DayReference,
@@ -474,6 +476,7 @@ fn measured(
         .map(|ratio| ratio - Decimal::ONE);
     Some(DayMove {
         timing,
+        market,
         change,
         delta: quantity * price - previous_value - reference.bought + reference.sold,
         base,
@@ -489,7 +492,7 @@ pub struct DayTotal {
     pub base: Decimal,
     /// Quantos ativos foram medidos (o parado não conta).
     pub count: usize,
-    /// O fechamento contra o qual o dia mostrado se mediu: o mais recente.
+    /// O fechamento contra o qual o dia mostrado se mediu (`day_total`).
     pub since: Date,
 }
 
@@ -500,25 +503,32 @@ impl DayTotal {
     }
 }
 
+/// De quem é o fechamento que se escreve, do último ao primeiro da fila: quem tem
+/// preço de outro dia, quem tem o do dia mostrado e, entre estes, o papel da B3.
+fn rank(m: &DayMove) -> u8 {
+    match (m.timing, m.market) {
+        (Timing::Day, Market::B3) => 2,
+        (Timing::Day, _) => 1,
+        _ => 0,
+    }
+}
+
 /// A soma do dia. O parado não soma reais, mas pesa na base: a carteira é ele
-/// também. O fechamento é o de quem negociou no dia mostrado: no sábado, o da
-/// cripto já é o de sexta, e o pregão de sexta se mede contra quinta. `None` sem
-/// nenhum ativo medido.
+/// também. O fechamento é o mais novo dos papéis da B3 que negociaram no dia
+/// mostrado: na segunda, a cripto já se mede contra o domingo, e no sábado, contra
+/// a sexta. `None` sem nenhum ativo medido.
 pub fn day_total<'a>(moves: impl IntoIterator<Item = &'a DayMove>) -> Option<DayTotal> {
     let (mut delta, mut base, mut count) = (Decimal::ZERO, Decimal::ZERO, 0);
-    let (mut on_the_day, mut any): (Option<Date>, Option<Date>) = (None, None);
+    let mut close: Option<(u8, Date)> = None;
     for m in moves {
         delta += m.delta;
         base += m.base;
-        if m.timing != Timing::Stale {
+        if let Some(since) = m.since {
             count += 1;
-            any = any.max(m.since);
-        }
-        if m.timing == Timing::Day {
-            on_the_day = on_the_day.max(m.since);
+            close = close.max(Some((rank(m), since)));
         }
     }
-    on_the_day.or(any).map(|since| DayTotal {
+    close.map(|(_, since)| DayTotal {
         delta,
         base,
         count,
@@ -1201,6 +1211,7 @@ mod tests {
             still,
             DayMove {
                 timing: Timing::Stale,
+                market: Market::B3,
                 change: None,
                 delta: dec!(0),
                 base: dec!(110),
@@ -1214,7 +1225,8 @@ mod tests {
         let title = on(quote(CLOSE, Market::Treasury), Some(&reference)).unwrap();
         assert_eq!((title.timing, title.delta), (Timing::Own, dec!(10)));
         // Com o preço velho demais (sem referência), o título fica parado.
-        assert_eq!(on(quote(CLOSE, Market::Treasury), None), Some(still));
+        let late = on(quote(CLOSE, Market::Treasury), None).unwrap();
+        assert_eq!((late.timing, late.base), (Timing::Stale, dec!(110)));
         // Sem referência, o papel com preço do dia fica fora da conta.
         assert_eq!(on(quote(TODAY, Market::B3), None), None);
         // Sem cotas, o parado não pesa.
@@ -1255,6 +1267,13 @@ mod tests {
         let total = day_total(&[crypto, paper]).unwrap();
         assert_eq!((total.delta, total.since), (dec!(20), thursday));
         assert_eq!(day_total(&[crypto]).unwrap().since, friday);
+        // Com a cripto no mesmo dia do pregão, ela se mede contra a véspera, e o papel,
+        // contra o pregão anterior, dias antes: o que se escreve é o do papel.
+        let same_day = on(quote(friday, Market::Crypto), since(thursday));
+        let earlier = friday - Duration::days(3);
+        let paper = on(quote(friday, Market::B3), since(earlier));
+        assert_eq!(same_day.timing, Timing::Day);
+        assert_eq!(day_total(&[same_day, paper]).unwrap().since, earlier);
         let moves = [("BTC", crypto), ("UP3", paper)];
         let top = top_moves(&moves, 5);
         assert_eq!(top.gainers.len(), 1);
