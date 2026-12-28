@@ -1,6 +1,12 @@
 // Espelho do JSON de `/news` e `/fii/magic-number` (docs/api.md § Notícias e número mágico).
 
-/** Uma manchete: só título, veículo, data e link (nunca o texto da matéria). */
+/**
+ * A capa de uma matéria, servida pelo próprio Prumo (`GET /news/covers/{id}`):
+ * nenhum portal vê quem lê. `thumb_url` é a mesma imagem com 240 px de largura.
+ */
+export type NewsCoverImage = { url: string; thumb_url: string; width: number; height: number };
+
+/** Uma manchete: só título, veículo, data, link e capa (nunca o texto da matéria). */
 export type NewsItem = {
   published_at: string;
   /** A manchete, sem o nome do veículo. */
@@ -8,9 +14,18 @@ export type NewsItem = {
   outlet: string | null;
   /** A matéria, em outro site. */
   url: string;
-  /** Os tickers da consulta que a manchete cita. */
+  /** Os tickers da consulta que a manchete cita; em `market`, só os que têm página. */
   symbols: string[];
+  /** `null`: a matéria veio sem capa, e a tela desenha a dela. */
+  cover: NewsCoverImage | null;
 };
+
+/**
+ * As três listas de `GET /news`: os ativos da carteira, os que a pessoa segue e
+ * não tem, e o mercado em geral.
+ */
+export const NEWS_LISTS = ["holdings", "follows", "market"] as const;
+export type NewsListKey = (typeof NEWS_LISTS)[number];
 
 /** Quantas manchetes da janela citam um ticker. */
 export type NewsSymbolCount = { symbol: string; count: number };
@@ -30,8 +45,10 @@ export type News = {
   items: NewsItem[];
   /** Quantas manchetes há na janela, antes do corte (o título do painel sai daqui, não do que veio). */
   total: number;
-  /** Quantas manchetes por ticker, na janela inteira, antes do corte. */
+  /** Quantas manchetes por ticker, na janela inteira, antes do corte; vazio em `market`. */
   by_symbol: NewsSymbolCount[];
+  /** Seguidos ou posições de fora da B3: não têm fonte de notícia. */
+  uncovered: string[];
 };
 
 /** O que a conta do número mágico de um FII precisa do servidor. */

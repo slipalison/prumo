@@ -57,8 +57,7 @@ type View = "timeline" | "calendar";
 
 /**
  * As duas visões da agenda de eventos. As notícias não são uma visão dela (não
- * têm data futura nem os filtros daqui): são a página Agenda › Notícias dos
- * seus ativos.
+ * têm data futura nem os filtros daqui): são a página Agenda › Notícias.
  */
 const VIEWS: SegmentedOption<View>[] = [
   { id: "timeline", label: "Linha do tempo" },
@@ -143,7 +142,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
           <>
             Só os ativos da sua carteira: data com e pagamento dos proventos (o líquido, como na Renda), o provento anunciado
             fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. As
-            manchetes desses ativos estão na página ao lado, Notícias dos seus ativos. Informa, não recomenda.
+            manchetes desses ativos estão na página ao lado, Notícias. Informa, não recomenda.
           </>
         }
         // As duas visões trocam a tela inteira (no calendário são dois painéis): o seletor fica no topo dela.

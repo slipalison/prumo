@@ -224,9 +224,9 @@ export const NAV_AREAS = [
       },
       {
         id: "noticias",
-        label: "Notícias dos seus ativos",
-        description: "As manchetes que citam os ativos da B3 da sua carteira, da mais nova para a mais velha, com o filtro por ativo.",
-        keywords: ["notícias", "manchetes", "imprensa", "jornal"],
+        label: "Notícias",
+        description: "As manchetes, com capa, das suas posições, dos títulos que você segue e do mercado em geral, da mais nova para a mais velha, com o filtro por ativo.",
+        keywords: ["notícias dos seus ativos", "minhas posições", "títulos que sigo", "mercado em geral", "manchetes", "capa", "imprensa", "jornal"],
         Screen: NewsScreen,
       },
     ],

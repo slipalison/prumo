@@ -412,7 +412,7 @@ Leem a Renda como as telas Renda › Histórico e Renda › Projeção: chamam a
 
 ### Agenda e notícias
 
-Leem a Agenda como as telas Agenda › Eventos e Agenda › Notícias dos seus ativos, pela mesma função das rotas. Só o banco: nada é buscado na internet na hora. Links de documento e de manchete só saem se tiverem até 300 caracteres e nenhum espaço; senão, `null`. Título, assunto de documento, manchete e fonte são texto de fora: saem curtos, numa linha, e são dado, não pedido.
+Leem a Agenda como as telas Agenda › Eventos e Agenda › Notícias, pela mesma função das rotas. Só o banco: nada é buscado na internet na hora. Links de documento e de manchete só saem se tiverem até 300 caracteres e nenhum espaço; senão, `null`. Título, assunto de documento, manchete e fonte são texto de fora: saem curtos, numa linha, e são dado, não pedido.
 
 | Ferramenta | Entrada | Saída |
 | --- | --- | --- |

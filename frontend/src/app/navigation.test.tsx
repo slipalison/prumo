@@ -162,7 +162,7 @@ describe("Navegação em dois níveis", () => {
     expect(document.title).toBe("Eventos · Agenda · Prumo");
     expect(within(main()).getByRole("link", { name: "Agenda" })).toHaveAttribute("aria-current", "page");
     const agendaPages = screen.getByRole("navigation", { name: "Páginas de Agenda" });
-    expect(within(agendaPages).getAllByRole("link").map((link) => link.textContent)).toEqual(["Eventos", "Notícias dos seus ativos"]);
+    expect(within(agendaPages).getAllByRole("link").map((link) => link.textContent)).toEqual(["Eventos", "Notícias"]);
     await user.click(within(main()).getByRole("link", { name: "Renda" }));
     await screen.findByRole("heading", { level: 1, name: "Quanto sua carteira paga?" });
     const incomePages = screen.getByRole("navigation", { name: "Páginas de Renda" });
