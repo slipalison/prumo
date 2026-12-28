@@ -6,6 +6,8 @@ import { AssetIcon } from "../../components/AssetIcon";
 import { errorMessage } from "../../api/client";
 import { useFollows, useFollowToggle } from "../../api/market";
 import type { Follow, MarketAsset } from "../../api/marketTypes";
+import { usePortfolioMovement } from "../../api/movement";
+import type { SessionState } from "../../api/movementTypes";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { Delta } from "../../components/Delta";
 import { InfoTip } from "../../components/InfoTip";
@@ -26,6 +28,7 @@ import { AssetSealHead } from "../seal/AssetSealHead";
 import { sealHref } from "../seal/sealLinks";
 import { SealLevel } from "../seal/SealLevel";
 import { SealReadError } from "../seal/SealReadError";
+import { priceLabel } from "./followDay";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
 import { StudyListPanel } from "./StudyListPanel";
@@ -134,6 +137,8 @@ const NO_SEALS: Readonly<Record<string, Seal>> = {};
 
 type FollowColumnsProps = {
   money: Money;
+  /** O relógio do pregão no servidor; `undefined` a caminho ou fora do ar. */
+  clock: SessionState | undefined;
   /** Os selos lidos; vazio enquanto não chegam (a linha guarda o lugar) e na falha. */
   seals: Readonly<Record<string, Seal>>;
   /** Deixa de seguir o ativo da linha. */
@@ -141,7 +146,7 @@ type FollowColumnsProps = {
 };
 
 /** As colunas da tabela de seguidos. */
-function followColumns({ money, seals, onUnfollow }: FollowColumnsProps): DataColumn<Follow>[] {
+function followColumns({ money, clock, seals, onUnfollow }: FollowColumnsProps): DataColumn<Follow>[] {
   return [
     {
       key: "asset",
@@ -173,7 +178,7 @@ function followColumns({ money, seals, onUnfollow }: FollowColumnsProps): DataCo
           <span className="market-price">
             {/* O preço que muda (ao vivo, a cada 30 s) pisca na cor do sentido, com a seta; com o olho fechado, não. */}
             <PriceFlash value={f.asset.now.price}>{money.brl(f.asset.now.price)}</PriceFlash>
-            <span className="market-price__source">{f.asset.now.source === "live" ? "ao vivo" : `fech. ${isoDay(f.asset.price_date)}`}</span>
+            <span className="market-price__source">{priceLabel(f.asset, clock)}</span>
           </span>
         ) : (
           "—"
@@ -245,6 +250,9 @@ function followColumns({ money, seals, onUnfollow }: FollowColumnsProps): DataCo
  */
 export function FollowsScreen() {
   const follows = useFollows();
+  // De quando são os preços: o mesmo relógio da Carteira.
+  const movement = usePortfolioMovement();
+  const clock = movement.data?.session_state;
   const toggle = useFollowToggle();
   const money = useMoney();
   const list = follows.data?.follows ?? [];
@@ -256,7 +264,7 @@ export function FollowsScreen() {
     <Page className="market">
       <PageHeader
         title="Como estão os ativos que você segue?"
-        summary={follows.data ? followsSummary(list) : undefined}
+        summary={follows.data && !movement.isPending ? followsSummary(list, clock) : undefined}
         info="Ativos que você acompanha sem ter na carteira: não entram no aporte nem no patrimônio. O preço segue o ao vivo do Prumo (com o atraso do dado gratuito); fora do pregão, vale o fechamento da B3."
         infoLabel="Sobre os seguidos"
       />
@@ -276,7 +284,7 @@ export function FollowsScreen() {
         {follows.data && (
           <DataTable
             caption="Ativos seguidos"
-            columns={followColumns({ money, seals: seals.data?.seals ?? NO_SEALS, onUnfollow: (symbol) => toggle.mutate({ symbol, follow: false }) })}
+            columns={followColumns({ money, clock, seals: seals.data?.seals ?? NO_SEALS, onUnfollow: (symbol) => toggle.mutate({ symbol, follow: false }) })}
             rows={rows}
             rowKey={(f) => f.symbol}
             sorting={sort}

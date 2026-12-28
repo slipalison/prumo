@@ -11,6 +11,8 @@ import {
   setHoldingView,
 } from "../../test/fundamentalsHistoryHandlers";
 import { failMarket, followSymbols, screenRequests, setMarketUniverse } from "../../test/marketHandlers";
+import { failMovement, setMovementScenario } from "../../test/movementHandlers";
+import { followsOn } from "../../test/quoteDays";
 import { INDICATOR } from "./marketText";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
@@ -255,7 +257,7 @@ describe("Seguidos", () => {
     followSymbols(["FORT3", "FAKE11"]);
     const { user } = renderApp("analise/seguidos");
     expect(await screen.findByRole("heading", { name: "Como estão os ativos que você segue?", level: 1 })).toBeInTheDocument();
-    expect(await screen.findByText("Você segue 2 ativos: 1 subiu e 1 caiu no último pregão.")).toBeInTheDocument();
+    expect(await screen.findByText("Você segue 2 ativos: 1 subiu e 1 caiu no pregão de sexta, 27/11.")).toBeInTheDocument();
     const fort = screen.getByRole("row", { name: /FORT3/ });
     expect(fort.textContent).toContain(formatBRL(42));
     expect(within(fort).getByText(/5,00% acima do fechamento de 26\/11/)).toBeInTheDocument();
@@ -275,6 +277,38 @@ describe("Seguidos", () => {
     expect(within(fake).getByRole("link", { name: "ver na aba Nota de FAKE11" })).toHaveAttribute("href", "#/carteira?ativo=FAKE11&aba=nota");
     await user.click(within(fort).getByRole("button", { name: /Deixar de seguir/ }));
     await waitFor(() => expect(screen.queryByRole("row", { name: /FORT3/ })).not.toBeInTheDocument());
+  });
+
+  /** O código e o rótulo do preço de cada linha. */
+  const priceLabels = () => [...document.querySelectorAll(".market-price__source")].map((label) => {
+    const symbol = label.closest("tr")?.querySelector(".market-asset__symbol")?.textContent;
+    return `${symbol}: ${label.textContent}`;
+  });
+
+  it("com o pregão fechado, o resumo diz o dia e nomeia o parado, e nenhuma linha diz ao vivo", async () => {
+    followSymbols(["FORT3", "FAKE11", "HOLD4"]);
+    setMovementScenario("sabado");
+    server.use(http.get("/api/v1/market/follows", () => HttpResponse.json(followsOn("2026-12-18", { HOLD4: "2026-12-16" }))));
+    renderApp("mercado/seguidos");
+    expect(await screen.findByText("Você segue 3 ativos: 1 subiu e 1 caiu no pregão de sexta, 18/12. Sem preço de sexta, 18/12: HOLD4.")).toBeInTheDocument();
+    expect(priceLabels()).toEqual(["FAKE11: fech. 18/12", "FORT3: fech. 18/12", "HOLD4: fech. 16/12"]);
+  });
+
+  it("com o pregão aberto, o verbo é no presente e só o preço de hoje é ao vivo", async () => {
+    followSymbols(["FORT3", "FAKE11", "HOLD4"]);
+    setMovementScenario("andamento");
+    server.use(http.get("/api/v1/market/follows", () => HttpResponse.json(followsOn("2026-12-23", { HOLD4: "2026-12-21" }))));
+    renderApp("mercado/seguidos");
+    expect(await screen.findByText("Você segue 3 ativos: 1 sobe e 1 cai hoje. Sem preço de hoje: HOLD4.")).toBeInTheDocument();
+    expect(priceLabels()).toEqual(["FAKE11: ao vivo", "FORT3: ao vivo", "HOLD4: fech. 21/12"]);
+  });
+
+  it("com o relógio fora do ar, a data vai inteira no resumo e o preço não diz se fechou", async () => {
+    followSymbols(["FORT3"]);
+    failMovement({ portfolio: true });
+    renderApp("mercado/seguidos");
+    expect(await screen.findByText("Você segue 1 ativo: 1 subiu no pregão de sexta, 27/11/2026.")).toBeInTheDocument();
+    expect(priceLabels()).toEqual(["FORT3: preço de 27/11"]);
   });
 
   it("ordena pela coluna: número abre do maior, o segundo clique inverte, e não há terceiro estado", async () => {
