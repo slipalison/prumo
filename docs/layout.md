@@ -178,9 +178,10 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
   44 px): é a única altura que a navegação em dois níveis custa à tela. No
   celular a linha quebra em vez de rolar de lado (até três linhas, em Planejar):
   o nome de toda página fica à vista.
-- Tela que ainda não foi redesenhada fica na coluna de antes (1100 px,
-  `--content-legacy`). Tela redesenhada declara `<Page>` e ganha a largura
-  larga (`.main:has(.page)`).
+- O conteúdo tem uma largura só, `--content-max` (`.main`), em toda tela e no
+  esqueleto. Não depende do que está dentro: enquanto dependia
+  (`.main:has(.page)`), o primeiro quadro saía na coluna antiga de 1100 px e a
+  tela inteira pulava no seguinte (0,25 de deslocamento de layout a 1440 px).
 - O que é fixo e centrado no conteúdo (o "Já comprei") usa
   `--content-center-x`, que já desconta o trilho.
 
@@ -851,8 +852,7 @@ O que mudou, e onde o desenho foi outro:
   resumo na coluna estreita a tela passava de 1,1.
 - **Casca de Ajustes:** `<Page>` em volta; coluna de 188 px fixa ao rolar a
   partir de 1000 px de conteúdo; pílulas numa linha que rola no celular, com a
-  seção aberta trazida à vista. Seção sem `<Page>` fica limitada a
-  `--content-legacy`.
+  seção aberta trazida à vista.
 - Em `components/` e nos congelados: nada foi alterado. A `DataTable` comum
   rolava de lado (`overflow-x: auto`) e isso cortava o ⓘ da primeira linha; o G4
   contornou com `overflow: visible` no `analysis.css`. O contorno foi desfeito na
