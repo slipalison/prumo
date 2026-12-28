@@ -91,10 +91,11 @@
   }
 }
 
-/* Meia largura do celular: o número um passo menor, e o recheio do meio cede. */
+/* Meia largura do celular: o número no tamanho do resumo da Carteira, para
+   "+R$ 123.456,78" caber inteiro a 390 px, e o recheio do meio cede. */
 @container page (max-width: 479.98px) {
   .home-numbers > .stat-card:not(.stat-card--hero) .stat-card__value {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
   }
 
   .home-numbers > .stat-card:not(.stat-card--hero) {

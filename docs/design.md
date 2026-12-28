@@ -1326,7 +1326,9 @@ nenhuma, o resumo diz isso e leva às Metas.
 - **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
   cada número é uma região com nome, sem moldura própria; o patrimônio em
   destaque na linha de cima e os outros quatro com o mesmo peso, dois a dois —
-  quatro numa linha quando o bloco passa de 620 px):
+  um por linha com o bloco abaixo de 350 px (celular de 320 a 375 px), quatro numa
+  linha a partir de 840 px: "+R$ 123.456,78" com a seta cabe inteiro em toda largura,
+  e nenhum número quebra no meio):
   - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
     ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
@@ -5078,5 +5080,6 @@ dois temas.
 | Cada parte do Início tem a própria barreira de erro. | Uma data num formato inesperado tirava a página inteira. |
 | "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
 | O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
+| No resumo da Carteira, um número por linha até 375 px de janela, dois a dois até o iPad em pé e quatro no deitado; no celular, o Início usa o mesmo tamanho de número. | A 320 px, "+R$ 976,86" quebrava antes do último dígito; com seis dígitos, o dia também quebrava a 390, a 744 e a 1440 px. |
 | Na tabela empilhada, duas colunas iguais e o nome da coluna acima do valor, à esquerda; a ação fecha o bloco numa linha só dela. | A segunda coluna, no tamanho do conteúdo, tomava a linha toda: em Seguidos, "Preço" ficava embaixo de "No dia" e "Questionário" embaixo de "Nota". Vale para toda tabela do app. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |

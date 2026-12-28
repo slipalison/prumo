@@ -35,10 +35,10 @@
    coluna da direita; no celular, logo abaixo dela. */
 .portfolio__strip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   align-items: start;
-  gap: var(--space-4) var(--space-3);
+  gap: var(--space-2) var(--space-3);
   padding: var(--space-2) 0 var(--space-4);
 }
 
@@ -64,15 +64,34 @@
   display: none;
 }
 
-/* Com largura (a coluna da direita num monitor largo, ou a grade em uma coluna
-   num iPad), os quatro cabem numa linha embaixo do patrimônio. */
-@container (min-width: 620px) {
+/* Dois a dois a partir de onde "+R$ 123.456,78" com a seta cabe em meia
+   largura; mais estreito que isso (celular de 320 a 375 px), um por linha. Lado
+   a lado, o recheio do fim cede ao número (à direita dele já há o vão da grade e
+   o recheio do vizinho), e o texto de baixo para um pouco antes. */
+@container (min-width: 350px) {
+  .portfolio__strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-4);
+  }
+
+  .portfolio__strip > .stat-card:not(.stat-card--hero) {
+    padding-inline-end: var(--space-1);
+  }
+
+  .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__detail {
+    padding-inline-end: var(--space-2);
+  }
+}
+
+/* Com largura (a grade em uma coluna num iPad deitado), os quatro cabem numa
+   linha embaixo do patrimônio, com o número inteiro. */
+@container (min-width: 840px) {
   .portfolio__strip {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-/* Meia largura não comporta "+R$ 3.120,00" no tamanho grande sem partir o número. */
+/* Em meia largura do celular o número desce um tamanho, para não encostar no vizinho. */
 @container (max-width: 420px) {
   .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__value {
     font-size: var(--text-lg);
@@ -102,7 +121,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--text-2xl);
   font-weight: 700;
