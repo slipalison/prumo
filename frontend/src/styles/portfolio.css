@@ -382,6 +382,24 @@
   }
 }
 
+/* No mais estreito (o mesmo corte da linha do ativo), "Renda Fixa Internacional"
+   encostava no percentual: o nome ocupa a primeira linha, e os dois números
+   ficam um embaixo do outro. */
+@container (max-width: 335.98px) {
+  .class-panel__head {
+    grid-template-areas:
+      "title title"
+      "bar numbers"
+      "bar gap";
+    row-gap: 0;
+  }
+
+  .class-panel__numbers,
+  .class-panel__gap {
+    justify-self: end;
+  }
+}
+
 .class-card__empty {
   display: flex;
   flex-wrap: wrap;
@@ -537,13 +555,12 @@
   opacity: 0.72;
 }
 
+/* Quantidade, preço e PM quebram em vez de cortar, e só entre eles (os espaços
+   que não quebram vêm do texto): as reticências escondiam o PM. */
 .asset-row__name,
 .asset-row__qty {
-  overflow: hidden;
   color: var(--text-subtle);
   font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* No celular a quantidade e o preço ocupam o lugar do nome do ativo. */
@@ -694,6 +711,33 @@
 .asset-row-page__link:active {
   background: var(--surface-hover);
   scale: 0.96;
+}
+
+/* O painel mais estreito (celular de 320 a 360 px): o nome e as etiquetas ganham
+   a largura até a nota, e o valor desce para o lado da quantidade, com o dia e a
+   rentabilidade na mesma borda. Um título longo ou uma etiqueta passavam por
+   cima do valor. O corte vem do pior caso medido: a 360 px de janela (328 de
+   painel), "4 automáticas" cruzava 9 px do valor de sete dígitos; a 375, cabem. */
+@container (max-width: 335.98px) {
+  .asset-row {
+    grid-template-areas:
+      "id id score"
+      "qty value score"
+      "qty day score"
+      "qty return score"
+      "ideal ideal score";
+  }
+
+  .asset-row__qty,
+  .asset-row__value {
+    align-self: start;
+    padding-top: 2px;
+  }
+
+  /* A primeira linha dela, em letra menor, na altura da do valor. */
+  .asset-row__qty {
+    margin-top: 2px;
+  }
 }
 
 /* No estreito, a linha com link cabe a nota e os 44 px dele, um embaixo do outro. */
@@ -922,6 +966,12 @@
 }
 
 @container (min-width: 742px) {
+  .asset-row__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .asset-row--ticker .asset-row__name {
     display: block;
   }
@@ -935,10 +985,8 @@
   }
 
   .asset-row__qty {
-    overflow: visible;
     font-size: var(--text-xs);
     line-height: 1.3;
-    white-space: normal;
   }
 
   .asset-row__qty:empty {

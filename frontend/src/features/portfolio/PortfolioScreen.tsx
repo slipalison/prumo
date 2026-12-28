@@ -18,7 +18,7 @@ import { Term } from "../../components/Term";
 import { assetPage, sameTicker } from "../../lib/assetPage";
 import { acceptsB3Listing, CLASS_META, classColor, isUsTreasury, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
-import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
+import { formatPercent, formatSignedPercent, PART_BREAK, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
 import { listItem } from "../../lib/motion";
@@ -523,17 +523,21 @@ function DayCell({ day }: Readonly<{ day: DayCellState }>) {
   );
 }
 
-/** A linha da quantidade: "Ainda não tem", "Valor informado" ou "10 cotas · R$ 9,50 · PM R$ 9,00". */
+/**
+ * A linha da quantidade: "Ainda não tem", "Valor informado" ou "10 cotas · R$
+ * 9,50 · PM R$ 9,00". Onde não cabe numa linha, quebra entre as partes: o "PM"
+ * não se separa do preço dele, nem o ponto do que vem antes.
+ */
 function quantityText(asset: Asset, unit: UnitKind, price: string, money: Money): string {
   const notOwned = asset.quantity === 0;
   if (unit === "value") return notOwned ? "Ainda não tem" : "Valor informado";
-  if (notOwned) return `Ainda não tem · ${price}`;
+  if (notOwned) return `Ainda não tem${PART_BREAK}${price}`;
   const noun =
     unit === "fraction" && !asset.treasury
       ? (asset.symbol ?? "")
       : plural(asset.quantity, nounOf(asset.asset_class, asset.listed_on_b3, asset.treasury));
-  const averagePrice = asset.average_price === null ? "" : ` · PM ${money.brl(asset.average_price)}`;
-  return `${money.quantity(asset.quantity, unit === "fraction")} ${noun} · ${price}${averagePrice}`;
+  const averagePrice = asset.average_price === null ? "" : `${PART_BREAK}PM\u00a0${money.brl(asset.average_price)}`;
+  return `${money.quantity(asset.quantity, unit === "fraction")} ${noun}${PART_BREAK}${price}${averagePrice}`;
 }
 
 /** A linha sob o nome: o Tesouro (com o CUSIP no Treasury), o nome do ativo com ticker ou, sem ticker, a quantidade. */
@@ -548,8 +552,8 @@ function subtitleOf(asset: Asset, quantityLine: string): string {
  * nome), quantidade · preço · PM, valor, no dia, rentabilidade, fatia da classe
  * × ideal e nota. É um botão que abre a folha; ao lado dele, no mesmo `<li>`,
  * fica o link da página do ativo (`AssetRowPage`). No celular as mesmas peças
- * empilham em duas ou três linhas (container query do painel, ver
- * `portfolio.css`).
+ * empilham e, no mais estreito, o nome ganha uma linha só dele (container query
+ * do painel, ver `portfolio.css`).
  */
 type AssetRowProps = {
   asset: Asset;

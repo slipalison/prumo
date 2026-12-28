@@ -14,7 +14,7 @@ import type {
   UncoveredCount,
 } from "../../api/movementTypes";
 import { isoDay } from "../../lib/dates";
-import { formatPercent, joinNames, plural } from "../../lib/format";
+import { formatPercent, joinNames, PART_BREAK, plural } from "../../lib/format";
 import {
   changeText,
   countText,
@@ -37,9 +37,6 @@ import {
  * uma função pura por título. "Alta" e "queda" seguem a variação do fechamento
  * que a pessoa vê, nunca o sinal contra o mercado.
  */
-
-/** Entre uma medida e outra: o "·" fica no fim da linha de cima, nunca no começo da de baixo. */
-export const PART_BREAK = "\u00a0· ";
 
 /** O recorte da página: os dois grupos ou um. */
 export type GroupFilter = "all" | MovementGroup;
