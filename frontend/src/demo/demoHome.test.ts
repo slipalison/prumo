@@ -5,8 +5,9 @@ import { newsApi } from "../api/news";
 import { objectivesApi } from "../api/objectives";
 import { panelApi } from "../api/panel";
 import { api } from "../api/client";
-import { quoteDay, shownDay, staleNames } from "../lib/panel";
+import { dayMovers, quoteDay, shownDay, staleNames } from "../lib/panel";
 import { getDb } from "../test/handlers";
+import { followSymbols } from "../test/marketHandlers";
 import { server } from "../test/server";
 import { demoHomeHandlers, homeStatesOf, walkPrices } from "./demoHome";
 import { demoMovementHandlers, syncMovementScenario } from "./demoMovement";
@@ -38,7 +39,7 @@ describe("os estados do Início na demonstração", () => {
       const asset = assets.find((one) => one.id === asset_id);
       if (asset) expect(date < (quoteDay(asset) ?? "")).toBe(true);
     }
-    return { day: shownDay(assets)?.day, stale: staleNames(assets) };
+    return { day: shownDay(assets)?.day, stale: staleNames(dayMovers(assets, references)) };
   }
 
   it.each([
@@ -58,6 +59,17 @@ describe("os estados do Início na demonstração", () => {
     expect(await shown("papel-parado", "andamento")).toEqual({ day: "2026-12-23", stale: ["KNRI11"] });
     open("so-cripto", "sabado");
     expect(shownDay((await api.portfolio()).assets)).toEqual({ day: "2026-12-19", ownHours: true });
+  });
+
+  it("os seguidos têm os mesmos dias no Início e em Mercado › Seguidos, com um parado", async () => {
+    followSymbols(["FORT3", "HOLD4"]);
+    const days = async (hash: string) => {
+      window.location.hash = hash;
+      return (await marketApi.follows()).follows.map(({ symbol, asset }) => [symbol, asset?.now.as_of.slice(0, 10)]);
+    };
+    const own = await days("#/mercado/seguidos?movimento=sabado");
+    expect(own).toEqual(await days("#/inicio?movimento=sabado"));
+    expect(own.filter(([, day]) => day !== "2026-12-18")).toEqual([["HOLD4", "2026-12-16"]]);
   });
 
   it.each([

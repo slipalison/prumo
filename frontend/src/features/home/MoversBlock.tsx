@@ -84,6 +84,22 @@ function MoversWaiting({ rows, label }: Readonly<{ rows: number; label: string }
   );
 }
 
+/** O que o bloco diz embaixo das linhas; à espera, uma barra por linha que vem. */
+function MoversNotes({ notes, waiting }: Readonly<{ notes: readonly string[]; waiting: number }>) {
+  if (waiting === 0 && notes.length === 0) return null;
+  return (
+    <div className="home-block__notes" aria-hidden={waiting > 0 || undefined}>
+      {waiting > 0
+        ? Array.from({ length: waiting }, (_, index) => <Skeleton key={index} height="1.5em" width={`${88 - index * 12}%`} radius={6} />)
+        : notes.map((note) => (
+            <p key={note} className="home-block__note">
+              {note}
+            </p>
+          ))}
+    </div>
+  );
+}
+
 type MoversBlockProps = {
   title: string;
   /** De quando são os números: a segunda linha, sempre escrita. `null` enquanto não se sabe, ou sem número nenhum. */
@@ -96,13 +112,15 @@ type MoversBlockProps = {
   isPending: boolean;
   /** As linhas, a frase de quando não há o que mostrar, ou o erro. */
   children: ReactNode;
-  /** O que o bloco diz depois das linhas: a regra da bolsa, os sem preço do dia. */
-  note?: ReactNode;
+  /** O que o bloco diz depois das linhas, uma por parágrafo: a regra da bolsa, quem conta com preço de outro dia, os sem preço. */
+  notes: readonly string[];
+  /** Quantas dessas linhas guardar enquanto o dado não chega. */
+  waitingNotes?: number;
   footer: ReactNode;
 };
 
 /** Um dos três blocos de altas e baixas: de quem é, de quando é, as linhas e a saída. */
-export function MoversBlock({ title, moment, rows, index, className, isPending, children, note, footer }: Readonly<MoversBlockProps>) {
+export function MoversBlock({ title, moment, rows, index, className, isPending, children, notes, waitingNotes = 0, footer }: Readonly<MoversBlockProps>) {
   const style: CSSProperties = { ...staggerIndex(index), ["--mover-rows" as string]: rows };
   const waitingMoment = isPending ? <Skeleton height="1em" width="14ch" radius={6} /> : undefined;
   return (
@@ -114,7 +132,7 @@ export function MoversBlock({ title, moment, rows, index, className, isPending, 
       style={style}
     >
       <div className="home-block__body">{isPending ? <MoversWaiting rows={rows} label={`Carregando: ${title}`} /> : children}</div>
-      {note && <p className="home-block__note">{note}</p>}
+      <MoversNotes notes={notes} waiting={isPending ? waitingNotes : 0} />
       <div className="home-block__foot">{footer}</div>
     </Panel>
   );

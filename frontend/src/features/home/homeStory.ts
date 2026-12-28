@@ -32,14 +32,18 @@ function verbOf(percent: number, moment: DayMoment): string {
   return isLive(moment) ? "cai" : "caiu";
 }
 
-/** O resultado do dia em palavras: a resposta da tela. */
-export function dayAnswer(total: DayTotal, moment: DayMoment, subject: DaySubject, money: Money): string {
+/**
+ * O resultado do dia em palavras: a resposta da tela. `counting` é a oração que
+ * diz que a soma leva preço de depois do pregão (`countingText`), junto do
+ * número que ela qualifica.
+ */
+export function dayAnswer(total: DayTotal, moment: DayMoment, subject: DaySubject, money: Money, counting = ""): string {
   const lead = `${whenText(moment)} ${subjectText(subject)}`;
   const shown = formatPercent(Math.abs(total.percent), DAY_DIGITS);
-  if (shown === formatPercent(0, DAY_DIGITS)) return `${lead} ${isLive(moment) ? "está" : "ficou"} estável (${shown}).`;
+  if (shown === formatPercent(0, DAY_DIGITS)) return `${lead} ${isLive(moment) ? "está" : "ficou"} estável (${shown})${counting}.`;
   const verb = verbOf(total.percent, moment);
-  if (money.hidden) return `${lead} ${verb} ${shown}.`;
-  return `${lead} ${verb} ${money.brl(Math.abs(total.delta))} (${formatSignedPercent(total.percent, DAY_DIGITS)}).`;
+  if (money.hidden) return `${lead} ${verb} ${shown}${counting}.`;
+  return `${lead} ${verb} ${money.brl(Math.abs(total.delta))} (${formatSignedPercent(total.percent, DAY_DIGITS)})${counting}.`;
 }
 
 /** Uma ponta do dia: quem andou mais, e quanto. */

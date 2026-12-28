@@ -13,7 +13,7 @@ import { SortBar } from "../../components/SortBar";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { MONTH_NAMES } from "../../lib/dates";
-import { formatDateTime } from "../../lib/format";
+import { capitalize, formatDateTime } from "../../lib/format";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { effectiveOrder, orderKey, sortRows } from "../../lib/sort";
@@ -78,8 +78,6 @@ const SCOPES: SegmentedOption<Scope>[] = [
 ];
 
 const NO_FILTER: AgendaFilter = { types: ALL_TYPES, assetClass: null, assetId: null };
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const sameMonth = (a: YearMonth, b: YearMonth) => a.year === b.year && a.month === b.month;
 

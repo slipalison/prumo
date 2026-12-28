@@ -213,6 +213,63 @@ describe("Início: o que se chama de hoje", () => {
     expect(await region("Na sua carteira")).not.toHaveTextContent(/pregão/i);
   });
 
+  describe("no sábado, com a cripto cotada hoje e o título ainda em quinta", () => {
+    const BOND = "Tesouro Selic 2029";
+
+    beforeEach(() => {
+      const treasury = { id: "a-td", asset_class: "fixed_income" as const, symbol: "TD-SELIC-20290301", display_name: BOND, quantity: 1, quote_price: 101, manual_price: null, currency: "BRL" as const, score_override: 6, answers: {}, treasury: true };
+      getDb().assets.push(treasury);
+      const held = (asset_id: string, previous_close: number, previous_quantity: number) => ({ asset_id, previous_close, date: "", previous_quantity, bought: 0, sold: 0 });
+      panelState.references = { assets: [...panelState.references.assets, held("a-btc", 360_000, 0.002), held("a-td", 100, 1)] };
+      setMovementScenario("sabado");
+      // Quem sai um dia depois já está em quinta: `quotePortfolioOn` atrasa o Tesouro.
+      pricesOn("2026-12-18", { BTC: "2026-12-19" });
+    });
+
+    it("a frase diz que conta a cripto de hoje, com o valor do cartão, e a maior baixa é do pregão", async () => {
+      await openLoaded();
+      expect(answerText()).toBe(
+        "No pregão de sexta, 18/12, a carteira subiu R$ 468,78 (+1,39%), contando a cripto de hoje. Maior alta: ITSA4, +1,82%. Maior baixa: HGLG11, −1,19%.",
+      );
+      const result = await region("Resultado do dia");
+      expect(result).toHaveTextContent(/\+R\$\s468,78/);
+      expect(result).toHaveTextContent("+1,39% desde o fechamento de 17/12, contando a cripto de 19/12");
+    });
+
+    it("quem tem preço de outro dia fica embaixo das listas, com o número e o dia, e em nenhum outro lugar", async () => {
+      await openLoaded();
+      const own = await region("Na sua carteira");
+      const notes = [...own.querySelectorAll(".home-block__note")].map((note) => note.textContent);
+      expect(notes).toEqual([
+        "Também no resultado do dia, com o preço de hoje: BTC, −4,00%.",
+        `Também no resultado do dia, com o preço de quinta, 17/12: ${BOND}, +1,00%.`,
+      ]);
+      const listed = [...symbolsOf(own, "Maiores altas"), ...symbolsOf(own, "Maiores baixas")];
+      expect(listed).toEqual(["ITSA4", "KNRI11", "HGLG11", "MXRF11"]);
+    });
+
+    it("com o olho fechado, a oração e as linhas ficam, sem nenhum valor em reais", async () => {
+      window.localStorage.setItem(HIDE_VALUES_KEY, "1");
+      await openLoaded();
+      expect(answerText()).toMatch(/^No pregão de sexta, 18\/12, a carteira subiu 1,39%, contando a cripto de hoje\. /);
+      const own = await region("Na sua carteira");
+      expect(own).toHaveTextContent("BTC, −4,00%.");
+      const result = await region("Resultado do dia");
+      expect(result).toHaveTextContent("contando a cripto de 19/12");
+      for (const text of [answerText(), ...heardIn(own), ...heardIn(result)]) expect(text).not.toMatch(MONEY);
+    });
+
+    it("com o pregão aberto, a cripto é do dia mostrado, e a frase não conta nada à parte", async () => {
+      setMovementScenario("andamento");
+      pricesOn("2026-12-23");
+      await openLoaded();
+      expect(answerText()).toMatch(/^Hoje a carteira sobe R\$ 468,78 \(\+1,39%\)\. Maior alta: ITSA4, \+1,82%\. Maior baixa: BTC, −4,00%\.$/);
+      const own = await region("Na sua carteira");
+      expect(own).toHaveTextContent(`Também no resultado do dia, com o preço de terça, 22/12: ${BOND}, +1,00%.`);
+      expect(await region("Resultado do dia")).not.toHaveTextContent("contando");
+    });
+  });
+
   it("na aba aberta desde sexta, o primeiro preço de segunda troca o dia e o fechamento contra o qual se mede", async () => {
     setClock(MONDAY_OPEN);
     resetDb({ assets: getDb().assets.filter((asset) => asset.symbol === "ITSA4") });

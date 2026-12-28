@@ -1,6 +1,8 @@
 import { usePortfolioScope, useIsAllScope } from "../../app/portfolioScope";
 import { Skeleton } from "../../components/Skeleton";
+import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
+import { countingText, isCounting } from "../portfolio/dayMoment";
 import { dayAnswer, extremesText, NO_BASE_TEXT, NO_QUOTE_TEXT } from "./homeStory";
 import type { HomeDay } from "./useHomeDay";
 
@@ -19,9 +21,10 @@ export function DayAnswer({ day }: Readonly<{ day: HomeDay }>) {
   const money = useMoney();
   const all = useIsAllScope();
   const { portfolios } = usePortfolioScope();
+  const className = cx("home-answer", isCounting(day.expected) && "home-answer--counting");
   if (day.isPending) {
     return (
-      <span className="home-answer" aria-busy="true">
+      <span className={className} aria-busy="true">
         <Skeleton height="1em" width="min(38ch, 92%)" radius={6} />
       </span>
     );
@@ -31,9 +34,10 @@ export function DayAnswer({ day }: Readonly<{ day: HomeDay }>) {
   const [up] = day.ranking.up;
   const [down] = day.ranking.down;
   const extremes = extremesText(up && { symbol: up.symbol, percent: up.changePercent }, down && { symbol: down.symbol, percent: down.changePercent });
+  const answer = dayAnswer(day.total, day.moment, { all, portfolios: portfolios.length }, money, countingText(day.movers, day.moment));
   return (
-    <span className="home-answer">
-      <strong className="home-answer__lead">{dayAnswer(day.total, day.moment, { all, portfolios: portfolios.length }, money)}</strong> {extremes}
+    <span className={className}>
+      <strong className="home-answer__lead">{answer}</strong> {extremes}
     </span>
   );
 }

@@ -2,8 +2,8 @@ import type { Follow } from "../../api/marketTypes";
 import type { MarketMover, MarketMovers } from "../../api/movementTypes";
 import type { Asset, AssetClass } from "../../api/types";
 import { assetHref, assetPath, sameTicker } from "../../lib/assetPage";
-import { dayOfInstant } from "../../lib/dates";
-import { newestDay, topMovers, type DayMover } from "../../lib/panel";
+import { rankedMovers, topMovers, type DayMover } from "../../lib/panel";
+import { followsDay } from "../market/followDay";
 import { DAY_DIGITS } from "./homeStory";
 
 /** Uma linha das altas e baixas: quem é, para onde leva e quanto andou. */
@@ -33,10 +33,10 @@ function rankingOf(rows: readonly MoverRow[], limit: number): Ranking {
 export const OWN_SHOWN = 5;
 export const FOLLOWS_SHOWN = 3;
 
-/** Os ativos da carteira, com o dia medido pela tela (`dayMovers`). */
+/** Os ativos da carteira com preço do dia mostrado, com o dia medido pela tela (`dayMovers`). */
 export function ownRanking(assets: readonly Asset[], movers: readonly DayMover[]): Ranking {
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
-  const rows = movers.flatMap((mover): MoverRow[] => {
+  const rows = rankedMovers(movers).flatMap((mover): MoverRow[] => {
     const asset = byId.get(mover.id);
     if (!asset) return [];
     return [
@@ -65,20 +65,15 @@ export type FollowsReading = {
   stale: string[];
 };
 
-/** O dia do preço de um seguido; `null` no papel que a leitura do mercado não conhece. */
-const priceDayOf = ({ asset }: Follow) => (asset === null ? null : dayOfInstant(asset.now.as_of));
-
 /**
  * Os seguidos que a pessoa não tem na carteira. O dia é o do preço mais novo
- * entre eles, com o pregão aberto ou fechado; o papel cujo preço é de um dia
- * anterior sai do ranking, porque a variação dele é a de outro dia. `source` não
- * diz isso: o servidor devolve `live` também para a cotação do último pregão.
+ * entre eles (`followsDay`), com o pregão aberto ou fechado; o papel cujo preço é
+ * de um dia anterior sai do ranking, porque a variação dele é a de outro dia.
  */
 export function followsReading(follows: readonly Follow[], assets: readonly Asset[]): FollowsReading {
   const others = follows.filter(({ symbol }) => !assets.some((asset) => sameTicker(asset.symbol, symbol)));
-  const day = newestDay(others.map(priceDayOf));
-  const isStale = (follow: Follow) => priceDayOf(follow) !== day || day === null;
-  const rows = others.filter((follow) => !isStale(follow)).map(({ symbol, asset }): MoverRow => {
+  const { day, dated, stale } = followsDay(others);
+  const rows = dated.map(({ symbol, asset }): MoverRow => {
     const change = asset?.now.day_change ?? null;
     return {
       key: symbol,
@@ -91,7 +86,7 @@ export function followsReading(follows: readonly Follow[], assets: readonly Asse
       mark: null,
     };
   });
-  return { ranking: rankingOf(rows, FOLLOWS_SHOWN), count: others.length, day, stale: others.filter(isStale).map(({ symbol }) => symbol) };
+  return { ranking: rankingOf(rows, FOLLOWS_SHOWN), count: others.length, day, stale };
 }
 
 function markOf({ in_portfolio, followed }: MarketMover): string | null {

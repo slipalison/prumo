@@ -6,17 +6,19 @@ import { Skeleton } from "../../components/Skeleton";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { assetHref, assetPage } from "../../lib/assetPage";
 import { cx } from "../../lib/cx";
-import { classDays, dayDirection, topMovers, type PricedMover } from "../../lib/panel";
+import { classDays, dayDirection, rankedMovers, topMovers, type PricedMover } from "../../lib/panel";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { signedMoney } from "../../lib/money";
 import { OwnMovements } from "../movement/OwnMovements";
 import { DayChange } from "./DayChange";
-import { dayMoment, momentText, ownHoursText, staleText } from "./dayMoment";
+import { dayMoment, dayNotes, momentText, ownHoursText } from "./dayMoment";
 import type { PortfolioDay } from "./usePortfolioDay";
 import "./panel.css";
 
 const SHOWN = 5;
+/** As casas da variação nesta tela, como na coluna "No dia". */
+const DIGITS = 1;
 
 /** O que o leitor de tela ouve na linha: "FORT3, Ações Nacionais, mais 3,1% no dia, abrir a página". */
 function moverName(mover: PricedMover, showClass: boolean, asset: Asset): string {
@@ -72,8 +74,9 @@ function DayBody({ assets, day: { movers, total, isPending } }: Readonly<DayBody
   const byClass = useMemo(() => classDays(movers, ASSET_CLASSES), [movers]);
   // A classe escolhida some do tema se deixou de ter ativo medido.
   const active = filter !== null && byClass.some((c) => c.assetClass === filter) ? filter : null;
+  // Só quem tem preço do dia mostrado se compara; a soma da classe, em cima, é de todos.
   const { gainers, losers } = useMemo(
-    () => topMovers(active === null ? movers : movers.filter((m) => m.assetClass === active), SHOWN),
+    () => topMovers(rankedMovers(movers).filter((m) => active === null || m.assetClass === active), SHOWN),
     [movers, active],
   );
 
@@ -141,9 +144,9 @@ export function TodayPanel({ assets, day }: Readonly<DayBodyProps>) {
   if (!day.hasLoaded) return null;
 
   const moment = clock.isPending ? null : dayMoment(clock.data?.session_state, day.shown);
-  const ownHours = moment && ownHoursText(moment, assets);
+  const ownHours = moment && ownHoursText(moment, day.movers);
   const waitingMoment = clock.isPending ? <Skeleton height="1em" width="14ch" radius={6} /> : undefined;
-  const note = clock.isPending ? null : staleText(day.stale, moment);
+  const notes = day.isPending || moment === null ? [] : dayNotes(day.movers, day.stale, moment, DIGITS);
   return (
     <Panel
       title="Altas e baixas"
@@ -153,7 +156,15 @@ export function TodayPanel({ assets, day }: Readonly<DayBodyProps>) {
       infoLabel="Sobre as altas e baixas"
     >
       <DayBody assets={assets} day={day} />
-      {note && <p className="field__hint">{note}</p>}
+      {notes.length > 0 && (
+        <div className="today__notes">
+          {notes.map((note) => (
+            <p key={note} className="field__hint">
+              {note}
+            </p>
+          ))}
+        </div>
+      )}
       <OwnMovements />
     </Panel>
   );

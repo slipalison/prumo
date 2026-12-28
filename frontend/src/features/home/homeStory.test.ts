@@ -12,10 +12,10 @@ const ONE = { all: false, portfolios: 1 };
 /** Os espaços do formatador de moeda são inseparáveis: aqui eles viram comuns. */
 const plain = (text: string) => text.replaceAll("\u00a0", " ");
 const total = (percent: number, delta: number): DayTotal => ({ percent, delta }) as DayTotal;
-const LIVE: DayMoment = { kind: "today", pace: "live" };
-const CLOSED: DayMoment = { kind: "today", pace: "closed" };
+const LIVE: DayMoment = { kind: "today", pace: "live", today: "2026-12-23" };
+const CLOSED: DayMoment = { kind: "today", pace: "closed", today: "2026-12-23" };
 const FRIDAY: DayMoment = { kind: "past", day: "2026-12-18", ownHours: false, today: "2026-12-19", holiday: false };
-const COIN_TODAY: DayMoment = { kind: "today", pace: "quote" };
+const COIN_TODAY: DayMoment = { kind: "today", pace: "quote", today: "2026-12-23" };
 const COIN_FRIDAY: DayMoment = { ...FRIDAY, ownHours: true };
 
 describe("O fechamento da bolsa", () => {
@@ -25,7 +25,8 @@ describe("O fechamento da bolsa", () => {
 });
 
 describe("A frase do dia", () => {
-  const say = (percent: number, delta: number, moment: DayMoment, money = SHOWN, subject = ONE) => plain(dayAnswer(total(percent, delta), moment, subject, money));
+  const say = (percent: number, delta: number, moment: DayMoment, money = SHOWN, subject = ONE, counting = "") =>
+    plain(dayAnswer(total(percent, delta), moment, subject, money, counting));
 
   it("com o pregão aberto, no presente; depois dele, no passado", () => {
     expect(say(1.51, 496.6, LIVE)).toBe("Hoje a carteira sobe R$ 496,60 (+1,51%).");
@@ -55,6 +56,17 @@ describe("A frase do dia", () => {
 
   it("em Todas, conta a soma e quantas carteiras são", () => {
     expect(say(1.51, 496.6, LIVE, SHOWN, { all: true, portfolios: 2 })).toBe("Hoje a soma das 2 carteiras sobe R$ 496,60 (+1,51%).");
+  });
+
+  it("a oração de quem conta com preço de depois fica junto do número que ela qualifica", () => {
+    const coin = ", contando a cripto de hoje";
+    expect(say(1.3, 976.86, FRIDAY, SHOWN, ONE, coin)).toBe("No pregão de sexta, 18/12, a carteira subiu R$ 976,86 (+1,30%), contando a cripto de hoje.");
+    expect(say(-0.14, -210, FRIDAY, SHOWN, ONE, coin)).toBe("No pregão de sexta, 18/12, a carteira caiu R$ 210,00 (−0,14%), contando a cripto de hoje.");
+    expect(say(0.004, 1.2, FRIDAY, SHOWN, ONE, coin)).toBe("No pregão de sexta, 18/12, a carteira ficou estável (0,00%), contando a cripto de hoje.");
+    expect(say(1.3, 976.86, FRIDAY, HIDDEN, ONE, coin)).toBe("No pregão de sexta, 18/12, a carteira subiu 1,30%, contando a cripto de hoje.");
+    expect(say(1.3, 976.86, FRIDAY, SHOWN, { all: true, portfolios: 3 }, coin)).toBe(
+      "No pregão de sexta, 18/12, a soma das 3 carteiras subiu R$ 976,86 (+1,30%), contando a cripto de hoje.",
+    );
   });
 
   it("diz a maior alta e a maior baixa; a que não existe sai da frase", () => {

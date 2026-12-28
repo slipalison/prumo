@@ -583,7 +583,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: "No dia",
     name: "variação do dia",
     what: "Quanto o preço andou contra o fechamento anterior. O dia é o da cotação mais nova dos papéis da B3: até o primeiro preço do dia, e fora do pregão, é o do último pregão.",
-    how: "Ficam com “—” o papel sem negócio nesse dia e o que não tem preço da bolsa (manual ou renda fixa por valor). É um retrato do dia, não um sinal de compra ou venda.",
+    how: "Cripto, papéis dos EUA e títulos do Tesouro mostram a última variação deles, que pode ser de outro dia. Ficam com “—” o papel sem negócio nesse dia e o que não tem preço da bolsa.",
     group: "carteira",
     auto: false,
   },

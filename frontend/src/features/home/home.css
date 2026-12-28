@@ -54,6 +54,13 @@
   }
 }
 
+/* "contando a cripto de hoje" pede mais uma linha onde a frase já enchia as dela. */
+@container page ((350px <= width < 640px) or (width >= 1000px)) {
+  .home-answer--counting {
+    min-height: calc((var(--answer-lines) + 1) * 1.45em);
+  }
+}
+
 /* ================= O resumo ================= */
 
 .home-numbers {
@@ -221,6 +228,12 @@
 .home-block__note {
   color: var(--text-subtle);
   font-size: var(--text-sm);
+}
+
+/* Uma linha por dia: juntas, porque respondem à mesma pergunta. */
+.home-block__notes {
+  display: grid;
+  gap: var(--space-1);
 }
 
 /* A frase e a saída dela: na mesma linha se couber, embaixo se não. */

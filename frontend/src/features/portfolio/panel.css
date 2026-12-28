@@ -232,13 +232,19 @@
 /* ================= Resultado do dia ================= */
 
 /* "+1,51% desde o fechamento de 24/11": sem espaço, a frase da data desce
-   inteira para a linha de baixo, nunca partida no meio. */
-/* Desce inteira para a linha de baixo; na coluna mais estreita que ela, quebra em vez de passar da borda. */
+   inteira para a linha de baixo; na coluna mais estreita que ela, quebra em vez
+   de passar da borda. */
 .day-result__since {
   display: inline-block;
 }
 
 /* ================= Altas e baixas ================= */
+
+/* Embaixo das listas, uma linha por dia: quem conta com preço de outro, e quem não tem preço. */
+.today__notes {
+  display: grid;
+  gap: var(--space-1);
+}
 
 /* As classes (que filtram) e as duas listas lado a lado quando cabem. */
 .today__body {

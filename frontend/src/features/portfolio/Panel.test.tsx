@@ -399,6 +399,31 @@ describe("Altas e baixas", () => {
     expect(row).toHaveTextContent("sem variação do dia: a cotação é de um dia anterior");
   });
 
+  it("no sábado, a cripto de hoje sai das listas, aparece embaixo delas e segue na soma da classe dela", async () => {
+    setMovementScenario("sabado");
+    panelState.references = {
+      assets: [...panelState.references.assets, { asset_id: "a-btc", previous_close: 360_000, date: "", previous_quantity: 0.002, bought: 0, sold: 0 }],
+    };
+    quotePortfolioOn("2026-12-18", { BTC: "2026-12-19" });
+    const { user } = await openPortfolio();
+    const panel = await region();
+    const note = "Também no resultado do dia, com o preço de hoje: BTC, −4,0%.";
+    await waitFor(() => expect(within(panel).getByText(note)).toBeInTheDocument());
+    const movers = panel.querySelector<HTMLElement>(".today__movers") as HTMLElement;
+    const listed = () => within(movers).queryAllByRole("link").map((link) => link.querySelector(".movers__name")?.textContent);
+    expect(listed()).toEqual(["ITSA4", "KNRI11", "HGLG11", "MXRF11"]);
+    const crypto = within(panel).getByRole("button", { name: /Cripto/ });
+    expect(crypto).toHaveTextContent(/−4,0%.*−R\$\s28,82/);
+    // Ações +500,00, FIIs −3,40 e cripto −28,82: o cartão é a soma das classes.
+    const result = await card("Resultado do dia");
+    expect(result).toHaveTextContent(/\+R\$\s467,78/);
+    expect(result).toHaveTextContent("desde o fechamento de 17/12, contando a cripto de 19/12");
+    // O filtro muda as listas; a linha embaixo delas, não.
+    await user.click(crypto);
+    expect(listed()).toEqual([]);
+    expect(within(panel).getByText(note)).toBeInTheDocument();
+  });
+
   it("mostra o dia por classe e filtra pela classe escolhida", async () => {
     const { user } = await openPortfolio();
     const panel = await region();

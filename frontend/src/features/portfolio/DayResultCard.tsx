@@ -6,26 +6,27 @@ import { useMoney } from "../../lib/privacy";
 import { isoDay } from "../../lib/dates";
 import { formatSignedPercent } from "../../lib/format";
 import { signedMoney } from "../../lib/money";
+import { countingDates, isCounting } from "./dayMoment";
 import { DeltaArrow } from "./DeltaArrow";
 import { StatLabel, StatMissing, StatWaiting } from "./StatParts";
 import { usePortfolioDay, type PortfolioDay } from "./usePortfolioDay";
 import "./panel.css";
 
 const INFO =
-  "Quanto a carteira ganhou ou perdeu desde o fechamento do pregão anterior, no preço ao vivo. A compra feita depois do fechamento conta a partir do preço que você pagou, com as taxas, e a venda, até o preço de venda: dinheiro que entra ou sai não é ganho. O dia é o da cotação mais nova dos papéis da B3: fora do pregão, e até o primeiro preço do dia, é o do último pregão. Papel sem negócio nesse dia conta como parado. Ativo com preço manual e renda fixa por valor não entram, nem proventos.";
+  "Quanto a carteira ganhou ou perdeu desde o fechamento do pregão anterior, no preço ao vivo. A compra feita depois do fechamento conta a partir do preço que você pagou, com as taxas, e a venda, até o preço de venda: dinheiro que entra ou sai não é ganho. O dia é o da cotação mais nova dos papéis da B3: fora do pregão, e até o primeiro preço do dia, é o do último pregão. Papel sem negócio nesse dia conta como parado. Ativo com preço manual e renda fixa por valor não entram, nem proventos. Cripto, papéis dos EUA e títulos do Tesouro entram com a última variação deles, que pode ser de outro dia.";
 
 /** O percentual com duas casas, como a tela mostra: `+0,00%` não existe. */
 const shownPercent = (percent: number) => Math.round(percent * 100) / 100;
 
 type NoResultProps = {
-  day: Pick<PortfolioDay, "isPending" | "isError" | "retry">;
+  day: Pick<PortfolioDay, "expected" | "isPending" | "isError" | "retry">;
   /** Algum ativo tem cotação: sem nenhum, não há dia a medir. */
   quoted: boolean;
 };
 
 /** No lugar do número: a caminho, a rota que falhou, ou por que não há resultado. */
 function NoResult({ day, quoted }: Readonly<NoResultProps>) {
-  if (day.isPending) return <StatWaiting label="Carregando o resultado do dia" />;
+  if (day.isPending) return <StatWaiting label="Carregando o resultado do dia" lines={isCounting(day.expected) ? 2 : 1} />;
   if (day.isError) return <StatMissing reason="Não consegui medir o dia agora." onRetry={day.retry} />;
   return <StatMissing reason={quoted ? "sem fechamento anterior ainda" : "sem ativo com cotação"} />;
 }
@@ -82,7 +83,10 @@ export function DayResultCard({ assets }: Readonly<{ assets: Asset[] }>) {
       </strong>
       <span className="stat-card__detail">
         <span className={cx("day-change", `day-change--${signDirection(percent, 0.005)}`)}>{formatSignedPercent(percent, 2)}</span>{" "}
-        <span className="day-result__since">desde o fechamento de {isoDay(total.since)}</span>
+        <span className="day-result__since">
+          desde o fechamento de {isoDay(total.since)}
+          {countingDates(day.movers)}
+        </span>
       </span>
     </section>
   );

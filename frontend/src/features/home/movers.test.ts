@@ -8,7 +8,7 @@ import type { DayMover } from "../../lib/panel";
 
 const { assets } = toPortfolio(defaultAssets(), defaultGoals(), defaultChecklists());
 const mover = (asset: Asset, changePercent: number | null): DayMover =>
-  ({ id: asset.id, label: asset.symbol ?? asset.display_name, assetClass: asset.asset_class, changePercent, delta: 0, base: 1 }) as unknown as DayMover;
+  ({ id: asset.id, label: asset.symbol ?? asset.display_name, assetClass: asset.asset_class, timing: "day", changePercent, delta: 0, base: 1 }) as unknown as DayMover;
 
 /** As 14h30 de quarta, 23/12. */
 const TODAY = "2026-12-23T17:30:00Z";
@@ -27,6 +27,12 @@ describe("As altas e baixas da carteira", () => {
     expect(ranking.down).toEqual([]);
     expect(ownRanking(listed, listed.map((asset) => mover(asset, 0.004))).up).toEqual([]);
     expect(ownRanking(listed, listed.map((asset) => mover(asset, null))).down).toEqual([]);
+  });
+
+  it("quem tem preço de outro dia não se compara com os do dia mostrado", () => {
+    const listed = assets.filter((asset) => asset.symbol !== null).slice(0, 3);
+    const movers = listed.map((asset, index): DayMover => ({ ...mover(asset, 9 - index), timing: (["after", "late", "day"] as const)[index] ?? "day" }));
+    expect(ownRanking(listed, movers).up.map((row) => row.changePercent)).toEqual([7]);
   });
 
   it("cada linha leva à página do ativo ou, para quem não tem, à folha dele", () => {

@@ -34,6 +34,8 @@ const NO_REFERENCES: readonly DayReference[] = [];
  * aba aberta desde sexta, na segunda, pede de novo (o dia das cotações está na
  * chave). Enquanto a resposta não chega, valem as referências de quem continua
  * no mesmo dia; as de quem mudou são de outro fechamento e ficam de fora.
+ * `isSettled`: a resposta já é a destas cotações, então quem não veio nela não
+ * tem fechamento a medir.
  */
 export function useDayReferences(assets: readonly Asset[]) {
   const days = useMemo<QuoteDays>(() => Object.fromEntries(assets.map((asset) => [asset.id, quoteDay(asset)])), [assets]);
@@ -47,5 +49,5 @@ export function useDayReferences(assets: readonly Asset[]) {
     () => data?.references.filter(({ asset_id }) => data.days[asset_id] === days[asset_id]) ?? NO_REFERENCES,
     [data, days],
   );
-  return { query, references };
+  return { query, references, isSettled: data !== undefined && !query.isPlaceholderData };
 }

@@ -5,8 +5,8 @@ import type { Asset } from "../../api/types";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { InfoTip } from "../../components/InfoTip";
 import { MOVEMENTS_HREF } from "../movement/movementLinks";
-import { dayMoment, momentText, ownHoursText, staleText } from "../portfolio/dayMoment";
-import { closingText, FOLLOWS_ALL_HELD, MARKET_UNREAD, marketRule, NO_BASE_TEXT, NO_FOLLOWS_MOVERS, NO_QUOTE_TEXT } from "./homeStory";
+import { dayMoment, dayNoteCount, dayNotes, momentText, ownHoursText, staleText } from "../portfolio/dayMoment";
+import { closingText, DAY_DIGITS, FOLLOWS_ALL_HELD, MARKET_UNREAD, marketRule, NO_BASE_TEXT, NO_FOLLOWS_MOVERS, NO_QUOTE_TEXT } from "./homeStory";
 import { FOLLOWS_SHOWN, followsReading, marketRanking, OWN_SHOWN } from "./movers";
 import { MoverColumns, MoversBlock } from "./MoversBlock";
 import { PartError } from "./PartError";
@@ -44,7 +44,8 @@ function OwnMovers({ day, index }: Readonly<OwnMoversProps>) {
       index={index}
       className="home-block--own"
       isPending={day.isPending}
-      note={day.moment && staleText(day.stale, day.moment)}
+      notes={day.moment === null ? [] : dayNotes(day.movers, day.stale, day.moment, DAY_DIGITS)}
+      waitingNotes={dayNoteCount(day.expected)}
       footer={<PartLink href="#/carteira">Ver na Carteira</PartLink>}
     >
       {body}
@@ -61,6 +62,7 @@ function FollowMovers({ assets, clock, index }: Readonly<FollowMoversProps>) {
   const reading = useMemo(() => followsReading(follows ?? [], assets), [follows, assets]);
   const isPending = query.isPending || clock.isPending;
   const moment = isPending || reading.day === null ? null : dayMoment(clock.state, { day: reading.day, ownHours: false });
+  const stale = isPending ? null : staleText(reading.stale, moment);
   let body = <MoverColumns ranking={reading.ranking} />;
   if (follows === undefined) body = <PartError what="as altas e baixas dos seguidos" onRetry={() => void query.refetch()} />;
   else if (follows.length === 0) {
@@ -77,7 +79,7 @@ function FollowMovers({ assets, clock, index }: Readonly<FollowMoversProps>) {
       rows={FOLLOWS_SHOWN}
       index={index}
       isPending={isPending}
-      note={isPending ? null : staleText(reading.stale, moment)}
+      notes={stale === null ? [] : [stale]}
       footer={<PartLink href="#/mercado/seguidos">Ver os seguidos</PartLink>}
     >
       {body}
@@ -103,7 +105,7 @@ function MarketMoversBlock({ index }: Readonly<{ index: number }>) {
       rows={MOVERS_SHOWN}
       index={index}
       isPending={query.isPending}
-      note={marketRule(data?.min_normal_volume ?? MOVERS_MIN_VOLUME)}
+      notes={[marketRule(data?.min_normal_volume ?? MOVERS_MIN_VOLUME)]}
       footer={<PartLink href={MOVEMENTS_HREF}>Ver em Movimentos</PartLink>}
     >
       {body}
@@ -125,7 +127,7 @@ type HomeMoversProps = {
  * se comparam sem a data.
  */
 export function HomeMovers({ assets, day, clock, withOwn }: Readonly<HomeMoversProps>) {
-  const ownHours = day.moment && ownHoursText(day.moment, assets);
+  const ownHours = day.moment && ownHoursText(day.moment, day.movers);
   return (
     <section id={MOVERS_ID} tabIndex={-1} className="home-section jump-target" aria-labelledby="home-movers-title">
       <div className="home-section__head">
