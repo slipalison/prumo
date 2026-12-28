@@ -29,7 +29,7 @@ export function HomePart({ what, id, className, children, ...panel }: Readonly<H
   const target = id === undefined ? {} : { id, tabIndex: -1 };
   return (
     <ErrorBoundary
-      fallback={(retry) => (
+      renderFallback={(retry) => (
         <Panel className={cx("home-block", id !== undefined && "jump-target", className)} {...target} {...panel}>
           <PartError what={what} onRetry={() => again(retry)} />
         </Panel>
@@ -52,7 +52,7 @@ export function HomeNumber({ name, className, children }: Readonly<HomeNumberPro
   const again = useFreshRetry();
   return (
     <ErrorBoundary
-      fallback={(retry) => (
+      renderFallback={(retry) => (
         <section className={cx("stat-card", className)} aria-label={name}>
           <StatLabel>{name}</StatLabel>
           <StatMissing reason="Não consegui carregar este número agora." onRetry={() => again(retry)} />

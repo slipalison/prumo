@@ -66,7 +66,7 @@ export function HomeScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
             title={all ? "Como estão as carteiras hoje?" : "Como está a carteira hoje?"}
             summary={
               empty ? undefined : (
-                <ErrorBoundary fallback={() => <span className="home-answer">{DAY_UNREAD}</span>}>
+                <ErrorBoundary renderFallback={() => <span className="home-answer">{DAY_UNREAD}</span>}>
                   <DayAnswer assets={assets} />
                 </ErrorBoundary>
               )

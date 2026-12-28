@@ -25,7 +25,7 @@ export function RiskSourcesScreen() {
         </>
       }
       infoLabel="Sobre a página Risco: de onde vem"
-      answer={(risk) => sourcesAnswer(risk, topShares(risk.assets, HIGHLIGHTS))}
+      renderAnswer={(risk) => sourcesAnswer(risk, topShares(risk.assets, HIGHLIGHTS))}
     >
       {(risk) => {
         const top = topShares(risk.assets, HIGHLIGHTS);

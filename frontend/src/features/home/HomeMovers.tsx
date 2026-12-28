@@ -153,7 +153,7 @@ export function HomeMovers({ assets, withOwn }: Readonly<HomeMoversProps>) {
         <h2 id="home-movers-title" className="section-title">
           Altas e baixas
         </h2>
-        <ErrorBoundary fallback={() => <MoversTip more={null} />}>
+        <ErrorBoundary renderFallback={() => <MoversTip more={null} />}>
           <OwnMoversTip assets={assets} />
         </ErrorBoundary>
       </div>

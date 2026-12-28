@@ -2,7 +2,7 @@ import { Component, type ReactNode } from "react";
 
 type ErrorBoundaryProps = {
   /** O que fica no lugar de quem caiu; `retry` desenha de novo. */
-  fallback: (retry: () => void) => ReactNode;
+  renderFallback: (retry: () => void) => ReactNode;
   /** Quando muda, o erro é esquecido e os filhos desenham de novo (a tela, quando o endereço muda). */
   resetKey?: string;
   children: ReactNode;
@@ -30,6 +30,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   readonly #retry = () => this.setState({ hasFailed: false });
 
   override render() {
-    return this.state.hasFailed ? this.props.fallback(this.#retry) : this.props.children;
+    return this.state.hasFailed ? this.props.renderFallback(this.#retry) : this.props.children;
   }
 }

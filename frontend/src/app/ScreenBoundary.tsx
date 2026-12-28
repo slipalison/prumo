@@ -32,7 +32,7 @@ export function ScreenBoundary({ name, hash, homeHref, onRetried, children }: Re
   return (
     <ErrorBoundary
       resetKey={hash}
-      fallback={(retry) => (
+      renderFallback={(retry) => (
         <Page>
           <PageHeader title={name} />
           <Panel aria-label={name}>

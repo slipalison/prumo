@@ -28,7 +28,7 @@ export function RiskTogetherScreen() {
         </>
       }
       infoLabel="Sobre a página Risco: o que anda junto"
-      answer={(risk) => {
+      renderAnswer={(risk) => {
         const average = diversification.data?.windows.find((w) => w.window === risk.window)?.average ?? null;
         const answer = togetherAnswer(average, namedPair(risk.assets, strongest(risk)[0]), risk.window);
         return answer === null ? null : <TermIn text={answer} word="correlação" />;
