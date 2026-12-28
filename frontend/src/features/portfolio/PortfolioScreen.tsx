@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDayReferences } from "../../api/panel";
 import { useSeals } from "../../api/sealQueries";
 import type { Seal } from "../../api/sealTypes";
@@ -7,7 +7,7 @@ import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types
 import { AssetIcon } from "../../components/AssetIcon";
 import { ClassBar } from "../../components/ClassBar";
 import { GlassCard } from "../../components/GlassCard";
-import { IconAlert, IconArrowDown, IconPlus } from "../../components/icons";
+import { IconAlert, IconArrowDown, IconArrowRight, IconPlus } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { Grid, Page, PageHeader } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
@@ -16,6 +16,7 @@ import { ScoreBadge } from "../../components/ScoreBadge";
 import { SortBar } from "../../components/SortBar";
 import { SortHeader } from "../../components/SortHeader";
 import { Term } from "../../components/Term";
+import { assetPage, sameTicker } from "../../lib/assetPage";
 import { acceptsB3Listing, CLASS_META, classColor, isUsTreasury, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
@@ -25,7 +26,7 @@ import { listItem } from "../../lib/motion";
 import { dayMovers } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
-import { hashQuery } from "../../lib/route";
+import { hashQuery, hashSegments } from "../../lib/route";
 import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import { orderKey } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
@@ -43,6 +44,7 @@ import { SealNotice } from "../seal/SealNotice";
 import { SealReadError } from "../seal/SealReadError";
 import { sealable } from "../seal/useOwnSeals";
 import { AddAssetSheet } from "./AddAssetSheet";
+import { AssetRowPage } from "./AssetPageLink";
 import { assetSortSpec, dayReadings, type DayReading } from "./assetSort";
 import { ASSET_TAB_LABEL, parseAssetTab, type AssetTab } from "./assetTabs";
 import { ClassGoalPanel } from "./ClassGoalPanel";
@@ -67,8 +69,7 @@ function sheetAddress(asset: Asset | null, tab: AssetTab | null): string {
 /** O ativo que o endereço pede, pelo ticker (sem caixa) ou pelo id. */
 function assetFromAddress(assets: readonly Asset[], wanted: string | null): Asset | null {
   if (!wanted) return null;
-  const upper = wanted.toUpperCase();
-  return assets.find((a) => a.id === wanted || a.symbol?.toUpperCase() === upper) ?? null;
+  return assets.find((a) => a.id === wanted || sameTicker(a.symbol, wanted)) ?? null;
 }
 
 /**
@@ -101,17 +102,61 @@ function AllAnswer({ assets }: Readonly<{ assets: Asset[] }>) {
 /** Sem selo lido ainda: a mesma lista vazia a cada desenho. */
 const NO_SEALS: Readonly<Record<string, Seal>> = {};
 
+/** O que o endereço de agora pede: o ativo da folha aberta, a aba dela e, se ele não está aqui, qual era. */
+function readAddress(assets: readonly Asset[]): { id: string | null; tab: AssetTab | null; missing: string | null } {
+  const query = hashQuery(window.location.hash);
+  const wanted = query.get("ativo");
+  const id = assetFromAddress(assets, wanted)?.id ?? null;
+  return { id, tab: parseAssetTab(query.get("aba")), missing: id === null ? wanted : null };
+}
+
+/** O ativo que o endereço pediu e não está aqui (vendido, ou de outra carteira): sem a frase, o link parecia não fazer nada. */
+function MissingAsset({ wanted, all }: Readonly<{ wanted: string; all: boolean }>) {
+  const name = /^[A-Z0-9.-]{1,12}$/i.test(wanted) ? wanted.toUpperCase() : "Esse ativo";
+  return <output className="portfolio__tab-hint">{`${name} não está ${all ? "em nenhuma das suas carteiras" : "nesta carteira"}.`}</output>;
+}
+
+/**
+ * Avisa quando o endereço muda com a Carteira já aberta: um link de "Altas e
+ * baixas de hoje" para a folha de um ativo, ou o voltar do navegador. As trocas
+ * que a própria tela faz (`replaceState`) não passam por aqui.
+ */
+function useAddressChange(onChange: () => void): void {
+  const changed = useEffectEvent(() => {
+    // O endereço de outra tela também chega aqui, um instante antes de esta sair.
+    const [area, page] = hashSegments(window.location.hash);
+    if (area === "carteira" && page === undefined) onChange();
+  });
+  useEffect(() => {
+    const listener = () => changed();
+    window.addEventListener("hashchange", listener);
+    return () => window.removeEventListener("hashchange", listener);
+  }, []);
+}
+
 export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   const all = useIsAllScope();
   const [adding, setAdding] = useState<{ open: boolean; initialClass?: AssetClass }>({ open: false });
-  // O endereço pode pedir um ativo e uma aba da folha dele (`?ativo=`, `?aba=`): lido uma vez, ao abrir a tela.
-  const [address] = useState(() => hashQuery(window.location.hash));
-  const [editingId, setEditingId] = useState<string | null>(() =>
-    all ? null : (assetFromAddress(portfolio.assets, address.get("ativo"))?.id ?? null),
-  );
-  const [wantedTab, setWantedTab] = useState<AssetTab | null>(() => parseAssetTab(address.get("aba")));
-  const [holdingsOf, setHoldingsOf] = useState<Asset | null>(null);
+  // O endereço pode pedir um ativo e uma aba da folha dele (`?ativo=`, `?aba=`), ao abrir a tela e depois.
+  const [address] = useState(() => readAddress(portfolio.assets));
+  // O ativo da folha aberta: a dele, ou a quebra por carteira em "Todas".
+  const [openId, setOpenId] = useState<string | null>(address.id);
+  const [wantedTab, setWantedTab] = useState<AssetTab | null>(address.tab);
+  const [missing, setMissing] = useState(address.missing);
   const [justCreated, setJustCreated] = useState<Asset | null>(null);
+  // O recém-criado abre antes de a lista nova chegar do servidor.
+  const created = justCreated !== null && justCreated.id === openId ? justCreated : null;
+  const opened = portfolio.assets.find((a) => a.id === openId) ?? created;
+  const editing = all ? null : opened;
+  useAddressChange(() => {
+    // O endereço já é o da folha aberta: nada a trocar.
+    if (window.location.hash === sheetAddress(opened, wantedTab)) return;
+    const next = readAddress(portfolio.assets);
+    setMissing(next.missing);
+    setOpenId(next.id);
+    setWantedTab(next.tab);
+    setJustCreated(null);
+  });
 
   // O dia de cada ativo, calculado uma vez: o mesmo número em "Altas e baixas de hoje" e na coluna "No dia".
   const references = useDayReferences();
@@ -124,18 +169,18 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
   // Uma ordem para todas as classes: o "Ordenar por" fica acima da primeira, e o cabeçalho de qualquer uma muda a mesma.
   const sort = useSort(assetSortSpec({ assets: portfolio.assets, withIdeal: !all, days }), { count: portfolio.assets.length });
 
-  const editing =
-    portfolio.assets.find((a) => a.id === editingId) ?? (justCreated?.id === editingId ? justCreated : null);
   const shown = classOrder(portfolio.classes);
   const others = portfolio.classes.filter((c) => c.asset_count === 0 && c.target_percent === 0);
 
   const openAdd = (initialClass?: AssetClass) => setAdding({ open: true, initialClass });
-  const openAsset = (asset: Asset) => {
-    setEditingId(asset.id);
-    window.history.replaceState(null, "", sheetAddress(asset, wantedTab));
+  const openAsset = (asset: Asset, tab: AssetTab | null = wantedTab) => {
+    setWantedTab(tab);
+    setMissing(null);
+    setOpenId(asset.id);
+    window.history.replaceState(null, "", sheetAddress(asset, tab));
   };
   const closeAsset = () => {
-    setEditingId(null);
+    setOpenId(null);
     setJustCreated(null);
     setWantedTab(null);
     window.history.replaceState(null, "", sheetAddress(null, null));
@@ -147,7 +192,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         title={all ? "Como está a soma das carteiras?" : "A carteira está na meta?"}
         summary={all ? <AllAnswer assets={portfolio.assets} /> : goalAnswer(portfolio.classes)}
         infoLabel="Sobre a Carteira"
-        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Movimento, Selo, Fundamentos, Proventos, Notícias e Imóveis. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
+        info="Cada classe tem a meta que você definiu e a fatia que ocupa hoje; os painéis vêm da classe mais longe da meta para a mais perto, e até 0,5 p.p. conta como na meta. Toque num ativo para abrir a folha dele, com as abas Posição, Nota, Lançamentos e, quando há fonte, Movimento, Selo, Fundamentos, Proventos, Notícias e Imóveis. A seta em Página, no fim da linha, abre a página do ativo em Mercado; ETF, BDR, Fiagro, cripto e renda fixa não têm página. Setores, concentração, lucro × prejuízo e a composição estão em Carteira › Composição."
         actions={
           <>
             {portfolio.total_value > 0 && <ShareCardAction portfolio={portfolio} />}
@@ -163,15 +208,9 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
       <AutoChangesNotice assets={portfolio.assets} />
       <SealNotice seals={seals} />
       {!all && (
-        <EtfOfferNotice
-          assets={portfolio.assets}
-          onOpen={(asset) => {
-            setWantedTab("nota");
-            setEditingId(asset.id);
-            window.history.replaceState(null, "", sheetAddress(asset, "nota"));
-          }}
-        />
+        <EtfOfferNotice assets={portfolio.assets} onOpen={(asset) => openAsset(asset, "nota")} />
       )}
+      {missing !== null && <MissingAsset wanted={missing} all={all} />}
       {!all && wantedTab && !editing && (
         <p className="portfolio__tab-hint" role="status">
           Toque num ativo para abrir a folha dele em {ASSET_TAB_LABEL[wantedTab]}.
@@ -202,7 +241,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
               days={days}
               dayState={dayState}
               seals={seals}
-              onEdit={(asset) => (all ? setHoldingsOf(asset) : openAsset(asset))}
+              onEdit={(asset) => openAsset(asset)}
               onAdd={all ? undefined : () => openAdd(summary.asset_class)}
             />
           ))}
@@ -229,11 +268,11 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 
         <div className="portfolio__aside">
           {/* O dia (altas e baixas) muda de um pregão para o outro. */}
-          <TodayPanel movers={movers} ready={references.isSuccess} />
+          <TodayPanel assets={portfolio.assets} movers={movers} ready={references.isSuccess} />
         </div>
       </Grid>
 
-      <HoldingsSheet asset={holdingsOf} onClose={() => setHoldingsOf(null)} />
+      <HoldingsSheet asset={all ? opened : null} onClose={closeAsset} />
       <AddAssetSheet
         open={adding.open}
         initialClass={adding.initialClass}
@@ -244,14 +283,14 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
           // de edição já abre no checklist, com a dica no topo.
           if (needsRating(asset)) {
             setJustCreated(asset);
-            setEditingId(asset.id);
+            openAsset(asset, "nota");
           }
         }}
       />
       <EditAssetSheet
         asset={editing}
         portfolio={portfolio}
-        intro={justCreated?.id === editingId ? ratingIntro(justCreated) : undefined}
+        intro={created ? ratingIntro(created) : undefined}
         initialTab={wantedTab}
         onTabChange={(tab) => {
           setWantedTab(tab);
@@ -340,7 +379,12 @@ function ClassSection({ index, summary, assets, sort, days, dayState, seals, onE
           </div>
         ) : (
           <>
-            <AssetListHead withIdeal={onAdd !== undefined} withSeal={assets.some(sealable)} sort={sort} />
+            <AssetListHead
+              withIdeal={onAdd !== undefined}
+              withSeal={assets.some(sealable)}
+              withPage={assets.some((asset) => assetPage(asset) !== null)}
+              sort={sort}
+            />
             <ul className="asset-list" ref={list}>
               {ordered.map((asset) => (
                 <li key={asset.id} data-key={asset.id}>
@@ -352,6 +396,7 @@ function ClassSection({ index, summary, assets, sort, days, dayState, seals, onE
                     seal={sealable(asset) ? (seals[asset.symbol?.toUpperCase() ?? ""] ?? null) : undefined}
                     onClick={() => onEdit(asset)}
                   />
+                  <AssetRowPage asset={asset} />
                 </li>
               ))}
             </ul>
@@ -362,6 +407,8 @@ function ClassSection({ index, summary, assets, sort, days, dayState, seals, onE
   );
 }
 
+type AssetListHeadProps = { withIdeal: boolean; withSeal: boolean; withPage: boolean; sort: SortControl<Asset> };
+
 /**
  * O cabeçalho das colunas da lista de ativos, uma vez por classe: é onde as
  * siglas da linha (PM, ideal, nota, no dia) ganham a explicação, em vez de uma
@@ -370,74 +417,84 @@ function ClassSection({ index, summary, assets, sort, days, dayState, seals, onE
  * No painel estreito as colunas empilham e o cabeçalho vira uma linha só de
  * rótulos (portfolio.css). O Selo Prumo fica sob o nome do ativo, então o
  * cabeçalho o cita ali; no estreito, em que o rótulo do nome some, ele entra
- * sozinho na linha de rótulos. Não ordena.
+ * sozinho na linha de rótulos. Não ordena. "Página" também não: nomeia a coluna
+ * da seta que abre a página do ativo e, no estreito, leva a mesma seta, de
+ * legenda; classe em que ninguém tem página não ganha o rótulo.
  */
-function AssetListHead({ withIdeal, withSeal, sort }: Readonly<{ withIdeal: boolean; withSeal: boolean; sort: SortControl<Asset> }>) {
+function AssetListHead({ withIdeal, withSeal, withPage, sort }: Readonly<AssetListHeadProps>) {
   return (
     <div className="asset-list__head">
-      <SortHeader
-        sort={sort}
-        by="name"
-        label="Ativo"
-        markTerms={false}
-        info={withSeal ? <AssetSealHead /> : undefined}
-        className="asset-list__label asset-list__label--id"
-      />
-      {withSeal && (
-        <span className="asset-list__label--seal">
-          <Term id="selo-prumo">Selo</Term>
+      <div className="asset-list__cols">
+        <SortHeader
+          sort={sort}
+          by="name"
+          label="Ativo"
+          markTerms={false}
+          info={withSeal ? <AssetSealHead /> : undefined}
+          className="asset-list__label asset-list__label--id"
+        />
+        {withSeal && (
+          <span className="asset-list__label--seal">
+            <Term id="selo-prumo">Selo</Term>
+          </span>
+        )}
+        <SortHeader
+          sort={sort}
+          by="quantity"
+          label="Quantidade"
+          name={
+            <>
+              Quantidade · preço · <Term id="pm">PM</Term>
+            </>
+          }
+          className="asset-list__label asset-list__label--qty"
+        />
+        <SortHeader sort={sort} by="value" label="Valor" markTerms={false} align="end" className="asset-list__label asset-list__label--value" />
+        <SortHeader
+          sort={sort}
+          by="day"
+          label="No dia"
+          name={<Term id="no-dia" align="end">No dia</Term>}
+          align="end"
+          className="asset-list__label asset-list__label--day"
+        />
+        <SortHeader
+          sort={sort}
+          by="return"
+          label="Rentabilidade"
+          markTerms={false}
+          align="end"
+          className="asset-list__label asset-list__label--return"
+        />
+        <SortHeader
+          sort={sort}
+          by="share"
+          label="Fatia da classe"
+          markTerms={false}
+          name={
+            withIdeal ? (
+              <>
+                Fatia da classe · <Term id="ideal">ideal</Term>
+              </>
+            ) : undefined
+          }
+          className="asset-list__label asset-list__label--ideal"
+        />
+        <SortHeader
+          sort={sort}
+          by="score"
+          label="Nota"
+          name={<Term id="nota" align="end">Nota</Term>}
+          align="end"
+          className="asset-list__label asset-list__label--score"
+        />
+      </div>
+      {withPage && (
+        <span className="asset-list__label--page">
+          Página
+          <IconArrowRight aria-hidden="true" width={12} height={12} />
         </span>
       )}
-      <SortHeader
-        sort={sort}
-        by="quantity"
-        label="Quantidade"
-        name={
-          <>
-            Quantidade · preço · <Term id="pm">PM</Term>
-          </>
-        }
-        className="asset-list__label asset-list__label--qty"
-      />
-      <SortHeader sort={sort} by="value" label="Valor" markTerms={false} align="end" className="asset-list__label asset-list__label--value" />
-      <SortHeader
-        sort={sort}
-        by="day"
-        label="No dia"
-        name={<Term id="no-dia" align="end">No dia</Term>}
-        align="end"
-        className="asset-list__label asset-list__label--day"
-      />
-      <SortHeader
-        sort={sort}
-        by="return"
-        label="Rentabilidade"
-        markTerms={false}
-        align="end"
-        className="asset-list__label asset-list__label--return"
-      />
-      <SortHeader
-        sort={sort}
-        by="share"
-        label="Fatia da classe"
-        markTerms={false}
-        name={
-          withIdeal ? (
-            <>
-              Fatia da classe · <Term id="ideal">ideal</Term>
-            </>
-          ) : undefined
-        }
-        className="asset-list__label asset-list__label--ideal"
-      />
-      <SortHeader
-        sort={sort}
-        by="score"
-        label="Nota"
-        name={<Term id="nota" align="end">Nota</Term>}
-        align="end"
-        className="asset-list__label asset-list__label--score"
-      />
     </div>
   );
 }
@@ -489,8 +546,10 @@ function subtitleOf(asset: Asset, quantityLine: string): string {
 /**
  * Uma linha por ativo, no desenho de uma tabela: ativo (com o Selo Prumo sob o
  * nome), quantidade · preço · PM, valor, no dia, rentabilidade, fatia da classe
- * × ideal e nota. A linha inteira é um botão que abre a folha; no celular as mesmas peças empilham em duas ou
- * três linhas (container query do painel, ver `portfolio.css`).
+ * × ideal e nota. É um botão que abre a folha; ao lado dele, no mesmo `<li>`,
+ * fica o link da página do ativo (`AssetRowPage`). No celular as mesmas peças
+ * empilham em duas ou três linhas (container query do painel, ver
+ * `portfolio.css`).
  */
 type AssetRowProps = {
   asset: Asset;
@@ -616,7 +675,8 @@ function IdealLine({ reading, ceiling }: Readonly<{ reading: IdealReading; ceili
     // O único da classe: no celular a linha sai (portfolio.css), para não gastar uma linha dizendo 100% de 100%.
     <span className={cx("asset-row__ideal", sole && !reading.below && !ceiling && "is-sole")}>
       <span className="asset-row__ideal-text">
-        {formatPercent(reading.currentShare)} da classe <span className="muted">· ideal {formatPercent(reading.idealShare)}</span>
+        {formatPercent(reading.currentShare)} da classe&nbsp;·{" "}
+        <span className="muted asset-row__ideal-target">ideal {formatPercent(reading.idealShare)}</span>
       </span>
       <span className="ideal-bar" aria-hidden="true">
         <span className="ideal-bar__fill" style={{ width: at(reading.currentShare) }} />

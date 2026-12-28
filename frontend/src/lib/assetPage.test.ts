@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetQuestionnaire } from "../api/types";
-import { assetHref, assetPage, assetPath, assetSheetHref, pagelessKind, type PageAsset } from "./assetPage";
+import { assetHref, assetPage, assetPath, assetSheetHref, pagelessKind, sameTicker, type PageAsset } from "./assetPage";
 
 const asset = (over: Partial<PageAsset>): PageAsset => ({
   id: "a1",
@@ -48,6 +48,7 @@ describe("assetPage", () => {
     ["ETF da B3 em Ações Nacionais", { symbol: "FAKE11", tax_instrument_default: "etf" }, "etf"],
     ["ETF que só a lista da B3 reconhece", { symbol: "FAKE11", questionnaire: etf("b3") }, "etf"],
     ["ETF da B3 numa classe internacional", { symbol: "FAKE11", asset_class: "intl_stocks", tax_instrument_default: "etf" }, "etf"],
+    ["ETF da B3 numa classe internacional, lido como BDR pelo instrumento", { symbol: "FAKE11", asset_class: "intl_stocks", tax_instrument_default: "bdr", questionnaire: etf("b3") }, "etf"],
     ["ETF de renda fixa da B3", { symbol: "FAKE11", asset_class: "fixed_income", tax_instrument_default: "unsupported" }, "etf"],
     ["ETF de bitcoin da B3", { symbol: "FAKE11", asset_class: "crypto", tax_instrument_default: "etf" }, "etf"],
     ["BDR", { symbol: "FAKE34", asset_class: "intl_stocks", tax_instrument_default: "bdr" }, "bdr"],
@@ -72,6 +73,13 @@ describe("assetPage", () => {
   it("a folha é pelo ticker, ou pelo id sem ticker", () => {
     expect(assetSheetHref({ id: "a1", symbol: "FAKE11" })).toBe("#/carteira?ativo=FAKE11");
     expect(assetSheetHref({ id: "a1", symbol: null })).toBe("#/carteira?ativo=a1");
+  });
+
+  it("o mesmo papel em outra caixa e na grafia da SEC", () => {
+    expect(sameTicker("FORT3", "fort3")).toBe(true);
+    expect(sameTicker("XMP.B", "XMP-B")).toBe(true);
+    expect(sameTicker("FORT3", "FORT4")).toBe(false);
+    expect(sameTicker(null, "FORT3")).toBe(false);
   });
 
   it("o caminho da página é em maiúsculas, sem o #/", () => {

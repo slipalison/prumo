@@ -52,15 +52,31 @@ export function assetHref(asset: PageAsset): string {
   return assetPage(asset) ?? assetSheetHref(asset);
 }
 
+/**
+ * O mesmo papel em duas grafias: sem caixa, e com o ponto ou o traço da classe
+ * da ação dos EUA (`XMP.B` no cadastro, `XMP-B` na SEC), como o servidor compara.
+ */
+export function sameTicker(held: string | null, wanted: string): boolean {
+  const plain = (symbol: string) => symbol.toUpperCase().replaceAll(".", "-");
+  return held !== null && plain(held) === plain(wanted);
+}
+
 /** O tipo de ativo sem página, para a folha dizer o motivo com o nome certo. */
 export type PagelessKind = "etf" | "bdr" | "agribusiness_fund" | "crypto" | "fixed_income" | "other";
 
-/** O tipo de um papel da B3 sem página: o BDR de ETF é BDR; em renda fixa, o que a B3 negocia é ETF. */
+/** Pelo instrumento fiscal: em renda fixa ele é "sem regra", e o que a B3 negocia ali é ETF. */
+const LISTED_KINDS: Partial<Record<Asset["tax_instrument_default"], PagelessKind>> = {
+  etf: "etf",
+  unsupported: "etf",
+  bdr: "bdr",
+  agribusiness_fund: "agribusiness_fund",
+};
+
+/** O tipo de um papel da B3 sem página: o que se sabe do ETF primeiro (o BDR de ETF é BDR), depois o instrumento. */
 function listedKind(asset: PageAsset): PagelessKind {
-  if (asset.tax_instrument_default === "bdr" || asset.questionnaire?.etf?.venue === "bdr") return "bdr";
-  if (asset.tax_instrument_default === "agribusiness_fund") return "agribusiness_fund";
-  const etf = asset.tax_instrument_default === "etf" || asset.tax_instrument_default === "unsupported" || asset.questionnaire?.etf;
-  return etf ? "etf" : "other";
+  const venue = asset.questionnaire?.etf?.venue;
+  if (venue) return venue === "bdr" ? "bdr" : "etf";
+  return LISTED_KINDS[asset.tax_instrument_default] ?? "other";
 }
 
 /** Por que o ativo não tem página; `null` quando tem. */

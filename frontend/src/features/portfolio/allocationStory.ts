@@ -206,7 +206,13 @@ export function againstStart(now: number, start: number, format: (magnitude: num
 }
 
 /** Um ativo da carteira para a barra: o nome e o peso em %. */
-export type Holding = { id: string; name: string; percent: number };
+export type Holding = {
+  id: string;
+  name: string;
+  percent: number;
+  /** O ativo na carteira de hoje, para o nome levar a ele; a foto de um mês passado não o traz. */
+  asset?: Asset;
+};
 
 /** Os ativos com valor, do maior para o menor, a partir da carteira de hoje. */
 export function holdingsOf(assets: readonly Asset[]): Holding[] {
@@ -214,7 +220,7 @@ export function holdingsOf(assets: readonly Asset[]): Holding[] {
   const total = held.reduce((sum, a) => sum + a.current_value, 0);
   if (total <= 0) return [];
   return held
-    .map((a) => ({ id: a.id, name: assetName(a), percent: (a.current_value / total) * 100 }))
+    .map((a) => ({ id: a.id, name: assetName(a), percent: (a.current_value / total) * 100, asset: a }))
     .sort((a, b) => b.percent - a.percent);
 }
 
@@ -257,7 +263,7 @@ export function concentrationTimeTitle(series: ReadonlyArray<Concentration | nul
 // ───────────────────────── posições no lucro e no prejuízo ─────────────────────────
 
 /** Uma posição medida: a variação desde o preço médio, em % e em R$. */
-export type PositionResult = { id: string; name: string; assetClass: AssetClass; percent: number; gain: number };
+export type PositionResult = { id: string; name: string; assetClass: AssetClass; percent: number; gain: number; asset: Asset };
 
 export type PositionCounts = {
   /** No lucro (variação > 0). */
@@ -302,6 +308,7 @@ export function readPositions(assets: readonly Asset[]): PositionsReading {
       assetClass: asset.asset_class,
       percent: asset.return_percent,
       gain: asset.unrealized_gain,
+      asset,
     });
     if (Math.abs(asset.return_percent) < 0.005) counts.flat += 1;
     else if (asset.return_percent > 0) counts.profit += 1;

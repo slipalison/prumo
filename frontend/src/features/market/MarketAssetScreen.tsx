@@ -18,6 +18,7 @@ import { NearViewport } from "../../components/NearViewport";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
 import { TermById } from "../../components/TermText";
+import { assetSheetHref } from "../../lib/assetPage";
 import { isoDay } from "../../lib/dates";
 import { jumpToSection } from "../../lib/jumpTo";
 import { formatDateTime, formatPercent } from "../../lib/format";
@@ -38,6 +39,7 @@ import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import { SEAL_SECTION_ID } from "../seal/sealLinks";
 import { SealLevel } from "../seal/SealLevel";
 import { SealSection } from "../seal/SealSection";
+import { HeldNotice } from "./HeldNotice";
 import { IndicatorValue, MarketSearch } from "./MarketParts";
 import { assetSummary } from "./marketStory";
 import { gapText, INDICATOR, INDICATORS, KIND_LABEL, marked } from "./marketText";
@@ -177,6 +179,7 @@ function AssetNotFound({ symbol, error }: Readonly<{ symbol: string; error: Erro
     <Page className="market">
       <PageHeader title={symbol} />
       <Panel title={notFound ? `Não encontrei ${symbol} entre as ações e FIIs da B3` : "Não consegui abrir o ativo agora"}>
+        {notFound && <HeldNotice symbol={symbol} />}
         <p className="field__hint">
           {notFound
             ? "A página cobre os papéis negociados nos últimos pregões (ações, units e FIIs). Confira o ticker ou busque de novo."
@@ -190,7 +193,7 @@ function AssetNotFound({ symbol, error }: Readonly<{ symbol: string; error: Erro
 
 type AssetActionsProps = { asset: MarketAsset; following: boolean; onFollow: () => void; onAdd: () => void };
 
-/** Seguir, Adicionar à carteira (ou o caminho para ela) e Comparar. */
+/** Seguir, Adicionar à carteira (ou, se já está, a folha do ativo nela) e Comparar. */
 function AssetActions({ asset, following, onFollow, onAdd }: Readonly<AssetActionsProps>) {
   return (
     <>
@@ -198,7 +201,7 @@ function AssetActions({ asset, following, onFollow, onAdd }: Readonly<AssetActio
         {asset.followed ? "Seguindo" : "Seguir"}
       </MagneticButton>
       {asset.asset_id ? (
-        <a className="link-btn" href="#/carteira">
+        <a className="link-btn" href={assetSheetHref({ id: asset.asset_id, symbol: asset.symbol })}>
           Na sua carteira
         </a>
       ) : (

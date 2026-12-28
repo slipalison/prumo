@@ -36,6 +36,8 @@ export type CompositionNode = {
   kind: "root" | "class" | "group" | "asset" | "others";
   /** Quantos ativos o nó reúne. */
   assets: number;
+  /** O ativo do nó, no último nível: o nome dele é um link. "Outros", setores e classes não têm. */
+  asset?: Asset;
 };
 
 export type Composition = {
@@ -137,7 +139,7 @@ export function buildComposition(assets: Asset[], level: CompositionLevel, colla
     const merged = minor.length >= 2;
     for (const entry of entries) {
       if (merged && minor.includes(entry)) continue;
-      push({ id: `${parentId}/${entry.key}`, label: entry.label, value: entry.value, column, parent: parentId, assetClass, kind, assets: entry.assets.length });
+      push({ id: `${parentId}/${entry.key}`, label: entry.label, value: entry.value, column, parent: parentId, assetClass, kind, assets: entry.assets.length, asset: kind === "asset" ? entry.assets[0] : undefined });
     }
     if (merged) {
       const count = minor.reduce((sum, e) => sum + e.assets.length, 0);
