@@ -1,7 +1,7 @@
 import type { Follow } from "../../api/marketTypes";
 import type { MarketMover, MarketMovers } from "../../api/movementTypes";
 import type { Asset, AssetClass } from "../../api/types";
-import { assetHref, assetPath } from "../../lib/assetPage";
+import { assetHref, assetPath, sameTicker } from "../../lib/assetPage";
 import { topMovers, type DayMover } from "../../lib/panel";
 import { DAY_DIGITS } from "./homeStory";
 
@@ -68,8 +68,7 @@ export type FollowsReading = {
  * outro dia.
  */
 export function followsReading(follows: readonly Follow[], assets: readonly Asset[], open: boolean): FollowsReading {
-  const held = new Set(assets.flatMap((asset) => (asset.symbol === null ? [] : [asset.symbol.toUpperCase()])));
-  const others = follows.filter(({ symbol }) => !held.has(symbol.toUpperCase()));
+  const others = follows.filter(({ symbol }) => !assets.some((asset) => sameTicker(asset.symbol, symbol)));
   const isStale = ({ asset }: Follow) => open && asset?.now.source !== "live";
   const rows = others.filter((follow) => !isStale(follow)).map(({ symbol, asset }): MoverRow => {
     const change = asset?.now.day_change ?? null;
