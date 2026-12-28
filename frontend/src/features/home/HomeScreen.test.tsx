@@ -12,7 +12,7 @@ import { emptyGoals } from "../../test/handlers";
 import { followSymbols, unfollowSymbols, followedNow } from "../../test/marketHandlers";
 import { failMovement, MOVEMENT_SCENARIOS, setMovementScenario } from "../../test/movementHandlers";
 import { failMovers, marketMovers } from "../../test/moversHandlers";
-import { newsHandler, newsItem, sampleNewsItems } from "../../test/newsHandlers";
+import { newsCover, newsHandler, newsItem, sampleNewsItems } from "../../test/newsHandlers";
 import { toPortfolio } from "../../test/fixtures";
 import { NO_CHANGE_TEXT } from "../portfolio/dayMoment";
 import { achievedObjective, fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
@@ -420,6 +420,20 @@ describe("Início: notícias", () => {
     const urls = lists.map((list) => within(list).getAllByRole("article").map((card) => card.querySelector<HTMLAnchorElement>(".news-card__link")?.href));
     expect(urls.map((list) => list.length)).toEqual([4, 1, 3]);
     expect(new Set(urls.flat()).size).toBe(urls.flat().length);
+  });
+
+  it("o cartão grande é da matéria com capa, e a mais nova sem capa vem logo embaixo", async () => {
+    const items = () => [
+      newsItem(1, "ITSA4 paga juros em janeiro", "Veículo Beta", ["ITSA4"], "itsa-juros"),
+      newsItem(6, "KNRI11 compra um galpão", "Diário Fictício", ["KNRI11"], "knri-galpao", newsCover("knri-galpao")),
+    ];
+    server.use(newsHandler(items));
+    await openLoaded();
+    const [lead, next] = within(await region("Minhas posições")).getAllByRole("article");
+    expect(lead).toHaveClass("news-card--feature");
+    expect(lead).toHaveTextContent("KNRI11 compra um galpão");
+    expect(next).toHaveClass("news-card--compact");
+    expect(next).toHaveTextContent("ITSA4 paga juros em janeiro");
   });
 
   it("o título sai do app, o papel leva à página dele, e nenhum link está dentro de outro", async () => {

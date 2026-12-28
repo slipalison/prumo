@@ -11,12 +11,13 @@ import { NewsCardSkeleton } from "../news/NewsSkeleton";
 import { NEWS_LIST_LABEL, newsKey, newsListHref, noNewsText } from "../news/newsStory";
 import { symbolReader, type SymbolReader } from "../news/newsSymbols";
 import { Uncovered } from "../news/Uncovered";
-import { FRONT_SHOWN, pickFront } from "./frontNews";
+import { FRONT_SHOWN, type FrontSource } from "./frontNews";
 import { HomePart } from "./HomePart";
 import { FOLLOWS_ALL_HELD, NEWS_REPEATED, NEWS_SEARCHING, NO_FOLLOWS_NEWS } from "./homeStory";
 import { followedOnly } from "./movers";
 import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
+import { useSteadyFront } from "./useSteadyFront";
 
 export const NEWS_ID = "noticias";
 
@@ -47,7 +48,7 @@ function NewsWaiting({ list }: Readonly<{ list: NewsListKey }>) {
 
 type FrontItemsProps = { items: readonly NewsItem[]; readSymbol: SymbolReader };
 
-/** A mais nova em destaque, com ou sem foto, e as outras compactas; as que passam de `FRONT_SHOWN` só aparecem onde há vão para elas. */
+/** O destaque (`pickFront` o põe em primeiro) e as outras compactas; as que passam de `FRONT_SHOWN` só aparecem onde há vão para elas. */
 function FrontItems({ items, readSymbol }: Readonly<FrontItemsProps>) {
   const [first, ...rest] = items;
   if (!first) return null;
@@ -121,11 +122,17 @@ function FrontList({ list, query, picked, assets, readSymbol, index }: Readonly<
   );
 }
 
+/** O que uma lista tem para escolher. */
+function frontSource({ data, dataUpdatedAt, isError }: ReturnType<typeof useFrontNews>): FrontSource {
+  if (data) return { items: data.items, readAt: dataUpdatedAt };
+  return isError ? { items: [], readAt: 0 } : null;
+}
+
 /** "Notícias": as três listas com os nomes da pessoa, sempre abertas, sem repetir matéria entre elas. */
 export function HomeNews({ assets, index }: Readonly<{ assets: readonly Asset[]; index: number }>) {
   const queries = [useFrontNews("holdings"), useFrontNews("follows"), useFrontNews("market")];
   const readSymbol = useMemo(() => symbolReader(assets), [assets]);
-  const picks = pickFront(queries.map((query) => query.data ?? (query.isError ? { items: [] } : null)), NEWS_LISTS.indexOf("market"));
+  const picks = useSteadyFront(queries.map(frontSource), NEWS_LISTS.indexOf("market"));
   return (
     <section id={NEWS_ID} tabIndex={-1} className="home-section jump-target" aria-labelledby="home-news-title">
       <div className="home-section__head">

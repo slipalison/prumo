@@ -487,9 +487,13 @@ não liga.
   tamanhos iguais varrem melhor), em duas colunas quando o painel é largo; "Ordenar
   por" e o filtro por ativo. O filtro não existe no mercado, e a API não aceita `list`
   com `symbol`: com um ativo escolhido, vai só o `symbol`.
-- **Início**: as três listas abertas ao mesmo tempo, com uma matéria em destaque (a
-  mais nova, com ou sem capa) e três compactas em cada uma. A matéria que apareceu
-  numa lista não volta na seguinte.
+- **Início**: as três listas abertas ao mesmo tempo, com uma matéria em destaque e
+  três compactas em cada uma. O destaque é a mais nova **com capa** entre as das
+  últimas 24 horas; sem nenhuma, a mais nova (`pickFront`, em
+  `features/home/frontNews.ts`). As compactas vão da mais nova para a mais velha, sem
+  ele. Uma atualização em segundo plano só o troca quando ele sai da lista
+  (`useSteadyFront`). A tela pede 12 por lista para ter o que escolher. A matéria que
+  apareceu numa lista não volta na seguinte.
 - **Folha e página do ativo**: a seção mostra as 6 mais novas do ticker, no mesmo
   cartão compacto e sem etiqueta de papel (a página já é dele). Falha na fonte nunca
   vira erro da folha.

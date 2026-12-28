@@ -1032,7 +1032,7 @@ carteiras hoje?" e "a soma das 2 carteiras".
    conta só o recebido. O nome leva à faixa do objetivo (`?objetivo=<id>`), e "Ver as
    conquistas", ao fim da mesma tela (`?secao=conquistas`).
 4. **Notícias**: as três listas, com uma matéria em destaque e três compactas em cada
-   (o cartão e a capa estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
+   (o cartão, a capa e qual vira o destaque estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
    saiu numa lista não volta na seguinte, reconhecida pelo endereço ou por título e
    veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir. Com
    as três lado a lado (conteúdo a partir de 1000 px), "Mercado em geral" leva duas
@@ -5059,7 +5059,7 @@ dois temas.
 | Metas e Objetivos em painéis separados, com unidade e desenho diferentes. | Os dois são "%", e lidos juntos parecem a mesma coisa. |
 | Três listas de notícias abertas, sem seletor nem carrossel. | Recolher é tirar. |
 | Matéria sem capa ganha uma capa do Prumo, com quem é citado. | Até 40% vêm sem foto; precisa ser um desenho, não uma falta. |
-| O destaque é a mais nova, com ou sem foto. | Foto não é critério de importância. |
+| O destaque é a mais nova com capa das últimas 24 horas; sem nenhuma, a mais nova. | A pessoa pediu notícia com capa e título. Em "Minhas posições" a mais nova quase sempre chega só pela busca, sem foto: o cartão grande ficava com o logo, e a foto, pequena embaixo. |
 | A capa do Prumo fica sempre por baixo, e a foto esmaece por cima. | Enquanto a foto não chega, ou se ela falhar, o cartão já está pronto. |
 | A página de Notícias pergunta "O que saiu nas notícias?". | "Notícias" sozinho não diz o que a tela responde. |
 | O preço que pisca (`PriceFlash`) não entra nas altas e baixas. | A linha já desliza e a variação já muda: um terceiro sinal por linha, a cada poucos segundos, em até vinte e duas linhas, vira ruído. |
