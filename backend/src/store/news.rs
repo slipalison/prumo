@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use sqlx::FromRow;
+use sqlx::{FromRow, PgConnection};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -163,8 +163,8 @@ impl Store {
         Ok(claimed.is_some())
     }
 
-    /// Grava as manchetes de um ticker (as que já estavam seguem como estão) e
-    /// marca a busca como feita.
+    /// Grava as manchetes de um ticker (as que já estavam seguem como estão), sem
+    /// repetir a que o agregador manda com dois códigos, e marca a busca como feita.
     pub async fn save_news(
         &self,
         symbol: &str,
@@ -211,6 +211,7 @@ impl Store {
         .execute(&mut *tx)
         .await?
         .rows_affected();
+        drop_repeats(&mut tx, symbol).await?;
         sqlx::query(
             "insert into news_fetches (symbol, fetched_at, attempted_at) values ($1, $2, $2)
              on conflict (symbol) do update set
@@ -449,4 +450,22 @@ impl Store {
                 .await?;
         Ok(oldest)
     }
+}
+
+/// O agregador manda a mesma matéria com dois códigos: do mesmo veículo e com o mesmo
+/// título, publicadas com no máximo três dias de diferença, fica a primeira. É a
+/// medida que liga a manchete ao portal (`Store::link_news`).
+async fn drop_repeats(tx: &mut PgConnection, symbol: &str) -> Result<(), StoreError> {
+    sqlx::query(
+        "delete from news_items i
+          using news_items k
+          where i.symbol = $1 and k.symbol = i.symbol
+            and k.outlet_key = i.outlet_key and k.title_key = i.title_key
+            and k.published_at >= i.published_at - interval '3 days'
+            and (k.published_at, k.item_id) < (i.published_at, i.item_id)",
+    )
+    .bind(symbol)
+    .execute(tx)
+    .await?;
+    Ok(())
 }

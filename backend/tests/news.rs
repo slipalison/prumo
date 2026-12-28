@@ -689,3 +689,36 @@ async fn the_newest_headlines_are_cut_in_the_database_as_in_the_whole_window() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_same_story_under_two_codes_is_one_headline() {
+    let db = database().await;
+    let p = person(&db, "repetida@example.com").await;
+    add_asset(&p, "br_reits", "KNRI11", 1).await;
+    let now = OffsetDateTime::now_utc();
+    let first = headline("k1", "KNRI11 paga rendimento", 10);
+    // O mesmo veículo, com o nome no domínio e o título noutra caixa.
+    let mut again = headline("k2", "KNRI11 PAGA rendimento!", 4);
+    again.outlet = Some("veiculoficticio.com.br".to_owned());
+    // Outro veículo com o mesmo título, e o mesmo título uma semana antes: são outras.
+    let mut other = headline("k3", "KNRI11 paga rendimento", 3);
+    other.outlet = Some("Agência Fictícia".to_owned());
+    let monthly = headline("k4", "KNRI11 paga rendimento", 24 * 8);
+    // Sem veículo não dá para saber que é a mesma.
+    let mut unsigned = headline("k5", "KNRI11 paga rendimento", 2);
+    unsigned.outlet = None;
+    let feed = [first, again, other, monthly, unsigned];
+    // A segunda leitura traz as mesmas: nenhuma volta.
+    for _ in 0..2 {
+        db.store.save_news("KNRI11", &feed, now).await.unwrap();
+        let ids: Vec<String> = db
+            .store
+            .news_for(&["KNRI11".to_owned()], now - Duration::days(30), None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|line| line.item_id)
+            .collect();
+        assert_eq!(ids, ["k5", "k3", "k1", "k4"]);
+    }
+}
