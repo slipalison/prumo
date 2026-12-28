@@ -777,6 +777,15 @@
     content: none;
   }
 
+  /* Os traços em cima e "0 não" embaixo, como o rótulo e o valor das células
+     vizinhas: lado a lado, a contagem entrava na aderência. */
+  .ruler-table.data-table--stack .ruler-answers {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding-inline: 0;
+  }
+
   .ruler-table .ruler-row.is-member > :first-child {
     box-shadow: none;
   }
@@ -790,5 +799,23 @@
   .ruler-asset__name {
     flex: 1 1 0;
     max-width: none;
+  }
+}
+
+/* Até 375 px de janela um terço de linha não comporta "7,20% · 7,80%" nem "Nunca pagou":
+   duas colunas, e o estado numa linha só dele. */
+@container (max-width: 350px) {
+  .ruler-table.data-table--stack tbody tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "asset asset"
+      "state state"
+      "answers adherence"
+      "full yield"
+      "liquidity marks";
+  }
+
+  .ruler-table.data-table--stack tbody td:nth-child(8) {
+    justify-content: flex-start;
   }
 }
