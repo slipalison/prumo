@@ -333,6 +333,14 @@
   list-style: none;
 }
 
+/* A linha tem dois destinos lado a lado, irmãos: o botão (abre a folha) e o
+   link (abre a página do ativo), numa coluna de 44 px que todas guardam, com
+   ou sem link, para os números alinharem de uma linha para a outra. */
+.asset-list > li {
+  position: relative;
+  display: grid;
+}
+
 .asset-list > li + li {
   border-top: 1px solid var(--border);
 }
@@ -343,15 +351,31 @@
 
 /* O cabeçalho das colunas, uma vez por classe: onde PM, ideal e nota ganham a
    explicação. Estreito, as colunas empilham na linha do ativo e o cabeçalho
-   vira uma linha só de rótulos, que quebra. */
+   vira uma linha só de rótulos, que quebra (os das colunas entram nela). */
 .asset-list__head {
   display: flex;
   flex-wrap: wrap;
+  /* No toque, o rótulo que ordena tem 44 px e os outros não: o texto de todos fica na mesma linha. */
+  align-items: baseline;
   gap: 0 var(--space-3);
   padding: var(--space-1) var(--space-4);
   color: var(--text-subtle);
   font-size: var(--text-2xs);
   font-weight: 600;
+}
+
+.asset-list__cols {
+  display: contents;
+}
+
+/* O nome da coluna do link. No estreito vai para a direita, sobre a coluna dele,
+   e leva a mesma seta da linha: é a legenda dela. */
+.asset-list__label--page {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .asset-list__label--id,
@@ -360,23 +384,24 @@
   display: none;
 }
 
-/* Celular e painel estreito: três linhas por ativo (nome · valor · nota,
-   quantidade · rentabilidade, atual × ideal). O dia fica logo abaixo do valor,
-   em texto menor, com "hoje" no lugar do rótulo da coluna; sem dia, a faixa
-   dele não ocupa altura. */
+/* Celular e painel estreito: três linhas por ativo (nome · valor, quantidade ·
+   rentabilidade, atual × ideal) e, à direita, uma coluna de 44 px com a nota em
+   cima e o link da página embaixo. O dia fica logo abaixo do valor, em texto
+   menor, com "hoje" no lugar do rótulo da coluna; sem dia, a faixa dele não
+   ocupa altura. Valor, dia e rentabilidade terminam na mesma borda. */
 .asset-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto var(--touch);
   grid-template-areas:
     "id value score"
     "id day score"
-    "qty return return"
-    "ideal ideal ideal";
+    "qty return score"
+    "ideal ideal score";
   align-items: center;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-2);
   width: 100%;
   min-height: 48px;
-  padding: 5px var(--space-4);
+  padding: 5px var(--space-1) 5px var(--space-4);
   border: 0;
   background: transparent;
   text-align: left;
@@ -391,8 +416,9 @@
   transform: scale(0.995);
 }
 
-.asset-row:focus-visible {
-  outline: 2px solid var(--gold);
+/* O anel do app, por dentro: a linha e o link encostam nos vizinhos. */
+.asset-row:focus-visible,
+.asset-row-page__link:focus-visible {
   outline-offset: -2px;
 }
 
@@ -548,8 +574,59 @@
   grid-area: score;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  align-self: start;
+  justify-content: center;
+  /* O aviso e a nota somam os 44 px da coluna. */
+  gap: 2px;
+}
+
+/* A página do ativo: um alvo próprio de 44 px, com o destaque dele (o da linha
+   é outro). No estreito fica embaixo da nota, na coluna que o botão deixa livre. */
+.asset-row-page {
+  position: absolute;
+  right: var(--space-1);
+  bottom: 0;
+}
+
+.asset-row-page__link {
+  display: grid;
+  width: var(--touch);
+  height: var(--touch);
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur-instant) var(--ease-out);
+}
+
+/* A seta anda 2 px na direção para onde leva: o gesto do link, não da linha. */
+.asset-row-page__link > svg {
+  transition: translate var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .asset-row-page__link:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .asset-row-page__link:hover > svg {
+    translate: 2px 0;
+  }
+}
+
+.asset-row-page__link:active {
+  background: var(--surface-hover);
+  scale: 0.96;
+}
+
+/* No estreito, a linha com link cabe a nota e os 44 px dele, um embaixo do outro. */
+@container (max-width: 741.98px) {
+  .asset-list > li:has(.asset-row-page) > .asset-row {
+    min-height: calc(28px + var(--touch) + var(--space-2));
+  }
 }
 
 /* A nota na lista: tinta neutra, um passo acima da linha. Dourado é dinheiro e
@@ -568,11 +645,24 @@
   color: var(--text);
 }
 
+/* Coluna curta: "ideal 20,0%" desce inteiro para a linha de baixo, nunca só o número. */
+.asset-row__ideal-target {
+  display: inline-block;
+}
+
 /* "↓ abaixo do ideal" em tinta neutra, como "acima do teto": a seta e a
    palavra dizem o estado; o dourado ficava com cara de alerta ou de dinheiro. */
 .asset-row .below-badge {
+  max-width: 100%;
   border-color: var(--border-strong);
+  /* Meia altura de uma linha: pílula com uma, canto redondo quando a frase desce para duas. */
+  border-radius: var(--r-sm);
   color: var(--text-muted);
+  white-space: normal;
+}
+
+.asset-row .below-badge > svg {
+  flex: none;
 }
 
 .asset-row__qty,
@@ -586,10 +676,11 @@
 }
 
 /* Painel médio e largo: tudo numa linha só, em colunas. Dois degraus, pela
-   soma das larguras mínimas (colunas, vãos de 8 px e o recheio): de 740 px, o
-   dia fica sob o valor, como no celular (a 1280 px de janela o painel tem
-   755 px); de 840 px, "No dia" ganha coluna própria entre Valor e
-   Rentabilidade. Abaixo de 740 px a linha empilha, em vez de passar da
+   soma das larguras mínimas (colunas, vãos de 8 px, o recheio e os 44 px do
+   link da página, que encosta na nota): de 742 px, o dia fica sob o valor, como
+   no celular (a 1280 px de janela o painel tem 753 px por dentro); de 850 px,
+   "No dia" ganha coluna própria entre Valor e Rentabilidade (a 1440 px de janela
+   o painel tem 859 px). Abaixo de 742 px a linha empilha, em vez de passar da
    moldura ou cortar coluna. O vão é de 8 px: as colunas de número são mais
    largas que o número, e o respiro entre eles fica maior que o vão. */
 /* No estreito o rótulo do nome some: "Selo" entra sozinho na linha de rótulos. */
@@ -598,23 +689,50 @@
   align-items: center;
 }
 
-@container (min-width: 740px) {
-  .asset-list__label--seal {
+@container (min-width: 742px) {
+  .asset-list__label--seal,
+  .asset-list__label--page > svg {
     display: none;
   }
 
+  /* O cabeçalho e a linha dividem a mesma grade: as colunas e, na ponta, o link. */
   .asset-list__head,
+  .asset-list > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--touch);
+    align-items: center;
+    gap: 0;
+    padding-right: var(--space-1);
+  }
+
+  .asset-list__head {
+    align-items: end;
+    padding-left: 0;
+  }
+
+  .asset-list__cols,
   .asset-row {
-    grid-template-columns: minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(176px, 1.3fr) 40px;
+    grid-template-columns: minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(150px, 1.3fr) 40px;
     grid-template-areas:
       "id qty value return ideal score"
       "id qty day return ideal score";
     gap: 0 var(--space-2);
+    padding-inline: var(--space-4) 0;
   }
 
-  .asset-list__head {
+  .asset-list__cols {
     display: grid;
     align-items: end;
+  }
+
+  /* "Página" tem 44 px, como o link embaixo dele. */
+  .asset-list__label--page {
+    justify-self: center;
+    margin-left: 0;
+  }
+
+  .asset-row-page {
+    position: static;
   }
 
   .asset-list__label--id {
@@ -660,6 +778,18 @@
     padding-block: 6px;
   }
 
+  /* A ponta de baixo à direita é do link: o destaque da linha termina reto nele. */
+  .asset-list > li:last-child:has(.asset-row-page) .asset-row {
+    border-bottom-right-radius: 0;
+  }
+
+  /* Sem link, o botão ocupa também o lugar dele: o toque ali abre a folha, e as colunas não mudam. */
+  .asset-list > li:not(:has(.asset-row-page)) > .asset-row {
+    grid-column: 1 / -1;
+    width: calc(100% + var(--space-1));
+    padding-right: calc(var(--touch) + var(--space-1));
+  }
+
   .asset-row__value {
     align-self: end;
   }
@@ -667,12 +797,23 @@
   .asset-row__day {
     align-self: start;
   }
+
+  .asset-row__score {
+    align-self: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  /* Texto em duas linhas, barra e selo cabem na altura que o nome já pede. */
+  .asset-row__ideal {
+    row-gap: 2px;
+  }
 }
 
-@container (min-width: 840px) {
-  .asset-list__head,
+@container (min-width: 850px) {
+  .asset-list__cols,
   .asset-row {
-    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 72px 88px minmax(180px, 1.3fr) 40px;
+    grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 72px 88px minmax(160px, 1.3fr) 40px;
     grid-template-areas: "id qty value day return ideal score";
   }
 
@@ -706,7 +847,7 @@
   }
 }
 
-@container (min-width: 740px) {
+@container (min-width: 742px) {
   .asset-row--ticker .asset-row__name {
     display: block;
   }
@@ -936,6 +1077,24 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+/* O resumo e o caminho para a página do ativo são um bloco só, acima das abas. */
+.edit-asset__top {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* O alvo tem 44 px e o texto do link começa na borda da folha, como a frase
+   de quem não tem página. */
+.asset-page-line {
+  justify-self: start;
+  align-self: start;
+  margin: 0;
+}
+
+.link-btn.asset-page-line {
+  margin-left: calc(-1 * var(--space-1));
 }
 
 .edit-asset__intro {

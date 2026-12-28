@@ -365,16 +365,44 @@
 }
 
 .movers__item {
-  display: flex;
-  min-height: 32px;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
   border-bottom: 1px solid var(--border);
 }
 
 .movers__item:last-child {
   border-bottom: 0;
+}
+
+/* A linha inteira é o alvo: aqui não há outra ação para disputar o toque. */
+.movers__link {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+@media (pointer: coarse) {
+  .movers__link {
+    min-height: var(--touch);
+  }
+}
+
+@media (hover: hover) {
+  .movers__link:hover {
+    background: var(--surface-hover);
+  }
+
+  .movers__link:hover .movers__name {
+    text-decoration: underline;
+  }
+}
+
+.movers__link:active {
+  background: var(--surface-hover);
 }
 
 .movers__name {

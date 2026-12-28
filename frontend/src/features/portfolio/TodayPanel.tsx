@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import type { AssetClass } from "../../api/types";
+import type { Asset, AssetClass } from "../../api/types";
 import { Panel } from "../../components/Layout";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
+import { assetHref, assetPage } from "../../lib/assetPage";
 import { cx } from "../../lib/cx";
 import { classDays, dayDirection, dayTotal, topMovers, type DayMover, type PricedMover } from "../../lib/panel";
+import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { signedMoney } from "../../lib/money";
 import { OwnMovements } from "../movement/OwnMovements";
@@ -12,7 +14,17 @@ import "./panel.css";
 
 const SHOWN = 5;
 
-function MoverList({ title, movers, showClass }: Readonly<{ title: string; movers: PricedMover[]; showClass: boolean }>) {
+/** O que o leitor de tela ouve na linha: "FORT3, Ações Nacionais, mais 3,1% no dia, abrir a página". */
+function moverName(mover: PricedMover, showClass: boolean, asset: Asset): string {
+  const change = `${mover.changePercent < 0 ? "menos" : "mais"} ${formatPercent(Math.abs(mover.changePercent))} no dia`;
+  const target = assetPage(asset) === null ? "abrir a folha" : "abrir a página";
+  return [mover.label, showClass ? CLASS_META[mover.assetClass].label : null, change, target].filter(Boolean).join(", ");
+}
+
+type MoverListProps = { title: string; movers: PricedMover[]; showClass: boolean; assets: ReadonlyMap<string, Asset> };
+
+/** As altas ou as baixas. A linha inteira é o link: a página do ativo ou, para quem não tem página, a folha dele. */
+function MoverList({ title, movers, showClass, assets }: Readonly<MoverListProps>) {
   return (
     <section className="movers" aria-label={title}>
       <h3 className="movers__title">{title}</h3>
@@ -20,16 +32,22 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
         <p className="field__hint">Nenhum ativo {title === "Maiores altas" ? "em alta" : "em baixa"} agora.</p>
       ) : (
         <ol className="movers__list">
-          {movers.map((m) => (
-            <li key={m.id} className="movers__item">
-              <span className="movers__name">
-                {showClass && <span className="dot" style={{ background: classColor(m.assetClass) }} aria-hidden="true" />}
-                {m.label}
-                {showClass && <span className="sr-only"> ({CLASS_META[m.assetClass].label})</span>}
-              </span>
-              <DayChange percent={m.changePercent} />
-            </li>
-          ))}
+          {movers.map((m) => {
+            const asset = assets.get(m.id);
+            return (
+              <li key={m.id} className="movers__item">
+                {asset && (
+                  <a className="movers__link" href={assetHref(asset)} aria-label={moverName(m, showClass, asset)}>
+                    <span className="movers__name">
+                      {showClass && <span className="dot" style={{ background: classColor(m.assetClass) }} aria-hidden="true" />}
+                      {m.label}
+                    </span>
+                    <DayChange percent={m.changePercent} />
+                  </a>
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
     </section>
@@ -44,12 +62,14 @@ function MoverList({ title, movers, showClass }: Readonly<{ title: string; mover
  * erro): o painel não aparece. Fica aberto na coluna ao
  * lado das classes (o total do dia já está no cartão "Resultado do dia" da
  * faixa, e não se repete aqui). A variação usa o preço ao vivo (a tela se
- * atualiza com o stream); o fechamento anterior vem da série diária. Informa o
+ * atualiza com o stream); o fechamento anterior vem da série diária. Cada linha
+ * leva à página do ativo, ou à folha dele. Informa o
  * que aconteceu; não diz o que fazer. No fim, os ativos que se mexeram fora do
  * comum no último pregão lido (`OwnMovements`).
  */
-export function TodayPanel({ movers, ready }: Readonly<{ movers: DayMover[]; ready: boolean }>) {
+export function TodayPanel({ assets, movers, ready }: Readonly<{ assets: readonly Asset[]; movers: DayMover[]; ready: boolean }>) {
   const money = useMoney();
+  const byId = useMemo(() => new Map(assets.map((asset) => [asset.id, asset])), [assets]);
   const [filter, setFilter] = useState<AssetClass | null>(null);
 
   const byClass = useMemo(() => classDays(movers, ASSET_CLASSES), [movers]);
@@ -100,8 +120,8 @@ export function TodayPanel({ movers, ready }: Readonly<{ movers: DayMover[]; rea
             })}
           </ul>
           <div className="today__movers">
-            <MoverList title="Maiores altas" movers={gainers} showClass={active === null} />
-            <MoverList title="Maiores baixas" movers={losers} showClass={active === null} />
+            <MoverList title="Maiores altas" movers={gainers} showClass={active === null} assets={byId} />
+            <MoverList title="Maiores baixas" movers={losers} showClass={active === null} assets={byId} />
           </div>
         </div>
       )}

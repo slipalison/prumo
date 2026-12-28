@@ -436,16 +436,6 @@
   grid-column: 2;
 }
 
-.market-asset__symbol {
-  color: var(--text);
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.market-asset__symbol:hover {
-  text-decoration: underline;
-}
-
 .market-asset__name {
   color: var(--text-subtle);
   font-size: var(--text-xs);
