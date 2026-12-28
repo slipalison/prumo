@@ -1846,9 +1846,11 @@ cdi_percent`, só com o CDI positivo; ver `percentOf` em `docs/design.md`).
 }
 ```
 
-Só ativos cotados. `previous_close` é o preço na foto `date` (reais por
-unidade); `null` só no ativo que não estava nela (ou estava sem preço) e teve
-compra ou venda depois. `previous_quantity` são as cotas que havia nessa foto;
+Só ativos cotados. `previous_close` é o preço na última foto da carteira antes
+do dia da cotação (reais por unidade); `null` só no ativo que não estava nela (ou
+estava sem preço) e teve compra ou venda depois. `date` é o dia desse fechamento:
+a foto é diária, e na de domingo o fechamento de um papel da B3 é o de sexta.
+`previous_quantity` são as cotas que havia nessa foto;
 `bought` (custo das compras, com taxas) e `sold` (líquido das vendas e
 resgates) somam os lançamentos com data depois dela, em reais. A conta do
 resultado do dia está em [painel.md](painel.md).

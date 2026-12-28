@@ -60,6 +60,13 @@ O servidor devolve, por ativo cotado, o **fechamento anterior**: o preço na
 mede contra quinta). Sem referência: ativo por valor, preço manual, foto a mais
 de 7 dias da cotação ou cotação com mais de 5 dias.
 
+A foto é gravada todo dia corrido e repete o último preço, então a de domingo
+guarda o fechamento de sexta. `date` é o dia desse fechamento, e não o da foto
+(`domain::panel::closing_day`): o último pregão da B3 até ela; no Tesouro Direto,
+o último dia de banco; no papel e no título dos EUA, o último dia de semana (o
+calendário de feriados de lá não está no Prumo, e depois de um feriado americano
+a data pode ser a dele); na cripto, a própria foto.
+
 Junto vai o que os lançamentos **depois** dessa foto mudaram no ativo:
 
 - `previous_quantity`: as cotas que havia no fechamento — a quantidade de agora
