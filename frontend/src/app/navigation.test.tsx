@@ -42,14 +42,15 @@ describe("A arquitetura de informação (NAV_AREAS)", () => {
 
   it("seis áreas ficam na barra do celular, com a Agenda, e “Tudo” é uma delas", () => {
     const primary = NAV_AREAS.filter((area) => area.primary).map((area) => area.label);
-    expect(primary).toEqual(["Aportar", "Carteira", "Renda", "Agenda", "Desempenho", "Tudo"]);
+    expect(primary).toEqual(["Início", "Aportar", "Carteira", "Renda", "Agenda", "Tudo"]);
   });
 
   it("o endereço resolve a área e a página; o que não existe cai na primeira", () => {
     expect(resolvePage(NAV_AREAS, "desempenho", "risco").page.label).toBe("Risco");
     expect(resolvePage(NAV_AREAS, "desempenho", null).page.label).toBe("Rentabilidade");
     expect(resolvePage(NAV_AREAS, "ajustes", "nada").page.label).toBe("Metas por classe");
-    expect(resolvePage(NAV_AREAS, "nada", null).area.id).toBe("aportar");
+    expect(resolvePage(NAV_AREAS, "nada", null).area.id).toBe("inicio");
+    expect(resolvePage(NAV_AREAS, "", null).area.id).toBe("inicio");
     // O ativo do mercado leva o símbolo no terceiro trecho: a página continua a mesma.
     expect(resolvePage(NAV_AREAS, "mercado", "ativo").page.label).toBe("Página do ativo");
   });
@@ -62,6 +63,9 @@ describe("A arquitetura de informação (NAV_AREAS)", () => {
     expect(pageTitle(carteira, posicoes)).toBe("Posições · Carteira · Prumo");
     const { area: aportar, page: calcular } = resolvePage(NAV_AREAS, "aportar", null);
     expect(pageTitle(aportar, calcular)).toBe("Aportar · Prumo");
+    const { area: inicio, page: resumo } = resolvePage(NAV_AREAS, "inicio", null);
+    expect(pagePath(inicio, resumo)).toBe("inicio");
+    expect(pageTitle(inicio, resumo)).toBe("Início · Prumo");
   });
 });
 
@@ -129,12 +133,33 @@ describe("Endereços antigos", () => {
   });
 });
 
+describe("A abertura", () => {
+  it.each([[""], ["inicio"], ["nada"]])("#/%s abre o Início, a única área marcada", async (path) => {
+    renderApp(path);
+    expect(await screen.findByRole("heading", { level: 1, name: "Como está a carteira hoje?" })).toBeInTheDocument();
+    expect(document.title).toBe("Início · Prumo");
+    const current = within(main()).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+    expect(current.map((link) => link.textContent)).toEqual(["Início"]);
+    // Área de uma página só: sem subnavegação.
+    expect(screen.queryByRole("navigation", { name: "Páginas de Início" })).not.toBeInTheDocument();
+  });
+
+  it("o logo leva ao Início, e Aportar segue no endereço de sempre", async () => {
+    const { user } = renderApp("aportar");
+    expect(await screen.findByRole("heading", { name: "Quanto você vai aportar?" })).toBeInTheDocument();
+    await user.click(within(main()).getByRole("link", { name: "Prumo, ir para o Início" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Como está a carteira hoje?" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/inicio");
+  });
+});
+
 describe("Navegação em dois níveis", () => {
-  it("o primeiro nível traz as onze áreas, com o nome de cada uma e a de agora marcada", async () => {
+  it("o primeiro nível traz as doze áreas, com o nome de cada uma e a de agora marcada", async () => {
     renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     // O logo também é um link da barra, fora da lista de áreas.
     expect(labels(within(main()).getByRole("list"))).toEqual([
+      "Início",
       "Aportar",
       "Carteira",
       "Renda",
@@ -201,7 +226,7 @@ describe("Navegação em dois níveis", () => {
     expect(screen.queryByRole("heading", { name: GOALS_HEADING })).not.toBeInTheDocument();
   });
 
-  it("Risco está a dois cliques da abertura: Desempenho, Risco", async () => {
+  it("Risco está a dois cliques de qualquer tela: Desempenho, Risco", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(within(main()).getByRole("link", { name: "Desempenho" }));
@@ -211,7 +236,7 @@ describe("Navegação em dois níveis", () => {
     expect(within(pagesOf("Desempenho")).getByRole("link", { name: "Rentabilidade" })).toHaveAttribute("href", "#/desempenho");
   });
 
-  it("a reserva de emergência está a dois cliques da abertura: Planejar, Reserva de emergência", async () => {
+  it("a reserva de emergência está a dois cliques de qualquer tela: Planejar, Reserva de emergência", async () => {
     const { user } = renderApp();
     await screen.findByRole("heading", { name: "Quanto você vai aportar?" });
     await user.click(within(main()).getByRole("link", { name: "Planejar" }));
@@ -231,7 +256,7 @@ describe("Navegação em dois níveis", () => {
     await screen.findByRole("heading", { level: 1, name: "Quanto devo de imposto?" });
     expect(main().className).toContain("nav--beyond");
     const beyond = [...main().querySelectorAll(".nav__entry--beyond")].map((entry) => entry.textContent);
-    expect(beyond).toEqual(["Análise", "Mercado", "Planejar", "Impostos", "Ajustes"]);
+    expect(beyond).toEqual(["Desempenho", "Análise", "Mercado", "Planejar", "Impostos", "Ajustes"]);
     expect(main().querySelector(".nav__entry--all")?.textContent).toBe("Tudo");
   });
 
@@ -272,7 +297,7 @@ describe("Atalho da busca de funções", () => {
     expect(window.location.hash).toBe("#/mercado/seguidos");
   });
 
-  it("na abertura, com o foco no valor do aporte (campo só de números), a barra abre a busca", async () => {
+  it("em Aportar, com o foco no valor do aporte (campo só de números), a barra abre a busca", async () => {
     const { user } = renderApp();
     const amount = await screen.findByRole("textbox", { name: "Quanto você vai aportar?" });
     await waitFor(() => expect(amount).toHaveFocus());

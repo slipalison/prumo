@@ -78,12 +78,17 @@ const FRONT_LIMIT = 8;
 /** Quantas por ativo no Início: um papel em evidência não toma a lista. */
 const FRONT_PER_SYMBOL = 2;
 
+/** Enquanto a primeira busca da fonte não acaba, de quanto em quanto tempo olhar de novo. */
+const FIRST_SEARCH_POLL_MS = 60_000;
+
 /** As manchetes mais novas de uma lista, para o Início. */
 export function useFrontNews(list: NewsListKey) {
   return useQuery({
     queryKey: newsKeys.front(list),
     queryFn: () => newsApi.list({ list, perSymbol: FRONT_PER_SYMBOL, limit: FRONT_LIMIT }),
     staleTime: 5 * 60_000,
+    // "Elas aparecem aqui em alguns minutos": sem isto, só recarregando a página.
+    refetchInterval: ({ state }) => (state.data?.updated === null ? FIRST_SEARCH_POLL_MS : false),
     retry: false,
   });
 }

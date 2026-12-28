@@ -15,6 +15,7 @@ import { CriteriaScreen } from "../features/criteria/CriteriaScreen";
 import { GoalsScreen } from "../features/goals/GoalsScreen";
 import { AllFeaturesScreen } from "../features/guide/AllFeaturesScreen";
 import { GlossaryScreen } from "../features/guide/GlossaryScreen";
+import { HomeScreen } from "../features/home/HomeScreen";
 import { ImportB3Screen } from "../features/importB3/ImportB3Screen";
 import { IconIncome } from "../features/income/IncomeIcon";
 import { IncomeHistoryScreen } from "../features/income/IncomeHistoryScreen";
@@ -40,10 +41,10 @@ import { StrategiesScreen } from "../features/strategy/StrategiesScreen";
 import { BasketScreen } from "../features/strategy/BasketScreen";
 import { DeclarationScreen, TaxScreen } from "../features/tax/TaxScreen";
 import type { NavArea } from "./navigation";
-import { IconAll, IconMarket, IconTax } from "./navIcons";
+import { IconAll, IconHome, IconMarket, IconTax } from "./navIcons";
 
 /**
- * A arquitetura de informação do Prumo (docs/design.md, "Navegação"): onze
+ * A arquitetura de informação do Prumo (docs/design.md, "Navegação"): doze
  * áreas, cada uma com as suas páginas. **Toda funcionalidade tem nome aqui** e
  * está a até dois cliques de qualquer tela (a área e a página). Página nova é
  * uma linha: o trilho, a barra do celular, a subnavegação, o mapa e a busca de
@@ -52,6 +53,23 @@ import { IconAll, IconMarket, IconTax } from "./navIcons";
  * A primeira área é a abertura.
  */
 export const NAV_AREAS = [
+  {
+    id: "inicio",
+    label: "Início",
+    question: "Como está a carteira hoje?",
+    Icon: IconHome,
+    primary: true,
+    rootFirst: true,
+    pages: [
+      {
+        id: "resumo",
+        label: "Início",
+        description: "O patrimônio e o resultado do dia, as altas e baixas da carteira, do que você segue e da bolsa, as metas, os objetivos e as notícias, com capa.",
+        keywords: ["home", "página inicial", "resumo", "hoje", "altas e baixas", "notícias com capa"],
+        Screen: HomeScreen,
+      },
+    ],
+  },
   {
     id: "aportar",
     label: "Aportar",
@@ -236,7 +254,8 @@ export const NAV_AREAS = [
     label: "Desempenho",
     question: "Estou ganhando do CDI, e com que risco?",
     Icon: IconChart,
-    primary: true,
+    // Consulta de período, não do dia: no celular o número dela está no Início, e o rótulo leva até aqui.
+    primary: false,
     rootFirst: true,
     pages: [
       {

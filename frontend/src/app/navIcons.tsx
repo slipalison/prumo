@@ -11,6 +11,17 @@ type IconProps = Readonly<SVGProps<SVGSVGElement>>;
  * Planejar nem as linhas de Renda, Desempenho e Análise, os vizinhos dele.
  */
 
+/** Início: a casa, com a porta. A única silhueta com telhado de duas águas sem frontão. */
+export function IconHome(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3.5 11.2 12 4l8.5 7.2" />
+      <path d="M5.75 9.5V18a2 2 0 0 0 2 2h8.5a2 2 0 0 0 2-2V9.5" />
+      <path d="M9.75 20v-4.75a1 1 0 0 1 1-1h2.5a1 1 0 0 1 1 1V20" />
+    </Svg>
+  );
+}
+
 /** Mercado: o prédio da bolsa, com o frontão e as colunas (o que existe na B3). */
 export function IconMarket(props: IconProps) {
   return (

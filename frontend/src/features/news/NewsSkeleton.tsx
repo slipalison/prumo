@@ -4,17 +4,38 @@ import { cx } from "../../lib/cx";
 import type { NewsCoverSize } from "./NewsCover";
 import "./news.css";
 
-/** O cartão de uma matéria enquanto ela não chega: a capa no mesmo 16:9 e as linhas do título. */
-export function NewsCardSkeleton({ size }: Readonly<{ size: NewsCoverSize }>) {
+type NewsCardSkeletonProps = {
+  size: NewsCoverSize;
+  /** Guarda a linha dos papéis citados. Fica de fora onde a maioria não tem: o mercado em geral. */
+  symbols?: boolean;
+};
+
+/**
+ * O cartão de uma matéria enquanto ela não chega: a capa no mesmo 16:9 e as
+ * linhas do texto na altura das de verdade (o título em duas, o veículo e os
+ * papéis), para a lista não pular.
+ */
+export function NewsCardSkeleton({ size, symbols = true }: Readonly<NewsCardSkeletonProps>) {
   return (
     <span className={cx("news-card", `news-card--${size}`)} aria-hidden="true">
       <span className={cx("news-cover", "news-cover--waiting", `news-cover--${size}`)}>
         <Skeleton height="100%" radius={0} />
       </span>
       <span className="news-card__text">
-        <Skeleton height={16} width="94%" radius={6} />
-        <Skeleton height={16} width="62%" radius={6} />
-        <Skeleton height={12} width="38%" radius={6} />
+        <span className="news-card__title news-card__title--waiting">
+          <Skeleton height="1em" width="94%" radius={6} />
+          <Skeleton height="1em" width="62%" radius={6} />
+        </span>
+        <span className="news-card__meta news-card__meta--waiting">
+          <Skeleton height="1em" width="38%" radius={6} />
+        </span>
+        {symbols && (
+          <span className="news-card__symbols">
+            <span className="news-symbol news-symbol--waiting">
+              <Skeleton height="100%" radius={999} />
+            </span>
+          </span>
+        )}
       </span>
     </span>
   );
