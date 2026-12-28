@@ -1032,7 +1032,7 @@ carteiras hoje?" e "a soma das 2 carteiras".
    conta só o recebido. O nome leva à faixa do objetivo (`?objetivo=<id>`), e "Ver as
    conquistas", ao fim da mesma tela (`?secao=conquistas`).
 4. **Notícias**: as três listas, com uma matéria em destaque e três compactas em cada
-   (o cartão e a capa estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
+   (o cartão, a capa e qual vira o destaque estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
    saiu numa lista não volta na seguinte, reconhecida pelo endereço ou por título e
    veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir. Com
    as três lado a lado (conteúdo a partir de 1000 px), "Mercado em geral" leva duas
@@ -1135,6 +1135,12 @@ cada número do resumo, a frase do alto e cada lista de notícias tem a própria
 (`HomePart`, `HomeNumber`, sobre `components/ErrorBoundary.tsx`). Ficam o nome, o lugar e o
 mesmo "Não consegui carregar… agora.", e "Tentar de novo" busca o dado outra vez antes de
 desenhar. Para isso cada parte busca o que mostra, em vez de receber da tela.
+
+Fora do Início, a rede é da tela inteira (`app/ScreenBoundary.tsx`, no `Shell`): a que cai
+não leva a navegação. No lugar do conteúdo ficam o nome dela, "Não consegui carregar
+“Seguidos” agora.", "Tentar de novo" (que também busca o dado antes de desenhar) e "Ir para
+o Início"; o Início, se ele mesmo cair, fica sem esse link. Qualquer mudança no endereço
+limpa o erro: outra tela, o Voltar, ou a mesma com outro recorte.
 
 Sem nenhum ativo, o convite de primeiro uso (o mesmo de
 Aportar, `features/onboarding/FirstUse.tsx`) toma o lugar do resumo, e a bolsa e as
@@ -1326,7 +1332,9 @@ nenhuma, o resumo diz isso e leva às Metas.
 - **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
   cada número é uma região com nome, sem moldura própria; o patrimônio em
   destaque na linha de cima e os outros quatro com o mesmo peso, dois a dois —
-  quatro numa linha quando o bloco passa de 620 px):
+  um por linha com o bloco abaixo de 350 px (celular de 320 a 375 px), quatro numa
+  linha a partir de 840 px: "+R$ 123.456,78" com a seta cabe inteiro em toda largura,
+  e nenhum número quebra no meio):
   - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
     ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
@@ -5057,7 +5065,7 @@ dois temas.
 | Metas e Objetivos em painéis separados, com unidade e desenho diferentes. | Os dois são "%", e lidos juntos parecem a mesma coisa. |
 | Três listas de notícias abertas, sem seletor nem carrossel. | Recolher é tirar. |
 | Matéria sem capa ganha uma capa do Prumo, com quem é citado. | Até 40% vêm sem foto; precisa ser um desenho, não uma falta. |
-| O destaque é a mais nova, com ou sem foto. | Foto não é critério de importância. |
+| O destaque é a mais nova com capa das últimas 24 horas; sem nenhuma, a mais nova. | A pessoa pediu notícia com capa e título. Em "Minhas posições" a mais nova quase sempre chega só pela busca, sem foto: o cartão grande ficava com o logo, e a foto, pequena embaixo. |
 | A capa do Prumo fica sempre por baixo, e a foto esmaece por cima. | Enquanto a foto não chega, ou se ela falhar, o cartão já está pronto. |
 | A página de Notícias pergunta "O que saiu nas notícias?". | "Notícias" sozinho não diz o que a tela responde. |
 | O preço que pisca (`PriceFlash`) não entra nas altas e baixas. | A linha já desliza e a variação já muda: um terceiro sinal por linha, a cada poucos segundos, em até vinte e duas linhas, vira ruído. |
@@ -5076,6 +5084,10 @@ dois temas.
 | Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
 | Sem a variação de ninguém, uma frase no lugar das duas colunas; quem não tem fechamento anterior aparece pelo nome. | "Nenhum ativo em alta." afirmava o que não se sabia. |
 | Cada parte do Início tem a própria barreira de erro. | Uma data num formato inesperado tirava a página inteira. |
+| Cada tela tem uma barreira de erro no `Shell`, e a navegação fica fora dela. | O mesmo dado estranho em qualquer outra tela deixava o app em branco, sem caminho de saída. |
 | "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
 | O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
+| No resumo da Carteira, um número por linha até 375 px de janela, dois a dois até o iPad em pé e quatro no deitado; no celular, o Início usa o mesmo tamanho de número. | A 320 px, "+R$ 976,86" quebrava antes do último dígito; com seis dígitos, o dia também quebrava a 390, a 744 e a 1440 px. |
+| Na tabela empilhada, duas colunas iguais e o nome da coluna acima do valor, à esquerda; a ação fecha o bloco numa linha só dela. | A segunda coluna, no tamanho do conteúdo, tomava a linha toda: em Seguidos, "Preço" ficava embaixo de "No dia" e "Questionário" embaixo de "Nota". Vale para toda tabela do app. |
+| No celular, a régua da Cesta fica em cima de "0 não" e, até 375 px, a linha tem duas colunas; a barra da parte do risco cede ao número; em "Fora do comum", a 320 px, a leitura desce de linha. | Três sobreposições do mesmo tipo, achadas ao medir toda tabela empilhada de 320 a 412 px. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |

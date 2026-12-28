@@ -284,6 +284,11 @@
     align-items: flex-start;
   }
 
+  /* A frase ocupa o que o botão (ou a contagem) da direita não usa. */
+  .data-table--stack:is(.own-grades__table, .segment-compare__table) tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .data-table--stack:is(.own-grades__table, .segment-compare__table) tbody .data-table__detail > td {
     grid-column: 1 / -1;
   }

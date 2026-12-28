@@ -130,16 +130,11 @@
   color: var(--gold-text);
 }
 
-/* A tabela empilhada (celular): o nome da coluna em cima do valor, não ao lado, para "Patrimônio
-   necessário" e "Falta do que você tem" não se espremerem na mesma linha. */
-@container (max-width: 560px) {
-  .calc-result .data-table--stack tbody td[data-label]::before {
-    display: block;
-  }
-
-  /* Com dois valores (o nome e mais dois), o segundo alinha à direita; com três, ficam todos à esquerda. */
-  .calc-result .data-table--stack tbody td:nth-child(3):last-child {
-    text-align: right;
+/* No celular mais estreito, meia linha não comporta um valor de sete dígitos
+   ("R$ 1.338.958,07"): um embaixo do outro. */
+@container (max-width: 300px) {
+  .calc-result .data-table--stack tbody tr {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

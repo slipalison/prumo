@@ -1,28 +1,16 @@
-import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { Panel } from "../../components/Layout";
+import { PartError } from "../../components/PartError";
 import { cx } from "../../lib/cx";
+import { useFreshRetry } from "../../lib/useFreshRetry";
 import { StatLabel, StatMissing } from "../portfolio/StatParts";
-import { PartError } from "./PartError";
 
 /*
  * Cada parte do Início cai sozinha (docs/design.md, "Início › Estados"): o dado
  * que uma não sabe desenhar não leva as outras. No lugar dela ficam o nome e o
  * mesmo aviso de quando a rota falha.
  */
-
-/** "Tentar de novo" com o dado buscado outra vez: com o mesmo, a parte cairia de novo. */
-function useFreshRetry() {
-  const client = useQueryClient();
-  return (retry: () => void) => {
-    // O que só ela lia ficou sem ninguém: sai do cache, e a parte o busca ao voltar.
-    client.removeQueries({ type: "inactive" });
-    // O que ela divide com outra parte continua em uso: espera a resposta nova e,
-    // na fila dos avisos dela, que a tela já a tenha. Antes disso, cairia de novo.
-    void client.refetchQueries({ type: "active" }).then(() => notifyManager.schedule(retry));
-  };
-}
 
 type HomePartProps = {
   /** O que falhou, no fim da frase: "as altas e baixas", "os objetivos". */

@@ -3,6 +3,7 @@ import type { BenchmarkObjective } from "../../api/benchmarkTypes";
 import { useObjectives } from "../../api/objectivesQueries";
 import type { Objective } from "../../api/objectivesTypes";
 import { Panel } from "../../components/Layout";
+import { PartError } from "../../components/PartError";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
 import { staggerIndex } from "../../lib/motion";
@@ -13,7 +14,6 @@ import { CONQUESTS_HREF, objectiveHref, OBJECTIVES_HREF } from "../objectives/ob
 import { indexScore, scoreboardHeading } from "../objectives/scoreboardStory";
 import { orderedActive, stepLabel } from "../objectives/steps";
 import { conquestCount, NO_OBJECTIVES, objectiveLine } from "./homeStory";
-import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
 
 export const OBJECTIVES_ID = "objetivos";

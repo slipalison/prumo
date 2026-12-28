@@ -330,6 +330,23 @@
   color: var(--danger);
 }
 
+/* O que não carregou (`PartError`): a frase e as saídas dela, na mesma linha se
+   couberem, embaixo se não. */
+.part-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.part-error .link-btn {
+  margin-inline-start: -4px;
+}
+
 /* O ticker que é link (Rastreador, Seguidos, Movimentos, Carteira): a tinta do
    texto, em negrito; o sublinhado do ponteiro diz que leva a algum lugar. */
 .market-asset__symbol {

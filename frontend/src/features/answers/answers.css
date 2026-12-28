@@ -460,3 +460,10 @@
   max-width: 13rem;
   white-space: normal;
 }
+
+/* Empilhada (celular), a célula é metade da linha: a nota e o detalhe quebram nela. */
+@container (max-width: 560px) {
+  .data-table--stack :is(.q-cell__detail, .q-cell__main:not(.q-cell__link)) {
+    white-space: normal;
+  }
+}

@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { followsView, marketHandlers } from "../test/marketHandlers";
 import { fakePageScroll, type PageScroll } from "../test/pageScroll";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
@@ -44,6 +45,58 @@ describe("Shell", () => {
     fail = false;
     await user.click(within(alert).getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("heading", { name: "Quanto você vai aportar?" })).toBeInTheDocument();
+  });
+
+  describe("a tela que não sabe desenhar um dado", () => {
+    /** Um seguido que chega vazio: a tela deles cai ao desenhar. */
+    let asked = 0;
+    const oddFollows = () =>
+      http.get("/api/v1/market/follows", () => {
+        asked += 1;
+        return HttpResponse.json({ ...followsView(), follows: [null] });
+      });
+    const main = () => within(screen.getByRole("main"));
+    const warning = () => main().findByRole("alert");
+    const retryButton = () => main().findByRole("button", { name: "Tentar de novo" });
+
+    beforeEach(() => {
+      // O React escreve no console o erro que a barreira segurou.
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      asked = 0;
+      server.use(oddFollows());
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("a navegação fica de pé, e no lugar do conteúdo ficam o nome, o aviso e o caminho para o Início", async () => {
+      const { user } = renderApp("mercado/seguidos");
+      expect(await warning()).toHaveTextContent("Não consegui carregar “Seguidos” agora.");
+      expect(main().getByRole("heading", { level: 1, name: "Seguidos" })).toBeInTheDocument();
+      expect(within(screen.getByRole("navigation", { name: "Principal" })).getByRole("link", { name: "Carteira" })).toBeInTheDocument();
+      expect(main().getByRole("link", { name: "Rastreador" })).toBeInTheDocument();
+      await user.click(main().getByRole("link", { name: "Ir para o Início" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Como está a carteira hoje?" })).toBeInTheDocument();
+    });
+
+    it("trocar de tela limpa o erro, na mesma área também", async () => {
+      const { user } = renderApp("mercado/seguidos");
+      await warning();
+      await user.click(main().getByRole("link", { name: "Comparar ativos" }));
+      expect(await main().findByRole("heading", { level: 1, name: /compara/ })).toBeInTheDocument();
+      expect(main().queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+    });
+
+    it("Tentar de novo busca o dado outra vez: com o mesmo, o aviso continua; com o certo, a tela volta", async () => {
+      const { user } = renderApp("mercado/seguidos");
+      await user.click(await retryButton());
+      await waitFor(() => expect(asked).toBe(2));
+      expect(await warning()).toHaveTextContent("Não consegui carregar “Seguidos” agora.");
+
+      server.use(...marketHandlers);
+      await user.click(await retryButton());
+      expect(await main().findByRole("heading", { level: 1, name: "Como estão os ativos que você segue?" })).toBeInTheDocument();
+      expect(main().queryByRole("alert")).not.toBeInTheDocument();
+      expect(document.activeElement?.tagName).toBe("MAIN");
+    });
   });
 
   it("o atalho de pular leva o foco ao conteúdo", async () => {
