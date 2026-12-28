@@ -115,7 +115,7 @@ function createDb(): FakeDb {
  */
 const dbs = new Map<string, FakeDb>([[FIRST_PORTFOLIO_ID, createDb()]]);
 
-function emptyGoals(): GoalTargets {
+export function emptyGoals(): GoalTargets {
   return Object.fromEntries(ASSET_CLASSES.map((c) => [c, 0])) as GoalTargets;
 }
 
