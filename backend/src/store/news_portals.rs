@@ -126,8 +126,8 @@ async fn insert_article(
     sqlx::query(
         "insert into news_articles
                 (id, portal, outlet, url, title, title_key, published_at, market, story_id,
-                 image_url, fetched_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 image_url, cover_state, fetched_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11)
          on conflict (url) do nothing",
     )
     .bind(id)

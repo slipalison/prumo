@@ -1,17 +1,20 @@
 -- Os portais lidos direto e a capa das notícias (docs/agenda.md, "Portais" e
 -- "Capas"). Dado de mercado, igual para todo mundo.
 --
--- Só expande: quatro tabelas, uma visão e três colunas que aceitam nulo. A versão
+-- Só expande: um domínio, quatro tabelas, uma visão e três colunas que aceitam nulo. A versão
 -- anterior roda com este banco: continua lendo e gravando `news_items` como antes, e
 -- o que ela regravar no canário não toca nas colunas novas.
+
+-- Endereço da internet: só `https`, e de tamanho que cabe num índice.
+create domain web_address as text
+    check (char_length(value) <= 1000 and value ~ '^https://');
 
 -- A capa de uma matéria, em duas medidas, escritas pelo Prumo (nunca os bytes que
 -- vieram de fora). Matérias com a mesma foto dividem a linha.
 create table news_covers (
     id uuid primary key,
     -- O endereço da foto no portal: a mesma foto não se busca duas vezes.
-    source_url text not null unique
-        check (char_length(source_url) <= 1000 and source_url ~ '^https://'),
+    source_url web_address not null unique,
     width integer not null check (width between 1 and 640),
     height integer not null check (height > 0),
     -- 640 e 240 px de largura no máximo, em JPEG.
@@ -30,7 +33,7 @@ create table news_articles (
     -- O portal, como `domain::news_portals` o chama.
     portal text not null check (portal ~ '^[a-z0-9]{2,20}$'),
     outlet text not null check (char_length(outlet) <= 100),
-    url text not null unique check (char_length(url) <= 1000 and url ~ '^https://'),
+    url web_address not null unique,
     title text not null check (char_length(title) between 1 and 400),
     -- O título sem acento, caixa nem pontuação: casa a matéria com a do agregador.
     title_key text not null,
@@ -41,11 +44,10 @@ create table news_articles (
     -- por história.
     story_id uuid not null,
     -- A foto que o feed declarou; nulo: só a página diz.
-    image_url text check (char_length(image_url) <= 1000 and image_url ~ '^https://'),
+    image_url web_address,
     cover_id uuid references news_covers (id) on delete set null,
     -- `pending`: ainda por buscar; `ready`: achou; `none`: não tem.
-    cover_state text not null default 'pending'
-        check (cover_state in ('pending', 'ready', 'none')),
+    cover_state text not null check (cover_state in ('pending', 'ready', 'none')),
     cover_tries smallint not null default 0 check (cover_tries >= 0),
     cover_tried_at timestamptz,
     fetched_at timestamptz not null
