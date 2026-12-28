@@ -553,6 +553,10 @@ veículo (o nome sem acento, caixa nem o fim do domínio, com os apelidos da lis
 título normalizado, publicadas com no máximo três dias de diferença. Casou: a lista mostra
 uma só, com o link do portal e a capa.
 
+**A mesma matéria com dois códigos.** O Google às vezes manda a mesma matéria duas vezes,
+cada uma com o seu código. Pela mesma medida (veículo, título e três dias), só a primeira
+fica gravada em cada papel.
+
 ### A regra do mercado
 
 Os portais publicam também política, esporte, carro e loteria. `is_market` decide pelo

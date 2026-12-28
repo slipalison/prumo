@@ -34,8 +34,9 @@ const UNUSUAL_MAX: usize = 25;
 pub(super) const TITLE_MAX: usize = 160;
 pub(super) const OUTLET_MAX: usize = 60;
 const NAME_MAX: usize = 120;
-/// O maior link de fora que a resposta leva.
-const URL_MAX: usize = 300;
+/// O maior link de fora que a resposta leva: o mesmo que o banco aceita. O do
+/// agregador de notícias passa de 600 caracteres.
+const URL_MAX: usize = 1000;
 /// Os dias de notícia, sem pedido e no máximo (os do app).
 const DAYS_DEFAULT: usize = 30;
 const DAYS_MAX: usize = 90;
@@ -376,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn links_from_outside_are_short_and_plain_or_nothing() {
+    fn links_from_outside_are_plain_and_fit_the_database_or_nothing() {
         assert_eq!(
             safe_url(" https://x.example/a "),
             Some("https://x.example/a".to_owned())
@@ -384,9 +385,11 @@ mod tests {
         assert_eq!(safe_url(""), None);
         assert_eq!(safe_url("https://x.example/a b"), None);
         assert_eq!(
-            safe_url(&format!("https://x.example/{}", "a".repeat(300))),
+            safe_url(&format!("https://x.example/{}", "a".repeat(1000))),
             None
         );
+        let long = format!("https://news.example/rss/articles/{}", "a".repeat(640));
+        assert_eq!(safe_url(&long), Some(long.clone()));
     }
 
     #[test]
