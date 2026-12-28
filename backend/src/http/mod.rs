@@ -621,10 +621,11 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
     let not_public = || async { StatusCode::NOT_FOUND };
 
     let app = Router::new()
-        // Os logos ficam fora do `api`: a resposta do logo traz o próprio
-        // `Cache-Control` (um dia, com validador), e a camada acima o trocaria
-        // por `no-store`. Mesmo prefixo, mesma autenticação.
+        // Os logos e as capas das notícias ficam fora do `api`: a resposta deles
+        // traz o próprio `Cache-Control`, e a camada acima o trocaria por
+        // `no-store`. Mesmo prefixo, mesma autenticação.
         .merge(icons::router())
+        .merge(news::covers::router())
         // O MCP fica fora do `api`: outro AUD do Access, só o cabeçalho.
         .merge(mcp::router(&state))
         .nest("/api/v1", api)

@@ -11,8 +11,8 @@ classe e ativo. **Informa, não recomenda**: nenhum evento diz o que fazer, e o
 Nada sai por Telegram: a pessoa disse que não usa. Tudo está na tela.
 
 Ao lado de Linha do tempo e Calendário, o seletor tem **Notícias**: as manchetes
-dos ativos da B3 da carteira (só título, veículo, data e link), explicadas na
-[seção 8](#8-notícias).
+dos ativos da B3 da carteira (só título, veículo, data, link e a miniatura da capa),
+explicadas na [seção 8](#8-notícias).
 
 Código: regra pura em `backend/src/domain/agenda.rs` e
 `backend/src/domain/agenda/unusual.rs`; leitura dos arquivos e a tarefa em
@@ -410,28 +410,57 @@ que filtra pela pessoa é a leitura, pelos ativos dela.
 
 ## 8. Notícias
 
-As manchetes dos ativos da B3 da carteira, na visão **Notícias** da Agenda e numa
-seção **Notícias** da folha do ativo (`NewsSection`, que recebe só o `symbol`,
-nunca um ativo da carteira: a página de ativo de mercado a monta igual). Código:
-regra pura em `backend/src/domain/news.rs`; a tarefa e o feed em
-`backend/src/news/` (`mod.rs`, `google.rs`); banco em `backend/src/store/news.rs`
-(migração `0042_news.sql`); rota em `backend/src/http/news.rs`; tela em
-`frontend/src/features/news/`. Contrato em [api.md](api.md#notícias-e-número-mágico).
+As manchetes em três listas (`GET /news?list=…`): as dos ativos da B3 da carteira, as
+dos papéis que a pessoa segue e não tem, e as do mercado em geral, cada uma com a capa
+quando há. Aparecem na visão **Notícias** da Agenda e numa seção **Notícias** da folha do
+ativo (`NewsSection`, que recebe só o `symbol`, nunca um ativo da carteira: a página de
+ativo de mercado a monta igual).
+
+São duas fontes. O **Google Notícias** dá a cobertura por papel. Os **portais** lidos
+direto dão o mercado em geral, o link direto e a capa.
+
+| O quê | Onde |
+|---|---|
+| Ligar a manchete ao papel | `backend/src/domain/news.rs` |
+| A lista dos portais | `backend/src/domain/news_portals.rs` |
+| O que é do mercado, e o que é a mesma história | `backend/src/domain/news_market.rs` |
+| Reduzir a capa, com os limites | `backend/src/domain/news_cover.rs` |
+| Endereço proibido e `robots.txt` | `backend/src/domain/public_address.rs`, `backend/src/domain/robots.rs` |
+| A tarefa do Google | `backend/src/news/` (`mod.rs`, `google.rs`) |
+| A tarefa dos portais | `backend/src/news/portals/` (`mod.rs`, `feed.rs`, `page.rs`, `web.rs`) |
+| O banco | `backend/src/store/news.rs`, `backend/src/store/news_portals.rs` (migrações `0042_news.sql` e `0095_news_portals.sql`) |
+| As rotas | `backend/src/http/news.rs` (e submódulos) |
+| A tela | `frontend/src/features/news/` |
+
+Contrato em [api.md](api.md#notícias-e-número-mágico).
 
 **Várias carteiras.** Sem `symbol`, `/news` lê os papéis da B3 da carteira
-do prefixo (sem prefixo, a carteira 1; em "Todas", a união das carteiras), e o
+do prefixo (sem prefixo, a carteira 1; em "Todas", a união das carteiras); os seguidos
+são os que não estão nela, e o mercado é o mesmo em qualquer alcance. O
 número mágico (`/fii/magic-number`) conta as cotas dela (em "Todas", a soma).
 A Agenda e os proventos fora do padrão de uma carteira são os dos ativos e
 proventos dela; os de "Todas", os de todas.
 
 ### O que se guarda (e o que não)
 
-**Só título, veículo, data de publicação e link.** O texto da matéria nunca é
-lido nem guardado (direito autoral): o `description` do feed, que traz um trecho
-em HTML, é descartado no leitor. O link só é aceito com `https://` e abre em outra
-aba com `rel="noopener noreferrer"`.
+**Só título, veículo, data de publicação, link e a miniatura da capa.** O texto da
+matéria nunca é guardado (direito autoral). No feed, o trecho em HTML serve só para
+achar o endereço da imagem. Da página da matéria lê-se só o começo, até fechar o
+`<head>`, atrás do `og:image`. O título é dado de fora: entra como texto, sem HTML. O link
+só é aceito com `https://` e abre em outra aba com `rel="noopener noreferrer"`.
 
-### A fonte
+| Tabela | O quê | Fica |
+|---|---|---|
+| `news_items` | a manchete do Google, por papel, e a matéria do portal que é a mesma | 45 dias |
+| `news_articles` | a matéria do portal: título, endereço, data, se é do mercado, a história de que faz parte e em que pé está a capa | 45 dias |
+| `news_article_symbols` | os papéis que o título cita | com a matéria |
+| `news_covers` | a capa em duas medidas e o endereço de onde veio | [30 ou 5 dias](#capas) |
+| `news_sources` | a vez de cada réplica, a versão do feed e a última falha | sempre |
+
+A visão `news_lines` junta os dois lados, e é dela que as rotas leem: a manchete do
+Google que tem a matéria do portal some, e fica a do portal, com o link direto.
+
+### O Google Notícias
 
 O avaliado em 30/11/2026:
 
@@ -443,15 +472,16 @@ O avaliado em 30/11/2026:
 
 - **Host novo para o `egress`:** `news.google.com` (só `GET /rss/search`).
 - **O que vai para o serviço externo:** só o **ticker** de cada ativo da B3 de
-  alguma carteira, ou de um papel cuja página alguém abriu (uma busca por ticker,
-  `"PETR4" when:30d`), sem dizer de quem é,
+  alguma carteira, de cada papel que alguém segue, ou de um papel cuja página alguém
+  abriu (uma busca por ticker, `"PETR4" when:30d`), sem dizer de quem é,
   quantas cotas nem nenhum outro dado da pessoa. O cliente é o `http_client()` do
   app (identificação genérica, sem cookie nem cabeçalho de autorização).
 - **Frequência:** a tarefa confere a cada 30 minutos o que venceu; **cada ticker é
   buscado no máximo a cada 6 horas**, com 2 s entre buscas e no máximo 30 por
-  rodada. Duas réplicas não repetem a busca (`news_fetches`, reserva de 5 minutos
-  e `pg_advisory_xact_lock` na gravação). A falha espera 3 horas antes de tentar o
-  mesmo ticker. **Se a fonte pedir espera (`429` ou `503`), a rodada para e a tarefa
+  rodada, os da carteira de alguém na frente e depois os seguidos. Com 80 papéis, a
+  volta inteira leva três rodadas, uma hora e meia. Duas réplicas não repetem a busca
+  (`news_fetches`, reserva de 5 minutos e `pg_advisory_xact_lock` na gravação). A falha
+  espera 3 horas antes de tentar o mesmo ticker. **Se a fonte pedir espera (`429` ou `503`), a rodada para e a tarefa
   fica quieta por 3 horas.** Falha nunca derruba nada: o gravado continua e a tela
   mostra o que há. Só roda com `QUOTES_ENABLED` (as fontes externas ligadas).
 - **Sob demanda.** O papel que ninguém tem é buscado quando alguém abre as notícias
@@ -460,6 +490,144 @@ O avaliado em 30/11/2026:
   tarefa e passa na frente da rodada, com as mesmas regras: um pedido por ticker a cada
   6 h entre as réplicas, 2 s entre buscas, nada enquanto a fonte pede espera.
 - **Guarda:** 45 dias (a tela mostra 30 por padrão, até 90).
+- **Não serve de capa:** o feed não traz imagem nem o endereço da matéria.
+
+### Portais
+
+Conferidos em 28/12/2026: o feed responde ao cliente do app, e o `robots.txt` deixa
+buscar o feed e a matéria.
+
+| Portal | O que se lê | A capa vem | Matérias do mercado | Tentadas | Com capa |
+|---|---|---|---|---|---|
+| Acionista | `acionista.com.br/feed/` | do feed ou da página | 10 | 10 | 3 |
+| Agência Brasil | `agenciabrasil.ebc.com.br/rss/economia/feed.xml` | do feed | 9 | 2 | 2 |
+| Ativo Virtual | `www.ativovirtual.com.br/avnews/api/v1/sitemap-news` | da página | 49 | 49 | 49 |
+| BP Money | `bpmoney.com.br/feed/` | do feed ou da página | 4 | 2 | 1 |
+| Brazil Journal | `braziljournal.com/feed` | da página | 12 | 0 | 0 |
+| CNN Brasil | `admin.cnnbrasil.com.br/sitemap-news.xml` | do feed | 29 | 27 | 27 |
+| Exame | `exame.com/invest/feed/` e `exame.com/feed/` | do feed | 20 | 11 | 11 |
+| Guia do Investidor | `guiadoinvestidor.com.br/feed/` | do feed | 17 | 14 | 14 |
+| InfoMoney | `www.infomoney.com.br/news-sitemap.xml` | da página | 42 | 40 | 36 |
+| Investidor10 | `investidor10.com.br/sitemap-news.xml` | da página | 9 | 9 | 9 |
+| InvestNews | `investnews.com.br/sitemap-news.xml` | do feed | 11 | 9 | 9 |
+| Money Times | `www.moneytimes.com.br/feed/` | da página | 8 | 7 | 7 |
+| NeoFeed | `neofeed.com.br/feed/` | da página | 1 | 1 | 1 |
+| O Petróleo | `opetroleo.com.br/feed/` | da página | 2 | 2 | 2 |
+| Seu Dinheiro | `www.seudinheiro.com/news-sitemap.xml` | da página | 6 | 6 | 6 |
+| Suno | `www.suno.com.br/noticias/news-sitemap.xml` | do feed | 10 | 10 | 10 |
+| TradeMap | `trademap.com.br/noticias/feed.xml` | do feed | 28 | 4 | 4 |
+| Valor Econômico | `pox.globo.com/rss/valor/` | da página | 49 | 46 | 45 |
+| Valor Investe | `pox.globo.com/rss/valorinveste/` | da página | 54 | 4 | 3 |
+| Visno Invest | `visnoinvest.com.br/rss-news.xml` | só do feed (a página recusa robô) | 50 | 9 | 9 |
+
+Os números são de uma leitura só, às 10h27 de uma segunda entre o Natal e o ano-novo
+(`backend/tests/news_portals_measure.rs`, fora da suíte: roda a tarefa inteira contra os
+portais de verdade). Só se tenta a capa da matéria com menos de três dias, e de uma por
+história: por isso alguns portais têm muita matéria e pouca tentativa. Das histórias do
+mercado dos três últimos dias, **246 de 257 (96%) tinham capa**; das matérias de 40 papéis
+muito negociados, **26 de 26**.
+
+**Ficaram de fora:** o SpaceMoney, porque a seção de economia dele traz mais de cem
+matérias de outro assunto por dia e ele não aparece entre os veículos dos papéis; o feed
+`/noticias/feed/` do Suno, que manda a mesma imagem para tudo e a data com três horas a
+menos (o mapa do site está certo); e as miniaturas do Bing, que o `robots.txt` dele proíbe.
+
+- **Frequência:** a tarefa roda a cada 10 minutos, e cada feed é lido no máximo a cada
+  30. O pedido leva a versão que já se tem (`If-None-Match`, `If-Modified-Since`): sem
+  novidade, a resposta vem vazia. A falha de um portal não toca nos outros nem no gravado.
+- **Educação:** um pedido por vez, 2 s entre dois do mesmo servidor (ou o `Crawl-delay`
+  dele, até 60 s), e o `robots.txt` de cada servidor lido antes, inclusive o de imagens, e
+  guardado por 24 horas (RFC 9309: sem o arquivo, liberado; com erro, nada é pedido ali por
+  uma hora). Quem responde `429` ou `503` fica 3 horas sem pedido.
+- **O que sai do app:** nada da pessoa. São endereços públicos, com a identificação
+  genérica do app, sem cookie.
+- **Endereço de fora é suspeito.** O da matéria, o da imagem e o de cada
+  redirecionamento (no máximo 3) só passam com `https`, na porta 443, com nome, sem
+  usuário e senha. O nome é resolvido pelo app, e só vale o IP da internet: nunca privado,
+  de loopback, link-local nem reservado, nem escrito dentro de um IPv6. A página de matéria
+  só é buscada no domínio do próprio portal. Nada passa por proxy do ambiente.
+- **Tetos:** feed de 3 MiB e mil itens; começo de página de 256 KiB; imagem de 4 MiB.
+
+**A mesma matéria dos dois lados.** A manchete do Google casa com a do portal pelo
+veículo (o nome sem acento, caixa nem o fim do domínio, com os apelidos da lista) e pelo
+título normalizado, publicadas com no máximo três dias de diferença. Casou: a lista mostra
+uma só, com o link do portal e a capa.
+
+### A regra do mercado
+
+Os portais publicam também política, esporte, carro e loteria. `is_market` decide pelo
+endereço, pelas categorias e pelo título, nesta ordem:
+
+1. código de papel no título: é do mercado;
+2. seção ou assunto barrado (loteria, esporte, concurso, turismo, conteúdo pago), ou
+   título que todo dia é igual ("Destaques do dia", "EUA - PIB"): não é;
+3. termo de mercado no título (juros, dólar, Ibovespa, inflação, dividendos…): é;
+4. seção de política, mundo ou contas de casa: não é;
+5. seção de mercado, economia ou empresas: é; sem pista, vale do que o portal trata.
+
+**Quanto ela erra.** A regra foi feita e ajustada com as manchetes da manhã de 28/12/2026
+e medida depois, à mão, nas 157 que saíram em seguida e que ela nunca tinha visto. Entraram
+86, e 5 não são do mercado (6%); ficaram fora 71, e 7 eram (10%). Outras 4 que entraram e 4
+que ficaram dão para julgar dos dois jeitos. Exemplos:
+
+| | Certo | Errado |
+|---|---|---|
+| Entrou | "Juros futuros têm leve alta com cautela externa", "Preço do minério de ferro tem pouca variação na China" | "Guincho na rodovia: como informar o km certo e pedir ajuda" (o portal pôs em economia), "Google reforça salvaguardas do Gemini" (em negócios) |
+| Ficou fora | "Até quando vai a trégua do calor", "Passagens no Free Flow sobem 232%" (é conteúdo pago) | "Escala 5x2 é aprovada por 71%, mas cresce preocupação para empresas", "Brasil realiza seus primeiros leilões de armazenamento em baterias" (em ESG) |
+
+Dois dos cinco erros de entrada viraram regra depois da medida: concurso, e a seção
+"global" de negócios. O dia era de notícia de guerra, que põe muita matéria na fronteira.
+
+**A mesma história em cinco portais ocupa uma linha.** `Gist` compara as palavras que
+dizem do que o título trata. Dois títulos quase iguais, publicados com menos de 20 horas
+de diferença, são a mesma história; se cada um cita um papel diferente, nunca são
+("aprova JCP de R$ 0,26 por ação" sai igual para dez empresas). A lista mostra a primeira
+matéria que tem capa, ou a primeira de todas. As listas por papel não juntam nada: ali, a
+pessoa quer ver tudo o que saiu. Na
+leitura de 28/12/2026, 27 histórias juntaram mais de uma matéria; em 3 delas eram duas
+notícias da mesma empresa ou do mesmo pregão, e não uma.
+
+### Capas
+
+Só a matéria que vai aparecer ganha capa: a que cita um papel que alguém tem ou segue, e a
+primeira de cada história do mercado, publicadas há menos de três dias. O endereço vem do
+feed; quando o feed não traz, traz pequena ou traz uma que não abre, vem do `og:image` da
+página. A mesma foto usada em duas matérias é buscada uma vez. São no máximo 40 capas e 5
+minutos por rodada; a que falha é tentada de novo depois de duas horas, três vezes no
+total. A imagem padrão do portal (o logotipo que ele põe na matéria sem foto) não conta
+como capa.
+
+**Os bytes de fora nunca saem.** A foto é decodificada, reduzida e escrita de novo em JPEG
+(qualidade 75), em 640 px e em 240 px, na mesma decodificação. Metadado, perfil de cor e
+qualquer coisa escondida no arquivo ficam para trás. Só entram JPEG, PNG e WebP, e a
+[rota](api.md#get-apiv1newscoversidsizethumb) serve do domínio do Prumo, com os
+cabeçalhos dos [logos](icones.md).
+
+**Memória.** O pod tem 192 MiB e chega a usar 125. A foto é medida pelo cabeçalho, antes
+de reservar memória: passa a que precisa de até 32 MiB para abrir, com lado de até 8.000
+px, e uma por vez. A conta do JPEG é do Prumo, porque o decodificador dele não respeita o
+teto da crate `image`. A imagem inteira é liberada antes do acabamento.
+
+Medido no Linux com 87 fotos de verdade dos portais: 80 viraram capa, em 31 ms cada uma na
+mediana e 114 ms no máximo; pico de 28 MiB a mais, e de 36 MiB na maior foto aceita. A
+glibc ficava com 30 a 40 MiB depois da rodada, sem uso: com `MALLOC_MMAP_THRESHOLD_` fixo
+no `Dockerfile`, cada bloco grande volta ao sistema, e sobram 2 MiB.
+
+**Quanto tempo ficam, e a conta.** A capa ocupa em média 42,4 KB em 640 px e
+8,5 KB em 240 px, e 57 KB no banco, com o que o Postgres põe em volta. Às 10h27 de 28/12/2026
+já havia 144 fotos do dia, umas 25 por hora: um dia útil cheio deve chegar a 400, e um de fim
+de semana ficou entre 35 e 56. São 17 MB por dia na média da semana, e guardar tudo pelos 45
+dias da manchete daria 770 MB, num banco que hoje tem 1,1 GB. Quase tudo isso é do mercado
+em geral, que é lido no dia. Por isso são dois prazos:
+
+| A capa de | Fica | Ocupa, por essa conta |
+|---|---|---|
+| matéria do mercado em geral | 5 dias | 2.000 capas, 110 MB |
+| matéria que cita um papel que alguém tem ou segue | 30 dias, a janela das telas | umas 60 por dia útil com 80 papéis: 1.400 capas, 80 MB |
+
+O papel pouco comentado mostra matéria de semanas atrás, e é nele que a capa velha ainda
+aparece. Com as manchetes (uns 20 MB), são até 210 MB. Depois do prazo, a matéria fica sem a
+capa até sair.
 
 ### Ligar a manchete ao ativo
 
@@ -479,16 +647,27 @@ não liga.
   das mais novas para as mais velhas (título como link, veículo, quando saiu, os
   tickers que a manchete cita), filtro por ativo, o ⓘ com a fonte e quando foi
   conferida. A visão é lembrada como as outras (`useViewChoice`).
+- **Capa**: a miniatura vem do Prumo, nunca do portal, para o navegador não contar ao
+  portal o que a pessoa lê.
 - **Folha do ativo**: a seção mostra as 6 mais novas do ticker. Falha na fonte nunca
   vira erro da folha.
 - Não há valor em reais nas notícias: a manchete é texto da fonte, não dado da pessoa.
 
 ### Limites
 
+- **A capa não é de toda matéria.** A que só veio pelo Google fica sem, e a publicada
+  antes de o portal entrar na lista também.
+- A regra do mercado erra, para os dois lados: a taxa está [acima](#a-regra-do-mercado).
+- Papel de fora da B3 não tem fonte de notícia: a resposta diz quais são (`uncovered`).
+- Portal que muda o endereço do feed para de trazer matéria sem derrubar nada: a falha
+  fica em `news_sources` e no log.
+- O `robots.txt` do Google Notícias proíbe `/rss/search` a robôs em geral. O Prumo o usa
+  desde a primeira versão como leitor pessoal de feed; é mais um motivo para a fonte ser
+  trocável (abaixo).
 - A busca do Google não é completa: ela dá o que a fonte lista (até ~100 itens) e a
   ligação conservadora descarta o resto. Ativo pouco comentado fica sem notícia.
-- O `link` é o do Google, que leva à matéria; se o Google mudar o formato, a falha
-  fica registrada e o gravado continua.
+- Sem a matéria do portal, o `link` é o do Google, que leva a ela; se o Google mudar o
+  formato, a falha fica registrada e o gravado continua.
 - **Se a restrição de "uso pessoal" do Google for um problema** (o repositório é
   público e outras pessoas podem hospedar o Prumo), a fonte é a única peça
   trocável: `NewsFeed` (`backend/src/news/mod.rs`) tem uma implementação só,

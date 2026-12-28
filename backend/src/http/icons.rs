@@ -21,7 +21,7 @@ use super::{ApiPath, AppState, CurrentUser};
 use crate::domain::icon::icon_symbol;
 use crate::error::{ApiError, ApiResult};
 
-/// Nada roda, nada carrega, nada é enquadrado: um logo é só um desenho.
+/// Nada roda, nada carrega, nada é enquadrado: uma imagem é só um desenho.
 const ICON_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 /// Um dia no navegador; depois confere pelo `ETag` (e a tela troca a URL, com
 /// `?v=<versão>`, quando o logo muda).
@@ -104,6 +104,12 @@ pub async fn show(
         HeaderValue::from_str(&etag).map_err(|_| ApiError::internal())?,
     );
     out.insert(header::CACHE_CONTROL, HeaderValue::from_static(ICON_CACHE));
+    harden(out);
+    Ok(response)
+}
+
+/// Os cabeçalhos de uma imagem de terceiro servida pelo Prumo: ela só se desenha.
+pub(super) fn harden(out: &mut HeaderMap) {
     out.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(ICON_CSP),
@@ -120,11 +126,10 @@ pub async fn show(
         "cross-origin-resource-policy",
         HeaderValue::from_static("same-origin"),
     );
-    Ok(response)
 }
 
-/// 404 que o navegador não guarda: o logo pode chegar a qualquer momento.
-fn not_found() -> Response {
+/// 404 que o navegador não guarda: a imagem pode chegar a qualquer momento.
+pub(super) fn not_found() -> Response {
     let mut response = ApiError::not_found().into_response();
     response
         .headers_mut()

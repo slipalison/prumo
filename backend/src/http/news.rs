@@ -1,27 +1,34 @@
-//! `GET /api/v1/news`: as manchetes dos ativos (título, veículo, data e link),
-//! e `GET /api/v1/fii/magic-number`: os números de mercado que a conta do
+//! `GET /api/v1/news`: as manchetes dos papéis da carteira, dos que a pessoa segue ou
+//! do mercado em geral ([`lists`]), com título, veículo, data, link e capa
+//! ([`covers`]), e `GET /api/v1/fii/magic-number`: os números de mercado que a conta do
 //! "número mágico" do FII precisa (preço, último rendimento por cota e quantas
 //! cotas a pessoa tem). Os dois olham a carteira do prefixo (em "Todas", a
 //! união; sem prefixo, a carteira 1). Só leem o banco: nenhuma requisição espera a fonte. A
 //! regra de ligar a manchete ao ativo está em `domain::news`; o contrato, em
 //! `docs/api.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+pub mod covers;
+mod lists;
+
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::State;
 use axum::Json;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
 
+use self::lists::{spread, Listed, Source};
 use super::dto::decimal_out;
-use super::{ApiQuery, AppState};
+use super::{ApiQuery, AppState, CurrentUser};
 use crate::domain::asset_class::Market;
 use crate::domain::news::clean_symbol;
 use crate::domain::portfolio::Scope;
 use crate::domain::sorting::{lookup, sorted, Direction, KeyEntry, Order, TextKey};
 use crate::error::{ApiError, ApiResult};
-use crate::store::{Store, StoredNews};
+use crate::store::news::StoredCover;
+use crate::store::{Store, StoreError, StoredNews};
 
 time::serde::format_description!(iso_date, Date, "[year]-[month]-[day]");
 
@@ -30,13 +37,29 @@ const DEFAULT_DAYS: i64 = 30;
 const MAX_DAYS: i64 = 90;
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 200;
+pub(crate) const MAX_PER_SYMBOL: usize = 10;
 
-#[derive(Debug, Deserialize)]
+/// De quem são as manchetes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewsList {
+    /// Os papéis da B3 da carteira (em "Todas", de todas).
+    #[default]
+    Holdings,
+    /// Os papéis da B3 que a pessoa segue e não tem na carteira.
+    Follows,
+    /// O mercado em geral, dos portais.
+    Market,
+}
+
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewsQuery {
-    /// Um ticker; sem ele, os de todos os ativos da B3 da carteira (em
-    /// "Todas", de todas).
+    pub list: Option<NewsList>,
+    /// Um ticker, no lugar de uma lista.
     pub symbol: Option<String>,
+    /// No máximo tantas manchetes por papel.
+    pub per_symbol: Option<usize>,
     pub days: Option<i64>,
     pub limit: Option<i64>,
     /// `published_at`, `title` ou `outlet`.
@@ -76,7 +99,7 @@ enum NewsReading {
     /// da mais nova e cortar (a ordenação é estável sobre a ordem do banco).
     NewestHeadlines(i64),
     /// Outra ordem: a janela inteira, juntada, ordenada e cortada depois.
-    Window(Order<NewsSort>),
+    Window(Order<NewsSort>, i64),
 }
 
 impl NewsReading {
@@ -84,7 +107,7 @@ impl NewsReading {
         match order {
             None => Self::Rows(limit),
             Some(order) if order == NEWEST => Self::NewestHeadlines(limit),
-            Some(order) => Self::Window(order),
+            Some(order) => Self::Window(order, limit),
         }
     }
 }
@@ -96,10 +119,35 @@ pub struct NewsItemDto {
     /// A manchete, sem o nome do veículo.
     pub title: String,
     pub outlet: Option<String>,
-    /// A matéria, em outro site: abre fora do app.
+    /// A matéria, em outro site: abre fora do app. O link é o do portal; sem ele, o
+    /// do agregador.
     pub url: String,
-    /// Os tickers da consulta que a manchete cita.
+    /// Os papéis da lista que a manchete cita. No mercado, os que têm página do ativo.
     pub symbols: Vec<String>,
+    pub cover: Option<CoverDto>,
+}
+
+/// A capa, servida por [`covers`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct CoverDto {
+    pub url: String,
+    /// A mesma imagem com 240 px de largura.
+    pub thumb_url: String,
+    /// A medida da maior.
+    pub width: i32,
+    pub height: i32,
+}
+
+impl CoverDto {
+    fn of(cover: StoredCover) -> Option<Self> {
+        let url = format!("/api/v1/news/covers/{}", cover.cover_id?);
+        Some(Self {
+            thumb_url: format!("{url}?size=thumb"),
+            url,
+            width: cover.cover_width?,
+            height: cover.cover_height?,
+        })
+    }
 }
 
 /// Quantas manchetes da janela citam um ticker.
@@ -112,16 +160,18 @@ pub struct SymbolCountDto {
 #[derive(Debug, Serialize)]
 pub struct NewsDto {
     pub days: i64,
-    /// A busca mais velha entre os tickers (quando a fonte foi conferida);
-    /// `null` se nunca foi.
+    /// A busca mais velha entre os tickers (quando a fonte foi conferida); no
+    /// mercado, a última leitura de um portal. `null` se nunca houve.
     #[serde(with = "time::serde::rfc3339::option")]
     pub updated: Option<OffsetDateTime>,
     pub items: Vec<NewsItemDto>,
     /// Quantas manchetes há na janela inteira, antes do `limit`.
     pub total: usize,
     /// Por ticker, sobre a janela inteira: de quem aparece mais para quem
-    /// aparece menos (o empate pelo ticker).
+    /// aparece menos (o empate pelo ticker). Vazio no mercado.
     pub by_symbol: Vec<SymbolCountDto>,
+    /// Os papéis da lista que nenhuma fonte de notícia cobre: os de fora da B3.
+    pub uncovered: Vec<String>,
 }
 
 /// Junta as linhas da mesma matéria (mesmo `url` e `published_at`) numa
@@ -140,6 +190,7 @@ pub(super) fn merged<'a>(rows: impl IntoIterator<Item = &'a StoredNews>) -> Vec<
                     outlet: row.outlet.clone(),
                     url: row.url.clone(),
                     symbols: vec![row.symbol.clone()],
+                    cover: CoverDto::of(row.cover),
                 });
             }
         }
@@ -179,18 +230,71 @@ fn sorted_items(items: Vec<NewsItemDto>, order: Order<NewsSort>) -> Vec<NewsItem
 
 pub async fn list(
     State(state): State<AppState>,
+    user: CurrentUser,
     scope: Scope,
     ApiQuery(query): ApiQuery<NewsQuery>,
 ) -> ApiResult<Json<NewsDto>> {
+    let now = OffsetDateTime::now_utc();
     Ok(Json(
-        news_dto(&state.store, &scope, &query, OffsetDateTime::now_utc()).await?,
+        news_dto(&state.store, user.id, &scope, &query, now).await?,
     ))
 }
 
-/// As manchetes da carteira (`GET /news`); o assistente lê as mesmas pelo MCP
-/// (`get_news`).
+/// A fonte das manchetes pedidas: a de um papel ou a de uma lista.
+async fn listed(store: &Store, user: Uuid, scope: &Scope, query: &NewsQuery) -> ApiResult<Listed> {
+    let Some(symbol) = &query.symbol else {
+        let list = query.list.unwrap_or_default();
+        return Ok(Listed::of(store, user, scope, list).await?);
+    };
+    if query.list.is_some() {
+        return Err(ApiError::validation(
+            "Peca list ou symbol, um dos dois: symbol ja diz de quem sao as noticias.",
+        ));
+    }
+    let symbol = clean_symbol(symbol)
+        .ok_or_else(|| ApiError::validation("symbol precisa ser um ticker (letras e digitos)."))?;
+    Ok(Listed::one(symbol))
+}
+
+/// As manchetes da fonte, na ordem e no corte pedidos.
+async fn read(
+    store: &Store,
+    source: &Source,
+    since: OffsetDateTime,
+    reading: NewsReading,
+    per_symbol: Option<usize>,
+) -> Result<Vec<NewsItemDto>, StoreError> {
+    match (reading, per_symbol) {
+        (NewsReading::Rows(limit) | NewsReading::NewestHeadlines(limit), Some(per_symbol)) => {
+            source.newest_spread(store, since, limit, per_symbol).await
+        }
+        (NewsReading::Rows(limit), None) => match source {
+            // A mesma matéria que cita dois tickers é uma linha só, com os dois.
+            Source::Papers(papers) => {
+                Ok(merged(&store.news_for(papers, since, Some(limit)).await?))
+            }
+            Source::Market => source.newest(store, since, Some(limit)).await,
+        },
+        (NewsReading::NewestHeadlines(limit), None) => {
+            source.newest(store, since, Some(limit)).await
+        }
+        (NewsReading::Window(order, limit), per_symbol) => {
+            let window = source.newest(store, since, None).await?;
+            let window = match per_symbol {
+                Some(per_symbol) => spread(window, per_symbol),
+                None => window,
+            };
+            let mut items = sorted_items(window, order);
+            items.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            Ok(items)
+        }
+    }
+}
+
+/// O corpo de `GET /news`; o assistente lê o mesmo pelo MCP (`get_news`).
 pub(crate) async fn news_dto(
     store: &Store,
+    user: Uuid,
     scope: &Scope,
     query: &NewsQuery,
     now: OffsetDateTime,
@@ -202,49 +306,32 @@ pub(crate) async fn news_dto(
             "days vai de 1 a {MAX_DAYS} e limit, de 1 a {MAX_LIMIT}."
         )));
     }
+    if query
+        .per_symbol
+        .is_some_and(|n| !(1..=MAX_PER_SYMBOL).contains(&n))
+    {
+        return Err(ApiError::validation(format!(
+            "per_symbol vai de 1 a {MAX_PER_SYMBOL}."
+        )));
+    }
     let order =
         super::sorting::requested(query.sort.as_deref(), query.direction.as_deref(), |key| {
             lookup(&NEWS_KEYS, key)
         })?;
-    let symbols: Vec<String> = match &query.symbol {
-        Some(symbol) => vec![clean_symbol(symbol).ok_or_else(|| {
-            ApiError::validation("symbol precisa ser um ticker (letras e digitos).")
-        })?],
-        None => {
-            let held: BTreeSet<String> = store
-                .assets(scope)
-                .await?
-                .iter()
-                .filter(|a| a.market() == Market::B3)
-                .filter_map(|a| clean_symbol(a.symbol.as_deref()?))
-                .collect();
-            held.into_iter().collect()
-        }
-    };
+    let Listed { source, uncovered } = listed(store, user, scope, query).await?;
     let since = now - Duration::days(days);
-    // A mesma matéria que cita dois tickers é uma linha só, com os dois.
-    let items = match NewsReading::of(order, limit) {
-        NewsReading::Rows(limit) => merged(&store.news_for(&symbols, since, Some(limit)).await?),
-        NewsReading::NewestHeadlines(limit) => {
-            merged(&store.newest_headlines(&symbols, since, None, limit).await?)
-        }
-        NewsReading::Window(order) => {
-            let window = store.news_for(&symbols, since, None).await?;
-            let mut items = sorted_items(merged(&window), order);
-            items.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-            items
-        }
-    };
+    let reading = NewsReading::of(order, limit);
+    let items = read(store, &source, since, reading, query.per_symbol).await?;
     // As contagens são da janela inteira e não dependem da ordem nem do
     // corte: o banco conta, sem devolver a janela.
-    let (total, counts) = store.news_counts(&symbols, since).await?;
-    let updated = store.news_freshness(&symbols).await?;
+    let (total, counts) = source.counts(store, since).await?;
     Ok(NewsDto {
         days,
-        updated,
+        updated: source.updated(store).await?,
         items,
         total: usize::try_from(total).unwrap_or(0),
         by_symbol: by_symbol(counts),
+        uncovered,
     })
 }
 
@@ -340,7 +427,7 @@ mod tests {
             outlet: outlet.map(str::to_owned),
             published_at: at,
             url: format!("https://example.test/{item}"),
-            cover: Default::default(),
+            cover: StoredCover::default(),
         }
     }
 
@@ -399,6 +486,37 @@ mod tests {
     }
 
     #[test]
+    fn no_paper_takes_the_whole_list() {
+        let rows = rows();
+        let kept = |per_symbol| spread(merged(&rows), per_symbol);
+        // "Zeta sobe" cita os dois: conta para os dois.
+        assert_eq!(titles(&kept(1)), ["Zeta sobe"]);
+        assert_eq!(titles(&kept(2)), ["Zeta sobe", "Ação cai", "beta estável"]);
+        assert_eq!(kept(3).len(), 4);
+        let mut market = merged(&rows);
+        for item in &mut market {
+            item.symbols.clear();
+        }
+        // A que não cita papel não toma a vez de ninguém.
+        assert_eq!(spread(market, 1).len(), 4);
+    }
+
+    #[test]
+    fn the_cover_is_whole_or_absent() {
+        let id = Uuid::from_u128(7);
+        let stored = StoredCover {
+            cover_id: Some(id),
+            cover_width: Some(640),
+            cover_height: Some(360),
+        };
+        let cover = CoverDto::of(stored).unwrap();
+        assert_eq!(cover.url, format!("/api/v1/news/covers/{id}"));
+        assert_eq!(cover.thumb_url, format!("{}?size=thumb", cover.url));
+        assert_eq!((cover.width, cover.height), (640, 360));
+        assert_eq!(CoverDto::of(StoredCover::default()), None);
+    }
+
+    #[test]
     fn who_appears_most_comes_first_and_the_tie_goes_by_the_ticker() {
         let counts = BTreeMap::from([
             ("FUND11".to_owned(), 3),
@@ -435,7 +553,7 @@ mod tests {
         ] {
             assert_eq!(
                 NewsReading::of(order(key, direction), 100),
-                NewsReading::Window(Order { key, direction })
+                NewsReading::Window(Order { key, direction }, 100)
             );
         }
     }

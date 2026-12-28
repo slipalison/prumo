@@ -153,8 +153,9 @@ recomenda. Também leitura: get_composition (setores, concentração e a distân
 a mês), get_performance (a rentabilidade contra CDI, IPCA, Ibovespa e IFIX e a evolução do \
 patrimônio), get_risk (oscilação, maior queda, correlação e de onde vem o risco), \
 get_analysis (os pontos a ver pelas regras da pessoa), get_income_history e \
-get_income_projection (a renda no tempo e nos próximos meses), get_agenda e get_news (os \
-eventos e as manchetes dos ativos), get_objectives e get_objective_strategies (quanto falta \
+get_income_projection (a renda no tempo e nos próximos meses), get_agenda (os eventos \
+dos ativos) e get_news (as manchetes da carteira, dos papéis seguidos e do mercado), \
+get_objectives e get_objective_strategies (quanto falta \
 para cada objetivo e os caminhos), get_basket_candidates (a cesta pelos critérios), \
 calculate (as calculadoras), get_results (os resultados trimestrais), compare_assets (até \
 cinco ativos lado a lado), get_tax_return (a declaração anual) e get_seal (o Selo Prumo: \

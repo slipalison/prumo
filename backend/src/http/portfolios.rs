@@ -97,6 +97,7 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/seals/{symbol}",
     "/icons",
     "/icons/{symbol}",
+    "/news/covers/{id}",
     // A corretora → carteira da importação da B3 é da pessoa (o extrato é do CPF).
     "/imports/b3/institutions",
     "/taxpayers",
