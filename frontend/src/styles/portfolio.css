@@ -124,6 +124,80 @@
   font-size: var(--text-sm);
 }
 
+/* Enquanto o número não chega, o esqueleto ocupa as mesmas linhas. */
+.stat-card__waiting {
+  display: contents;
+}
+
+.stat-card__detail--waiting {
+  display: block;
+  padding-block: 0.25em;
+}
+
+/* No Início o rótulo leva à tela inteira do número: a seta diz isso, e o
+   dourado fica para o dinheiro. O alvo cresce para 44 px sem mexer no desenho. */
+.stat-card__link {
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.stat-card__link::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px -12px -10px;
+}
+
+/* A seta mora no recheio do fim do texto: num rótulo de duas linhas ela fica
+   colada na última palavra. */
+.stat-card__link-text {
+  padding-inline-end: 16px;
+}
+
+.stat-card__link svg {
+  margin-inline-start: -13px;
+  vertical-align: -2px;
+  transition: translate var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .stat-card__link:hover {
+    color: var(--text);
+  }
+
+  .stat-card__link:hover svg {
+    translate: 2px 0;
+  }
+}
+
+.stat-card__link:active {
+  color: var(--text);
+}
+
+.stat-card__retry {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stat-card__retry::after {
+  content: "";
+  position: absolute;
+  inset: -12px -8px;
+}
+
+@media (hover: hover) {
+  .stat-card__retry:hover {
+    text-decoration: underline;
+  }
+}
+
 /* O patrimônio: o número grande, e o ao vivo com a atualização na linha do rótulo. */
 .stat-card--hero .stat-card__label {
   min-height: 28px;

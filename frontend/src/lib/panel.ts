@@ -69,9 +69,12 @@ export type DayMover = {
   since: string;
 };
 
-/** O sentido de uma variação do dia: o que arredonda para 0,0% é "sem variação" (altas e baixas, coluna "No dia"). */
-export function dayDirection(percent: number): Direction {
-  return signDirection(Math.round(percent * 10) / 10, 0.05);
+/** O que a tela mostra, com `digits` casas: o que arredonda a zero não é alta nem baixa. */
+const rounded = (percent: number, digits: number) => Math.round(percent * 10 ** digits) / 10 ** digits;
+
+/** O sentido de uma variação do dia: o que arredonda para zero, nas casas à vista, é "sem variação". */
+export function dayDirection(percent: number, digits = 1): Direction {
+  return signDirection(rounded(percent, digits), 0.5 * 10 ** -digits);
 }
 
 /**
@@ -144,17 +147,19 @@ export function classDays(movers: DayMover[], order: readonly AssetClass[]): Cla
   });
 }
 
-/** O que a tela mostra (uma casa): "0,0%" não é alta nem baixa. */
-const rounded = (percent: number) => Math.round(percent * 10) / 10;
+/** Quem tem variação de preço para as listas. */
+type Changing = { changePercent: number | null };
+export type Priced<Row extends Changing> = Row & { changePercent: number };
+export type PricedMover = Priced<DayMover>;
 
-/** Um ativo com variação de preço para as listas. */
-export type PricedMover = DayMover & { changePercent: number };
-
-/** As `limit` maiores altas (do maior para o menor) e baixas (da pior para a menos pior). */
-export function topMovers(movers: DayMover[], limit: number): { gainers: PricedMover[]; losers: PricedMover[] } {
-  const priced = movers.filter((m): m is PricedMover => m.changePercent !== null);
-  const up = priced.filter((m) => rounded(m.changePercent) > 0);
-  const down = priced.filter((m) => rounded(m.changePercent) < 0);
+/**
+ * As `limit` maiores altas (do maior para o menor) e baixas (da pior para a
+ * menos pior), nas `digits` casas que a tela mostra.
+ */
+export function topMovers<Row extends Changing>(movers: readonly Row[], limit: number, digits = 1): { gainers: Priced<Row>[]; losers: Priced<Row>[] } {
+  const priced = movers.filter((m): m is Priced<Row> => m.changePercent !== null);
+  const up = priced.filter((m) => rounded(m.changePercent, digits) > 0);
+  const down = priced.filter((m) => rounded(m.changePercent, digits) < 0);
   return {
     gainers: [...up].sort((a, b) => b.changePercent - a.changePercent).slice(0, limit),
     losers: [...down].sort((a, b) => a.changePercent - b.changePercent).slice(0, limit),

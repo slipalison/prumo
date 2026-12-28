@@ -94,19 +94,22 @@ describe("Faixa de números do topo", () => {
     expect(await card("Rentabilidade no mês")).toHaveTextContent("Ainda sem dias para medir neste mês.");
   });
 
-  it("sem série, a rentabilidade do mês não aparece e a carteira segue", async () => {
+  it("sem série, o lugar da rentabilidade do mês diz isso com o travessão, e a carteira segue", async () => {
     panelState.month = sampleMonth({ as_of: null });
     await openPortfolio();
     await waitFor(() => expect(screen.getByRole("region", { name: "Fundos Imobiliários" })).toBeInTheDocument());
-    expect(screen.queryByRole("region", { name: "Rentabilidade no mês" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Rentabilidade no mês" })).toHaveTextContent("—Ainda sem dias para medir neste mês."));
     expect(await card("Patrimônio")).not.toHaveTextContent(/fim de outubro/);
   });
 
-  it("a API fora não derruba a tela", async () => {
-    server.use(http.get("/api/v1/portfolio/month", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
-    await openPortfolio();
+  it("a API fora não derruba a tela: o cartão diz que não carregou e tenta de novo", async () => {
+    server.use(http.get("/api/v1/portfolio/month", () => HttpResponse.json({ code: "internal" }, { status: 500 }), { once: true }));
+    const { user } = await openPortfolio();
     expect(screen.getByRole("region", { name: "Fundos Imobiliários" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Rentabilidade no mês" })).not.toBeInTheDocument();
+    const month = screen.getByRole("region", { name: "Rentabilidade no mês" });
+    await waitFor(() => expect(month).toHaveTextContent("—Não consegui carregar o mês agora."));
+    await user.click(within(month).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(month).toHaveTextContent("+1,84%"));
   });
 
   it("com o olho fechado, a variação do patrimônio vira máscara sem sentido; o percentual do mês fica", async () => {
@@ -303,12 +306,15 @@ describe("Resultado do dia", () => {
     expect(result).toHaveTextContent("sem fechamento anterior ainda");
   });
 
-  it("a API fora não derruba a tela: o cartão some", async () => {
-    server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
-    await openPortfolio();
+  it("a API fora não derruba a tela: o cartão diz que não mediu e tenta de novo", async () => {
+    server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 }), { once: true }));
+    const { user } = await openPortfolio();
     await screen.findByRole("region", { name: "Fundos Imobiliários" });
-    expect(screen.queryByRole("region", { name: "Resultado do dia" })).not.toBeInTheDocument();
+    const day = screen.getByRole("region", { name: "Resultado do dia" });
+    await waitFor(() => expect(day).toHaveTextContent("—Não consegui medir o dia agora."));
     expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
+    await user.click(within(day).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(day).toHaveTextContent("+1,51%"));
   });
 
   it("com o olho fechado, o valor vira máscara; o percentual fica", async () => {

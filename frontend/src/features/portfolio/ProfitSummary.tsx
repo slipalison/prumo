@@ -3,6 +3,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
 import { signedMoney } from "../../lib/money";
+import { StatLabel } from "./StatParts";
 
 const MISSING: Record<ProfitGap, string> = {
   unknown_cost: "falta o preço médio de",
@@ -25,42 +26,46 @@ function partialNote(profit: Profit): string {
  * "(parcial)", sem nenhum número inventado. As três parcelas e o que falta
  * moram no ⓘ. Com o olho fechado, todo valor é mascarado, inclusive no ⓘ.
  */
-export function ProfitSummary({ profit }: Readonly<{ profit: Profit }>) {
+export function ProfitSummary({ profit, href }: Readonly<{ profit: Profit; href?: string }>) {
   const money = useMoney();
   const capital = profit.realized + profit.unrealized;
   return (
     <section className="stat-card" aria-label="Lucro total">
-      <span className="stat-card__label">
+      <StatLabel
+        href={href}
+        tip={
+          <InfoTip label="Como se chega no lucro total" align="start">
+            <dl className="profit__parts">
+              <div>
+                <dt>Ganho de capital</dt>
+                <dd>{signedMoney(money, capital)}</dd>
+              </div>
+              <div>
+                <dt>não realizado</dt>
+                <dd>{signedMoney(money, profit.unrealized)}</dd>
+              </div>
+              <div>
+                <dt>realizado (vendas)</dt>
+                <dd>{signedMoney(money, profit.realized)}</dd>
+              </div>
+              <div>
+                <dt>Proventos recebidos</dt>
+                <dd>{signedMoney(money, profit.income_received)}</dd>
+              </div>
+            </dl>
+            {profit.partial && (
+              <p className="profit__note">
+                Parcial: {partialNote(profit)}. Esses ativos ficam fora da soma até você informar; nada aqui é estimado.
+              </p>
+            )}
+            {profit.removed_assets && (
+              <p className="profit__note">Não inclui o resultado de vendas de ativos que já saíram da carteira.</p>
+            )}
+          </InfoTip>
+        }
+      >
         Lucro total{profit.partial ? " (parcial)" : ""}
-        <InfoTip label="Como se chega no lucro total" align="start">
-          <dl className="profit__parts">
-            <div>
-              <dt>Ganho de capital</dt>
-              <dd>{signedMoney(money, capital)}</dd>
-            </div>
-            <div>
-              <dt>não realizado</dt>
-              <dd>{signedMoney(money, profit.unrealized)}</dd>
-            </div>
-            <div>
-              <dt>realizado (vendas)</dt>
-              <dd>{signedMoney(money, profit.realized)}</dd>
-            </div>
-            <div>
-              <dt>Proventos recebidos</dt>
-              <dd>{signedMoney(money, profit.income_received)}</dd>
-            </div>
-          </dl>
-          {profit.partial && (
-            <p className="profit__note">
-              Parcial: {partialNote(profit)}. Esses ativos ficam fora da soma até você informar; nada aqui é estimado.
-            </p>
-          )}
-          {profit.removed_assets && (
-            <p className="profit__note">Não inclui o resultado de vendas de ativos que já saíram da carteira.</p>
-          )}
-        </InfoTip>
-      </span>
+      </StatLabel>
       <strong className={cx("stat-card__value", !money.hidden && profit.total > 0 && "is-up", !money.hidden && profit.total < 0 && "is-down")}>
         {signedMoney(money, profit.total)}
       </strong>

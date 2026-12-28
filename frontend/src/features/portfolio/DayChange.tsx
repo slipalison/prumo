@@ -11,6 +11,14 @@ const SPOKEN_DIRECTION: Record<Direction, string> = {
   equal: "sem variação, ",
 };
 
+type DayChangeProps = {
+  percent: number;
+  direction?: Direction;
+  /** Quantas casas: uma na lista da Carteira, duas nas altas e baixas do Início. */
+  digits?: number;
+  className?: string;
+};
+
 /**
  * A variação do dia, igual em "Altas e baixas de hoje" e na coluna "No dia"
  * da lista de ativos: a seta (`DeltaArrow`, nunca os glifos ▲ ▼, que são do
@@ -18,13 +26,13 @@ const SPOKEN_DIRECTION: Record<Direction, string> = {
  * percentual com sinal. A tinta de alta ou de baixa só reforça: seta, sinal e
  * palavra dizem o sentido. Percentual, sem R$: fica com o olho fechado.
  */
-export function DayChange({ percent, direction, className }: Readonly<{ percent: number; direction?: Direction; className?: string }>) {
-  const kind = direction ?? dayDirection(percent);
+export function DayChange({ percent, direction, digits = 1, className }: Readonly<DayChangeProps>) {
+  const kind = direction ?? dayDirection(percent, digits);
   return (
     <span className={cx("day-change", `day-change--${kind}`, className)}>
       <DeltaArrow direction={kind} />
       <span className="sr-only">{SPOKEN_DIRECTION[kind]}</span>
-      {formatSignedPercent(percent)}
+      {formatSignedPercent(percent, digits)}
     </span>
   );
 }
