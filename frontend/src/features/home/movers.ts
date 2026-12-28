@@ -2,7 +2,7 @@ import type { Follow } from "../../api/marketTypes";
 import type { MarketMover, MarketMovers } from "../../api/movementTypes";
 import type { Asset, AssetClass } from "../../api/types";
 import { assetHref, assetPath, sameTicker } from "../../lib/assetPage";
-import { rankedMovers, topMovers, type DayMover } from "../../lib/panel";
+import { hasChange, rankedMovers, topMovers, type DayMover } from "../../lib/panel";
 import { followsDay } from "../market/followDay";
 import { DAY_DIGITS } from "./homeStory";
 
@@ -63,15 +63,21 @@ export type FollowsReading = {
   day: string | null;
   /** Os que não têm preço desse dia: fora do ranking, pelo nome. */
   stale: string[];
+  /** Os que têm e não têm fechamento anterior, também pelo nome. Vazio sem variação de ninguém: ali a frase fala de todos. */
+  unmeasured: string[];
 };
 
+/** Os seguidos que a pessoa não tem na carteira, em qualquer grafia: os que têm lugar próprio no Início. */
+export const followedOnly = (follows: readonly Follow[], assets: readonly Asset[]) =>
+  follows.filter(({ symbol }) => !assets.some((asset) => sameTicker(asset.symbol, symbol)));
+
 /**
- * Os seguidos que a pessoa não tem na carteira. O dia é o do preço mais novo
+ * As altas e baixas dos seguidos que a pessoa não tem na carteira. O dia é o do preço mais novo
  * entre eles (`followsDay`), com o pregão aberto ou fechado; o papel cujo preço é
  * de um dia anterior sai do ranking, porque a variação dele é a de outro dia.
  */
 export function followsReading(follows: readonly Follow[], assets: readonly Asset[]): FollowsReading {
-  const others = follows.filter(({ symbol }) => !assets.some((asset) => sameTicker(asset.symbol, symbol)));
+  const others = followedOnly(follows, assets);
   const { day, dated, stale } = followsDay(others);
   const rows = dated.map(({ symbol, asset }): MoverRow => {
     const change = asset?.now.day_change ?? null;
@@ -86,7 +92,8 @@ export function followsReading(follows: readonly Follow[], assets: readonly Asse
       mark: null,
     };
   });
-  return { ranking: rankingOf(rows, FOLLOWS_SHOWN), count: others.length, day, stale };
+  const unmeasured = hasChange(rows) ? rows.filter((row) => row.changePercent === null).map((row) => row.symbol) : [];
+  return { ranking: rankingOf(rows, FOLLOWS_SHOWN), count: others.length, day, stale, unmeasured };
 }
 
 function markOf({ in_portfolio, followed }: MarketMover): string | null {

@@ -1068,6 +1068,7 @@ está em uma linha só desta tabela (`Timing`, em `lib/panel.ts`):
 | é de depois (cripto, papel dos EUA, título num dia sem B3) | fora | entra | a frase, o cartão e a linha embaixo das listas |
 | é de antes e sai sempre atrasado (Tesouro) | fora | entra | a linha embaixo das listas |
 | é de antes, sem negócio no dia | fora | entra como parado | "Sem preço de sexta, 18/12: HOLD4." |
+| existe, sem fechamento anterior para comparar | fora | só o que se comprou ou vendeu no dia | "Sem fechamento anterior: NOVA3." |
 
 - **Cripto e papéis dos EUA não decidem o dia**: a cripto negocia no sábado, e o papel
   dos EUA, no feriado daqui. Quando o preço deles já é de depois do pregão, a frase diz
@@ -1097,6 +1098,12 @@ está em uma linha só desta tabela (`Timing`, em `lib/panel.ts`):
   preço de sexta, 18/12: HOLD4." A variação que o preço dele guarda é a de outro dia. Na
   soma ele conta como parado: nenhum real, e a posição na base do percentual, porque a
   carteira é ele também. Vale também para o papel dos EUA antes da abertura de lá.
+- **Não saber não é "nenhum".** "Nenhum ativo em alta." só se escreve quando há variação
+  medida e ninguém subiu. Sem a variação de nenhum papel do bloco, uma frase toma o lugar
+  das duas colunas ("Ainda não há variação do dia para estes papéis.", `hasChange`); com a
+  de alguns, as colunas ficam e os outros aparecem pelo nome, nas palavras de Mercado ›
+  Seguidos ("Sem fechamento anterior: NOVA3."). Vale para os três blocos do Início e para
+  as altas e baixas da Carteira.
 - **Título do Tesouro** (Tesouro Direto e Treasury): o preço sai um dia depois, sempre. A
   variação dele entra na soma uma vez só, no dia em que chega, e a linha embaixo das listas
   diz de que dia ela é ("com o preço de terça, 22/12"). Tirá-lo como parado faria o
@@ -1121,7 +1128,15 @@ costumam negociar R$ 1 milhão ou mais por dia.").
 vem, e o erro fica no lugar dele, com "Tentar de novo". As cotações chegam antes do
 fechamento anterior e já dizem quem vai ter linha própria (`expectedMovers`): o lugar da
 frase maior e das linhas embaixo das listas fica guardado. O número do resumo que falta é
-"—" com o motivo, e não some. Sem nenhum ativo, o convite de primeiro uso (o mesmo de
+"—" com o motivo, e não some.
+
+Um dado num formato que a tela não sabe desenhar também derruba só a parte dele: cada bloco,
+cada número do resumo, a frase do alto e cada lista de notícias tem a própria barreira
+(`HomePart`, `HomeNumber`, sobre `components/ErrorBoundary.tsx`). Ficam o nome, o lugar e o
+mesmo "Não consegui carregar… agora.", e "Tentar de novo" busca o dado outra vez antes de
+desenhar. Para isso cada parte busca o que mostra, em vez de receber da tela.
+
+Sem nenhum ativo, o convite de primeiro uso (o mesmo de
 Aportar, `features/onboarding/FirstUse.tsx`) toma o lugar do resumo, e a bolsa e as
 notícias continuam. Sem seguidos, sem metas e sem objetivos, a frase diz o que falta e
 traz o link. Com o olho fechado saem os reais e ficam os percentuais.
@@ -1144,7 +1159,8 @@ vários com vírgula: `sem-metas`, `sem-seguidos`, `sem-objetivos`, `carteira-va
 `buscando-noticias`, `devagar`, `precos-andando`, `erro-bolsa` e os outros de
 `HOME_STATES`), e `?movimento=`, o momento do pregão. As cotações acompanham o momento;
 `cotacoes-de-antes` é o pregão aberto sem preço novo, `papel-parado`, um ativo sem
-negócio no dia, e `so-cripto`, a carteira sem papel da B3.
+negócio no dia, `sem-variacao`, nenhum papel com fechamento anterior, `bloco-caido`, os
+seguidos com uma hora que a tela não lê, e `so-cripto`, a carteira sem papel da B3.
 
 ### 1. Aportar
 
@@ -5058,6 +5074,8 @@ dois temas.
 | "Ao vivo" só com o pregão aberto e o preço de hoje. | A cotação de dias atrás também saía como "ao vivo". |
 | Com o painel abaixo de 336 px, o nome tem uma linha só dele e o valor desce. | Título longo e etiqueta passavam por cima do valor. O corte era 320 px; a medida a 360 px de janela o subiu. |
 | Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
+| Sem a variação de ninguém, uma frase no lugar das duas colunas; quem não tem fechamento anterior aparece pelo nome. | "Nenhum ativo em alta." afirmava o que não se sabia. |
+| Cada parte do Início tem a própria barreira de erro. | Uma data num formato inesperado tirava a página inteira. |
 | "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
 | O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |

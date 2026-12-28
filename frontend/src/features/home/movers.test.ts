@@ -60,6 +60,13 @@ describe("As altas e baixas dos seguidos", () => {
     expect(reading.stale).toEqual(["HOLD4", "NOVA3"]);
   });
 
+  it("sem fechamento anterior, sai do ranking pelo nome; sem a variação de ninguém, não há quem nomear", () => {
+    const some = followsReading([follow("FORT3", 0.05), follow("NOVA3", null)], assets);
+    expect([some.unmeasured, some.stale]).toEqual([["NOVA3"], []]);
+    const none = followsReading([follow("FORT3", null), follow("NOVA3", null)], assets);
+    expect([none.unmeasured, none.day, none.count]).toEqual([[], "2026-12-23", 2]);
+  });
+
   it("com todos no mesmo dia, o dia é esse, ao vivo ou no fechamento", () => {
     const friday = "2026-12-18T20:00:00Z";
     const reading = followsReading([follow("FORT3", 0.05, { at: friday }), follow("HOLD4", 0.09, { at: friday, source: "close" })], assets);

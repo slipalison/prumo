@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PORTFOLIO_STORAGE_KEY } from "../../app/portfolioScope";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import type { SessionState } from "../../api/movementTypes";
@@ -11,16 +11,17 @@ import { FakeEventSource } from "../../test/eventSource";
 import { emptyGoals } from "../../test/handlers";
 import { followSymbols, unfollowSymbols, followedNow } from "../../test/marketHandlers";
 import { failMovement, MOVEMENT_SCENARIOS, setMovementScenario } from "../../test/movementHandlers";
-import { failMovers } from "../../test/moversHandlers";
+import { failMovers, marketMovers } from "../../test/moversHandlers";
 import { newsHandler, newsItem, sampleNewsItems } from "../../test/newsHandlers";
 import { toPortfolio } from "../../test/fixtures";
+import { NO_CHANGE_TEXT } from "../portfolio/dayMoment";
 import { achievedObjective, fakeObjectives, sampleIncomeObjective, sampleObjective } from "../../test/objectivesHandlers";
 import { panelState } from "../../test/panelHandlers";
 import { followsOn, quotePortfolioOn } from "../../test/quoteDays";
 import { renderApp, renderScopedApp } from "../../test/render";
 import { useTwoPortfolios } from "../../test/scope";
 import { getDb, resetDb, server } from "../../test/server";
-import { NO_FOLLOWS_MOVERS, NO_FOLLOWS_NEWS, NO_GOALS, NO_OBJECTIVES, NO_QUOTE_TEXT } from "./homeStory";
+import { DAY_UNREAD, NO_FOLLOWS_MOVERS, NO_FOLLOWS_NEWS, NO_GOALS, NO_OBJECTIVES, NO_QUOTE_TEXT } from "./homeStory";
 
 /** Qualquer R$ seguido de dígito é valor vazando. */
 const MONEY = /R\$\s*\d/;
@@ -243,6 +244,7 @@ describe("Início: o que se chama de hoje", () => {
       expect(notes).toEqual([
         "Também no resultado do dia, com o preço de hoje: BTC, −4,00%.",
         `Também no resultado do dia, com o preço de quinta, 17/12: ${BOND}, +1,00%.`,
+        "Sem fechamento anterior: TRXF11.",
       ]);
       const listed = [...symbolsOf(own, "Maiores altas"), ...symbolsOf(own, "Maiores baixas")];
       expect(listed).toEqual(["ITSA4", "KNRI11", "HGLG11", "MXRF11"]);
@@ -310,6 +312,55 @@ describe("Início: o que se chama de hoje", () => {
     );
     await openLoaded();
     expect(await region("Na bolsa")).toHaveTextContent("A leitura do mercado ainda não saiu.");
+  });
+});
+
+describe("Início: quando não se sabe quanto um papel andou", () => {
+  /** Os seguidos, com a variação do dia só de quem está em `known`. */
+  function followsKnowing(...known: string[]) {
+    const { follows, computed_at } = followsOn("2026-12-23");
+    const unknown = { previous_close: null, previous_date: null, day_change: null };
+    const view = follows.map(({ asset, ...rest }) => ({ ...rest, asset: asset && (known.includes(rest.symbol) ? asset : { ...asset, now: { ...asset.now, ...unknown } }) }));
+    server.use(http.get("/api/v1/market/follows", () => HttpResponse.json({ computed_at, follows: view })));
+  }
+
+  /** Uma frase só, no lugar das duas colunas; nada diz que ninguém subiu nem caiu. */
+  function expectOnePhrase(block: HTMLElement) {
+    expect(within(block).getByText(NO_CHANGE_TEXT)).toBeInTheDocument();
+    expect(within(block).queryByRole("region", { name: /^Maiores/ })).not.toBeInTheDocument();
+    expect(block).not.toHaveTextContent(/Nenhum ativo em|Sem fechamento anterior/);
+  }
+
+  it("nenhum dos seguidos: uma frase no lugar das colunas", async () => {
+    followsKnowing();
+    await openLoaded();
+    expectOnePhrase(await region("Dos que você segue"));
+  });
+
+  it("nenhum da carteira, com o dia medido só na compra de hoje: idem", async () => {
+    const bought = { asset_id: "a-knri", previous_close: null, date: "", previous_quantity: 0, bought: 1300, sold: 0 };
+    panelState.references = { assets: [bought] };
+    pricesOn("2026-12-23");
+    await openLoaded();
+    expectOnePhrase(await region("Na sua carteira"));
+  });
+
+  it("nenhum da bolsa: idem, com a data do fechamento", async () => {
+    server.use(http.get("/api/v1/market/movers", () => HttpResponse.json({ ...marketMovers(), up: [], down: [] })));
+    await openLoaded();
+    const market = await region("Na bolsa");
+    expectOnePhrase(market);
+    expect(market).toHaveTextContent("Fechamento de terça, 22/12");
+  });
+
+  it("só alguns: as colunas ficam, e quem não tem aparece pelo nome", async () => {
+    followsKnowing("FORT3");
+    await openLoaded();
+    const follows = await region("Dos que você segue");
+    expect(symbolsOf(follows, "Maiores altas")).toEqual(["FORT3"]);
+    expect(follows).toHaveTextContent("Nenhum ativo em baixa.");
+    expect(follows).toHaveTextContent("Sem fechamento anterior: GAMA11 e NOVA3.");
+    expect(await region("Na sua carteira")).toHaveTextContent("Sem fechamento anterior: TRXF11 e BTC.");
   });
 });
 
@@ -452,6 +503,72 @@ describe("Início: cada parte falha sozinha", () => {
     expect(own).toHaveTextContent("Pregão de quarta, 23/12/2026");
     expect(own).not.toHaveTextContent(/hoje/i);
     expect(symbolsOf(own, "Maiores altas")).toEqual(["ITSA4", "KNRI11"]);
+  });
+});
+
+describe("Início: um dado que a parte não sabe desenhar", () => {
+  const PARTS = ["Patrimônio", "Resultado do dia", "Rentabilidade no mês", /^Lucro total/, "Na sua carteira", "Dos que você segue", "Na bolsa", /^Metas|meta/, /^Objetivos|objetivo/, "Minhas posições", "Títulos que sigo", "Mercado em geral"];
+  /** A data como lista de números: o formato que já derrubou a tela inteira. */
+  const DATE = [2026, 357, 17, 30];
+  const json = (path: string, body: () => unknown) => http.get(path, () => HttpResponse.json(body() as Record<string, unknown>));
+
+  const oddQuotes = () => json("/api/v1/portfolio", () => {
+    const db = getDb();
+    const portfolio = toPortfolio(db.assets, db.goals, db.checklists);
+    return { ...portfolio, assets: portfolio.assets.map((asset) => ({ ...asset, quote_updated_at: DATE })) };
+  });
+  const oddFollows = () => json("/api/v1/market/follows", () => {
+    const view = followsOn("2026-12-23");
+    return { ...view, follows: view.follows.map(({ asset, ...rest }) => ({ ...rest, asset: asset && { ...asset, now: { ...asset.now, as_of: DATE } } })) };
+  });
+  const oddMovers = () => json("/api/v1/market/movers", () => ({ ...marketMovers(), session: DATE }));
+  const oddObjectives = () => json("/api/v1/objectives", () => ({ objectives: [null] }));
+  const oddNews = () => http.get("/api/v1/news", ({ request }) => {
+    if (new URL(request.url).searchParams.get("list") !== "market") return undefined;
+    return HttpResponse.json({ updated: "2026-12-23T12:00:00Z", days: 30, total: 1, by_symbol: [], uncovered: [], items: [{ ...newsItem(1, "Título", "Veículo Alfa", [], "a"), symbols: null }] });
+  });
+
+  beforeEach(() => {
+    // O React escreve no console o erro que a barreira segurou.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["o preço da carteira", oddQuotes, ["Resultado do dia", "Na sua carteira"]],
+    ["o preço dos seguidos", oddFollows, ["Dos que você segue"]],
+    ["o pregão da bolsa", oddMovers, ["Na bolsa"]],
+    ["um objetivo", oddObjectives, ["Objetivos"]],
+    ["os papéis de uma matéria", oddNews, ["Mercado em geral"]],
+  ] as const)("%s: só o lugar dele avisa, com o nome, e o resto fica de pé", async (_what, odd, broken) => {
+    server.use(odd());
+    await openLoaded();
+    await waitFor(() => expect(within(main()).getAllByRole("button", { name: "Tentar de novo" })).toHaveLength(broken.length));
+    for (const name of broken) expect(within(screen.getByRole("region", { name })).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    for (const name of PARTS) expect(screen.getAllByRole("region", { name }).length).toBeGreaterThan(0);
+  });
+
+  it("a frase do alto diz que não mediu o dia", async () => {
+    server.use(oddQuotes());
+    await openLoaded();
+    await waitFor(() => expect(answerText()).toBe(DAY_UNREAD));
+  });
+
+  it("Tentar de novo busca o dado outra vez e devolve a parte, sozinha ou dividindo a consulta com outra", async () => {
+    server.use(oddFollows(), oddNews());
+    const { user } = await openLoaded();
+    const again = async (name: string) => user.click(within(await region(name)).getByRole("button", { name: "Tentar de novo" }));
+    // Com o mesmo dado, continua avisando.
+    await again("Mercado em geral");
+    await waitFor(async () => expect(within(await region("Mercado em geral")).getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument());
+
+    server.use(newsHandler());
+    pricesOn("2026-12-23");
+    await again("Mercado em geral");
+    await waitFor(async () => expect(await region("Mercado em geral")).toHaveTextContent("Bolsa fecha em alta com exportadoras"));
+    await again("Dos que você segue");
+    await waitFor(async () => expect(symbolsOf(await region("Dos que você segue"), "Maiores altas")).toContain("FORT3"));
+    expect(within(main()).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
   });
 });
 

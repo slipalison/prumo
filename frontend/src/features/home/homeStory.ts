@@ -57,6 +57,7 @@ export function extremesText(up: Extreme | undefined, down: Extreme | undefined)
   return parts.join(" ");
 }
 
+export const DAY_UNREAD = "Não consegui medir o dia agora.";
 export const NO_BASE_TEXT = "Ainda não há fechamento anterior para medir o dia. Ele aparece depois do primeiro fechamento da carteira.";
 export const NO_QUOTE_TEXT = "Os ativos desta carteira não têm cotação de bolsa, então não há variação do dia.";
 

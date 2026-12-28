@@ -8,9 +8,10 @@ import { FakeEventSource } from "../../test/eventSource";
 import { toPortfolio } from "../../test/fixtures";
 import { failMovement, setMovementScenario } from "../../test/movementHandlers";
 import { panelState, sampleMonth } from "../../test/panelHandlers";
-import { quotePortfolioOn } from "../../test/quoteDays";
+import { datedReferences, quotePortfolioOn } from "../../test/quoteDays";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
+import { NO_CHANGE_TEXT } from "./dayMoment";
 
 /** Qualquer R$ seguido de dígito é valor vazando. */
 const MONEY = /R\$\s*\d/;
@@ -356,9 +357,9 @@ describe("Altas e baixas", () => {
       "HGLG11, Fundos Imobiliários, menos 1,2% no dia, abrir a página",
       "MXRF11, Fundos Imobiliários, menos 0,4% no dia, abrir a página",
     ]);
-    // BTLG11 não mexeu; BTC, TRXF11 e a renda fixa por valor não têm fechamento anterior.
+    // BTLG11 não mexeu; a renda fixa por valor não tem preço de bolsa. BTC e TRXF11 têm, sem fechamento anterior: fora das listas, pelo nome.
     expect(panel).not.toHaveTextContent("BTLG11");
-    expect(panel).not.toHaveTextContent("BTC");
+    expect(panel).toHaveTextContent("Sem fechamento anterior: TRXF11 e BTC.");
   });
 
   it("a segunda linha diz de quando são os números, pelas cotações", async () => {
@@ -463,6 +464,16 @@ describe("Altas e baixas", () => {
     const result = await card("Resultado do dia");
     expect(result).toHaveTextContent("sem fechamento anterior ainda");
     expect(await region()).toHaveTextContent("Ainda sem fechamento anterior para medir o dia");
+  });
+
+  it("com o dia medido só na compra de hoje, não diz que ninguém está em alta: ainda não se sabe", async () => {
+    const bought = { asset_id: "a-knri", previous_close: null, date: "2026-11-24", previous_quantity: 0, bought: 1300, sold: 0 };
+    panelState.references = { assets: datedReferences([bought]) };
+    await openPortfolio();
+    const panel = await region();
+    expect(panel).toHaveTextContent(NO_CHANGE_TEXT);
+    expect(within(panel).queryByRole("region", { name: "Maiores altas" })).not.toBeInTheDocument();
+    expect(panel).not.toHaveTextContent("Sem fechamento anterior");
   });
 
   it("com o olho fechado, o valor por classe vira máscara; o percentual fica", async () => {

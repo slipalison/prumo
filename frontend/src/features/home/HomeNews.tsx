@@ -12,8 +12,9 @@ import { NEWS_LIST_LABEL, newsKey, newsListHref, noNewsText } from "../news/news
 import { symbolReader, type SymbolReader } from "../news/newsSymbols";
 import { Uncovered } from "../news/Uncovered";
 import { FRONT_SHOWN, pickFront } from "./frontNews";
+import { HomePart } from "./HomePart";
 import { FOLLOWS_ALL_HELD, NEWS_REPEATED, NEWS_SEARCHING, NO_FOLLOWS_NEWS } from "./homeStory";
-import { followsReading } from "./movers";
+import { followedOnly } from "./movers";
 import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
 
@@ -77,7 +78,7 @@ function useFollowsGap(list: NewsListKey, assets: readonly Asset[]): ReactNode {
       </>
     );
   }
-  return followsReading(follows, assets).count === 0 ? FOLLOWS_ALL_HELD : null;
+  return followedOnly(follows, assets).length === 0 ? FOLLOWS_ALL_HELD : null;
 }
 
 type FrontListProps = {
@@ -140,15 +141,16 @@ export function HomeNews({ assets, index }: Readonly<{ assets: readonly Asset[];
           const query = queries[position];
           return (
             query && (
-              <FrontList
-                key={list}
-                list={list}
-                query={query}
-                picked={picks[position] ?? null}
-                assets={assets}
-                readSymbol={readSymbol}
-                index={index + position}
-              />
+              <HomePart key={list} what="as notícias" title={NEWS_LIST_LABEL[list]} titleAs="h3">
+                <FrontList
+                  list={list}
+                  query={query}
+                  picked={picks[position] ?? null}
+                  assets={assets}
+                  readSymbol={readSymbol}
+                  index={index + position}
+                />
+              </HomePart>
             )
           );
         })}

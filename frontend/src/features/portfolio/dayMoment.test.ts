@@ -140,39 +140,42 @@ describe("As linhas embaixo das altas e baixas", () => {
   const note = "Treasury Note 4,5% 15/06/2029";
   const late = (day: string) => mover(note, { day, change: 0.92, timing: "late", calendar: "treasury" });
 
+  const out = (movers: DayMover[]) => ({ movers, stale: [], unmeasured: [] });
+
   it("um ativo e vários no mesmo dia, com as casas da tela", () => {
     const acme = mover("ACME", { day: "2026-12-19", change: 0.8, calendar: "us" });
-    expect(dayNotes([coin], [], saturday, 2)).toEqual(["Também no resultado do dia, com o preço de hoje: BTC, −1,94%."]);
-    expect(dayNotes([coin], [], saturday, 1)).toEqual(["Também no resultado do dia, com o preço de hoje: BTC, −1,9%."]);
-    expect(dayNotes([acme, coin], [], saturday, 2)).toEqual(["Também no resultado do dia, com o preço de hoje: BTC, −1,94%; ACME, +0,80%."]);
+    expect(dayNotes(out([coin]), saturday, 2)).toEqual(["Também no resultado do dia, com o preço de hoje: BTC, −1,94%."]);
+    expect(dayNotes(out([coin]), saturday, 1)).toEqual(["Também no resultado do dia, com o preço de hoje: BTC, −1,9%."]);
+    expect(dayNotes(out([acme, coin]), saturday, 2)).toEqual(["Também no resultado do dia, com o preço de hoje: BTC, −1,94%; ACME, +0,80%."]);
   });
 
-  it("uma linha por dia, do mais novo para o mais antigo, e os sem preço no fim", () => {
+  it("uma linha por dia, do mais novo para o mais antigo, e no fim os sem preço e os sem fechamento anterior", () => {
     const movers = [late("2026-12-17"), coin, mover("HOLD4", { day: "2026-12-16", timing: "stale", calendar: null, change: null })];
-    const notes = dayNotes(movers, ["HOLD4"], saturday, 2);
+    const notes = dayNotes({ movers, stale: ["HOLD4"], unmeasured: ["NOVA3"] }, saturday, 2);
     expect(notes).toEqual([
       "Também no resultado do dia, com o preço de hoje: BTC, −1,94%.",
       `Também no resultado do dia, com o preço de quinta, 17/12: ${note}, +0,92%.`,
       "Sem preço de sexta, 18/12: HOLD4.",
+      "Sem fechamento anterior: NOVA3.",
     ]);
-    // O lugar delas é contado antes de o número chegar.
-    expect(dayNoteCount(movers)).toBe(notes.length);
+    // O lugar delas é contado antes de o número chegar; quem não tem fechamento só se sabe com ele.
+    expect(dayNoteCount(movers)).toBe(notes.length - 1);
   });
 
   it("com o pregão aberto, o título leva o dia do último preço", () => {
-    expect(dayNotes([late("2026-12-22")], [], open, 2)).toEqual([`Também no resultado do dia, com o preço de terça, 22/12: ${note}, +0,92%.`]);
+    expect(dayNotes(out([late("2026-12-22")]), open, 2)).toEqual([`Também no resultado do dia, com o preço de terça, 22/12: ${note}, +0,92%.`]);
   });
 
   it("do sexto em diante, só quantos são: ficam os cinco que mais andaram", () => {
     const six = [0.1, -6, 2, -3, 4, 5].map((change, index) => mover(`COIN${index}`, { day: "2026-12-19", change }));
-    expect(dayNotes(six, [], saturday, 2)).toEqual([
+    expect(dayNotes(out(six), saturday, 2)).toEqual([
       "Também no resultado do dia, com o preço de hoje: COIN1, −6,00%; COIN5, +5,00%; COIN4, +4,00%; COIN3, −3,00%; COIN2, +2,00%; e mais 1, na lista da Carteira.",
     ]);
   });
 
   it("quem foi comprado depois do fechamento não tem variação a dizer; e sem ninguém, nenhuma linha", () => {
-    expect(dayNotes([mover("BTC", { day: "2026-12-19", change: null })], [], saturday, 2)).toEqual([]);
-    expect(dayNotes([mover("AAA3", { day: "2026-12-18", timing: "day", calendar: null })], [], saturday, 2)).toEqual([]);
+    expect(dayNotes(out([mover("BTC", { day: "2026-12-19", change: null })]), saturday, 2)).toEqual([]);
+    expect(dayNotes(out([mover("AAA3", { day: "2026-12-18", timing: "day", calendar: null })]), saturday, 2)).toEqual([]);
     expect(dayNoteCount([])).toBe(0);
   });
 });

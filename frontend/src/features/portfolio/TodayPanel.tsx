@@ -6,13 +6,13 @@ import { Skeleton } from "../../components/Skeleton";
 import { ASSET_CLASSES, CLASS_META, classColor } from "../../lib/assetClasses";
 import { assetHref, assetPage } from "../../lib/assetPage";
 import { cx } from "../../lib/cx";
-import { classDays, dayDirection, rankedMovers, topMovers, type PricedMover } from "../../lib/panel";
+import { classDays, dayDirection, hasChange, rankedMovers, topMovers, type PricedMover } from "../../lib/panel";
 import { formatPercent } from "../../lib/format";
 import { useMoney } from "../../lib/privacy";
 import { signedMoney } from "../../lib/money";
 import { OwnMovements } from "../movement/OwnMovements";
 import { DayChange } from "./DayChange";
-import { dayMoment, dayNotes, momentText, ownHoursText } from "./dayMoment";
+import { dayMoment, dayNotes, momentText, NO_CHANGE_TEXT, ownHoursText } from "./dayMoment";
 import type { PortfolioDay } from "./usePortfolioDay";
 import "./panel.css";
 
@@ -117,10 +117,14 @@ function DayBody({ assets, day: { movers, total, isPending } }: Readonly<DayBody
           );
         })}
       </ul>
-      <div className="today__movers">
-        <MoverList title="Maiores altas" movers={gainers} showClass={active === null} assets={byId} />
-        <MoverList title="Maiores baixas" movers={losers} showClass={active === null} assets={byId} />
-      </div>
+      {hasChange(rankedMovers(movers)) ? (
+        <div className="today__movers">
+          <MoverList title="Maiores altas" movers={gainers} showClass={active === null} assets={byId} />
+          <MoverList title="Maiores baixas" movers={losers} showClass={active === null} assets={byId} />
+        </div>
+      ) : (
+        <p className="field__hint">{NO_CHANGE_TEXT}</p>
+      )}
     </div>
   );
 }
@@ -146,7 +150,7 @@ export function TodayPanel({ assets, day }: Readonly<DayBodyProps>) {
   const moment = clock.isPending ? null : dayMoment(clock.data?.session_state, day.shown);
   const ownHours = moment && ownHoursText(moment, day.movers);
   const waitingMoment = clock.isPending ? <Skeleton height="1em" width="14ch" radius={6} /> : undefined;
-  const notes = day.isPending || moment === null ? [] : dayNotes(day.movers, day.stale, moment, DIGITS);
+  const notes = day.isPending || moment === null ? [] : dayNotes(day, moment, DIGITS);
   return (
     <Panel
       title="Altas e baixas"

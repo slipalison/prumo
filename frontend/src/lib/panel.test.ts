@@ -9,6 +9,7 @@ import {
   dayTotal,
   directionWord,
   expectedMovers,
+  hasChange,
   monthName,
   newestDay,
   patrimonyChange,
@@ -19,6 +20,7 @@ import {
   signDirection,
   staleNames,
   topMovers,
+  unmeasuredNames,
 } from "./panel";
 
 const asset = (over: Partial<Asset>): Asset =>
@@ -176,6 +178,31 @@ describe("o dia dos ativos", () => {
     expect(days[0]?.percent).toBeCloseTo((10.004 / 120) * 100);
     expect(days[1]?.percent).toBeCloseTo(-5);
     expect(days[1]?.count).toBe(1);
+  });
+});
+
+describe("quem não tem com o que comparar", () => {
+  it("com alguém medido há o que listar; com zero medido, também: zero é uma variação", () => {
+    expect(hasChange([])).toBe(false);
+    expect(hasChange([{ changePercent: null }])).toBe(false);
+    expect(hasChange([{ changePercent: null }, { changePercent: 0 }])).toBe(true);
+  });
+
+  it("nomeia o ativo com cotas e cotação sem fechamento anterior, e só ele", () => {
+    const assets = [
+      asset({ id: "a", symbol: "AAA3" }),
+      asset({ id: "b", symbol: "BBB3" }),
+      asset({ id: "c", symbol: "CCC3" }),
+      // Sem cotas, com preço manual e sem negócio no dia: nenhum deles espera um fechamento.
+      asset({ id: "d", symbol: "DDD3", quantity: 0 }),
+      asset({ id: "e", symbol: "EEE3", price_source: "manual" }),
+      asset({ id: "f", symbol: "FFF3", quote_updated_at: "2026-11-24T17:30:00Z" }),
+    ];
+    const reference = (asset_id: string, previous_close: number | null): DayReference => ({ asset_id, date: "2026-11-24", previous_close, previous_quantity: previous_close === null ? 0 : 10, bought: previous_close === null ? 100 : 0, sold: 0 });
+    // AAA3 mediu; BBB3 foi comprado hoje; CCC3 o servidor não mede.
+    const movers = dayMovers(assets, [reference("a", 10), reference("b", null)]);
+    expect(unmeasuredNames(assets, movers)).toEqual(["BBB3", "CCC3"]);
+    expect(staleNames(movers)).toEqual(["FFF3"]);
   });
 });
 

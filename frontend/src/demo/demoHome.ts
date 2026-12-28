@@ -5,6 +5,7 @@ import { emptyGoals, getDb } from "../test/handlers";
 import { followedNow, followSymbols, unfollowSymbols } from "../test/marketHandlers";
 import { sampleBenchmarkList } from "../test/benchmarkHandlers";
 import { currentMarket, currentScenario } from "../test/movementHandlers";
+import { marketMovers } from "../test/moversHandlers";
 import { defaultObjectivesResponse } from "../test/objectivesHandlers";
 import { panelState } from "../test/panelHandlers";
 import { datedReferences, followsOn, quotePortfolioOn, weekdayBefore } from "../test/quoteDays";
@@ -22,6 +23,8 @@ export const HOME_STATES = [
   "precos-andando",
   "cotacoes-de-antes",
   "papel-parado",
+  "sem-variacao",
+  "bloco-caido",
   "carteira-vazia",
   "sem-cotacao",
   "so-cripto",
@@ -126,9 +129,9 @@ const HELD = ["ITSA4", "KNRI11"];
 const STALE = "HOLD4";
 
 /** Os seguidos, com os preços no dia do pregão da demonstração. */
-function followsNow(): Response {
+function followsNow(): ReturnType<typeof followsOn> {
   const day = quotedSession();
-  return HttpResponse.json(followsOn(day, { [STALE]: weekdayBefore(weekdayBefore(day)) }));
+  return followsOn(day, { [STALE]: weekdayBefore(weekdayBefore(day)) });
 }
 
 function changeFollows(): Response {
@@ -137,7 +140,19 @@ function changeFollows(): Response {
     unfollowSymbols(followedNow());
     followSymbols(HELD);
   });
-  return followsNow();
+  return changedFollows();
+}
+
+/** Os seguidos sem a variação do dia ou, em "bloco-caido", com a hora do preço num formato que a tela não lê. */
+function changedFollows(): Response {
+  const view = followsNow();
+  if (!has("sem-variacao") && !has("bloco-caido")) return HttpResponse.json(view);
+  const broken = has("bloco-caido") ? { as_of: [2026, 357, 17, 30] } : {};
+  const follows = view.follows.map(({ asset, ...follow }) => ({
+    ...follow,
+    asset: asset && { ...asset, now: { ...asset.now, previous_close: null, previous_date: null, day_change: null, ...broken } },
+  }));
+  return HttpResponse.json({ ...view, follows });
 }
 
 /** Quanto cada um andou no dia da demonstração. */
@@ -146,6 +161,7 @@ const DAY_FACTORS = [1.031, 0.9806, 1.0092, 0.9942, 1.0217];
 /** O fechamento contra o qual o dia de cada um se mede: o de antes da cotação dele. */
 function dayReferences(): DayReferences {
   datePortfolio();
+  if (has("sem-variacao")) return { assets: [] };
   const known = new Set(panelState.references.assets.map((reference) => reference.asset_id));
   // Os outros cotados da carteira falsa também têm fechamento anterior: a lista das pontas fica cheia.
   const others = getDb().assets.filter((asset) => !known.has(asset.id) && asset.symbol !== null && asset.manual_price === null && asset.quote_price);
@@ -173,7 +189,7 @@ export const demoHomeHandlers: HttpHandler[] = [
   route("/api/v1/portfolio/day-reference", 900, "erro-dia", () => HttpResponse.json(dayReferences())),
   route("/api/v1/portfolio/month", 1400, "erro-mes"),
   route("/api/v1/market/follows", 1800, "erro-seguidos", changeFollows),
-  route("/api/v1/market/movers", 1200, "erro-bolsa"),
+  route("/api/v1/market/movers", 1200, "erro-bolsa", () => (has("sem-variacao") ? HttpResponse.json({ ...marketMovers(), up: [], down: [] }) : undefined)),
   route("/api/v1/objectives", 2000, "erro-objetivos", () =>
     has("sem-objetivos") ? HttpResponse.json({ ...defaultObjectivesResponse, objectives: [] }) : undefined,
   ),

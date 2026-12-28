@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useDayReferences } from "../../api/panel";
 import type { Asset } from "../../api/types";
-import { dayMovers, dayTotal, expectedMovers, shownDay, staleNames, type DayMover, type DayTotal, type ShownDay } from "../../lib/panel";
+import { dayMovers, dayTotal, expectedMovers, hasChange, rankedMovers, shownDay, staleNames, unmeasuredNames, type DayMover, type DayTotal, type ShownDay } from "../../lib/panel";
 
 /** O dia da carteira: os números e o dia de que eles são. */
 export type PortfolioDay = {
@@ -13,6 +13,8 @@ export type PortfolioDay = {
   total: DayTotal | null;
   /** Os que não têm preço desse dia: fora das listas, pelo nome. */
   stale: string[];
+  /** Os que têm preço e nenhum fechamento anterior: fora das listas, pelo nome. Vazio sem ninguém nas listas: ali a frase fala de todos. */
+  unmeasured: string[];
   /** A primeira resposta já chegou: quem está na tela continua nela enquanto o fechamento de um dia novo não vem. */
   hasLoaded: boolean;
   isPending: boolean;
@@ -37,6 +39,7 @@ export function usePortfolioDay(assets: readonly Asset[]): PortfolioDay {
     expected: useMemo(() => (isPending ? expectedMovers(assets) : movers), [isPending, assets, movers]),
     total,
     stale: useMemo(() => staleNames(movers), [movers]),
+    unmeasured: useMemo(() => (isSettled && hasChange(rankedMovers(movers)) ? unmeasuredNames(assets, movers) : []), [isSettled, assets, movers]),
     hasLoaded: query.data !== undefined,
     isPending,
     isError: query.isError && query.data === undefined,

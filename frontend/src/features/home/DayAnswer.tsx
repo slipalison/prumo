@@ -1,14 +1,15 @@
+import type { Asset } from "../../api/types";
 import { usePortfolioScope, useIsAllScope } from "../../app/portfolioScope";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
 import { useMoney } from "../../lib/privacy";
 import { countingText, isCounting } from "../portfolio/dayMoment";
-import { dayAnswer, extremesText, NO_BASE_TEXT, NO_QUOTE_TEXT } from "./homeStory";
-import type { HomeDay } from "./useHomeDay";
+import { DAY_UNREAD, dayAnswer, extremesText, NO_BASE_TEXT, NO_QUOTE_TEXT } from "./homeStory";
+import { useHomeDay, type HomeDay } from "./useHomeDay";
 
 /** O que a frase diz quando não há número: não deu para medir, não há cotação ou não há base. */
 function missingText(day: HomeDay): string | null {
-  if (day.isError) return "Não consegui medir o dia agora.";
+  if (day.isError) return DAY_UNREAD;
   if (day.quoted === 0) return NO_QUOTE_TEXT;
   return day.total === null ? NO_BASE_TEXT : null;
 }
@@ -17,7 +18,8 @@ function missingText(day: HomeDay): string | null {
  * A resposta da tela, em palavras: quanto a carteira andou no dia e quem puxou.
  * O lugar dela tem a altura final desde o primeiro quadro.
  */
-export function DayAnswer({ day }: Readonly<{ day: HomeDay }>) {
+export function DayAnswer({ assets }: Readonly<{ assets: Asset[] }>) {
+  const day = useHomeDay(assets);
   const money = useMoney();
   const all = useIsAllScope();
   const { portfolios } = usePortfolioScope();
