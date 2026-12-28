@@ -53,6 +53,7 @@ import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./po
 import { PortfolioStrip } from "./PortfolioStrip";
 import { ShareCardAction } from "./share/ShareCardAction";
 import { TodayPanel } from "./TodayPanel";
+import { classHeadingId } from "./useClassTrace";
 import { usePortfolioDay } from "./usePortfolioDay";
 
 type PortfolioScreenProps = { portfolio: Portfolio };
@@ -330,7 +331,7 @@ type ClassSectionProps = {
 
 function ClassSection({ index, summary, assets, sort, days, dayState, seals, onEdit, onAdd }: Readonly<ClassSectionProps>) {
   const meta = CLASS_META[summary.asset_class];
-  const headingId = `class-${summary.asset_class}`;
+  const headingId = classHeadingId(summary.asset_class);
   const gap = summary.current_percent - summary.target_percent;
   // A classe fica no lugar dela (a distância da meta); a ordem vale dentro dela, e o preço ao vivo não move a linha.
   // Enquanto as referências do dia carregam, "No dia" espera: a ordem se refaz uma vez quando chegam.
@@ -348,7 +349,8 @@ function ClassSection({ index, summary, assets, sort, days, dayState, seals, onE
         style={{ ["--class-color" as string]: classColor(summary.asset_class) }}
       >
         <header className="class-panel__head">
-          <h2 id={headingId} className="class-panel__title">
+          {/* O quadro da meta, no alto, traz até aqui e deixa o foco no título. */}
+          <h2 id={headingId} tabIndex={-1} className="class-panel__title jump-target">
             <span className="class-card__dot" aria-hidden="true" />
             {meta.label}
           </h2>

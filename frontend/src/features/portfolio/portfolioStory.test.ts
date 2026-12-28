@@ -7,6 +7,7 @@ import {
   classOrder,
   compositionTitle,
   gapPhrase,
+  goalLeads,
   goalTitle,
   isOnTarget,
   planTitle,
@@ -14,6 +15,7 @@ import {
   sectorSubtitle,
   sectorTitle,
   shareTitle,
+  summedGap,
   type ClassShare,
 } from "./portfolioStory";
 
@@ -37,6 +39,24 @@ describe("distância até a meta", () => {
       ["br_stocks", -7],
       ["crypto", 2],
     ]);
+  });
+});
+
+describe("a distância da carteira inteira", () => {
+  it("é a metade da soma das distâncias: o que está em classes acima da meta", () => {
+    expect(summedGap([share("fixed_income", 60, 40), share("br_stocks", 30, 30), share("br_reits", 10, 30)])).toBe(20);
+    // Meta zero com dinheiro conta; classe sem meta e sem valor, não.
+    expect(summedGap([share("fixed_income", 90, 100), share("crypto", 10, 0), share("us_reits", 0, 0)])).toBe(10);
+    expect(summedGap([share("fixed_income", 60, 60), share("br_stocks", 40, 40)])).toBe(0);
+  });
+});
+
+describe("as classes que o título cita", () => {
+  it("são as que o desenho destaca: a mais longe e, longe no sentido oposto, a outra", () => {
+    const names = (classes: ClassShare[]) => goalLeads(classes).map((lead) => lead.assetClass);
+    expect(names([share("fixed_income", 60, 40), share("br_stocks", 15, 20), share("br_reits", 25, 40)])).toEqual(["fixed_income", "br_reits"]);
+    expect(names([share("fixed_income", 45, 40), share("br_stocks", 27, 30), share("br_reits", 28, 30)])).toEqual(["fixed_income"]);
+    expect(names([share("fixed_income", 50.4, 50), share("br_stocks", 49.6, 50)])).toEqual([]);
   });
 });
 

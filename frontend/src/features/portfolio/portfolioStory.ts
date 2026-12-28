@@ -69,6 +69,15 @@ export function classGaps(classes: readonly ClassShare[]): ClassGap[] {
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
 }
 
+/**
+ * A distância da carteira até a meta, em p.p.: a metade da soma das distâncias
+ * das classes, porque o que sobra numa é o que falta nas outras (a mesma conta
+ * do Aportar e da "distância da meta" no tempo).
+ */
+export function summedGap(classes: readonly ClassShare[]): number {
+  return classGaps(classes).reduce((sum, c) => sum + Math.abs(c.gap), 0) / 2;
+}
+
 /** `34,8 p.p.`: o módulo de uma diferença entre percentuais, com uma casa. */
 export function points(magnitude: number): string {
   return `${formatPercent(Math.abs(magnitude), 1).replace("%", "")} p.p.`;
@@ -92,16 +101,26 @@ const label = (assetClass: AssetClass) => CLASS_META[assetClass].label;
  */
 export function goalTitle(classes: readonly ClassShare[]): string | null {
   if (!hasTargets(classes)) return null;
-  const gaps = classGaps(classes);
-  const first = gaps[0];
-  if (!first) return null;
-  if (isOnTarget(first.gap)) return "Todas as classes estão na meta";
+  const [first, second] = goalLeads(classes);
+  if (!first) return "Todas as classes estão na meta";
   const lead = `${label(first.assetClass)} está ${gapPhrase(first.gap)} da meta`;
-  const second = gaps.find((g) => Math.sign(g.gap) === -Math.sign(first.gap) && Math.abs(g.gap) >= SECOND_CLASS_FROM);
   return second ? `${lead}; ${label(second.assetClass)}, ${gapPhrase(second.gap)}` : lead;
 }
 
-/** O que a "Distância da meta" mede, sob o título. */
+/**
+ * As classes de que o título fala: a mais longe da meta e, se houver, a mais
+ * longe do outro lado (a `SECOND_CLASS_FROM` p.p. ou mais). Tudo na meta:
+ * nenhuma. É a mesma lista que o desenho põe em destaque.
+ */
+export function goalLeads(classes: readonly ClassShare[]): ClassGap[] {
+  const gaps = classGaps(classes);
+  const first = gaps[0];
+  if (!first || isOnTarget(first.gap)) return [];
+  const second = gaps.find((g) => Math.sign(g.gap) === -Math.sign(first.gap) && Math.abs(g.gap) >= SECOND_CLASS_FROM);
+  return second ? [first, second] : [first];
+}
+
+/** O que as barras do Aportar medem, sem valor digitado. */
 export const GOAL_SUBTITLE = "Fatia de hoje menos a meta, em p.p.; até 0,5 p.p. é na meta";
 
 /** A classe no plano: a meta, a fatia antes e a fatia depois do aporte (0–100). */

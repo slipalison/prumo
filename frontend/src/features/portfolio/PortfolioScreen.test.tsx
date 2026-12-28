@@ -47,46 +47,41 @@ describe("Carteira", () => {
     expect(fixed).toHaveTextContent("70,8% · meta 35,0%35,8 p.p. acima");
   });
 
-  it("a distância da meta: uma linha por classe, a mais longe em destaque, e o que é na meta dito assim", async () => {
-    await openPortfolio();
+  it("o quadro da meta: as Faixas primeiro, uma célula por classe, e tocar nela leva aos ativos", async () => {
+    const { user } = await openPortfolio();
     const panel = screen.getByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" });
-    expect(panel).toHaveTextContent("Fatia de hoje menos a meta, em p.p.; até 0,5 p.p. é na meta");
-    const rows = within(within(panel).getByRole("list", { name: "Distância de cada classe até a meta" })).getAllByRole("listitem");
-    expect(rows.map((row) => row.firstChild?.textContent)).toEqual([
+    expect(panel).toHaveTextContent("Até 0,5 p.p. é na meta. Toque na classe para ver os ativos.");
+    const cells = within(within(panel).getByRole("list", { name: "Cada classe contra a meta" })).getAllByRole("button");
+    expect(cells.map((cell) => cell.querySelector(".sr-only")?.textContent?.split(",")[0])).toEqual([
       "Renda Fixa",
-      "Ações Internacionais",
-      "Ações Nacionais",
-      "Fundos Imobiliários",
       "Criptomoedas",
+      "Fundos Imobiliários",
+      "Ações Nacionais",
+      "Ações Internacionais",
     ]);
-    expect(rows[0]).toHaveClass("is-focus");
-    expect(rows[0]).toHaveTextContent("35,8 p.p. acima (70,8% da carteira, meta 35,0%)");
-    expect(rows[1]).toHaveTextContent("20,0 p.p. abaixo");
-    expect(rows[1]).not.toHaveClass("is-focus");
+    expect(cells[0]).toHaveAccessibleName("Renda Fixa, 70,8% da carteira, meta 35,0%, 35,8 p.p. acima. Ir para os ativos.");
+    await user.click(within(panel).getByRole("button", { name: /^Fundos Imobiliários/ }));
+    expect(within(screen.getByRole("region", { name: "Fundos Imobiliários" })).getByRole("heading", { name: "Fundos Imobiliários" })).toHaveFocus();
   });
 
-  it("a rosca por classe é a outra visão, com legenda escrita e título próprio; a escolha fica lembrada", async () => {
+  it("os Anéis são a outra visão, com o mesmo título; a escolha fica lembrada", async () => {
+    const title = "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo";
     const { user, unmount } = await openPortfolio();
-    const panel = screen.getByRole("region", { name: "Renda Fixa está 35,8 p.p. acima da meta; Ações Internacionais, 20,0 p.p. abaixo" });
-    await user.click(within(panel).getByRole("button", { name: "Rosca" }));
-    const donut = screen.getByRole("region", { name: "Renda Fixa é 70,8% da carteira" });
-    expect(within(donut).getByRole("img", { name: /Carteira por classe: Ações Nacionais/ })).toBeInTheDocument();
-    // O nome e a fatia estão escritos: a cor só ajuda a achar.
-    expect(within(donut).getByText("Ações Nacionais")).toBeInTheDocument();
-    expect(within(donut).getByText("23,3%")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("region", { name: title })).getByRole("button", { name: "Anéis" }));
+    expect(screen.getByRole("region", { name: title })).toHaveTextContent(/hoje por fora, meta por dentro/);
     expect(screen.getAllByRole("button", { name: "Adicionar ativo" })).toHaveLength(1);
     unmount();
 
     await openPortfolio();
-    expect(screen.getByRole("region", { name: "Renda Fixa é 70,8% da carteira" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: title })).getByRole("button", { name: "Anéis", pressed: true })).toBeInTheDocument();
   });
 
   it("sem meta nenhuma, a tela diz isso e leva às Metas", async () => {
     for (const key of Object.keys(getDb().goals)) getDb().goals[key as keyof ReturnType<typeof getDb>["goals"]] = 0;
     await openPortfolio();
     expect(screen.getByText(/Sem metas por classe ainda/, { selector: ".page-header__summary" })).toBeInTheDocument();
-    const panel = screen.getByRole("region", { name: "Distância da meta" });
-    expect(within(panel).getByRole("link", { name: "Defina em Metas" })).toHaveAttribute("href", "#/ajustes/metas");
+    const panel = screen.getByRole("region", { name: "Renda Fixa é 70,8% da carteira" });
+    expect(within(panel).getByRole("link", { name: "Definir as metas" })).toHaveAttribute("href", "#/ajustes/metas");
   });
 
   it("o texto explicativo da folha mora nos ⓘ: abre no clique e fecha com Esc", async () => {

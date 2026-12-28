@@ -97,6 +97,10 @@ describe("Carteira › Posições: a resposta primeiro", () => {
     await screen.findByRole("heading", { level: 1, name: "Como está a soma das carteiras?" });
     expect(screen.getByText(/A soma das carteiras, sem meta/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Adicionar ativo" })).toBeNull();
+    // A meta é de cada carteira: na soma, o quadro mostra só a parte de cada classe.
+    const panel = screen.getByRole("region", { name: /^Renda Fixa é \d+,\d% da carteira$/ });
+    expect(within(panel).getByRole("list", { name: "A parte de cada classe" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: "Definir as metas" })).toBeNull();
   });
 });
 
