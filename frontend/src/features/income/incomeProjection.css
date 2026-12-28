@@ -133,6 +133,13 @@
   gap: 1px;
 }
 
+/* Empilhada (celular), o número fica embaixo do rótulo, à esquerda. */
+@container (max-width: 560px) {
+  .data-table--stack .income-projection__start {
+    align-items: flex-start;
+  }
+}
+
 .income-projection__origin {
   color: var(--text-subtle);
   font-size: var(--text-2xs);

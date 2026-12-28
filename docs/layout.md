@@ -209,7 +209,8 @@ inteira. `alignStart` alinha os cartões no topo em vez de esticar.
 
 - Celular continua celular: uma coluna, barra de abas, folha que sobe de
   baixo. O ganho no celular vem do texto que vira ⓘ, das tabelas compactas (que
-  empilham abaixo de 560 px com o nome da coluna antes de cada valor) e dos
+  empilham abaixo de 560 px em duas colunas iguais, com o nome da coluna acima
+  de cada valor e tudo à esquerda) e dos
   recolheres — a meta é **metade da altura** de hoje nas telas longas.
 - A barra de abas traz as seis áreas principais (Início, Aportar, Carteira,
   Renda, Agenda e Tudo), todas com o nome à vista; cada aba tem a largura do

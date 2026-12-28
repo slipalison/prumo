@@ -5078,4 +5078,5 @@ dois temas.
 | Cada parte do Início tem a própria barreira de erro. | Uma data num formato inesperado tirava a página inteira. |
 | "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
 | O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
+| Na tabela empilhada, duas colunas iguais e o nome da coluna acima do valor, à esquerda; a ação fecha o bloco numa linha só dela. | A segunda coluna, no tamanho do conteúdo, tomava a linha toda: em Seguidos, "Preço" ficava embaixo de "No dia" e "Questionário" embaixo de "Nota". Vale para toda tabela do app. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |
