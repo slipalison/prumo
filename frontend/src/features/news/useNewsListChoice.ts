@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NEWS_LISTS, type NewsListKey } from "../../api/newsTypes";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery, useHash } from "../../lib/route";
 import { useViewChoice } from "../../lib/viewChoice";
 import { newsListHref, newsListOf } from "./newsStory";
@@ -25,7 +26,7 @@ export function useNewsListChoice(): [NewsListKey, (list: NewsListKey) => void] 
   const choose = (next: NewsListKey) => {
     setList(next);
     keep(next);
-    window.history.replaceState(null, "", newsListHref(next));
+    replaceHash(newsListHref(next));
   };
   return [list, choose];
 }

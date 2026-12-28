@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakePageScroll, type PageScroll } from "../test/pageScroll";
 import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
@@ -61,6 +62,44 @@ describe("Shell", () => {
     await screen.findByRole("heading", { name: "A carteira está na meta?" });
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" }));
     scrollTo.mockRestore();
+  });
+
+  describe("a página do ativo e a volta", () => {
+    const portfolioTitle = () => screen.findByRole("heading", { name: "A carteira está na meta?" });
+    let page: PageScroll;
+
+    beforeEach(() => {
+      page = fakePageScroll(3000);
+    });
+    afterEach(() => page.restore());
+
+    /** Da Carteira rolada até KNRI11 para a página dele, e o Voltar do navegador, com a lista ainda a caminho. */
+    async function goAndComeBack() {
+      const { user } = renderApp("carteira");
+      await portfolioTitle();
+      page.scrollBy(1500);
+      await user.click(await screen.findByRole("link", { name: "Abrir a página de KNRI11" }));
+      await screen.findByRole("heading", { level: 1, name: /KNRI11/ });
+      expect(window.scrollY).toBe(0);
+      page.resize(900);
+      window.history.back();
+      await portfolioTitle();
+      expect(window.scrollY).toBe(0);
+    }
+
+    it("o ativo abre do topo; o Voltar devolve a Carteira no ponto em que a pessoa estava, sem animação", async () => {
+      await goAndComeBack();
+      page.resize(3000);
+      expect(window.scrollY).toBe(1500);
+      expect(page.asked().every(({ behavior }) => behavior === "instant")).toBe(true);
+    });
+
+    it("quem rolou antes de a lista chegar não é puxado", async () => {
+      await goAndComeBack();
+      page.scrollBy(80, new WheelEvent("wheel", { deltaY: 80 }));
+      page.resize(3000);
+      expect(window.scrollY).toBe(80);
+    });
   });
 
   it("voltar para Aportar põe o foco no campo de valor", async () => {

@@ -238,6 +238,22 @@ export function staleNames(movers: readonly DayMover[]): string[] {
   return movers.filter((mover) => mover.timing === "stale").map((mover) => mover.label);
 }
 
+/** Se alguém tem variação. Sem ninguém, "nenhum em alta" afirmaria o que não se sabe. */
+export const hasChange = (rows: ReadonlyArray<{ changePercent: number | null }>) => rows.some((row) => row.changePercent !== null);
+
+/**
+ * Os ativos com cotas e cotação em que não dá para medir quanto o preço andou,
+ * pelo nome: faltou o fechamento anterior. O parado (`stale`) tem a linha dele.
+ */
+export function unmeasuredNames(assets: readonly Asset[], movers: readonly DayMover[]): string[] {
+  const byId = new Map(movers.map((mover) => [mover.id, mover]));
+  const isUnmeasured = ({ id }: Asset) => {
+    const mover = byId.get(id);
+    return mover === undefined || (mover.timing !== "stale" && mover.changePercent === null);
+  };
+  return assets.filter((asset) => asset.quantity > 0 && quoteDay(asset) !== null && isUnmeasured(asset)).map(assetName);
+}
+
 export type DayTotal = {
   /** O resultado do dia da carteira, em reais. */
   delta: number;

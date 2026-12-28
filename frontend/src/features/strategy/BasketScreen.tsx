@@ -18,6 +18,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { listedName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery, navigate } from "../../lib/route";
 import { orderParams } from "../../lib/sort";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -63,7 +64,7 @@ function objectiveFromAddress(objectives: readonly Objective[]): string | null {
 function rememberAddress(objectiveId: string, shares: readonly StrategyClassShare[] | null) {
   const query = new URLSearchParams({ objetivo: objectiveId });
   if (shares && shares.length > 0) query.set("cesta", mixParam(shares));
-  window.history.replaceState(null, "", `#/planejar/cesta?${query.toString()}`);
+  replaceHash(`#/planejar/cesta?${query.toString()}`);
 }
 
 export function BasketScreen() {

@@ -1616,6 +1616,34 @@ entra com o próprio fade; o destaque do segmentado desliza por
 `useSlidingMark`. Testado e descartado: `useDeferredValue` na tela (a
 navegação responder antes e a tela vir depois) deu 95 ms no 1º quadro, pior.
 
+### Rolagem na troca de tela
+
+A tela nova abre do topo. O Voltar, o Avançar e o recarregar devolvem o ponto em
+que a pessoa estava, em qualquer tela (`lib/historyEntry.ts`, ligado pelo
+`Shell`). Nunca com animação.
+
+- **O navegador não faz isto sozinho aqui.** Com `scrollRestoration = "auto"` ele
+  rola uma vez, entre o `popstate` e o `hashchange`: ainda é a tela que sai, que
+  dá um pulo, e a nova chega sem o ponto. Por isso `manual`, dito a cada entrada
+  (no Safari, a entrada nova nasce em `auto`).
+- **Cada entrada do histórico tem um nome**, em `history.state`, e o ponto dela
+  fica guardado na aba (`sessionStorage`, as 50 mais novas). Quem troca o endereço
+  sem entrada nova usa `replaceHash`, que mantém o nome; o ESLint recusa o
+  `replaceState` direto.
+- **A lista chega depois dos dados.** O ponto espera a página ter altura para ele
+  (até meia tela antes, já vale: a página pode ter encurtado) e acompanha o que
+  ainda cresce acima. Para no primeiro gesto da pessoa (roda, toque, tecla), na
+  primeira rolagem que não é daqui e, no máximo, em 4 s. Quem rolou antes dos
+  dados não é puxado.
+- **A mesma tela com outro recorte** (`?periodo=`, a folha que abre) fica onde
+  está. De um ativo para outro, a tela é outra: abre do topo.
+- **Quem salta até uma seção pelo endereço** (`?secao=`, `?termo=`) só salta na
+  chegada (`isReturning`): na volta, vale o ponto em que a pessoa estava.
+
+Conferido em Chromium e WebKit, a 1440 e 390 px: Carteira → ativo → Voltar →
+Avançar, a folha aberta numa aba, o Início até as notícias, recarregar e a
+resposta lenta. No Voltar, o primeiro quadro da Carteira já é o do ponto certo.
+
 ### Altura das telas
 
 Capturas de antes e depois em `layout-shots/ux-final-visual-antes[-claro]` e

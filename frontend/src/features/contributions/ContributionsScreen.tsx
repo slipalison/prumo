@@ -18,6 +18,7 @@ import { CLASS_META } from "../../lib/assetClasses";
 import { isoDay } from "../../lib/dates";
 import { jumpTo } from "../../lib/jumpTo";
 import { useMoney } from "../../lib/privacy";
+import { replaceHash } from "../../lib/historyEntry";
 import { todayIso } from "../ledger/kinds";
 import { addressOf, CONTRIBUTIONS_PATH, customDatesError, hasFilter, readAddress, withoutFilters } from "./contributionsAddress";
 import { CalendarPanel } from "./CalendarPanel";
@@ -69,7 +70,7 @@ function filteredAssetName(filters: ContributionFilters, overview: Contributions
  * pelo `hashchange` e traz o recorte novo (`onExternal` volta a lista à
  * primeira página) ou abre a folha (`lancar=1`, que sai do endereço depois).
  * O recorte da página vai para o endereço sem entrada nova no histórico
- * (`replaceState`, que não dispara o `hashchange`): o endereço que a própria
+ * (`replaceHash`, que não dispara o `hashchange`): o endereço que a própria
  * página escreveu nunca volta como se fosse link de fora, e a troca feita logo
  * depois (a data de fim, depois da de início) não é desfeita por ele.
  */
@@ -87,7 +88,7 @@ function useAddressState(onExternal: () => void) {
     }
     if (next.launch) {
       setLaunching(true);
-      window.history.replaceState(null, "", addressOf(next.filters));
+      replaceHash(addressOf(next.filters));
     }
   });
   useEffect(() => {
@@ -96,7 +97,7 @@ function useAddressState(onExternal: () => void) {
   }, []);
   useEffect(() => {
     const target = addressOf(filters);
-    if (window.location.hash !== target) window.history.replaceState(null, "", target);
+    if (window.location.hash !== target) replaceHash(target);
   }, [filters]);
   return { filters, setFilters, launching, setLaunching };
 }
@@ -217,7 +218,7 @@ export function ContributionsScreen({ portfolio }: Readonly<{ portfolio: Portfol
         onClose={() => setLaunching(false)}
         portfolio={single}
         preferred={filters.symbol ?? filters.asset_id}
-        onBeforeSelect={() => window.history.replaceState(null, "", addressOf(filters, true))}
+        onBeforeSelect={() => replaceHash(addressOf(filters, true))}
       />
     </Page>
   );

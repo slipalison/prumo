@@ -1,5 +1,6 @@
 import type { Portfolio } from "../../api/types";
 import { useIsAllScope } from "../../app/portfolioScope";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { GlassCard } from "../../components/GlassCard";
 import { Page, PageHeader } from "../../components/Layout";
 import { navigate } from "../../lib/route";
@@ -14,8 +15,9 @@ import { ClassGoals, GOALS_ID } from "./ClassGoals";
 import { DayAnswer } from "./DayAnswer";
 import { HomeMovers, MOVERS_ID } from "./HomeMovers";
 import { HomeNews, NEWS_ID } from "./HomeNews";
+import { HomeNumber, HomePart } from "./HomePart";
+import { DAY_UNREAD } from "./homeStory";
 import { ObjectivesSummary, OBJECTIVES_ID } from "./ObjectivesSummary";
-import { useHomeDay, useSessionClock } from "./useHomeDay";
 import "./home.css";
 
 const MOVERS_LINK = { id: MOVERS_ID, label: "Altas e baixas" };
@@ -29,10 +31,18 @@ const REST_LINKS = [
 function HomeNumbers({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   return (
     <GlassCard as="section" className="home-numbers m-enter" aria-label="Resumo">
-      <PatrimonyCard portfolio={portfolio} href="#/carteira" />
-      <DayResultCard assets={portfolio.assets} />
-      <ReturnCard href="#/desempenho" />
-      <ProfitSummary profit={portfolio.profit} href={POSITIONS_RESULT_HREF} />
+      <HomeNumber name="Patrimônio" className="stat-card--hero">
+        <PatrimonyCard portfolio={portfolio} href="#/carteira" />
+      </HomeNumber>
+      <HomeNumber name="Resultado do dia">
+        <DayResultCard assets={portfolio.assets} />
+      </HomeNumber>
+      <HomeNumber name="Rentabilidade no mês" className="month-return">
+        <ReturnCard href="#/desempenho" />
+      </HomeNumber>
+      <HomeNumber name="Lucro total">
+        <ProfitSummary profit={portfolio.profit} href={POSITIONS_RESULT_HREF} />
+      </HomeNumber>
     </GlassCard>
   );
 }
@@ -41,12 +51,11 @@ function HomeNumbers({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
  * Início, a abertura do app (docs/design.md, "Início"): "como está a carteira
  * hoje?". A frase do alto responde; embaixo, o resumo, as altas e baixas, as
  * metas ao lado dos objetivos e as notícias. É uma tela de leitura: cada bloco é
- * menor que a tela do assunto e leva até ela.
+ * menor que a tela do assunto e leva até ela. Cada um busca o que mostra e cai
+ * sozinho (`HomePart`).
  */
 export function HomeScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   const all = useIsAllScope();
-  const clock = useSessionClock();
-  const day = useHomeDay(portfolio.assets, clock);
   const { assets } = portfolio;
   const empty = assets.length === 0;
   return (
@@ -55,7 +64,13 @@ export function HomeScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
         <Page className="home">
           <PageHeader
             title={all ? "Como estão as carteiras hoje?" : "Como está a carteira hoje?"}
-            summary={empty ? undefined : <DayAnswer day={day} />}
+            summary={
+              empty ? undefined : (
+                <ErrorBoundary fallback={() => <span className="home-answer">{DAY_UNREAD}</span>}>
+                  <DayAnswer assets={assets} />
+                </ErrorBoundary>
+              )
+            }
           />
           {!empty && <HomeNumbers portfolio={portfolio} />}
           {empty && all && <AllScopeNote action="adicionar o primeiro ativo" />}
@@ -63,12 +78,20 @@ export function HomeScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
           <div className="home__index">
             <PageIndex items={empty ? [MOVERS_LINK, ...REST_LINKS] : [MOVERS_LINK, GOALS_LINK, ...REST_LINKS]} />
           </div>
-          <HomeMovers assets={assets} day={day} clock={clock} withOwn={!empty} />
+          <HomeMovers assets={assets} withOwn={!empty} />
           <div className="home-plans">
-            {!empty && <ClassGoals classes={portfolio.classes} index={4} />}
-            <ObjectivesSummary index={5} />
+            {!empty && (
+              <HomePart what="as metas" title="Metas por classe" id={GOALS_ID}>
+                <ClassGoals classes={portfolio.classes} index={4} />
+              </HomePart>
+            )}
+            <HomePart what="os objetivos" title="Objetivos" id={OBJECTIVES_ID}>
+              <ObjectivesSummary index={5} />
+            </HomePart>
           </div>
-          <HomeNews assets={assets} index={6} />
+          <HomePart what="as notícias" title="Notícias" id={NEWS_ID}>
+            <HomeNews assets={assets} index={6} />
+          </HomePart>
         </Page>
       )}
     </FirstUse>

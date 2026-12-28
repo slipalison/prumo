@@ -124,8 +124,9 @@ os números".
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
   pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
   e ativo vendido inteiro contam no total e na classe, mas não nas listas. Quem tem
-  preço de outro dia e quem ficou parado também não entram nelas: aparecem embaixo, o
-  primeiro com a variação e o dia, o segundo pelo nome. A classe em que ninguém
+  preço de outro dia, quem ficou parado e quem não tem fechamento anterior também não
+  entram nelas: aparecem embaixo, o primeiro com a variação e o dia, os outros pelo nome.
+  Sem a variação de ninguém, uma frase toma o lugar das duas listas. A classe em que ninguém
   negociou fica de fora.
   Cada linha das listas abre a página do ativo ou, se ele não tem, a folha.
 

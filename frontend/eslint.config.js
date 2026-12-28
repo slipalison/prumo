@@ -50,6 +50,19 @@ export default defineConfig(
     },
   },
 
+  // O estado da entrada do histórico guarda o nome por que o Voltar acha o ponto
+  // da página: um `replaceState(null, …)` o apagaria.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/historyEntry.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { property: "replaceState", message: "Use `replaceHash` (lib/historyEntry.ts): ele mantém o estado da entrada do histórico." },
+      ],
+    },
+  },
+
   // Arquivo de teste não é módulo de componente: exportar utilitário dali não
   // quebra fast refresh nenhum.
   {

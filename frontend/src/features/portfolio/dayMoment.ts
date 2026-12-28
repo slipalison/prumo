@@ -73,6 +73,14 @@ export function staleText(names: readonly string[], moment: DayMoment | null): s
   return `${lead}: ${joinNames(names)}.`;
 }
 
+/** Os que têm preço e nenhum fechamento anterior para medir quanto ele andou: pelo nome, nas palavras de Mercado › Seguidos. */
+export function unmeasuredText(names: readonly string[]): string | null {
+  return names.length === 0 ? null : `Sem fechamento anterior: ${joinNames(names)}.`;
+}
+
+/** No lugar das duas colunas quando não se sabe a variação de ninguém. */
+export const NO_CHANGE_TEXT = "Ainda não há variação do dia para estes papéis.";
+
 /** Cada tipo, como a oração o cita: o tamanho dela não depende de quantos ativos são. */
 const CALENDAR_NAME: Record<OwnCalendar, string> = { crypto: "a cripto", us: "os papéis dos EUA", treasury: "os títulos do Tesouro" };
 
@@ -122,11 +130,13 @@ function countedByDay(movers: readonly DayMover[]): Array<{ day: string; counted
   return days.map((day) => ({ day, counted: counted.filter((mover) => mover.day === day) }));
 }
 
-/** O que a tela diz embaixo das altas e baixas: quem conta no dia com preço de outro, e quem não tem preço dele. */
-export function dayNotes(movers: readonly DayMover[], stale: readonly string[], moment: DayMoment, digits: number): string[] {
+/** Quem fica fora das altas e baixas, com o motivo em cada lista. */
+type OutOfLists = { movers: readonly DayMover[]; stale: readonly string[]; unmeasured: readonly string[] };
+
+/** O que a tela diz embaixo das altas e baixas: quem conta no dia com preço de outro, quem não tem preço dele e quem não tem com o que comparar. */
+export function dayNotes({ movers, stale, unmeasured }: OutOfLists, moment: DayMoment, digits: number): string[] {
   const counted = countedByDay(movers).map(({ day, counted: ofDay }) => `Também no resultado do dia, com o preço de ${priceDay(day, moment)}: ${changesText(ofDay, digits)}.`);
-  const without = staleText(stale, moment);
-  return without === null ? counted : [...counted, without];
+  return [...counted, staleText(stale, moment), unmeasuredText(unmeasured)].filter((note) => note !== null);
 }
 
 /** Quantas linhas `dayNotes` vai ter: o lugar delas existe antes do número. */

@@ -12,8 +12,9 @@ import { NEWS_LIST_LABEL, newsKey, newsListHref, noNewsText } from "../news/news
 import { symbolReader, type SymbolReader } from "../news/newsSymbols";
 import { Uncovered } from "../news/Uncovered";
 import { FRONT_SHOWN, pickFront } from "./frontNews";
+import { HomePart } from "./HomePart";
 import { FOLLOWS_ALL_HELD, NEWS_REPEATED, NEWS_SEARCHING, NO_FOLLOWS_NEWS } from "./homeStory";
-import { followsReading } from "./movers";
+import { followedOnly } from "./movers";
 import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
 
@@ -46,7 +47,7 @@ function NewsWaiting({ list }: Readonly<{ list: NewsListKey }>) {
 
 type FrontItemsProps = { items: readonly NewsItem[]; readSymbol: SymbolReader };
 
-/** A mais nova em destaque, com ou sem foto, e as outras compactas. */
+/** A mais nova em destaque, com ou sem foto, e as outras compactas; as que passam de `FRONT_SHOWN` só aparecem onde há vão para elas. */
 function FrontItems({ items, readSymbol }: Readonly<FrontItemsProps>) {
   const [first, ...rest] = items;
   if (!first) return null;
@@ -55,8 +56,8 @@ function FrontItems({ items, readSymbol }: Readonly<FrontItemsProps>) {
       <NewsCard item={first} size="feature" readSymbol={readSymbol} />
       {rest.length > 0 && (
         <ul className="home-news__more">
-          {rest.map((item) => (
-            <li key={newsKey(item)}>
+          {rest.map((item, index) => (
+            <li key={newsKey(item)} className={index + 1 < FRONT_SHOWN ? undefined : "home-news__filler"}>
               <NewsCard item={item} size="compact" readSymbol={readSymbol} />
             </li>
           ))}
@@ -77,7 +78,7 @@ function useFollowsGap(list: NewsListKey, assets: readonly Asset[]): ReactNode {
       </>
     );
   }
-  return followsReading(follows, assets).count === 0 ? FOLLOWS_ALL_HELD : null;
+  return followedOnly(follows, assets).length === 0 ? FOLLOWS_ALL_HELD : null;
 }
 
 type FrontListProps = {
@@ -124,7 +125,7 @@ function FrontList({ list, query, picked, assets, readSymbol, index }: Readonly<
 export function HomeNews({ assets, index }: Readonly<{ assets: readonly Asset[]; index: number }>) {
   const queries = [useFrontNews("holdings"), useFrontNews("follows"), useFrontNews("market")];
   const readSymbol = useMemo(() => symbolReader(assets), [assets]);
-  const picks = pickFront(queries.map((query) => query.data ?? (query.isError ? { items: [] } : null)));
+  const picks = pickFront(queries.map((query) => query.data ?? (query.isError ? { items: [] } : null)), NEWS_LISTS.indexOf("market"));
   return (
     <section id={NEWS_ID} tabIndex={-1} className="home-section jump-target" aria-labelledby="home-news-title">
       <div className="home-section__head">
@@ -140,15 +141,16 @@ export function HomeNews({ assets, index }: Readonly<{ assets: readonly Asset[];
           const query = queries[position];
           return (
             query && (
-              <FrontList
-                key={list}
-                list={list}
-                query={query}
-                picked={picks[position] ?? null}
-                assets={assets}
-                readSymbol={readSymbol}
-                index={index + position}
-              />
+              <HomePart key={list} what="as notícias" title={NEWS_LIST_LABEL[list]} titleAs="h3">
+                <FrontList
+                  list={list}
+                  query={query}
+                  picked={picks[position] ?? null}
+                  assets={assets}
+                  readSymbol={readSymbol}
+                  index={index + position}
+                />
+              </HomePart>
             )
           );
         })}

@@ -21,6 +21,8 @@ export type HomeDay = {
   total: DayTotal | null;
   /** Os ativos sem preço do dia mostrado, pelo nome. */
   stale: string[];
+  /** Os que têm preço e nenhum fechamento anterior, pelo nome. */
+  unmeasured: string[];
   /** Quantos ativos têm cotação: os que podem ter variação. */
   quoted: number;
   isPending: boolean;
@@ -39,9 +41,14 @@ export function useSessionClock(): SessionClock {
   return { state, isPending: state === undefined && (movers.isPending || (movers.isError && fallback.isPending)) };
 }
 
-/** O dia da carteira: a frase do alto e o bloco "Na sua carteira" leem daqui; o cartão, da mesma conta (`usePortfolioDay`). */
-export function useHomeDay(assets: Asset[], clock: SessionClock): HomeDay {
-  const { shown, movers, expected, total, stale, isPending, isError, retry } = usePortfolioDay(assets);
+/**
+ * O dia da carteira: a frase do alto e o bloco "Na sua carteira" leem daqui; o
+ * cartão, da mesma conta (`usePortfolioDay`). Cada um chama por si, em vez de
+ * receber da tela: um dado que não se lê derruba só a parte (`HomePart`).
+ */
+export function useHomeDay(assets: Asset[]): HomeDay {
+  const clock = useSessionClock();
+  const { shown, movers, expected, total, stale, unmeasured, isPending, isError, retry } = usePortfolioDay(assets);
   return {
     moment: clock.isPending ? null : dayMoment(clock.state, shown),
     ranking: useMemo(() => ownRanking(assets, movers), [assets, movers]),
@@ -49,6 +56,7 @@ export function useHomeDay(assets: Asset[], clock: SessionClock): HomeDay {
     expected,
     total,
     stale,
+    unmeasured,
     quoted: assets.filter((asset) => asset.price_source === "quote").length,
     isPending: isPending || clock.isPending,
     isError,

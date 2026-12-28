@@ -3,8 +3,10 @@ import { AssetIcon } from "../../components/AssetIcon";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { staggerIndex } from "../../lib/motion";
+import { hasChange } from "../../lib/panel";
 import { useLiveGlide } from "../../lib/useReorderGlide";
 import { DayChange } from "../portfolio/DayChange";
+import { NO_CHANGE_TEXT } from "../portfolio/dayMoment";
 import { DAY_DIGITS } from "./homeStory";
 import type { RankedRow, Ranking } from "./movers";
 import { useSteadyRanking } from "./useSteadyRanking";
@@ -49,9 +51,13 @@ function MoverColumn({ title, none, rows }: Readonly<MoverColumnProps>) {
   );
 }
 
-/** As duas colunas. A ordem espera enquanto o ponteiro ou o foco está nelas. */
+/**
+ * As duas colunas; sem a variação de ninguém, uma frase no lugar delas. A ordem
+ * espera enquanto o ponteiro ou o foco está nelas.
+ */
 export function MoverColumns({ ranking }: Readonly<{ ranking: Ranking }>) {
   const { shown, handlers } = useSteadyRanking(ranking);
+  if (!hasChange(ranking.rows)) return <p className="home-block__text">{NO_CHANGE_TEXT}</p>;
   return (
     <div className="movers-columns" {...handlers}>
       <MoverColumn title="Maiores altas" none="Nenhum ativo em alta." rows={shown.up} />
@@ -112,7 +118,7 @@ type MoversBlockProps = {
   isPending: boolean;
   /** As linhas, a frase de quando não há o que mostrar, ou o erro. */
   children: ReactNode;
-  /** O que o bloco diz depois das linhas, uma por parágrafo: a regra da bolsa, quem conta com preço de outro dia, os sem preço. */
+  /** O que o bloco diz depois das linhas, uma por parágrafo: a regra da bolsa, quem conta com preço de outro dia, os sem preço, os sem fechamento anterior. */
   notes: readonly string[];
   /** Quantas dessas linhas guardar enquanto o dado não chega. */
   waitingNotes?: number;

@@ -12,6 +12,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery } from "../../lib/route";
 import { windowLabel, WINDOWS } from "./riskFormat";
 import { setRiskWindow, useRiskWindow, windowFromQuery } from "./riskWindow";
@@ -56,7 +57,7 @@ export function RiskPage({ title, info, infoLabel, answer, children }: Readonly<
 
   // A janela do link já foi adotada: o endereço volta ao da página, sem entrada nova no histórico.
   useEffect(() => {
-    if (fromAddress) window.history.replaceState(null, "", window.location.hash.replace(/\?.*$/, ""));
+    if (fromAddress) replaceHash(window.location.hash.replace(/\?.*$/, ""));
   }, [fromAddress]);
 
   return (
