@@ -521,7 +521,7 @@ describe("Início: cada parte falha sozinha", () => {
 });
 
 describe("Início: um dado que a parte não sabe desenhar", () => {
-  const PARTS = ["Patrimônio", "Resultado do dia", "Rentabilidade no mês", /^Lucro total/, "Na sua carteira", "Dos que você segue", "Na bolsa", /^Metas|meta/, /^Objetivos|objetivo/, "Minhas posições", "Títulos que sigo", "Mercado em geral"];
+  const PARTS = ["Patrimônio", "Resultado do dia", "Rentabilidade no mês", /^Lucro total/, "Na sua carteira", "Dos que você segue", "Na bolsa", /meta/i, /objetivo/i, "Minhas posições", "Títulos que sigo", "Mercado em geral"];
   /** A data como lista de números: o formato que já derrubou a tela inteira. */
   const DATE = [2026, 357, 17, 30];
   const json = (path: string, body: () => unknown) => http.get(path, () => HttpResponse.json(body() as Record<string, unknown>));
