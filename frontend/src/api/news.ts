@@ -73,8 +73,8 @@ export function useSortedNews(list: NewsListKey, symbol: string | null, order: N
   });
 }
 
-/** Quantas o Início pede por lista: o dobro do que mostra, para sobrar depois de tirar as repetidas. */
-const FRONT_LIMIT = 8;
+/** Quantas o Início pede por lista: o dobro do que mostra (a do mercado mostra duas a mais), para sobrar depois de tirar as repetidas. */
+const FRONT_LIMIT: Record<NewsListKey, number> = { holdings: 8, follows: 8, market: 12 };
 /** Quantas por ativo no Início: um papel em evidência não toma a lista. */
 const FRONT_PER_SYMBOL = 2;
 
@@ -85,7 +85,7 @@ const FIRST_SEARCH_POLL_MS = 60_000;
 export function useFrontNews(list: NewsListKey) {
   return useQuery({
     queryKey: newsKeys.front(list),
-    queryFn: () => newsApi.list({ list, perSymbol: FRONT_PER_SYMBOL, limit: FRONT_LIMIT }),
+    queryFn: () => newsApi.list({ list, perSymbol: FRONT_PER_SYMBOL, limit: FRONT_LIMIT[list] }),
     staleTime: 5 * 60_000,
     // "Elas aparecem aqui em alguns minutos": sem isto, só recarregando a página.
     refetchInterval: ({ state }) => (state.data?.updated === null ? FIRST_SEARCH_POLL_MS : false),

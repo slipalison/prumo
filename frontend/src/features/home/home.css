@@ -642,6 +642,13 @@ a.mover:active::before {
   }
 }
 
+/* Fora das três lado a lado não há vão para encher: a lista fica do tamanho das outras. */
+@container page (max-width: 999.98px) {
+  .home-news__filler {
+    display: none;
+  }
+}
+
 @container page (min-width: 1000px) {
   .home-news {
     grid-template-columns: repeat(3, minmax(0, 1fr));

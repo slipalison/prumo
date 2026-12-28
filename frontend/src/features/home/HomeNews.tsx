@@ -46,7 +46,7 @@ function NewsWaiting({ list }: Readonly<{ list: NewsListKey }>) {
 
 type FrontItemsProps = { items: readonly NewsItem[]; readSymbol: SymbolReader };
 
-/** A mais nova em destaque, com ou sem foto, e as outras compactas. */
+/** A mais nova em destaque, com ou sem foto, e as outras compactas; as que passam de `FRONT_SHOWN` só aparecem onde há vão para elas. */
 function FrontItems({ items, readSymbol }: Readonly<FrontItemsProps>) {
   const [first, ...rest] = items;
   if (!first) return null;
@@ -55,8 +55,8 @@ function FrontItems({ items, readSymbol }: Readonly<FrontItemsProps>) {
       <NewsCard item={first} size="feature" readSymbol={readSymbol} />
       {rest.length > 0 && (
         <ul className="home-news__more">
-          {rest.map((item) => (
-            <li key={newsKey(item)}>
+          {rest.map((item, index) => (
+            <li key={newsKey(item)} className={index + 1 < FRONT_SHOWN ? undefined : "home-news__filler"}>
               <NewsCard item={item} size="compact" readSymbol={readSymbol} />
             </li>
           ))}
@@ -124,7 +124,7 @@ function FrontList({ list, query, picked, assets, readSymbol, index }: Readonly<
 export function HomeNews({ assets, index }: Readonly<{ assets: readonly Asset[]; index: number }>) {
   const queries = [useFrontNews("holdings"), useFrontNews("follows"), useFrontNews("market")];
   const readSymbol = useMemo(() => symbolReader(assets), [assets]);
-  const picks = pickFront(queries.map((query) => query.data ?? (query.isError ? { items: [] } : null)));
+  const picks = pickFront(queries.map((query) => query.data ?? (query.isError ? { items: [] } : null)), NEWS_LISTS.indexOf("market"));
   return (
     <section id={NEWS_ID} tabIndex={-1} className="home-section jump-target" aria-labelledby="home-news-title">
       <div className="home-section__head">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newsItem } from "../../test/newsHandlers";
-import { FRONT_SHOWN, pickFront } from "./frontNews";
+import { FRONT_FILLERS, FRONT_SHOWN, pickFront } from "./frontNews";
 
 const list = (...slugs: string[]) => ({ items: slugs.map((slug, index) => newsItem(index + 1, `Título ${slug}`, "Veículo Alfa", [], slug)) });
 const slugs = (picked: ReturnType<typeof pickFront>[number] | undefined) => picked?.map((item) => item.url.split("/").at(-1));
@@ -17,6 +17,14 @@ describe("As matérias do Início", () => {
     expect(slugs(own)).toEqual(["a", "b"]);
     expect(slugs(follows)).toEqual(["c"]);
     expect(slugs(market)).toEqual(["d"]);
+  });
+
+  it("a lista do mercado leva duas a mais, só ao lado de uma cheia", () => {
+    const market = list("m", "n", "o", "p", "q", "r", "s");
+    const [, , beside] = pickFront([list("a", "b", "c", "d"), list("e"), market], 2);
+    expect(beside).toHaveLength(FRONT_SHOWN + FRONT_FILLERS);
+    const [, , alone] = pickFront([list("a", "b"), list("e"), market], 2);
+    expect(alone).toHaveLength(FRONT_SHOWN);
   });
 
   it("a mesma matéria por outro endereço, com o mesmo título e veículo, conta como repetida", () => {

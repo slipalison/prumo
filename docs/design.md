@@ -1034,7 +1034,11 @@ carteiras hoje?" e "a soma das 2 carteiras".
 4. **Notícias**: as três listas, com uma matéria em destaque e três compactas em cada
    (o cartão e a capa estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
    saiu numa lista não volta na seguinte, reconhecida pelo endereço ou por título e
-   veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir.
+   veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir. Com
+   as três lado a lado (conteúdo a partir de 1000 px), "Mercado em geral" leva duas
+   compactas a mais: as matérias dela não citam papel, e sem a linha das etiquetas a
+   coluna acabava uns 200 px antes das outras. Empilhada, ou ao lado de duas listas
+   curtas, ela tem o tamanho de sempre.
 
 **De quando são os números.** O dia sai das **cotações**, e não do relógio
 (`shownDay`, em `lib/panel.ts`): é o mais novo entre os preços dos papéis da B3 que a
@@ -5054,5 +5058,6 @@ dois temas.
 | "Ao vivo" só com o pregão aberto e o preço de hoje. | A cotação de dias atrás também saía como "ao vivo". |
 | Com o painel abaixo de 336 px, o nome tem uma linha só dele e o valor desce. | Título longo e etiqueta passavam por cima do valor. O corte era 320 px; a medida a 360 px de janela o subiu. |
 | Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
+| "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
 | O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |
