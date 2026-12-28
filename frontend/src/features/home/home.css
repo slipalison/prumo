@@ -238,7 +238,6 @@
 /* O caminho no meio da frase guarda o alvo de 44 px sem abrir a entrelinha. */
 :is(.home-block__text, .home-block__note) .home-link {
   margin-block: -12px;
-  margin-inline-start: 0;
 }
 
 /* A segunda linha do bloco tem a mesma altura com o esqueleto e com a data. */
