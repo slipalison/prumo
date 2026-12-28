@@ -11,7 +11,8 @@
 //! espera entre pedidos e os endereços permitidos são de [`web`].
 //!
 //! **Capas.** Uma réplica por vez e uma imagem por vez, até [`MAX_COVERS`] por rodada
-//! ou [`COVER_TIME`]: só de matéria recente que alguma lista mostra. A foto sai do
+//! ou [`COVER_TIME`]: só de matéria que alguma lista mostra, e antes a dos papéis que
+//! alguém tem ou segue. A foto sai do
 //! feed ou do começo da página da matéria, e é reduzida por `domain::news_cover`.
 
 pub mod feed;
@@ -42,7 +43,9 @@ pub const FEED_EVERY: time::Duration = time::Duration::minutes(30);
 /// O mais que uma rodada busca de capas, em número e em tempo.
 pub const MAX_COVERS: i64 = 40;
 pub const COVER_TIME: Duration = Duration::from_secs(5 * 60);
-/// Só a matéria publicada há menos que isto ganha capa: os feeds trazem dois dias.
+/// Só a matéria do mercado publicada há menos que isto ganha capa: a lista dele é do
+/// dia. A que cita um papel vale enquanto a capa dela ficaria guardada
+/// ([`PAPER_COVER_KEEP_DAYS`]), porque o papel parado mostra matéria antiga.
 const COVER_FRESH: time::Duration = time::Duration::days(3);
 /// Quantos dias a capa fica guardada (a conta está em docs/agenda.md, "Capas"): a da
 /// matéria que cita um papel da pessoa, até ela sair da janela das telas, porque o
@@ -232,9 +235,11 @@ impl PortalsService {
         if turn.await.is_none() {
             return;
         }
+        let papers = now - time::Duration::days(PAPER_COVER_KEEP_DAYS);
+        let since = (papers, now - COVER_FRESH);
         let waiting = self
             .store
-            .waiting_covers(symbols, now - COVER_FRESH, now, COVER_RETRY, MAX_COVERS)
+            .waiting_covers(symbols, since, now, COVER_RETRY, MAX_COVERS)
             .await
             .unwrap_or_else(|error| {
                 tracing::error!(error = %error, "materias sem capa ilegiveis");

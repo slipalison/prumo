@@ -522,8 +522,8 @@ buscar o feed e a matéria.
 
 Os números são de uma leitura só, às 10h27 de uma segunda entre o Natal e o ano-novo
 (`backend/tests/news_portals_measure.rs`, fora da suíte: roda a tarefa inteira contra os
-portais de verdade). Só se tenta a capa da matéria com menos de três dias, e de uma por
-história: por isso alguns portais têm muita matéria e pouca tentativa. Das histórias do
+portais de verdade). Do mercado, só se tenta a capa da matéria com menos de três dias, e
+de uma por história: por isso alguns portais têm muita matéria e pouca tentativa. Das histórias do
 mercado dos três últimos dias, **246 de 257 (96%) tinham capa**; das matérias de 40 papéis
 muito negociados, **26 de 26**.
 
@@ -589,8 +589,10 @@ notícias da mesma empresa ou do mesmo pregão, e não uma.
 
 ### Capas
 
-Só a matéria que vai aparecer ganha capa: a que cita um papel que alguém tem ou segue, e a
-primeira de cada história do mercado, publicadas há menos de três dias. O endereço vem do
+Só a matéria que vai aparecer ganha capa: a que cita um papel que alguém tem ou segue, de
+até 30 dias, e a primeira de cada história do mercado, de até três dias. As dos papéis
+passam na frente: é a lista que a pessoa abre primeiro, e o papel parado mostra matéria
+antiga. O endereço vem do
 feed; quando o feed não traz, traz pequena ou traz uma que não abre, vem do `og:image` da
 página. A mesma foto usada em duas matérias é buscada uma vez. São no máximo 40 capas e 5
 minutos por rodada; a que falha é tentada de novo depois de duas horas, três vezes no

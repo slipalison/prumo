@@ -381,14 +381,15 @@ impl Store {
 
     // ------------------------------------------------------------- capas --
 
-    /// As matérias à espera da capa, da mais nova à mais velha: as publicadas desde
-    /// `since` que alguma lista mostra — as que citam um papel de `wanted` e, do
-    /// mercado, uma por história, enquanto nenhuma da história tem capa. A que
-    /// falhou espera `retry`.
+    /// As matérias à espera da capa que alguma lista mostra: primeiro as que citam um
+    /// papel de `wanted`, depois as do mercado, uma por história, enquanto nenhuma da
+    /// história tem capa; em cada parte, da mais nova à mais velha. `since`: desde
+    /// quando vale a dos papéis e desde quando vale a do mercado. A que falhou espera
+    /// `retry`.
     pub async fn waiting_covers(
         &self,
         wanted: &[String],
-        since: OffsetDateTime,
+        (paper_since, market_since): (OffsetDateTime, OffsetDateTime),
         now: OffsetDateTime,
         retry: time::Duration,
         limit: i64,
@@ -399,26 +400,27 @@ impl Store {
                         exists (select 1 from news_article_symbols s
                                  where s.article_id = a.id and s.symbol = any($1)) as cited
                    from news_articles a
-                  where cover_state = 'pending' and published_at >= $2
+                  where cover_state = 'pending' and published_at >= least($2, $6)
                     and (cover_tried_at is null
                          or cover_tried_at <= $3::timestamptz - $4::interval)
              ), stories as (
                  select distinct on (story_id) id
                    from waiting w
-                  where market and not exists (select 1 from news_articles o
+                  where market and published_at >= $2 and not exists (select 1 from news_articles o
                                                 where o.story_id = w.story_id
                                                   and o.cover_state = 'ready')
                   order by story_id, (id <> story_id), published_at, id
              )
              select id, portal, url, image_url from waiting
-              where cited or id in (select id from stories)
-              order by published_at desc, id limit $5",
+              where (cited and published_at >= $6) or id in (select id from stories)
+              order by (cited and published_at >= $6) desc, published_at desc, id limit $5",
         )
         .bind(wanted)
-        .bind(since)
+        .bind(market_since)
         .bind(now)
         .bind(pg_interval(retry))
         .bind(limit)
+        .bind(paper_since)
         .fetch_all(&self.pool)
         .await?)
     }

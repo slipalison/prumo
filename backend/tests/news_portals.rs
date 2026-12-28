@@ -906,3 +906,41 @@ async fn the_assistant_reads_the_same_lists_without_the_pictures() {
         assert!(text.contains(expected), "{arguments}: {text}");
     }
 }
+
+/// A lista que a pessoa abre primeiro é a dos papéis dela, e o papel parado mostra
+/// matéria antiga.
+#[tokio::test]
+async fn the_papers_get_their_covers_first_and_from_older_stories() {
+    let w = World::open().await;
+    let photo = |name: &str| format!("https://fotos.example/{name}.jpg");
+    let stories = [
+        ("mercado", "Bolsa sobe hoje", 1),
+        ("recente", "FORT3 anuncia fábrica", 30),
+        ("antiga", "BETA3 paga dividendos", 20 * 24),
+        ("vencida", "GAMA11 vende um galpão", 31 * 24),
+    ];
+    let urls: Vec<(String, String)> = stories
+        .iter()
+        .map(|(name, _, _)| (format!("https://gazeta.example/{name}"), photo(name)))
+        .collect();
+    let items: Vec<Item<'_>> = stories
+        .iter()
+        .zip(&urls)
+        .map(|((_, title, ago), (url, image))| Item {
+            image: Some(image),
+            ..item(url, title, *ago)
+        })
+        .collect();
+    w.web.feed(GAZETA_FEED, &items);
+    for (_, image) in &urls {
+        w.web.image(image, Ok(picture(640, 360)));
+    }
+    assert_eq!(w.round().await.covers, 3);
+    let asked: Vec<String> = w
+        .web
+        .asked()
+        .into_iter()
+        .filter(|url| url.ends_with(".jpg"))
+        .collect();
+    assert_eq!(asked, [photo("recente"), photo("antiga"), photo("mercado")]);
+}
