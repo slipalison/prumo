@@ -16,6 +16,7 @@ import { objectiveName, targetText } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { orderKey, sortRows } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
+import { useAddressJump } from "../../lib/useAddressJump";
 import { useSort } from "../../lib/useSort";
 import { BenchmarkBand, BenchmarkConquestCard } from "./BenchmarkBand";
 import { BenchmarkSheet } from "./BenchmarkSheet";
@@ -25,6 +26,8 @@ import { ObjectiveScoreboard } from "./ObjectiveScoreboard";
 import { useScoreboard } from "./scoreboardSort";
 import { sharedWindowsSpec } from "./windowSort";
 import { ObjectiveSheet } from "./ObjectiveSheet";
+import { CONQUESTS_ID } from "./objectiveLinks";
+import { bandAnchor } from "./scoreboardStory";
 import { CONQUEST_SORT, conquestList } from "./conquestSort";
 import { conquestRows, orderedActive, orderedConquests, stepLabel } from "./steps";
 import { useFirstSight } from "./useFirstSight";
@@ -44,6 +47,9 @@ const FALLBACK_DEFAULTS: ObjectivesDefaults = {
   focus: null,
 };
 
+/** A seção que um link de fora pede ("Ver as conquistas", no Início). */
+const sectionId = (wanted: string) => (wanted === "conquistas" ? CONQUESTS_ID : null);
+
 /**
  * Planejar › Objetivos: patrimônio, valor numa classe e renda mensal. No alto,
  * o placar: uma linha por objetivo em andamento ("como estou em cada um?").
@@ -57,6 +63,10 @@ export function ObjectivesScreen() {
   const benchmarks = useBenchmarkObjectives();
   const [sheet, setSheet] = useState<{ objective: Objective | null } | null>(null);
   const [benchmarkSheet, setBenchmarkSheet] = useState<BenchmarkObjective | null>(null);
+  // Chegando do Início pelo nome de um objetivo, ou pelas conquistas, com as faixas já montadas.
+  const ready = objectives.isSuccess && !benchmarks.isPending;
+  useAddressJump("objetivo", bandAnchor, ready);
+  useAddressJump("secao", sectionId, ready);
   const hasIncomeGoal = objectives.data?.objectives.some((o) => o.kind === "monthly_income") ?? false;
 
   return (
@@ -246,8 +256,8 @@ function Conquests({ goals, indexes, all, allIndexes, onEdit, onEditBenchmark, o
   const grid = useRef<HTMLElement>(null);
   useReorderGlide(grid, sort.enabled ? CONQUEST_SORT.id : "", `${orderKey(sort.state)}#${ordered.map((c) => c.key).join(",")}`);
   return (
-    <section aria-labelledby="objectives-achieved">
-      <h2 id="objectives-achieved" className="section-title" tabIndex={-1}>
+    <section aria-labelledby={CONQUESTS_ID}>
+      <h2 id={CONQUESTS_ID} className="section-title" tabIndex={-1}>
         Conquistas
       </h2>
       <SortBar sort={sort} className="objectives__sort" />

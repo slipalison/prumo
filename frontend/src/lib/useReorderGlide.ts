@@ -49,6 +49,22 @@ function measure(container: HTMLElement): Map<string, Box> {
   return boxes;
 }
 
+const EASING = `cubic-bezier(${EASE_IN_OUT.join(", ")})`;
+
+/** Cada linha parte de onde estava (`from`) e vai ao lugar novo. */
+function glideFrom(container: HTMLElement, from: ReadonlyMap<string, Box>): void {
+  const now = measure(container);
+  for (const row of rowsOf(container)) {
+    const before = from.get(row.dataset.key ?? "");
+    const after = now.get(row.dataset.key ?? "");
+    if (!before || !after || typeof row.animate !== "function") continue;
+    const dx = before.x - after.x;
+    const dy = before.y - after.y;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    row.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: DURATION.base * 1000, easing: EASING });
+  }
+}
+
 /**
  * Liga o deslize a uma lista: `ref` é o pai direto das linhas (o `<tbody>`, o
  * `<ul>`), e cada linha leva `data-key`. `id` é o da ordem (`SortSpec.id`; vazio
@@ -80,18 +96,27 @@ export function useReorderGlide(ref: RefObject<HTMLElement | null>, id: string, 
     first.current = null;
     const container = ref.current;
     if (!snapshot || !container || Date.now() - snapshot.at > GLIDE_WINDOW_MS || reducedMotion()) return;
-    const now = measure(container);
-    for (const row of rowsOf(container)) {
-      const from = snapshot.boxes.get(row.dataset.key ?? "");
-      const to = now.get(row.dataset.key ?? "");
-      if (!from || !to || typeof row.animate !== "function") continue;
-      const dx = from.x - to.x;
-      const dy = from.y - to.y;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-      row.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
-        duration: DURATION.base * 1000,
-        easing: `cubic-bezier(${EASE_IN_OUT.join(", ")})`,
-      });
-    }
+    glideFrom(container, snapshot.boxes);
   }, [token, ref]);
+}
+
+/**
+ * O deslize de um ranking curto que anda com o preço ao vivo (as altas e baixas
+ * do Início). É a exceção à regra "sem gesto não desliza": são até cinco linhas
+ * de altura igual, e a troca de lugar é a notícia. Ninguém avisa antes de a
+ * ordem mudar, então a lista guarda onde cada linha está a cada desenho e parte
+ * dali. Quem está lendo ou apontando não perde o alvo: `useSteadyRanking` segura
+ * a ordem.
+ */
+export function useLiveGlide(ref: RefObject<HTMLElement | null>, token: string): void {
+  const last = useRef<Map<string, Box>>(new Map());
+
+  useLayoutEffect(() => {
+    if (ref.current && !reducedMotion()) glideFrom(ref.current, last.current);
+  }, [token, ref]);
+
+  // Depois de cada desenho, e não só da troca: a janela pode ter mudado de largura entre uma e outra.
+  useEffect(() => {
+    if (ref.current) last.current = measure(ref.current);
+  });
 }

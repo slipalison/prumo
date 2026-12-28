@@ -3,6 +3,7 @@ import { allHandlers, getDb } from "../test/handlers";
 import { treasuryAsset, usTreasuryHandlers } from "../test/usTreasuryHandlers";
 import { seedDemoAssistants } from "./demoAssistants";
 import { demoExtraAssets, demoHandlers, seedDemoAutoAnswers } from "./demoHandlers";
+import { walkPrices } from "./demoHome";
 import { demoIconsHandlers } from "./demoIcons";
 import { seedDemoContributions } from "./demoContributions";
 import { demoPrices, seedDemoPortfolios } from "./demoPortfolios";
@@ -31,7 +32,21 @@ class DemoEventSource extends EventTarget {
       this.readyState = DemoEventSource.OPEN;
       const prices = demoPrices(this.url);
       this.dispatchEvent(new MessageEvent("prices", { data: JSON.stringify(prices) }));
+      this.keepWalking();
     }, 300);
+  }
+
+  /** No estado "precos-andando" do Início, os preços andam a cada 3 segundos, como no pregão. */
+  private keepWalking(): void {
+    let step = 0;
+    const timer = setInterval(() => {
+      if (this.readyState === DemoEventSource.CLOSED) {
+        clearInterval(timer);
+        return;
+      }
+      if (walkPrices(step)) this.dispatchEvent(new MessageEvent("prices", { data: JSON.stringify(demoPrices(this.url)) }));
+      step += 1;
+    }, 3000);
   }
 
   close(): void {

@@ -6,9 +6,10 @@ import { InfoTip } from "../../components/InfoTip";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { Skeleton } from "../../components/Skeleton";
 import { cx } from "../../lib/cx";
+import { dayOfInstant } from "../../lib/dates";
 import { MovementBlock, type HeadingTag } from "./MovementBlock";
 import { baseRateText, CLARIFICATION, distanceText, documentsGap, documentsReach, headlinesGap, newsTitle } from "./movementStory";
-import { clockText, dayOfInstant, DOCUMENT_LABEL, NEWS_BY_DATE, shortDay, TIP } from "./movementText";
+import { clockText, DOCUMENT_LABEL, NEWS_BY_DATE, shortDay, TIP } from "./movementText";
 import "./movement.css";
 
 const WINDOWS: ReadonlyArray<SegmentedOption<NewsWindow>> = [

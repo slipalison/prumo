@@ -25,7 +25,9 @@ use crate::domain::contribution_days::{
     listing, month_start, Block, Filters, Period, Point, Shown, Window,
 };
 use crate::domain::income::{today_in_brazil, YearMonth};
-use crate::domain::panel::{day_move, day_total, top_moves, DayMove, DayReference};
+use crate::domain::panel::{
+    day_move, day_total, shown_day, top_moves, DayMove, DayReference, QuoteDay, ShownDay, Timing,
+};
 use crate::domain::performance::to_percent;
 use crate::domain::portfolio::{PortfolioId, Scope};
 use crate::domain::tax::YearMonth as TaxMonth;
@@ -48,7 +50,7 @@ const INCOME_MAX: i64 = 500;
 /// O tamanho do texto de fora (nome de ativo) numa resposta.
 const NAME_MAX: usize = 120;
 /// Quantas maiores altas e quantas maiores baixas do dia `get_portfolio`
-/// mostra (as mesmas cinco do painel "Altas e baixas de hoje").
+/// mostra (as mesmas cinco do painel "Altas e baixas").
 const DAY_MOVERS: usize = 5;
 
 /// As ferramentas daqui, na ordem do catálogo.
@@ -269,11 +271,15 @@ pub(super) async fn get_portfolio(
         "month": month_summary(ctx, &scope, view.total_value).await?,
         "note": "Valores em reais (o preço de ativo de fora já convertido; quote_currency é a \
                  moeda da cotação). Sem carteira pedida, a meta por classe é zero (como em \
-                 \"Todas\" no app), a não ser com uma carteira só. day: o resultado desde o \
-                 fechamento do pregão anterior, no preço guardado agora (a compra depois do \
-                 fechamento conta a partir do preço pago, com as taxas; a venda, até o preço \
-                 de venda; preço manual e renda fixa por valor ficam fora; null sem \
-                 fechamento anterior). month: o painel do mês (return_percent pela cota, sem \
+                 \"Todas\" no app), a não ser com uma carteira só. day: o resultado do dia \
+                 date, o do preço mais novo dos papéis da B3 (own_hours: nenhum deles tem \
+                 cotação, e o dia é o da cotação mais nova), desde o fechamento de since: só \
+                 é o de hoje se date for hoje (a compra depois do fechamento conta a partir \
+                 do preço pago, com as taxas; a venda, até o preço de venda; preço manual e \
+                 renda fixa por valor ficam fora; null sem fechamento anterior). other_days: \
+                 os que entram na soma com preço de outro dia (cripto, papel dos EUA e título \
+                 público), fora das altas e baixas. without_trade: os sem negócio nesse dia, \
+                 que contam como parados. month: o painel do mês (return_percent pela cota, sem \
                  o aporte; cdi_percent na mesma janela). Retrato do que aconteceu, não \
                  sinal.",
     });
@@ -292,31 +298,72 @@ async fn day_summary(ctx: &Ctx<'_>, scope: &Scope, view: &PortfolioView) -> Resu
             .await?
             .into_iter()
             .collect();
+    let quotes: Vec<QuoteDay> = view.assets.iter().filter_map(quote_day).collect();
+    let Some(shown) = shown_day(&quotes) else {
+        return Ok(Value::Null);
+    };
     let moves: Vec<(&AssetView, DayMove)> = view
         .assets
         .iter()
-        .filter_map(|asset| asset_move(asset, &references).map(|m| (asset, m)))
+        .filter_map(|asset| {
+            let reference = references.get(&asset.asset.id);
+            let quantity = asset.asset.quantity;
+            day_move(
+                quote_day(asset)?,
+                shown,
+                quantity,
+                asset.unit_price?,
+                reference,
+            )
+            .map(|m| (asset, m))
+        })
         .collect();
-    Ok(day_json(&moves))
+    Ok(day_json(shown, &moves))
 }
 
-/// O dia de uma linha cotada, como a tela: preço de cotação e referência.
-fn asset_move(asset: &AssetView, references: &HashMap<Uuid, DayReference>) -> Option<DayMove> {
-    if !matches!(asset.price_source, PriceSource::Quote) {
+/// De quando é a cotação de uma linha; `None` sem cotação (preço manual, renda
+/// fixa por valor, papel ainda sem preço).
+fn quote_day(asset: &AssetView) -> Option<QuoteDay> {
+    if !matches!(asset.price_source, PriceSource::Quote) || asset.unit_price.is_none() {
         return None;
     }
-    let price = asset.unit_price?;
-    day_move(
-        asset.asset.quantity,
-        price,
-        references.get(&asset.asset.id)?,
-    )
+    Some(QuoteDay {
+        day: local_date(asset.quote_updated_at?),
+        market: asset.asset.market(),
+        held: asset.asset.quantity > Decimal::ZERO,
+    })
 }
 
-fn day_json(moves: &[(&AssetView, DayMove)]) -> Value {
+/// Os que entram na soma com preço de outro dia, do mais novo para o mais
+/// antigo: fora das altas e baixas, com o dia deles.
+fn other_days_json(moves: &[(&AssetView, DayMove)]) -> Vec<Value> {
+    let mut own: Vec<(Date, &(&AssetView, DayMove))> = moves
+        .iter()
+        .filter(|(_, m)| m.timing == Timing::Own && m.change.is_some())
+        .filter_map(|row| quote_day(row.0).map(|quote| (quote.day, row)))
+        .collect();
+    own.sort_by_key(|(day, _)| std::cmp::Reverse(*day));
+    own.into_iter()
+        .map(|(day, row)| {
+            let mut out = mover_json(row);
+            out["price_date"] = json!(day.to_string());
+            out
+        })
+        .collect()
+}
+
+fn day_json(shown: ShownDay, moves: &[(&AssetView, DayMove)]) -> Value {
     let Some(total) = day_total(moves.iter().map(|(_, m)| m)) else {
         return Value::Null;
     };
+    let without_trade: Vec<Option<String>> = moves
+        .iter()
+        .filter(|(_, m)| m.timing == Timing::Stale)
+        .map(|(a, _)| match &a.asset.symbol {
+            Some(symbol) if !a.asset.treasury => Some(symbol.clone()),
+            _ => short_text(&a.asset.display_name, NAME_MAX),
+        })
+        .collect();
     let by_class: Vec<Value> = AssetClass::ALL
         .iter()
         .filter_map(|class| {
@@ -336,6 +383,8 @@ fn day_json(moves: &[(&AssetView, DayMove)]) -> Value {
         .collect();
     let top = top_moves(moves, DAY_MOVERS);
     json!({
+        "date": shown.day.to_string(),
+        "own_hours": shown.own_hours,
         "since": total.since.to_string(),
         "result": number(round_cents(total.delta)),
         "change_percent": number(to_percent(total.change(), 2)),
@@ -343,6 +392,8 @@ fn day_json(moves: &[(&AssetView, DayMove)]) -> Value {
         "by_class": by_class,
         "gainers": top.gainers.into_iter().map(mover_json).collect::<Vec<_>>(),
         "losers": top.losers.into_iter().map(mover_json).collect::<Vec<_>>(),
+        "other_days": other_days_json(moves),
+        "without_trade": without_trade,
     })
 }
 

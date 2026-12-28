@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use time::Date;
 
-use super::events::{safe_url, OUTLET_MAX, TITLE_MAX};
+use super::events::{tidy_item, OUTLET_MAX, TITLE_MAX};
 use super::inputs::{self, bounded, dto_json, reading_portfolio_property, scope_json};
 use super::portfolio::date_arg;
 use super::tools::{args, read_only, schema, Ctx, Outcome, Refusal, ToolName};
@@ -517,8 +517,7 @@ fn cut_list(list: &mut Value) {
     let total = items.len();
     items.truncate(NEWS_MAX);
     for item in items {
-        let url = item["url"].as_str().and_then(safe_url);
-        item["url"] = json!(url);
+        tidy_item(item);
     }
     list["total"] = json!(total);
 }

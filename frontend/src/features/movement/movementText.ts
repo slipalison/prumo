@@ -242,11 +242,6 @@ export function clockText(iso: string): string {
   return time.replace(":", "h");
 }
 
-/** O dia de Brasília de um instante, `AAAA-MM-DD`. */
-export function dayOfInstant(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-}
-
 /** "sábado", "domingo" ou o nome do feriado. */
 export function closureName({ closure, today }: Pick<SessionState, "closure" | "today">): string | null {
   if (closure === null) return null;

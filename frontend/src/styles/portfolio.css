@@ -35,10 +35,10 @@
    coluna da direita; no celular, logo abaixo dela. */
 .portfolio__strip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   align-items: start;
-  gap: var(--space-4) var(--space-3);
+  gap: var(--space-2) var(--space-3);
   padding: var(--space-2) 0 var(--space-4);
 }
 
@@ -64,15 +64,34 @@
   display: none;
 }
 
-/* Com largura (a coluna da direita num monitor largo, ou a grade em uma coluna
-   num iPad), os quatro cabem numa linha embaixo do patrimônio. */
-@container (min-width: 620px) {
+/* Dois a dois a partir de onde "+R$ 123.456,78" com a seta cabe em meia
+   largura; mais estreito que isso (celular de 320 a 375 px), um por linha. Lado
+   a lado, o recheio do fim cede ao número (à direita dele já há o vão da grade e
+   o recheio do vizinho), e o texto de baixo para um pouco antes. */
+@container (min-width: 350px) {
+  .portfolio__strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-4);
+  }
+
+  .portfolio__strip > .stat-card:not(.stat-card--hero) {
+    padding-inline-end: var(--space-1);
+  }
+
+  .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__detail {
+    padding-inline-end: var(--space-2);
+  }
+}
+
+/* Com largura (a grade em uma coluna num iPad deitado), os quatro cabem numa
+   linha embaixo do patrimônio, com o número inteiro. */
+@container (min-width: 840px) {
   .portfolio__strip {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-/* Meia largura não comporta "+R$ 3.120,00" no tamanho grande sem partir o número. */
+/* Em meia largura do celular o número desce um tamanho, para não encostar no vizinho. */
 @container (max-width: 420px) {
   .portfolio__strip > .stat-card:not(.stat-card--hero) .stat-card__value {
     font-size: var(--text-lg);
@@ -102,7 +121,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--text-2xl);
   font-weight: 700;
@@ -122,6 +140,80 @@
 .stat-card__detail {
   color: var(--text-muted);
   font-size: var(--text-sm);
+}
+
+/* Enquanto o número não chega, o esqueleto ocupa as mesmas linhas. */
+.stat-card__waiting {
+  display: contents;
+}
+
+.stat-card__detail--waiting {
+  display: block;
+  padding-block: 0.25em;
+}
+
+/* No Início o rótulo leva à tela inteira do número: a seta diz isso, e o
+   dourado fica para o dinheiro. O alvo cresce para 44 px sem mexer no desenho. */
+.stat-card__link {
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.stat-card__link::after {
+  content: "";
+  position: absolute;
+  inset: -13px -6px -13px -10px;
+}
+
+/* A seta mora no recheio do fim do texto: num rótulo de duas linhas ela fica
+   colada na última palavra. */
+.stat-card__link-text {
+  padding-inline-end: 16px;
+}
+
+.stat-card__link svg {
+  margin-inline-start: -13px;
+  vertical-align: -2px;
+  transition: translate var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .stat-card__link:hover {
+    color: var(--text);
+  }
+
+  .stat-card__link:hover svg {
+    translate: 2px 0;
+  }
+}
+
+.stat-card__link:active {
+  color: var(--text);
+}
+
+.stat-card__retry {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stat-card__retry::after {
+  content: "";
+  position: absolute;
+  inset: -12px -8px;
+}
+
+@media (hover: hover) {
+  .stat-card__retry:hover {
+    text-decoration: underline;
+  }
 }
 
 /* O patrimônio: o número grande, e o ao vivo com a atualização na linha do rótulo. */
@@ -308,6 +400,24 @@
   }
 }
 
+/* No mais estreito (o mesmo corte da linha do ativo), "Renda Fixa Internacional"
+   encostava no percentual: o nome ocupa a primeira linha, e os dois números
+   ficam um embaixo do outro. */
+@container (max-width: 335.98px) {
+  .class-panel__head {
+    grid-template-areas:
+      "title title"
+      "bar numbers"
+      "bar gap";
+    row-gap: 0;
+  }
+
+  .class-panel__numbers,
+  .class-panel__gap {
+    justify-self: end;
+  }
+}
+
 .class-card__empty {
   display: flex;
   flex-wrap: wrap;
@@ -463,13 +573,12 @@
   opacity: 0.72;
 }
 
+/* Quantidade, preço e PM quebram em vez de cortar, e só entre eles (os espaços
+   que não quebram vêm do texto): as reticências escondiam o PM. */
 .asset-row__name,
 .asset-row__qty {
-  overflow: hidden;
   color: var(--text-subtle);
   font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* No celular a quantidade e o preço ocupam o lugar do nome do ativo. */
@@ -620,6 +729,33 @@
 .asset-row-page__link:active {
   background: var(--surface-hover);
   scale: 0.96;
+}
+
+/* O painel mais estreito (celular de 320 a 360 px): o nome e as etiquetas ganham
+   a largura até a nota, e o valor desce para o lado da quantidade, com o dia e a
+   rentabilidade na mesma borda. Um título longo ou uma etiqueta passavam por
+   cima do valor. O corte vem do pior caso medido: a 360 px de janela (328 de
+   painel), "4 automáticas" cruzava 9 px do valor de sete dígitos; a 375, cabem. */
+@container (max-width: 335.98px) {
+  .asset-row {
+    grid-template-areas:
+      "id id score"
+      "qty value score"
+      "qty day score"
+      "qty return score"
+      "ideal ideal score";
+  }
+
+  .asset-row__qty,
+  .asset-row__value {
+    align-self: start;
+    padding-top: 2px;
+  }
+
+  /* A primeira linha dela, em letra menor, na altura da do valor. */
+  .asset-row__qty {
+    margin-top: 2px;
+  }
 }
 
 /* No estreito, a linha com link cabe a nota e os 44 px dele, um embaixo do outro. */
@@ -848,6 +984,12 @@
 }
 
 @container (min-width: 742px) {
+  .asset-row__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .asset-row--ticker .asset-row__name {
     display: block;
   }
@@ -861,10 +1003,8 @@
   }
 
   .asset-row__qty {
-    overflow: visible;
     font-size: var(--text-xs);
     line-height: 1.3;
-    white-space: normal;
   }
 
   .asset-row__qty:empty {

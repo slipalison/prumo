@@ -78,6 +78,7 @@ use crate::auth::{AccessAuthenticator, Authenticator, DevAuthenticator};
 use crate::brapi::{BrapiLogos, LogoSource};
 use crate::config::{AuthConfig, Config};
 use crate::dividends::{DisabledDividends, DividendProvider, YahooDividends};
+use crate::domain::news_portals::PORTALS;
 use crate::fund_properties::PropertiesService;
 use crate::fundamentals::b3::B3Issuers;
 use crate::fundamentals::FundamentalsService;
@@ -90,6 +91,7 @@ use crate::live::yahoo::YahooStreamer;
 use crate::live::LiveQuotes;
 use crate::mcp::McpSettings;
 use crate::news::google::GoogleNews;
+use crate::news::portals::{self, PortalsService};
 use crate::news::NewsService;
 use crate::quotes::{QuoteError, QuoteProvider, SymbolMatch, YahooProvider};
 use crate::sectors::SectorService;
@@ -131,7 +133,9 @@ impl QuoteProvider for DisabledQuotes {
     }
 }
 
-fn client_builder() -> reqwest::ClientBuilder {
+/// O cliente HTTP do app por montar, com o `User-Agent` genérico do Prumo. Público
+/// para a prova dos portais usar o mesmo.
+pub fn client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(concat!(
             "Mozilla/5.0 (compatible; prumo/",
@@ -201,7 +205,7 @@ pub async fn run(config: Config) -> Result<(), StartError> {
     let fundamentals = spawn_fundamentals(&config, &background, &http);
     spawn_public_data(&config, &background, &http, &fundamentals, &history);
     let agenda = spawn_agenda(&config, &background, &http);
-    let news = spawn_news(&config, &background, &http);
+    let news = spawn_news(&config, &background, &http)?;
     let icons = spawn_icons(&config, &background)?;
     spawn_profiles(&config, &background, &http)?;
     let us_treasury = spawn_us_treasury(&config, &store, &background, &http, &live);
@@ -571,17 +575,24 @@ fn spawn_cvm_and_b3(
 
 /// Notícias (só título, veículo, data e link), do RSS público do Google Notícias:
 /// só o ticker sai do app. As dos ativos das carteiras e as dos papéis cuja página
-/// alguém abriu. Na chave das cotações (`QUOTES_ENABLED`).
-fn spawn_news(config: &Config, background: &Store, http: &reqwest::Client) -> Arc<NewsService> {
+/// alguém abriu. E dos portais, direto, o mercado em geral e as capas: dali nada da
+/// pessoa sai do app. Na chave das cotações (`QUOTES_ENABLED`).
+fn spawn_news(
+    config: &Config,
+    background: &Store,
+    http: &reqwest::Client,
+) -> Result<Arc<NewsService>, StartError> {
     if !config.quotes_enabled {
-        return Arc::new(NewsService::disabled(background.clone()));
+        return Ok(Arc::new(NewsService::disabled(background.clone())));
     }
     let news = Arc::new(NewsService::new(
         background.clone(),
         Arc::new(GoogleNews::new(http.clone())),
     ));
     Arc::clone(&news).spawn(news::CHECK_EVERY);
-    news
+    let web = Arc::new(portals::web::HttpWeb::new(client_builder())?);
+    Arc::new(PortalsService::new(background.clone(), web, &PORTALS)).spawn(portals::CHECK_EVERY);
+    Ok(news)
 }
 
 /// Questionário de ETF: o tipo e o primeiro pregão dos papéis dos EUA no Yahoo. A

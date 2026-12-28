@@ -10,6 +10,7 @@ import { IconRefresh } from "../../components/icons";
 import { InfoTip } from "../../components/InfoTip";
 import { LiveBadge } from "../../components/LiveBadge";
 import { TrendMark } from "../../components/PriceFlash";
+import { Skeleton } from "../../components/Skeleton";
 import { useToast } from "../../components/toastContext";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
@@ -23,6 +24,7 @@ import { AnalysisSummary } from "../analysis/AnalysisSummary";
 import { DayResultCard } from "./DayResultCard";
 import { DeltaArrow } from "./DeltaArrow";
 import { ProfitSummary } from "./ProfitSummary";
+import { StatLabel, StatMissing, StatWaiting } from "./StatParts";
 import "./panel.css";
 
 const PATRIMONY_INFO =
@@ -31,8 +33,15 @@ const PATRIMONY_INFO =
 const RETURN_INFO =
   "Rentabilidade do mês pelo método de cotas (TWR): só o que preço e proventos fizeram, sem o aporte. Mede do fechamento do mês anterior até o último dia da série. O CDI é o acumulado na mesma janela, até a última taxa publicada (a de hoje sai amanhã). O mês anterior está inteiro: um mês em andamento contra um fechado tende a mostrar menos.";
 
-/** O patrimônio ao vivo, com a variação do mês embaixo (contra o fim do mês anterior). */
-function PatrimonyCard({ portfolio, month }: Readonly<{ portfolio: Portfolio; month: PanelMonth | null }>) {
+/** O mês do resumo: `null` enquanto não chega e quando a série ainda não começou. */
+function useMonth() {
+  const query = usePanelMonth();
+  return { query, month: query.data?.as_of == null ? null : query.data };
+}
+
+/** O patrimônio ao vivo, com a variação do mês embaixo (contra o fim do mês anterior). `href`: para onde o rótulo leva. */
+export function PatrimonyCard({ portfolio, href }: Readonly<{ portfolio: Portfolio; href?: string }>) {
+  const { query, month } = useMonth();
   const refresh = useRefreshQuotes();
   const toast = useToast();
   const live = useLiveStatus();
@@ -56,14 +65,21 @@ function PatrimonyCard({ portfolio, month }: Readonly<{ portfolio: Portfolio; mo
 
   return (
     <section className="stat-card stat-card--hero" aria-label="Patrimônio">
-      <span className="stat-card__label">
+      <StatLabel
+        href={href}
+        tip={change && <InfoTip label="Sobre a variação do patrimônio no mês" align="start">{PATRIMONY_INFO}</InfoTip>}
+      >
         Patrimônio
-        {change && <InfoTip label="Sobre a variação do patrimônio no mês" align="start">{PATRIMONY_INFO}</InfoTip>}
-      </span>
+      </StatLabel>
       <div className="portfolio__total-line">
         <CountUp value={portfolio.total_value} className="display-number" />
         <TrendMark value={portfolio.total_value} />
       </div>
+      {query.isPending && (
+        <span className="stat-card__detail stat-card__detail--waiting">
+          <Skeleton height="1em" width="16ch" radius={6} />
+        </span>
+      )}
       {change && (
         <span className="stat-card__detail">
           <Delta
@@ -92,28 +108,39 @@ function PatrimonyCard({ portfolio, month }: Readonly<{ portfolio: Portfolio; mo
   );
 }
 
-/** A rentabilidade do mês (TWR), contra a do mês anterior; o sentido vem escrito. */
-function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
-  const previousName = monthName(previousMonthStart(month.month_starts_on));
-  const label = "Rentabilidade no mês";
-  const current = month.current_return;
-  const head = (
-    <span className="stat-card__label">
-      {label}
-      <InfoTip label={`Sobre ${label}`} align="start">
-        {RETURN_INFO}
-      </InfoTip>
-    </span>
+const RETURN_LABEL = "Rentabilidade no mês";
+
+/**
+ * A rentabilidade do mês (TWR), contra a do mês anterior; o sentido vem
+ * escrito. O lugar existe desde o primeiro quadro: carregando, o esqueleto; sem
+ * série ou com a rota fora, o travessão e o motivo. `href`: para onde o rótulo leva.
+ */
+export function ReturnCard({ href }: Readonly<{ href?: string }>) {
+  const { query, month } = useMonth();
+  return (
+    <section className="stat-card month-return" aria-label={RETURN_LABEL}>
+      <StatLabel
+        href={href}
+        tip={
+          <InfoTip label={`Sobre ${RETURN_LABEL}`} align="start">
+            {RETURN_INFO}
+          </InfoTip>
+        }
+      >
+        {RETURN_LABEL}
+      </StatLabel>
+      {query.isPending && <StatWaiting label="Carregando a rentabilidade do mês" lines={2} />}
+      {query.isError && !query.data && <StatMissing reason="Não consegui carregar o mês agora." onRetry={() => void query.refetch()} />}
+      {query.data && <MonthReturn month={month} />}
+    </section>
   );
-  if (!current) {
-    return (
-      <section className="stat-card month-return" aria-label={label}>
-        {head}
-        <strong className="stat-card__value">—</strong>
-        <span className="stat-card__detail">Ainda sem dias para medir neste mês.</span>
-      </section>
-    );
-  }
+}
+
+/** O número do mês e com o que se compara: o CDI, quando já há taxa, e o mês anterior. */
+function MonthReturn({ month }: Readonly<{ month: PanelMonth | null }>) {
+  const current = month?.current_return;
+  if (!month || !current) return <StatMissing reason="Ainda sem dias para medir neste mês." />;
+  const previousName = monthName(previousMonthStart(month.month_starts_on));
   const previous = month.previous_return;
   const since = current.full_window ? "" : ` · desde ${isoDay(current.from)}`;
   let previousText = `Sem ${previousName} para comparar${since}`;
@@ -128,22 +155,20 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
     // e o número leva o tom do próprio sinal.
     const direction = signDirection(current.return_percent, 0.005);
     return (
-      <section className="stat-card month-return" aria-label={label}>
-        {head}
+      <>
         <strong className={cx("stat-card__value", direction === "above" && "is-up", direction === "below" && "is-down")}>
           <DeltaArrow direction={direction} />
           {formatSignedPercent(current.return_percent, 2)}
         </strong>
         <span className="stat-card__detail">{previousText}</span>
-      </section>
+      </>
     );
   }
   // Com o CDI, a comparação com ele é a resposta (como no Desempenho): ela leva a seta e o tom;
   // o número fica sem cor, com o sinal escrito.
   const ofCdi = percentOf(current.return_percent, cdi);
   return (
-    <section className="stat-card month-return" aria-label={label}>
-      {head}
+    <>
       <strong className="stat-card__value">{formatSignedPercent(current.return_percent, 2)}</strong>
       <span className="stat-card__detail">
         <Delta
@@ -155,7 +180,7 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
         />
       </span>
       <span className="stat-card__detail month-return__previous">{previousText}</span>
-    </section>
+    </>
   );
 }
 
@@ -170,14 +195,11 @@ function ReturnCard({ month }: Readonly<{ month: PanelMonth }>) {
  * sentido deles some.
  */
 export function PortfolioStrip({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
-  const monthQuery = usePanelMonth();
-  const month = monthQuery.data?.as_of == null ? null : monthQuery.data;
-
   return (
     <GlassCard as="section" className="portfolio__strip" aria-label="Resumo da carteira">
-      <PatrimonyCard portfolio={portfolio} month={month} />
+      <PatrimonyCard portfolio={portfolio} />
       <DayResultCard assets={portfolio.assets} />
-      {month && <ReturnCard month={month} />}
+      <ReturnCard />
       <ProfitSummary profit={portfolio.profit} />
       <AnalysisSummary belowIdeal={hasIdeal(portfolio.assets) ? countBelowIdeal(portfolio.assets) : null} />
     </GlassCard>

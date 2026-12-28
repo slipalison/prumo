@@ -416,6 +416,26 @@ export function unfollowSymbols(symbols: string[]) {
   for (const symbol of symbols) state.follows.delete(symbol);
 }
 
+/** A resposta de `GET /market/follows`. */
+export function followsView() {
+  return {
+    computed_at: "2026-11-27T23:00:00Z",
+    follows: [...state.follows.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([symbol, followed_at]) => {
+        const found = state.universe.find((r) => r.symbol === symbol);
+        const assetClass = found?.kind === "fund" ? "br_reits" : "br_stocks";
+        const questionnaire = found ? progressOf("b3", symbol, assetClass, state.held.has(symbol)) : null;
+        return { symbol, followed_at, asset: found ? asset(found) : null, questionnaire };
+      }),
+  };
+}
+
+/** Os seguidos de agora. */
+export function followedNow(): string[] {
+  return [...state.follows.keys()];
+}
+
 /** Papéis na carteira falsa (o `held` da página do ativo e das referências). */
 export function holdSymbols(symbols: string[]) {
   for (const symbol of symbols) state.held.add(symbol);
@@ -725,19 +745,7 @@ export const marketHandlers = [
     const found = state.universe.find((r) => r.symbol === String(params.symbol).toUpperCase());
     return found ? HttpResponse.json(asset(found)) : problem(404, "not_found", "nao encontrado");
   }),
-  http.get("/api/v1/market/follows", () =>
-    HttpResponse.json({
-      computed_at: "2026-11-27T23:00:00Z",
-      follows: [...state.follows.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([symbol, followed_at]) => {
-          const found = state.universe.find((r) => r.symbol === symbol);
-          const assetClass = found?.kind === "fund" ? "br_reits" : "br_stocks";
-          const questionnaire = found ? progressOf("b3", symbol, assetClass, state.held.has(symbol)) : null;
-          return { symbol, followed_at, asset: found ? asset(found) : null, questionnaire };
-        }),
-    }),
-  ),
+  http.get("/api/v1/market/follows", () => HttpResponse.json(followsView())),
   http.put("/api/v1/market/follows/:symbol", ({ params }) => {
     const upper = String(params.symbol).toUpperCase();
     if (!state.universe.some((r) => r.symbol === upper)) return problem(422, "validation_failed", "Simbolo fora do universo de acoes e FIIs da B3.");

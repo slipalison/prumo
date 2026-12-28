@@ -551,3 +551,137 @@ async fn before_the_first_round_it_says_how_far_it_is() {
     let mine = w.read("/portfolio/movement").await;
     assert_eq!((&mine["covered"], &mine["items"]), (&json!(1), &json!([])));
 }
+
+/// O código e a variação de cada papel da lista.
+fn moves(list: &Value) -> Vec<(String, f64)> {
+    let list = list.as_array().unwrap().iter();
+    list.map(|row| (row["symbol"].as_str().unwrap().to_owned(), change(row)))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_movers_are_the_extremes_of_the_market_day() {
+    let w = World::open(130).await;
+    w.hold("", "br_stocks", "DLTA3").await;
+    let other = create_portfolio(w.router(), "Outra").await;
+    w.hold(&format!("/portfolios/{other}"), "br_stocks", "FORT3")
+        .await;
+    w.follow("OMGA3").await;
+    w.follow("QUIE3").await;
+    let market = w.read("/market/movements").await;
+    let expected = |min: f64, up: bool, limit: usize| {
+        let mut out: Vec<(String, f64)> = rows(&market)
+            .iter()
+            .filter(|row| row["reading"] != "no_trade")
+            .filter(|row| row["normal_volume"].as_f64().is_some_and(|v| v >= min))
+            .map(|row| (row["symbol"].as_str().unwrap().to_owned(), change(row)))
+            .filter(|(_, change)| if up { *change > 0.0 } else { *change < 0.0 })
+            .collect();
+        out.sort_by(|a, b| {
+            let size = b.1.abs().total_cmp(&a.1.abs());
+            size.then_with(|| a.0.cmp(&b.0))
+        });
+        out.truncate(limit);
+        out
+    };
+    let all = w.read("/market/movers?min_normal_volume=0&limit=10").await;
+    assert_eq!(all["session"], LAST.to_string());
+    assert_eq!(all["session_state"], market["session_state"]);
+    // QUIE3 não negociou: fica fora, mesmo seguido.
+    assert_eq!(all["papers"], json!(COVERED - 1));
+    assert_eq!(moves(&all["up"]), expected(0.0, true, 10));
+    assert_eq!(moves(&all["down"]), expected(0.0, false, 10));
+    let short = w.read("/market/movers?min_normal_volume=0").await;
+    assert_eq!(short["up"].as_array().unwrap().len(), 3);
+    assert_eq!(moves(&short["up"])[0].0, "FORT3");
+    assert_eq!(moves(&short["down"])[0].0, "DLTA3");
+
+    // O corte é pelo volume normal, o mesmo número da outra rota.
+    let mut volumes: Vec<f64> = rows(&market)
+        .iter()
+        .filter_map(|row| row["normal_volume"].as_f64())
+        .collect();
+    volumes.sort_by(f64::total_cmp);
+    let middle = volumes[volumes.len() / 2].floor();
+    let cut = w
+        .read(&format!(
+            "/market/movers?limit=10&min_normal_volume={middle}"
+        ))
+        .await;
+    let passed = volumes.iter().filter(|v| **v >= middle).count();
+    assert!(passed > 0 && passed <= COVERED);
+    assert_eq!(moves(&cut["up"]), expected(middle, true, 10));
+    assert_eq!(moves(&cut["down"]), expected(middle, false, 10));
+    let none = w.read("/market/movers?min_normal_volume=4000000000").await;
+    assert_eq!((&none["papers"], &none["up"]), (&json!(0), &json!([])));
+    assert_eq!(
+        w.read("/market/movers").await["min_normal_volume"],
+        1_000_000
+    );
+
+    // O que é da pessoa muda com a carteira do prefixo; o que ela segue, não.
+    let marks = |body: &Value, side: &str, symbol: &str| {
+        let row = find(&body[side], "symbol", symbol);
+        (row["in_portfolio"] == true, row["followed"] == true)
+    };
+    let query = "market/movers?min_normal_volume=0&limit=10";
+    for (prefix, fort, dlta) in [
+        (String::new(), false, true),
+        (format!("/portfolios/{other}"), true, false),
+        ("/portfolios/all".to_owned(), true, true),
+    ] {
+        let body = w.read(&format!("{prefix}/{query}")).await;
+        assert_eq!(marks(&body, "up", "FORT3"), (fort, false), "{prefix}");
+        assert_eq!(marks(&body, "down", "DLTA3"), (dlta, false), "{prefix}");
+        assert_eq!(marks(&body, "up", "OMGA3"), (false, true), "{prefix}");
+    }
+}
+
+/// Dois papéis com a mesma variação: na frente, o primeiro pelo código.
+#[tokio::test]
+async fn the_movers_with_the_same_change_go_by_the_symbol() {
+    let w = World::open(130).await;
+    let isin_of = |symbol: &str| isin(symbol);
+    for symbol in ["ZETA3", "OMGA3", "FORT3"] {
+        sqlx::query("update movement_days set change = 0.11 where isin = $1 and trade_date = $2")
+            .bind(isin_of(symbol))
+            .bind(LAST)
+            .execute(&w.exchange.pool)
+            .await
+            .unwrap();
+    }
+    let body = w.read("/market/movers?min_normal_volume=0&limit=2").await;
+    assert_eq!(
+        moves(&body["up"]),
+        [("FORT3".to_owned(), 11.0), ("OMGA3".to_owned(), 11.0)]
+    );
+}
+
+#[tokio::test]
+async fn the_movers_without_a_reading_and_with_a_bad_query() {
+    let w = World::closed(130).await;
+    let body = w.read("/market/movers").await;
+    assert_eq!(body["session"], Value::Null);
+    assert_eq!(
+        body["session_state"],
+        w.read("/market/movements").await["session_state"]
+    );
+    assert_eq!(
+        (&body["papers"], &body["up"], &body["down"]),
+        (&json!(0), &json!([]), &json!([]))
+    );
+    for bad in [
+        "limit=0",
+        "limit=11",
+        "min_normal_volume=-1",
+        "min_normal_volume=x",
+        "session=2026-12-18",
+    ] {
+        let uri = format!("/market/movers?{bad}");
+        assert_eq!(
+            w.status(&uri).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}"
+        );
+    }
+}

@@ -159,7 +159,7 @@ async fn a_round_fetches_only_held_b3_tickers_and_links_conservatively() {
         "MXRF11 paga rendimento de novembro"
     );
 
-    // Só título, veículo, data e link: nenhum campo de texto da matéria.
+    // Só título, veículo, data, link e capa: nenhum campo de texto da matéria.
     let mut keys: Vec<&str> = items[0]
         .as_object()
         .unwrap()
@@ -169,7 +169,7 @@ async fn a_round_fetches_only_held_b3_tickers_and_links_conservatively() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        vec!["outlet", "published_at", "symbols", "title", "url"]
+        vec!["cover", "outlet", "published_at", "symbols", "title", "url"]
     );
 
     // Outra rodada logo depois não busca de novo (o intervalo por ticker).
@@ -209,6 +209,26 @@ async fn what_the_companies_file_is_not_news() {
     disclosures::save_disclosures(&db.store, &[99_901, 99_902], today).await;
     let after = get(&p.app.router, "/api/v1/news").await;
     assert_eq!(after.body, before.body);
+}
+
+/// Quem é da carteira vem antes de quem só é seguido, e o papel que é as duas coisas
+/// é pedido uma vez.
+#[tokio::test]
+async fn the_followed_papers_come_after_the_held_ones() {
+    let db = database().await;
+    let email = "segue@example.com";
+    let p = person(&db, email).await;
+    add_asset(&p, "br_stocks", "WEGE3", 5).await;
+    let user = db.store.ensure_user(email).await.unwrap();
+    let now = OffsetDateTime::now_utc();
+    for symbol in ["WEGE3", "FORT3", "BETA3"] {
+        let followed = db.store.follow_symbol(user, symbol, now, 50, None).await;
+        followed.unwrap();
+    }
+    let feed = Arc::new(FakeFeed::default());
+    service(&db, &feed).round(now).await;
+    let asked = feed.asked.lock().unwrap().clone();
+    assert_eq!(asked, ["WEGE3", "BETA3", "FORT3"]);
 }
 
 #[tokio::test]

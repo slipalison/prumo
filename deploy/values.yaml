@@ -128,4 +128,81 @@ egress:
     port: 443
   - host: data.sec.gov
     port: 443
+  # noticias: busca por ticker no RSS do Google Noticias
+  - host: news.google.com
+    port: 443
+  # noticias: feed e pagina da materia de cada portal (domain/news_portals.rs)
+  - host: acionista.com.br
+    port: 443
+  - host: www.ativovirtual.com.br
+    port: 443
+  - host: www.suno.com.br
+    port: 443
+  - host: www.moneytimes.com.br
+    port: 443
+  - host: investidor10.com.br
+    port: 443
+  - host: www.infomoney.com.br
+    port: 443
+  - host: opetroleo.com.br
+    port: 443
+  - host: visnoinvest.com.br
+    port: 443
+  - host: guiadoinvestidor.com.br
+    port: 443
+  - host: www.seudinheiro.com
+    port: 443
+  - host: trademap.com.br
+    port: 443
+  - host: bpmoney.com.br
+    port: 443
+  - host: investnews.com.br
+    port: 443
+  - host: exame.com
+    port: 443
+  - host: pox.globo.com
+    port: 443
+  - host: valor.globo.com
+    port: 443
+  - host: valorinveste.globo.com
+    port: 443
+  - host: agenciabrasil.ebc.com.br
+    port: 443
+  - host: admin.cnnbrasil.com.br
+    port: 443
+  - host: www.cnnbrasil.com.br
+    port: 443
+  - host: neofeed.com.br
+    port: 443
+  - host: braziljournal.com
+    port: 443
+  # noticias: a foto das capas, nos servidores de imagem dos portais. O
+  # endereco vem da materia e pode mudar; o binario so aceita https em IP da
+  # internet
+  - host: files.sunoresearch.com.br
+    port: 443
+  - host: media.investnews.com.br
+    port: 443
+  - host: classic.exame.com
+    port: 443
+  - host: cdn.visnoinvest.com.br
+    port: 443
+  - host: uploads.guiadoinvestidor.com.br
+    port: 443
+  - host: cdn.valebroker.com.br
+    port: 443
+  - host: uploads.bpmoney.com.br
+    port: 443
+  - host: imagens.ebc.com.br
+    port: 443
+  - host: s2-valor.glbimg.com
+    port: 443
+  - host: s2-valor-investe.glbimg.com
+    port: 443
+  - host: s3.glbimg.com
+    port: 443
+  - host: codex-braziljournal.codexcdn.net
+    port: 443
+  - host: i.ytimg.com
+    port: 443
 versao: 0.1.0

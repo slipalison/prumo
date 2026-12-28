@@ -97,6 +97,7 @@ async function calculatePlan(page) {
 }
 
 const SCREENS = [
+  { id: "inicio", path: "inicio" },
   { id: "aportar", path: "aportar" },
   { id: "aportar-plano", path: "aportar", setup: calculatePlan },
   { id: "carteira", path: "carteira" },

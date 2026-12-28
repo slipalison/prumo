@@ -913,6 +913,20 @@
   font-weight: 650;
 }
 
+/* No celular mais estreito a leitura desce para a linha dela: ao lado, "Poucos
+   negócios" passava por baixo da variação. */
+@container (max-width: 290px) {
+  .own-movements__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--space-3);
+    padding-block: var(--space-1);
+  }
+
+  .own-movements__row > .own-movements__change {
+    grid-area: 1 / 2;
+  }
+}
+
 .own-movements__change {
   font-variant-numeric: tabular-nums;
   font-weight: 600;

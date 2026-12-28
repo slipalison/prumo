@@ -12,7 +12,6 @@ use axum::http::{Request, StatusCode};
 use axum::Router;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use http_body_util::BodyExt;
 use prumo::auth::{AccessAuthenticator, Authenticator};
 use prumo::history::HistoryProvider;
 use prumo::mcp::McpSettings;
@@ -158,17 +157,9 @@ async fn build(
 
 /// Um pedido HTTP com o token no cabeçalho do Access (ou no cookie).
 pub async fn send(router: &Router, request: Request<Body>) -> Reply {
+    let uri = request.uri().to_string();
     let response = router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    Reply {
-        status,
-        headers,
-        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        text,
-    }
+    Reply::read(&uri, response).await
 }
 
 pub fn site_request(method: &str, uri: &str, token: &str, body: Option<Value>) -> Request<Body> {

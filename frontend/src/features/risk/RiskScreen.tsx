@@ -33,7 +33,7 @@ export function RiskScreen() {
         </>
       }
       infoLabel="Sobre a página Risco"
-      answer={(risk) => {
+      renderAnswer={(risk) => {
         const answer = riskAnswer(risk);
         return answer === null ? null : <TermIn text={answer} word={risk.benchmark?.label ?? "Ibovespa"} />;
       }}

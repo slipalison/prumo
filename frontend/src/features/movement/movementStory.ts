@@ -1,4 +1,5 @@
 import type { AssetMovement, MovementDay, MovementLive, MovementNews, MovementNote, MovementPeriod, NewsWindow, PeriodDays, Reading, SessionState } from "../../api/movementTypes";
+import { dayOfInstant } from "../../lib/dates";
 import { formatPercent } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import {
@@ -6,7 +7,6 @@ import {
   clockText,
   closureName,
   countText,
-  dayOfInstant,
   isFlat,
   isUnusual,
   ISSUED_GAP_TEXT,

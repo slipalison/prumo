@@ -1,8 +1,10 @@
 import type { Portfolio } from "../../api/types";
 import { Grid, Page, PageHeader } from "../../components/Layout";
+import { useAddressJump } from "../../lib/useAddressJump";
 import { CompositionPanel } from "./CompositionPanel";
 import { ConcentrationPanel } from "./ConcentrationPanel";
 import { GoalHistoryPanel } from "./GoalHistoryPanel";
+import { POSITIONS_RESULT_ID } from "./compositionLinks";
 import { classOrder, compositionAnswer } from "./portfolioStory";
 import { PositionsResultPanel } from "./PositionsResultPanel";
 import { SectorBreakdown } from "./SectorBreakdown";
@@ -18,6 +20,9 @@ function CompositionAnswer({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
   );
 }
 
+/** A seção que um link de fora pede (o "Lucro total" do Início). */
+const sectionId = (wanted: string) => (wanted === POSITIONS_RESULT_ID ? POSITIONS_RESULT_ID : null);
+
 /**
  * Carteira › Composição: do que a carteira é feita, do todo ao detalhe — o
  * diagrama da composição (aberto, decisão do dono), os setores de cada classe,
@@ -27,6 +32,7 @@ function CompositionAnswer({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
  * responder uma pergunta (Posições: "está na meta?").
  */
 export function CompositionScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) {
+  useAddressJump("secao", sectionId);
   const withAssets = classOrder(portfolio.classes).filter((c) => c.asset_count > 0);
 
   return (

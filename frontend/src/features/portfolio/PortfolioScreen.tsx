@@ -1,6 +1,5 @@
 import { motion } from "motion/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { useDayReferences } from "../../api/panel";
 import { useSeals } from "../../api/sealQueries";
 import type { Seal } from "../../api/sealTypes";
 import type { Asset, AssetClass, ClassSummary, Portfolio } from "../../api/types";
@@ -19,13 +18,13 @@ import { Term } from "../../components/Term";
 import { assetPage, sameTicker } from "../../lib/assetPage";
 import { acceptsB3Listing, CLASS_META, classColor, isUsTreasury, nounOf, unitOf, type UnitKind } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
-import { formatPercent, formatSignedPercent, plural } from "../../lib/format";
+import { formatPercent, formatSignedPercent, PART_BREAK, plural } from "../../lib/format";
 import { readIdeal, type IdealReading } from "../../lib/ideal";
 import type { Money } from "../../lib/money";
 import { listItem } from "../../lib/motion";
-import { dayMovers } from "../../lib/panel";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery, hashSegments } from "../../lib/route";
 import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import { orderKey } from "../../lib/sort";
@@ -54,6 +53,7 @@ import { classOrder, classShares, gapPhrase, hasTargets, isOnTarget } from "./po
 import { PortfolioStrip } from "./PortfolioStrip";
 import { ShareCardAction } from "./share/ShareCardAction";
 import { TodayPanel } from "./TodayPanel";
+import { usePortfolioDay } from "./usePortfolioDay";
 
 type PortfolioScreenProps = { portfolio: Portfolio };
 
@@ -119,7 +119,7 @@ function MissingAsset({ wanted, all }: Readonly<{ wanted: string; all: boolean }
 /**
  * Avisa quando o endereço muda com a Carteira já aberta: um link de "Altas e
  * baixas de hoje" para a folha de um ativo, ou o voltar do navegador. As trocas
- * que a própria tela faz (`replaceState`) não passam por aqui.
+ * que a própria tela faz (`replaceHash`) não passam por aqui.
  */
 function useAddressChange(onChange: () => void): void {
   const changed = useEffectEvent(() => {
@@ -158,11 +158,11 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
     setJustCreated(null);
   });
 
-  // O dia de cada ativo, calculado uma vez: o mesmo número em "Altas e baixas de hoje" e na coluna "No dia".
-  const references = useDayReferences();
-  const movers = useMemo(() => dayMovers(portfolio.assets, references.data?.assets ?? []), [portfolio.assets, references.data]);
-  const days = useMemo(() => (references.isSuccess ? dayReadings(portfolio.assets, movers) : undefined), [references.isSuccess, portfolio.assets, movers]);
-  const dayState = dayStateOf(references);
+  // O dia de cada ativo, calculado uma vez: o mesmo número em "Altas e baixas" e na coluna "No dia".
+  const day = usePortfolioDay(portfolio.assets);
+  const { movers } = day;
+  const dayState = dayStateOf(day);
+  const days = useMemo(() => (dayState === "ready" ? dayReadings(portfolio.assets, movers) : undefined), [dayState, portfolio.assets, movers]);
   // O selo de todos os ativos da B3 num pedido só; a linha guarda o lugar enquanto ele não chega.
   const sealsQuery = useSeals(portfolio.assets.filter(sealable).map((a) => a.symbol));
   const seals = sealsQuery.data?.seals ?? NO_SEALS;
@@ -177,13 +177,13 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
     setWantedTab(tab);
     setMissing(null);
     setOpenId(asset.id);
-    window.history.replaceState(null, "", sheetAddress(asset, tab));
+    replaceHash(sheetAddress(asset, tab));
   };
   const closeAsset = () => {
     setOpenId(null);
     setJustCreated(null);
     setWantedTab(null);
-    window.history.replaceState(null, "", sheetAddress(null, null));
+    replaceHash(sheetAddress(null, null));
   };
 
   return (
@@ -268,7 +268,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
 
         <div className="portfolio__aside">
           {/* O dia (altas e baixas) muda de um pregão para o outro. */}
-          <TodayPanel assets={portfolio.assets} movers={movers} ready={references.isSuccess} />
+          <TodayPanel assets={portfolio.assets} day={day} />
         </div>
       </Grid>
 
@@ -294,7 +294,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         initialTab={wantedTab}
         onTabChange={(tab) => {
           setWantedTab(tab);
-          window.history.replaceState(null, "", sheetAddress(editing, tab));
+          replaceHash(sheetAddress(editing, tab));
         }}
         onClose={closeAsset}
       />
@@ -503,7 +503,8 @@ function AssetListHead({ withIdeal, withSeal, withPage, sort }: Readonly<AssetLi
  * A variação do dia na linha: a mesma de "Altas e baixas" (seta, sentido e
  * percentual), "—" sem dado (com o motivo para o leitor de tela) e vazia, com a
  * largura guardada, enquanto as referências carregam. No estreito ela fica sob
- * o valor, com "hoje" no lugar do rótulo da coluna.
+ * o valor, com "no dia" no lugar do rótulo da coluna (de que dia, quem diz é
+ * "Altas e baixas").
  */
 function DayCell({ day }: Readonly<{ day: DayCellState }>) {
   if (day === "loading" || day === undefined) return <span className="asset-row__day" />;
@@ -518,22 +519,26 @@ function DayCell({ day }: Readonly<{ day: DayCellState }>) {
   return (
     <span className="asset-row__day">
       <DayChange percent={day.percent} />
-      <span className="asset-row__day-word"> hoje</span>
+      <span className="asset-row__day-word"> no dia</span>
     </span>
   );
 }
 
-/** A linha da quantidade: "Ainda não tem", "Valor informado" ou "10 cotas · R$ 9,50 · PM R$ 9,00". */
+/**
+ * A linha da quantidade: "Ainda não tem", "Valor informado" ou "10 cotas · R$
+ * 9,50 · PM R$ 9,00". Onde não cabe numa linha, quebra entre as partes: o "PM"
+ * não se separa do preço dele, nem o ponto do que vem antes.
+ */
 function quantityText(asset: Asset, unit: UnitKind, price: string, money: Money): string {
   const notOwned = asset.quantity === 0;
   if (unit === "value") return notOwned ? "Ainda não tem" : "Valor informado";
-  if (notOwned) return `Ainda não tem · ${price}`;
+  if (notOwned) return `Ainda não tem${PART_BREAK}${price}`;
   const noun =
     unit === "fraction" && !asset.treasury
       ? (asset.symbol ?? "")
       : plural(asset.quantity, nounOf(asset.asset_class, asset.listed_on_b3, asset.treasury));
-  const averagePrice = asset.average_price === null ? "" : ` · PM ${money.brl(asset.average_price)}`;
-  return `${money.quantity(asset.quantity, unit === "fraction")} ${noun} · ${price}${averagePrice}`;
+  const averagePrice = asset.average_price === null ? "" : `${PART_BREAK}PM\u00a0${money.brl(asset.average_price)}`;
+  return `${money.quantity(asset.quantity, unit === "fraction")} ${noun}${PART_BREAK}${price}${averagePrice}`;
 }
 
 /** A linha sob o nome: o Tesouro (com o CUSIP no Treasury), o nome do ativo com ticker ou, sem ticker, a quantidade. */
@@ -548,8 +553,8 @@ function subtitleOf(asset: Asset, quantityLine: string): string {
  * nome), quantidade · preço · PM, valor, no dia, rentabilidade, fatia da classe
  * × ideal e nota. É um botão que abre a folha; ao lado dele, no mesmo `<li>`,
  * fica o link da página do ativo (`AssetRowPage`). No celular as mesmas peças
- * empilham em duas ou três linhas (container query do painel, ver
- * `portfolio.css`).
+ * empilham e, no mais estreito, o nome ganha uma linha só dele (container query
+ * do painel, ver `portfolio.css`).
  */
 type AssetRowProps = {
   asset: Asset;

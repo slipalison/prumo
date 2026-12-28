@@ -1,5 +1,5 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
-import type { AssetMovement, MovementNote, NewsScope, NewsWindow, Reading, SessionState, UncoveredCount } from "../api/movementTypes";
+import type { AssetMovement, MarketMovements, MovementNote, NewsScope, NewsWindow, Reading, SessionState, UncoveredCount } from "../api/movementTypes";
 import { coverageOf, CRASH, daysOf, isSession, LAST_SESSION, liveOf, movementOf, paperOf, sessionsUntil, type LiveSeed } from "./movementFake";
 import { marketMovements, portfolioMovement, type MarketOptions } from "./movementMarket";
 import { fakeMovementNews, type NewsMode } from "./movementNewsFake";
@@ -83,6 +83,9 @@ export function setMovementScenario(next: keyof typeof MOVEMENT_SCENARIOS | Move
   liveAnswers.clear();
 }
 
+/** O momento do dia que vale agora. */
+export const currentScenario = (): MovementScenario => scenario;
+
 /** Faz falhar cada leitura (500, até `resetMovement`). */
 export function failMovement(over: Partial<typeof failing>) {
   Object.assign(failing, over);
@@ -107,6 +110,12 @@ function options(): MarketOptions {
     covered: scenario.covered ?? 9,
     uncovered: scenario.uncovered ?? UNCOVERED,
   };
+}
+
+/** O pregão de agora do banco falso, para as altas e baixas da bolsa (`moversHandlers.ts`). */
+export function currentMarket(): MarketMovements {
+  const { session_state } = scenario;
+  return marketMovements(session_state, session_state.last_session, options());
 }
 
 /** O que `GET /market/assets/{symbol}` ganha: o nome da leitura do último pregão. */

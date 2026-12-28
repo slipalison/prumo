@@ -3,6 +3,7 @@ import type { MarketAsset } from "../api/marketTypes";
 import { marketRowOf } from "../test/marketHandlers";
 import { failMovement, fillerIdentity, movementBrief, MOVEMENT_SCENARIOS, resetMovement, setMovementScenario } from "../test/movementHandlers";
 import { coverageOf } from "../test/movementFake";
+import { failMovers, resetMovers } from "../test/moversHandlers";
 
 /**
  * Os movimentos na demonstração. Sem nada no endereço, é a quarta, 23/12/2026,
@@ -30,8 +31,11 @@ export function syncMovementScenario(hash: string): boolean {
   if (wanted === null || wanted === scenario) return false;
   scenario = wanted;
   resetMovement();
-  if (wanted === "erro") failMovement({ asset: true, news: true, market: true, portfolio: true });
-  else if (wanted !== "carregando") setMovementScenario(wanted);
+  resetMovers();
+  if (wanted === "erro") {
+    failMovement({ asset: true, news: true, market: true, portfolio: true });
+    failMovers();
+  } else if (wanted !== "carregando") setMovementScenario(wanted);
   return true;
 }
 
@@ -72,6 +76,7 @@ function onlyMoves(symbol: string): MarketAsset {
 
 export const demoMovementHandlers: HttpHandler[] = [
   http.get("/api/v1/market/movements", follow),
+  http.get("/api/v1/market/movers", follow),
   http.get("/api/v1/portfolio/movement", follow),
   http.get("/api/v1/market/assets/:symbol/movement", follow),
   http.get("/api/v1/market/assets/:symbol/movement/news", follow),

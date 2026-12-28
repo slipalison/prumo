@@ -12,7 +12,7 @@ volume, não juízo sobre o preço. Nada daqui entra na nota, no aporte ou na ce
 
 Código: a conta pura em `backend/src/domain/movement.rs` (e submódulos); a tarefa em
 `backend/src/movement.rs`; o banco em `backend/src/store/movement.rs` e na migração
-`0093_movement.sql`; as rotas em `backend/src/http/movement.rs`
+`0093_movement.sql`; as rotas em `backend/src/http/movement.rs` (e submódulos)
 ([contrato](api.md#movimentos)); o assistente em `backend/src/mcp/movement.rs`
 ([mcp.md](mcp.md#movimentos)). As notícias e os comunicados perto de um pregão estão em
 [agenda.md](agenda.md#9-o-que-saiu-perto-de-um-pregão).
@@ -133,6 +133,21 @@ Sem nome de leitura.
 A variação desconta o provento e o evento em ações que entraram hoje, pelo mesmo ajuste
 dos outros dias: sem isso, todo FII "cairia" no dia em que fica sem o rendimento. O
 Prumo não diz se o volume está alto para a hora: falta a curva do volume ao longo do dia.
+
+## As maiores altas e baixas
+
+`GET /market/movers` (`backend/src/http/movement/movers.rs`;
+[contrato](api.md#get-apiv1marketmoverslimit3min_normal_volume1000000)) escolhe, do
+último pregão com leitura, os papéis que mais subiram e os que mais caíram, ações, units
+e FIIs juntos. Não há conta nova: a variação, o volume normal e o `session_state` são os
+desta página.
+
+O corte é pelo **volume normal** do papel (a mediana dos pregões de antes), e não pelo do
+dia. Sem corte, a lista seria de papéis em que um negócio só muda o preço, que é o que a
+leitura chama de Poucos negócios. Pelo volume do dia, entraria o papel parado que teve um
+dia agitado, e sairia o papel grande num dia fraco. O padrão é de R$ 1 milhão por pregão.
+Quem não negociou fica fora, porque a variação dele é de outro dia. A lista mostra o que
+aconteceu, não o que comprar ou vender.
 
 ## A tarefa
 

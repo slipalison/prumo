@@ -37,6 +37,18 @@
   align-items: flex-end;
 }
 
+/* Empilhada (celular), tudo encosta na linha dos rótulos, à esquerda. */
+@container (max-width: 560px) {
+  .data-table--stack .is-end .results__stack,
+  .data-table--stack .results__changes {
+    align-items: flex-start;
+  }
+
+  .data-table--stack .change {
+    white-space: normal;
+  }
+}
+
 .results__na {
   display: inline-flex;
   align-items: center;

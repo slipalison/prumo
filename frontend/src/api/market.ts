@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "./client";
+import { movementKeys } from "./movement";
+import { newsKeys } from "./news";
 import type { AssetClass } from "./types";
 import { rowCriteriaOf } from "./basketAdapter";
 import type { WireCriteria } from "./basketWire";
@@ -110,7 +112,15 @@ export function useFollowToggle() {
   return useMutation({
     mutationFn: ({ symbol, follow }: { symbol: string; follow: boolean }) =>
       follow ? marketApi.follow(symbol) : marketApi.unfollow(symbol),
-    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: marketKeys.all }), client.invalidateQueries({ queryKey: ["assistants"] })]),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: marketKeys.all }),
+        client.invalidateQueries({ queryKey: ["assistants"] }),
+        // A marca "você segue" nas altas e baixas da bolsa e as notícias do que se segue mudam com a lista.
+        client.invalidateQueries({ queryKey: movementKeys.movers }),
+        client.invalidateQueries({ queryKey: newsKeys.front("follows") }),
+        client.invalidateQueries({ queryKey: newsKeys.list("follows") }),
+      ]),
   });
 }
 

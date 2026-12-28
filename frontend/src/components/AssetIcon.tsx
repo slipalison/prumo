@@ -1,4 +1,4 @@
-import { useCallback, useState, type ComponentType } from "react";
+import type { ComponentType } from "react";
 import { iconUrl } from "../api/icons";
 import { useIconIndex } from "../api/iconsQueries";
 import type { IconEntry, IconFit, IconPlate } from "../api/iconsTypes";
@@ -6,6 +6,7 @@ import type { AssetClass } from "../api/types";
 import { classColor } from "../lib/assetClasses";
 import { iconClass, iconKind, initialsOf, type IconKind } from "../lib/assetIcon";
 import { cx } from "../lib/cx";
+import { useImageLoad } from "../lib/useImageLoad";
 import { GlyphBitcoin, GlyphCrypto, GlyphTreasury } from "./assetGlyphs";
 
 export type AssetIconSize = "sm" | "md" | "lg" | "xl";
@@ -50,36 +51,21 @@ type LogoLayerProps = { src: string; fit: IconFit; plate: IconPlate; size: Asset
 
 /**
  * O logo por cima das iniciais: transparente até o `load`, e some se a imagem
- * falha (as iniciais ficam). O estado é por URL: um logo novo (outra versão)
- * tem nova chance depois de um erro.
+ * falha (as iniciais ficam).
  */
 function LogoLayer({ src, fit, plate, size, priority }: Readonly<LogoLayerProps>) {
-  const [failed, setFailed] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<string | null>(null);
-  const [instant, setInstant] = useState<string | null>(null);
-
-  // A imagem que já estava em cache vem completa no primeiro quadro: aparece
-  // sem o fade (que faria as iniciais piscarem ao voltar para uma tela).
-  const watch = useCallback(
-    (node: HTMLImageElement | null) => {
-      if (!node?.complete || node.naturalWidth === 0) return;
-      setLoaded(src);
-      setInstant(src);
-    },
-    [src],
-  );
-
-  if (failed === src) return null;
+  const image = useImageLoad(src);
+  if (image.failed) return null;
   return (
     <span
       className="asset-icon__logo"
       data-fit={fit}
       data-plate={fit === "inset" ? plate : undefined}
-      data-loaded={loaded === src ? "" : undefined}
-      data-instant={instant === src ? "" : undefined}
+      data-loaded={image.loaded ? "" : undefined}
+      data-instant={image.instant ? "" : undefined}
     >
       <img
-        ref={watch}
+        ref={image.ref}
         className="asset-icon__img"
         src={src}
         alt=""
@@ -89,8 +75,8 @@ function LogoLayer({ src, fit, plate, size, priority }: Readonly<LogoLayerProps>
         fetchPriority={priority ? "high" : undefined}
         decoding="async"
         draggable={false}
-        onLoad={() => setLoaded(src)}
-        onError={() => setFailed(src)}
+        onLoad={image.onLoad}
+        onError={image.onError}
       />
     </span>
   );

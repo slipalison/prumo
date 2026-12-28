@@ -2,7 +2,26 @@ import { describe, expect, it } from "vitest";
 import type { DayReference } from "../api/panelTypes";
 import type { Asset } from "../api/types";
 import { ASSET_CLASSES } from "./assetClasses";
-import { classDays, compare, dayMovers, dayTotal, directionWord, monthName, patrimonyChange, previousMonthStart, signDirection, topMovers } from "./panel";
+import {
+  classDays,
+  compare,
+  dayMovers,
+  dayTotal,
+  directionWord,
+  expectedMovers,
+  hasChange,
+  monthName,
+  newestDay,
+  patrimonyChange,
+  previousMonthStart,
+  quoteDay,
+  rankedMovers,
+  shownDay,
+  signDirection,
+  staleNames,
+  topMovers,
+  unmeasuredNames,
+} from "./panel";
 
 const asset = (over: Partial<Asset>): Asset =>
   ({
@@ -13,6 +32,9 @@ const asset = (over: Partial<Asset>): Asset =>
     quantity: 10,
     unit_price: 11,
     price_source: "quote",
+    quote_updated_at: "2026-11-25T17:30:00Z",
+    listed_on_b3: true,
+    treasury: false,
     ...over,
   }) as Asset;
 
@@ -156,5 +178,198 @@ describe("o dia dos ativos", () => {
     expect(days[0]?.percent).toBeCloseTo((10.004 / 120) * 100);
     expect(days[1]?.percent).toBeCloseTo(-5);
     expect(days[1]?.count).toBe(1);
+  });
+});
+
+describe("quem não tem com o que comparar", () => {
+  it("com alguém medido há o que listar; com zero medido, também: zero é uma variação", () => {
+    expect(hasChange([])).toBe(false);
+    expect(hasChange([{ changePercent: null }])).toBe(false);
+    expect(hasChange([{ changePercent: null }, { changePercent: 0 }])).toBe(true);
+  });
+
+  it("nomeia o ativo com cotas e cotação sem fechamento anterior, e só ele", () => {
+    const assets = [
+      asset({ id: "a", symbol: "AAA3" }),
+      asset({ id: "b", symbol: "BBB3" }),
+      asset({ id: "c", symbol: "CCC3" }),
+      // Sem cotas, com preço manual e sem negócio no dia: nenhum deles espera um fechamento.
+      asset({ id: "d", symbol: "DDD3", quantity: 0 }),
+      asset({ id: "e", symbol: "EEE3", price_source: "manual" }),
+      asset({ id: "f", symbol: "FFF3", quote_updated_at: "2026-11-24T17:30:00Z" }),
+    ];
+    const reference = (asset_id: string, previous_close: number | null): DayReference => ({ asset_id, date: "2026-11-24", previous_close, previous_quantity: previous_close === null ? 0 : 10, bought: previous_close === null ? 100 : 0, sold: 0 });
+    // AAA3 mediu; BBB3 foi comprado hoje; CCC3 o servidor não mede.
+    const movers = dayMovers(assets, [reference("a", 10), reference("b", null)]);
+    expect(unmeasuredNames(assets, movers)).toEqual(["BBB3", "CCC3"]);
+    expect(staleNames(movers)).toEqual(["FFF3"]);
+  });
+});
+
+describe("o dia que a tela mostra", () => {
+  const MONDAY = "2026-12-21";
+  const FRIDAY = "2026-12-18";
+  const at = (day: string) => `${day}T17:30:00Z`;
+  const paper = (symbol: string, day: string, over: Partial<Asset> = {}) => asset({ id: symbol, symbol, display_name: symbol, quote_updated_at: at(day), ...over });
+  const coin = (day: string) => paper("BTC", day, { asset_class: "crypto", listed_on_b3: false });
+  const treasury = (day: string) =>
+    paper("TD-SELIC-20290301", day, { display_name: "Tesouro Selic 2029", asset_class: "fixed_income", listed_on_b3: false, treasury: true });
+  const closes = (dates: Record<string, string>) => Object.entries(dates).map(([asset_id, date]) => ref({ asset_id, date }));
+
+  it("o dia da cotação é o de Brasília; sem cotação, não há dia", () => {
+    expect(quoteDay(asset({ quote_updated_at: "2026-12-21T23:00:00Z" }))).toBe(MONDAY);
+    expect(quoteDay(asset({ quote_updated_at: "2026-12-22T02:00:00Z" }))).toBe(MONDAY);
+    expect(quoteDay(asset({ price_source: "manual" }))).toBeNull();
+    expect(quoteDay(asset({ unit_price: null }))).toBeNull();
+    expect(quoteDay(asset({ quote_updated_at: null }))).toBeNull();
+    expect(newestDay([null, FRIDAY, MONDAY, null])).toBe(MONDAY);
+    expect(newestDay([])).toBeNull();
+  });
+
+  it("é o mais novo entre os papéis da B3: cripto e papel dos EUA não decidem", () => {
+    const us = paper("ACME", MONDAY, { asset_class: "intl_stocks", listed_on_b3: false });
+    expect(shownDay([paper("AAA3", FRIDAY), paper("BBB3", FRIDAY), coin("2026-12-20"), us])).toEqual({ day: FRIDAY, ownHours: false });
+    expect(shownDay([paper("AAA3", MONDAY), paper("BBB3", FRIDAY)])).toEqual({ day: MONDAY, ownHours: false });
+  });
+
+  it("sem nenhum papel da B3 com cotação, é o da cotação mais nova, e a tela sabe que não é um pregão", () => {
+    const manual = paper("AAA3", MONDAY, { price_source: "manual" });
+    expect(shownDay([manual, coin("2026-12-20"), treasury(FRIDAY)])).toEqual({ day: "2026-12-20", ownHours: true });
+    expect(shownDay([manual])).toBeNull();
+    expect(shownDay([])).toBeNull();
+  });
+
+  it("na segunda depois do Natal, o fechamento escrito é o do pregão de quarta, e não o domingo da cripto", () => {
+    const stock = paper("AAA3", "2026-12-28");
+    const btc = coin("2026-12-28");
+    const references = closes({ AAA3: "2026-12-23", BTC: "2026-12-27" });
+    expect(dayTotal(dayMovers([stock, btc], references))).toMatchObject({ count: 2, since: "2026-12-23" });
+    // Sem papel da B3, vale o de quem tem preço do dia; sem nenhum dele medido, o que houver.
+    expect(dayTotal(dayMovers([btc], references))).toMatchObject({ count: 1, since: "2026-12-27" });
+    expect(dayTotal(dayMovers([paper("AAA3", "2026-12-23"), btc], closes({ BTC: "2026-12-27" })))).toMatchObject({ count: 1, since: "2026-12-27" });
+  });
+
+  it("o papel da lista, sem nenhuma cota, não decide o dia de quem só tem cripto", () => {
+    const wish = paper("AAA3", FRIDAY, { quantity: 0 });
+    expect(shownDay([wish, coin("2026-12-20")])).toEqual({ day: "2026-12-20", ownHours: true });
+    // Nem o de quem tem papel da B3: a cotação nova é a do que ela ainda não comprou.
+    expect(shownDay([paper("BBB3", FRIDAY), paper("AAA3", MONDAY, { quantity: 0 })])).toEqual({ day: FRIDAY, ownHours: false });
+    // Sem nenhuma cota de nada, o dia é o que houver.
+    expect(shownDay([wish])).toEqual({ day: FRIDAY, ownHours: false });
+  });
+
+  it("segunda às 10h05, com todas as cotações de sexta: o dia é sexta, contra quinta", () => {
+    const assets = [paper("AAA3", FRIDAY), paper("BBB3", FRIDAY)];
+    const movers = dayMovers(assets, closes({ AAA3: "2026-12-17", BBB3: "2026-12-17" }));
+    expect(dayTotal(movers)).toMatchObject({ count: 2, since: "2026-12-17" });
+    expect(staleNames(movers)).toEqual([]);
+  });
+
+  it("segunda às 11h, com um papel ainda em sexta: ele não soma, pesa na base e fica pelo nome", () => {
+    const assets = [paper("AAA3", MONDAY), paper("BBB3", FRIDAY), paper("CCC3", FRIDAY, { quantity: 0 })];
+    const movers = dayMovers(assets, closes({ AAA3: FRIDAY, BBB3: "2026-12-17" }));
+    expect(movers.map((m) => [m.label, m.timing, m.changePercent === null, m.delta])).toEqual([
+      ["AAA3", "day", false, 10],
+      ["BBB3", "stale", true, 0],
+    ]);
+    const total = dayTotal(movers);
+    expect(total).toMatchObject({ delta: 10, count: 1, since: FRIDAY });
+    // R$ 10,00 sobre os R$ 100,00 do fechamento de um e os R$ 110,00 do outro, que está parado.
+    expect(total?.percent).toBeCloseTo((10 / 210) * 100);
+    expect(topMovers(movers, 5).gainers.map((m) => m.label)).toEqual(["AAA3"]);
+    // O que a pessoa não tem mais não é citado.
+    expect(staleNames(movers)).toEqual(["BBB3"]);
+  });
+
+  it("a classe em que ninguém negociou no dia fica de fora", () => {
+    const fund = paper("FND11", FRIDAY, { asset_class: "br_reits" });
+    const movers = dayMovers([paper("AAA3", MONDAY), fund], closes({ AAA3: FRIDAY, FND11: "2026-12-17" }));
+    expect(classDays(movers, ASSET_CLASSES).map((day) => day.assetClass)).toEqual(["br_stocks"]);
+  });
+
+  it("o papel dos EUA ainda no preço de sexta também não é de hoje", () => {
+    const us = paper("ACME", FRIDAY, { asset_class: "intl_stocks", listed_on_b3: false });
+    const movers = dayMovers([paper("AAA3", MONDAY), us], closes({ AAA3: FRIDAY, ACME: "2026-12-17" }));
+    expect(movers.find((m) => m.id === "ACME")?.timing).toBe("stale");
+    expect(staleNames(movers)).toEqual(["ACME"]);
+  });
+
+  it("no sábado, a cripto soma com a variação dela, fora da comparação, e o fechamento escrito é o do pregão de sexta", () => {
+    const assets = [paper("AAA3", FRIDAY), coin("2026-12-19")];
+    const movers = dayMovers(assets, closes({ AAA3: "2026-12-17", BTC: FRIDAY }));
+    expect(movers.map((m) => [m.timing, m.calendar, m.day])).toEqual([
+      ["day", null, FRIDAY],
+      ["after", "crypto", "2026-12-19"],
+    ]);
+    expect(dayTotal(movers)).toMatchObject({ delta: 20, count: 2, since: "2026-12-17" });
+    expect(rankedMovers(movers).map((m) => m.label)).toEqual(["AAA3"]);
+    expect(staleNames(movers)).toEqual([]);
+  });
+
+  it("o título do Tesouro, que sai um dia depois, conta uma vez, no dia em que chega", () => {
+    const assets = [paper("AAA3", MONDAY), treasury(FRIDAY)];
+    const movers = dayMovers(assets, closes({ AAA3: FRIDAY, "TD-SELIC-20290301": "2026-12-17" }));
+    expect(movers.map((m) => [m.timing, m.calendar])).toEqual([
+      ["day", null],
+      ["late", "treasury"],
+    ]);
+    expect(dayTotal(movers)).toMatchObject({ delta: 20, since: FRIDAY });
+    expect(rankedMovers(movers).map((m) => m.label)).toEqual(["AAA3"]);
+    expect(staleNames(movers)).toEqual([]);
+  });
+
+  it("o título com o preço do dia mostrado já saído se compara com os outros", () => {
+    const assets = [paper("AAA3", FRIDAY), treasury(FRIDAY)];
+    const movers = dayMovers(assets, closes({ AAA3: "2026-12-17", "TD-SELIC-20290301": "2026-12-17" }));
+    expect(rankedMovers(movers).map((m) => m.label)).toEqual(["AAA3", "Tesouro Selic 2029"]);
+  });
+
+  it("o título de preço tão velho que o servidor não o mede conta como parado, e só depois da resposta", () => {
+    const assets = [paper("AAA3", FRIDAY), treasury("2026-12-04")];
+    const answered = dayMovers(assets, closes({ AAA3: "2026-12-17" }));
+    expect(staleNames(answered)).toEqual(["Tesouro Selic 2029"]);
+    // Nenhum real, e os R$ 110,00 dele na base.
+    const total = dayTotal(answered);
+    expect(total).toMatchObject({ delta: 10, count: 1 });
+    expect(total?.percent).toBeCloseTo((10 / 210) * 100);
+    // A resposta a caminho ainda não diz nada dele.
+    expect(staleNames(dayMovers(assets, closes({ AAA3: "2026-12-17" }), false))).toEqual([]);
+  });
+
+  it("cada ativo com cotas e cotação está num lugar só: nas listas, embaixo delas com número ou sem preço", () => {
+    const us = paper("ACME", "2026-12-17", { asset_class: "intl_stocks", listed_on_b3: false });
+    const assets = [paper("AAA3", FRIDAY), paper("BBB3", "2026-12-16"), coin("2026-12-19"), us, treasury("2026-12-17")];
+    const movers = dayMovers(assets, closes({ AAA3: "2026-12-17", BTC: FRIDAY, "TD-SELIC-20290301": "2026-12-16" }));
+    expect(movers.map((m) => [m.label, m.timing])).toEqual([
+      ["AAA3", "day"],
+      ["BBB3", "stale"],
+      ["BTC", "after"],
+      ["ACME", "stale"],
+      ["Tesouro Selic 2029", "late"],
+    ]);
+  });
+
+  it("antes de o fechamento chegar, as cotações já dizem quem vai contar, sem número nenhum", () => {
+    const movers = expectedMovers([paper("AAA3", FRIDAY), coin("2026-12-19"), paper("BBB3", "2026-12-16")]);
+    expect(movers.map((m) => [m.label, m.timing, m.delta])).toEqual([
+      ["AAA3", "day", 0],
+      ["BTC", "after", 0],
+      ["BBB3", "stale", 0],
+    ]);
+  });
+
+  it("só cripto: o dia dela, medido contra o fechamento dela", () => {
+    const movers = dayMovers([coin("2026-12-19")], closes({ BTC: FRIDAY }));
+    expect(dayTotal(movers)).toMatchObject({ delta: 10, count: 1, since: FRIDAY });
+  });
+
+  it("a referência que não é de antes da cotação não mede nada: é a de um preço que a tela ainda não tem", () => {
+    expect(dayMovers([paper("AAA3", FRIDAY)], closes({ AAA3: FRIDAY }))).toEqual([]);
+  });
+
+  it("todos parados ou sem referência: não há resultado", () => {
+    const movers = dayMovers([paper("AAA3", MONDAY), paper("BBB3", FRIDAY)], []);
+    expect(movers.map((m) => m.timing)).toEqual(["stale"]);
+    expect(dayTotal(movers)).toBeNull();
   });
 });

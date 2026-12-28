@@ -537,6 +537,11 @@
   font-size: var(--text-xs);
 }
 
+/* "fech. 18/12" numa linha só: partido, dava uma terceira linha a cada papel. */
+.market-price__source {
+  white-space: nowrap;
+}
+
 /* ---- Página do ativo ---- */
 
 .market-stat__delta {
@@ -617,6 +622,26 @@
 
   .market-table.data-table--stack .market-return__note {
     display: block;
+  }
+
+  /* De onde é o preço, embaixo dele e na mesma linha vertical do rótulo. */
+  .data-table--stack .market-price {
+    justify-items: start;
+  }
+
+  /* A ação fecha o bloco numa linha só dela: o botão diz o que faz, e o nome
+     da coluna sobraria. A margem desconta o recheio do botão, para o texto
+     encostar na linha dos rótulos. */
+  .data-table--stack td:has(> .market-unfollow) {
+    grid-column: 1 / -1;
+  }
+
+  .data-table--stack td:has(> .market-unfollow)::before {
+    content: none;
+  }
+
+  .data-table--stack .market-unfollow {
+    margin-inline-start: -4px;
   }
 }
 

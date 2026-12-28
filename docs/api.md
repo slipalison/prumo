@@ -64,7 +64,8 @@ Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
 `/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`, `/auto-rules`
 (critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
 `/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
-`/market/*`, `/icons*`, `/seal/settings` e `/seals*` (o Selo Prumo), `/taxpayers*`
+`/market/*` (menos `/market/movements` e `/market/movers`), `/icons*`,
+`/news/covers/{id}`, `/seal/settings` e `/seals*` (o Selo Prumo), `/taxpayers*`
 (titulares do IR, abaixo). As que marcam "está na carteira" (comparador, mercado,
 fundamentos) olham a **união** das carteiras da pessoa
 (`Store::person_scope`). A lista exata é `PERSON_ROUTES` em
@@ -80,6 +81,7 @@ prefixo, e o número mágico conta as cotas dela.)
 `/history`, `/typical-months`, `/heatmap`), `/cash`, `/analysis`, `/health`,
 `/history/net-worth`, `/history/allocation`, `/performance*`, `/risk*`,
 `/agenda*`, `/results`, `/compare/returns`, `/news`, `/fii/magic-number`,
+`/market/movements`, `/market/movers`,
 `GET /analysis/rules` (as regras da carteira 1, que valem em "Todas") e `PUT
 /analysis/rules` só com o Bazin e os prêmios dos FIIs (da pessoa; mandar
 regra em "Todas" é `422 portfolio_required`); os objetivos de "Todas" (`GET`
@@ -122,7 +124,8 @@ sem prefixo, com estes acréscimos e regras:
 | `/analysis`, `/health` | os ativos de todas, o mesmo papel (classe e símbolo) somado; as regras são as da carteira 1; o Bazin é da pessoa |
 | `/results` | um item por papel, com o peso somado |
 | `/agenda*` | os eventos dos ativos e proventos de todas |
-| `/news` (sem `symbol`) | os papéis da B3 de todas (a união); numa carteira, os dela |
+| `/news` | `list=holdings`: os papéis da B3 de todas (a união); numa carteira, os dela. `list=follows`: os seguidos que não estão em nenhuma (numa carteira, os que não estão nela). `list=market` e `symbol`: o mesmo em qualquer alcance |
+| `/market/movers` | a mesma lista; muda só `in_portfolio` |
 | `/fii/magic-number` | `owned` = a soma das cotas das carteiras (numa carteira, as dela; `null` se não tem) |
 | `/objectives` | só os objetivos de "Todas" (`portfolio_id` nulo), medidos sobre a soma; criar, editar e apagar com `all` mexe nesses. A carteira lê e mexe só nos dela (`id` de outro alcance é `404`) |
 
@@ -686,7 +689,7 @@ corpo) e as listas com teto: [`GET /income`](#get-apiv1income),
 [`GET /contributions`](#get-apiv1contributions),
 [`GET /contributions/days` e `/entries`](#get-apiv1contributionsdays) (estas
 paginam: `page`, `page_size`),
-[`GET /news`](#get-apiv1newssymbolpetr4days30limit100),
+[`GET /news`](#get-apiv1newslistholdingsfollowsmarketsymbolpetr4per_symbol2days30limit100),
 [`GET /assistants/activity`](#get-apiv1assistantsactivityperiod7d30dallviewanswersaccesschanges),
 o [histórico de respostas](#get-apiv1marketassetssymbolanswersevents-e-get-apiv1marketussymbolanswerseventsclass)
 e [`GET /cash`](#get-apiv1cash). Cada rota lista as próprias chaves.
@@ -1846,9 +1849,11 @@ cdi_percent`, só com o CDI positivo; ver `percentOf` em `docs/design.md`).
 }
 ```
 
-Só ativos cotados. `previous_close` é o preço na foto `date` (reais por
-unidade); `null` só no ativo que não estava nela (ou estava sem preço) e teve
-compra ou venda depois. `previous_quantity` são as cotas que havia nessa foto;
+Só ativos cotados. `previous_close` é o preço na última foto da carteira antes
+do dia da cotação (reais por unidade); `null` só no ativo que não estava nela (ou
+estava sem preço) e teve compra ou venda depois. `date` é o dia desse fechamento:
+a foto é diária, e na de domingo o fechamento de um papel da B3 é o de sexta.
+`previous_quantity` são as cotas que havia nessa foto;
 `bought` (custo das compras, com taxas) e `sold` (líquido das vendas e
 resgates) somam os lançamentos com data depois dela, em reais. A conta do
 resultado do dia está em [painel.md](painel.md).
@@ -5549,20 +5554,33 @@ Lista vazia quando nada está fora do padrão.
 
 ## Notícias e número mágico
 
-As manchetes dos ativos da B3 (só título, veículo, data e link; nunca o texto da
-matéria) e os números de mercado do número mágico de um FII. As rotas só leem o
-banco: nenhuma requisição espera fonte externa. Fonte, frequência, regra de ligar a
-manchete ao ativo e limites em [`agenda.md`](agenda.md#8-notícias); a conta do
+As manchetes dos papéis da carteira, dos que a pessoa segue e do mercado em geral
+(só título, veículo, data, link e a miniatura da capa; nunca o texto da matéria) e os
+números de mercado do número mágico de um FII. As rotas só leem o
+banco: nenhuma requisição espera fonte externa. Fontes, frequência, regra de ligar a
+manchete ao ativo, regra do mercado, capas e limites em
+[`agenda.md`](agenda.md#8-notícias); a conta do
 número mágico em [`projecao.md`](projecao.md#número-mágico-de-fii).
 
-### `GET /api/v1/news?symbol=PETR4&days=30&limit=100`
+### `GET /api/v1/news?list=holdings|follows|market&symbol=PETR4&per_symbol=2&days=30&limit=100`
 
 As manchetes, da mais nova para a mais velha (`published_at desc, item_id`).
-`symbol` (opcional, de 4 a 12 letras
-e dígitos, sem `.SA`): um ticker qualquer, esteja ou não na carteira; sem ele, os
-ativos da B3 da carteira do prefixo (sem prefixo, a carteira 1; em "Todas", os
-de todas). `days` de 1 a 90 (padrão 30) e `limit` de 1 a 200 (padrão
-100). Parâmetro fora disso ou desconhecido: `422`. A mesma matéria que cita dois
+
+| Parâmetro | O que é |
+|---|---|
+| `list` | de quem são as manchetes; sem ele, `holdings` |
+| `symbol` | um ticker qualquer da B3 (4 a 12 letras e dígitos, sem `.SA`), esteja ou não na carteira, no lugar de uma lista. Com `list` junto: `422` |
+| `per_symbol` | 1 a 10: no máximo tantas manchetes por papel. Da mais nova para a mais velha, a manchete entra se nenhum papel dela já tem esse tanto. Sem ele, sem limite |
+| `days` | 1 a 90, padrão 30 |
+| `limit` | 1 a 200, padrão 100 |
+
+| `list` | As manchetes | `symbols` de cada uma |
+|---|---|---|
+| `holdings` | as que citam os papéis da B3 da carteira do prefixo (sem prefixo, a carteira 1; em "Todas", os de todas) | os da carteira que ela cita |
+| `follows` | as que citam os papéis da B3 que a pessoa segue e não tem na carteira do prefixo | os seguidos que ela cita |
+| `market` | as do mercado em geral (Bolsa, juros, câmbio, economia, empresas e fundos), dos portais; uma por história, mesmo que cinco portais a contem | os que o título cita pelo código e que têm página do ativo (ações, units e FIIs do Rastreador); pode vir vazio |
+
+Parâmetro fora disso ou desconhecido: `422`. A mesma matéria que cita dois
 tickers da consulta vem numa linha só, com os dois em `symbols`. Fictício:
 
 ```json
@@ -5571,25 +5589,41 @@ tickers da consulta vem numa linha só, com os dois em `symbols`. Fictício:
   "updated": "2026-11-30T12:00:00Z",
   "total": 12,
   "by_symbol": [{ "symbol": "FICT3", "count": 9 }, { "symbol": "FUND11", "count": 3 }],
+  "uncovered": ["XYZ"],
   "items": [
     {
       "published_at": "2026-11-30T09:15:00Z",
       "title": "Cia Fictícia (FICT3) divulga resultado do trimestre",
       "outlet": "Veículo Fictício",
-      "url": "https://news.google.com/rss/articles/…",
-      "symbols": ["FICT3"]
+      "url": "https://veiculo.example/mercados/cia-ficticia-resultado",
+      "symbols": ["FICT3"],
+      "cover": {
+        "url": "/api/v1/news/covers/3f2c0a4e-6f0b-4f0e-9d51-0c5f3a1b7e21",
+        "thumb_url": "/api/v1/news/covers/3f2c0a4e-6f0b-4f0e-9d51-0c5f3a1b7e21?size=thumb",
+        "width": 640,
+        "height": 360
+      }
     }
   ]
 }
 ```
 
 `updated` é a busca mais velha entre os tickers da consulta (`null` se nenhuma foi
-conferida). `outlet` pode ser `null`. `url` é sempre `https://`.
+conferida); em `market`, a última leitura de um portal. `outlet` pode ser `null`.
+`url` é sempre `https://`: a matéria no portal, quando o Prumo a conhece; senão, o
+link do agregador. `cover` é `null` quando não há capa: o portal não mandou, a matéria
+só veio pelo agregador, ainda está na fila ou já passou do prazo de guarda. `width` e
+`height` são os da maior.
+
+`uncovered`: em `holdings` e `follows`, os papéis da lista que nenhuma fonte de
+notícia cobre, que são os de fora da B3 (EUA e criptomoedas). O Tesouro e o ativo
+cadastrado à mão não entram, porque não têm código. Com `symbol` ou `market`, vazio.
 
 `total` e `by_symbol` contam a janela inteira (`days`), antes do `limit`, e não
 mudam com a ordem: `total` são as manchetes (a matéria de dois tickers conta
 uma vez); `by_symbol`, quantas citam cada ticker, da mais citada (empate pelo
-ticker).
+ticker). Também não mudam com `per_symbol`. Em `market`, `total` são as histórias e
+`by_symbol` vem vazio.
 
 `sort` e `direction` ([Ordenar no servidor](#ordenar-no-servidor)) ordenam a
 janela inteira, já com a mesma matéria numa linha só, e o `limit` corta depois
@@ -5603,6 +5637,15 @@ ticker antes de juntar.
 | `outlet` | `outlet` (texto; sem veículo no fim) | `asc` |
 
 Empate: a ordem de sem `sort`.
+
+### `GET /api/v1/news/covers/{id}?size=thumb`
+
+A capa de uma notícia: `image/jpeg` escrito pelo Prumo, com 640 px de largura no
+máximo e a proporção original; com `size=thumb`, a mesma imagem com 240 px. Outro
+`size`: `422`. `404` (`no-store`) quando não há, ou quando o prazo de guarda passou.
+O endereço de uma capa nunca muda de imagem: `Cache-Control: private, max-age=2592000,
+immutable`. Os cabeçalhos são os dos logos (`Content-Security-Policy` que proíbe tudo,
+com `sandbox`, `nosniff`, `Cross-Origin-Resource-Policy: same-origin`).
 
 ### `GET /api/v1/fii/magic-number?symbol=MXRF11`
 
@@ -6520,6 +6563,41 @@ Datas em `aaaa-mm-dd`; instantes em RFC 3339. Campo que a fonte não traz vem
 `sources[].status`), nunca vazio nem inventado. Os códigos são estáveis; o texto
 que a pessoa lê é da tela.
 
+### `GET /api/v1/market/movers?limit=3&min_normal_volume=1000000`
+
+As maiores altas e baixas da Bolsa no último pregão com leitura, sem o pregão inteiro.
+A leitura e o `session_state` são os de `/market/movements`. Com o prefixo de uma
+carteira ou em "Todas", muda só `in_portfolio`.
+
+- `limit`: 1 a 10, padrão 3, de cada lado.
+- `min_normal_volume`: em reais, inteiro, de 0 a 4294967295, padrão 1000000. Só entra
+  o papel cujo `normal_volume` (o de `/market/movements`, o volume típico dele num
+  pregão) é desse tamanho ou maior.
+
+Ações, units e FIIs juntos. Fica fora quem não negociou no pregão e quem ainda não tem
+volume normal. Alta é `change_percent` acima de zero, baixa é abaixo; o empate é pelo
+código. Parâmetro fora disso ou desconhecido: `422`. Fictício:
+
+```json
+{
+  "session": "2026-12-23",
+  "session_state": {
+    "state": "idle", "today": "2026-12-27", "closure": "weekend",
+    "last_session": "2026-12-23", "computing": null
+  },
+  "min_normal_volume": 1000000,
+  "papers": 212,
+  "up": [
+    { "symbol": "FORT3", "name": "Fábrica Forte", "kind": "stock", "change_percent": 9.41,
+      "normal_volume": 4200000.0, "in_portfolio": false, "followed": true }
+  ],
+  "down": []
+}
+```
+
+`papers`: quantos negociaram no pregão e passaram no corte. Antes da primeira leitura,
+`session` é `null`, `papers` é 0 e as duas listas vêm vazias.
+
 ### `GET /api/v1/market/assets/{symbol}/movement/news?session=AAAA-MM-DD&scope=asset|sector&window=near|30d`
 
 O que saiu perto de um pregão, do papel ou do setor dele: as manchetes e os
@@ -6535,7 +6613,7 @@ Vale para ação, unit e FII da tabela do mercado (`404` fora dela). Fictício:
     "items": [
       { "published_at": "2026-12-22T14:40:00Z", "title": "Beta Indústria (BETA3) cai",
         "outlet": "Veículo Fictício", "url": "https://news.google.com/rss/articles/…",
-        "symbols": ["BETA3"], "sessions_from": 0 }
+        "symbols": ["BETA3"], "cover": null, "sessions_from": 0 }
     ]
   },
   "documents": {

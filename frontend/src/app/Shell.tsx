@@ -9,29 +9,32 @@ import { NavBar } from "../components/NavBar";
 import { ScreenSkeleton } from "../components/Skeleton";
 import { SubNav } from "../components/SubNav";
 import { AllScopeNote, ChoosePortfolio } from "../features/portfolios/AllScope";
+import { arrive, followHistory } from "../lib/historyEntry";
 import { screenTransition } from "../lib/motion";
-import { useRoute } from "../lib/route";
+import { hashSegments, useHash, useRoute } from "../lib/route";
 import { NavAreasContext } from "./navContext";
 import { useIsAllScope } from "./portfolioScope";
-import { pageTitle, resolvePage, type NavPage } from "./navigation";
+import { pagePath, pageTitle, resolvePage, type NavPage } from "./navigation";
 import { AREA_IDS, NAV_AREAS } from "./routes";
+import { ScreenBoundary } from "./ScreenBoundary";
 import { useLivePrices } from "./useLivePrices";
 import { useSearchShortcut } from "./useSearchShortcut";
 
 /**
- * Cada tela abre do topo, e não na rolagem da anterior. Sem animação de
- * rolagem: um salto seco não incomoda quem pede menos movimento, e a tela nova
- * já entra com o próprio fade. Roda antes de o navegador pintar a tela nova
- * (efeito de layout), e nunca na abertura: ali a rolagem é a que o navegador
- * restaurou.
+ * A tela nova abre do topo; o Voltar, o Avançar e o recarregar, no ponto em que
+ * a pessoa estava (`lib/historyEntry.ts`). Sem animação de rolagem: um salto
+ * seco não incomoda quem pede menos movimento, e a tela já entra com o próprio
+ * fade. Roda antes de o navegador pintar a tela (efeito de layout). `place` é a
+ * tela sem o recorte: o `?periodo=` não a muda, e o ativo da página do ativo, sim.
  */
-function useScrollToTopOnChange(screenKey: string): void {
-  const previous = useRef(screenKey);
+function useScrollPosition(hash: string, place: string): void {
+  const previous = useRef(place);
+  useLayoutEffect(followHistory, []);
   useLayoutEffect(() => {
-    if (previous.current === screenKey) return;
-    previous.current = screenKey;
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [screenKey]);
+    const isNewPlace = previous.current !== place;
+    previous.current = place;
+    arrive(isNewPlace);
+  }, [hash, place]);
 }
 
 /**
@@ -58,6 +61,10 @@ function Screen({ page, portfolio }: Readonly<{ page: NavPage; portfolio: Portfo
   return <Current portfolio={portfolio} />;
 }
 
+/** O Início: para onde leva o aviso da tela que caiu. */
+const [HOME_AREA] = NAV_AREAS;
+const HOME_HREF = `#/${pagePath(HOME_AREA, HOME_AREA.pages[0])}`;
+
 export function Shell() {
   const { id, section } = useRoute(AREA_IDS);
   const { area, page } = resolvePage(NAV_AREAS, id, section);
@@ -69,7 +76,8 @@ export function Shell() {
   useSearchShortcut();
 
   const screenKey = `${area.id}/${page.id}`;
-  useScrollToTopOnChange(screenKey);
+  const hash = useHash();
+  useScrollPosition(hash, [screenKey, ...hashSegments(hash).slice(2)].join("/"));
 
   const title = pageTitle(area, page);
   useEffect(() => {
@@ -97,7 +105,14 @@ export function Shell() {
               na primeira tela. */}
           {portfolio.data && (
             <motion.div key={screenKey} className="route" initial={screenTransition.initial} animate={screenTransition.animate}>
-              <Screen page={page} portfolio={portfolio.data} />
+              <ScreenBoundary
+                name={page.label}
+                hash={hash}
+                homeHref={area === HOME_AREA ? undefined : HOME_HREF}
+                onRetried={() => mainRef.current?.focus({ preventScroll: true })}
+              >
+                <Screen page={page} portfolio={portfolio.data} />
+              </ScreenBoundary>
             </motion.div>
           )}
         </main>

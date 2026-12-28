@@ -1,6 +1,7 @@
 //! O movimento dos papéis (docs/movimento.md; contrato em docs/api.md,
 //! "Movimentos"): `GET /market/assets/{symbol}/movement`, `GET
-//! /market/movements` e `GET /portfolio/movement`. Só lê a última rodada da
+//! /market/movements`, `GET /market/movers` ([`movers`]) e `GET
+//! /portfolio/movement`. Só lê a última rodada da
 //! tarefa (`crate::movement`); nada é calculado na hora. O pregão de hoje
 //! ([`live`]) vem do preço ao vivo, sem leitura.
 //!
@@ -10,6 +11,7 @@
 //! O MCP (`get_movements`, `get_asset_movement`) lê os mesmos corpos.
 
 pub mod live;
+pub mod movers;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

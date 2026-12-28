@@ -7,6 +7,7 @@ import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { jumpTo } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
+import { isReturning } from "../../lib/historyEntry";
 import { PortfolioAnswers, StudyAnswers } from "../answers/StudyAnswers";
 import { CRITERIA_NAME, SECTION_ID } from "./criteriaStory";
 import "./criteriaScale.css";
@@ -23,7 +24,7 @@ import "./criteriaScale.css";
 /** Chegando por "Estudar" (`?secao=seus-criterios`), a seção vem para a tela e recebe o foco. */
 function useArrival(ready: boolean) {
   useEffect(() => {
-    if (!ready || hashQuery(window.location.hash).get("secao") !== SECTION_ID) return;
+    if (!ready || isReturning() || hashQuery(window.location.hash).get("secao") !== SECTION_ID) return;
     jumpTo(SECTION_ID);
   }, [ready]);
 }

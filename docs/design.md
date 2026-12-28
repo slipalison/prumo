@@ -2,10 +2,12 @@
 
 ## A ideia em uma frase
 
-**Uma pergunta por tela.** A tela de abertura pergunta "quanto você vai aportar?"
-e responde com o que comprar. Todo o resto — carteira, metas, critérios — existe
-para essa resposta ficar certa, e fica a um toque de distância, nunca no caminho.
-A navegação agrupa as telas pela pergunta de quem usa (Aportar, Carteira,
+**Uma pergunta por tela.** A tela de abertura, Início, pergunta "como está a
+carteira hoje?" e leva a cada resposta inteira. A tarefa do produto segue a mesma:
+"quanto você vai aportar?", no lugar vizinho da navegação. Todo o resto — carteira,
+metas, critérios — existe para essa resposta ficar certa, e fica a um toque de
+distância, nunca no caminho.
+A navegação agrupa as telas pela pergunta de quem usa (Início, Aportar, Carteira,
 Renda, Agenda, Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes) e **nada fica
 escondido**: toda funcionalidade tem nome à vista e está a até dois cliques
 (§ "Navegação").
@@ -607,7 +609,9 @@ desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
 
 - **Movimento**: ao trocar a ordem por gesto, as linhas deslizam da posição
   antiga à nova (FLIP, só `transform`, 200 ms, `EASE_IN_OUT`). Sem deslize
-  acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto.
+  acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto. A
+  exceção são as altas e baixas do Início (`useLiveGlide`): ali a ordem **é** o
+  dado ao vivo, e a linha que troca de lugar sem deslizar parece outra linha.
 - **Servidor**: o controle mostra a ordem nova na hora, a lista anterior fica
   um tom abaixo (`aria-busy`) até a nova chegar, e nada é gravado antes disso.
   Lista que não é `DataTable` leva a classe `sort-list` e o `aria-busy`; o tom
@@ -816,18 +820,17 @@ rótulos na tinta apagada; a frase até 70 caracteres por linha. Ao ligar o
 ## Telas
 
 Celular primeiro. No celular, barra de abas embaixo (as seis áreas principais,
-com o nome); de 960 px para cima, um trilho à esquerda com as onze áreas —
+com o nome); de 960 px para cima, um trilho à esquerda com as doze áreas —
 estreito (84 px, ícone com o nome embaixo) até 1599 px e com o nome ao lado do
 ícone a partir de 1600 px. As páginas de cada área ficam na subnavegação, no
-alto do conteúdo. O conteúdo vai até 1680 px
-nas telas redesenhadas (`<Page>`) e fica na coluna de 1100 px nas outras. A
+alto do conteúdo. O conteúdo vai até 1680 px em toda tela. A
 grade, a densidade, a tabela compacta e quando usar ⓘ, recolher ou folha
 estão em [layout.md](layout.md).
 
 ### Navegação
 
 A arquitetura de informação mora em `NAV_AREAS` (`frontend/src/app/routes.tsx`):
-onze **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
+doze **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
 responde uma pergunta de quem usa; página é o segundo nível e tem nome e
 endereço próprios. Página nova é **uma linha** nessa lista: o trilho, a barra
 do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
@@ -835,10 +838,11 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 
 | Área (a pergunta) | Páginas | Endereço |
 |---|---|---|
-| **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
+| **Início** — como está a carteira hoje? | Início (a abertura) | `#/inicio` (e `#/`) |
+| **Aportar** — quanto aportar, e em quê? | Aportar | `#/aportar` |
 | **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Aportes · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/aportes` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
 | **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
-| **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias | `#/agenda` · `#/agenda/noticias` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco · Risco: o que anda junto · Risco: de onde vem | `#/desempenho` · `#/desempenho/risco` · `…/risco-anda-junto` · `…/risco-de-onde-vem` |
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, e o que se mexeu? | Rastreador · Movimentos: euforia e pânico · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/movimentos` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
@@ -884,30 +888,34 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
 #### Os dois níveis
 
 - **Primeiro nível, as áreas** (`NavBar`). De 960 px para cima, o trilho à
-  esquerda traz as onze, com o ícone e o nome (embaixo do ícone até 1599 px, ao
+  esquerda traz as doze, com o ícone e o nome (embaixo do ícone até 1599 px, ao
   lado a partir de 1600 px). "Tudo" fica por último, com um respiro: não é uma
   área como as outras, é o mapa delas. No trilho estreito cada item tem 48 px de
-  altura, e as onze cabem em 900 px de janela com o seletor de carteira em cima
-  e o olho e o tema embaixo; em janela baixa (até 820 px de altura: notebook de
-  768 px, iPad pequeno deitado) os itens encolhem para 40 px e continuam todos à
-  vista, e abaixo disso a lista rola por dentro. No **celular**, a barra de
-  baixo traz seis (`primary`): Aportar, Carteira, Renda, Agenda, Desempenho e
+  altura; em janela de até 950 px, 44 px; em janela baixa (até 885 px: notebook de
+  768 px, iPad pequeno deitado), 40 px, com a moldura e os vãos menores. Assim as
+  doze continuam à vista de 768 px de altura para cima, com o seletor de carteira
+  em cima e o olho e o tema embaixo; abaixo disso a lista rola por dentro. O trilho
+  largo encolhe do mesmo jeito (40 px até 985 px de altura; até 885 px o olho e o
+  tema ficam lado a lado, sem o e-mail e a versão). No **celular**, a barra de
+  baixo traz seis (`primary`): Início, Aportar, Carteira, Renda, Agenda e
   Tudo, **todas com o nome à vista** (antes, só a aba aberta mostrava o nome);
-  cabem inteiras de 320 px para cima (em 390 px cedem o recheio e o vão; a letra
-  só cede abaixo de 380 px). Numa área que não está na barra, "Tudo" leva o
+  cabem inteiras de 320 px para cima, com 44 px ou mais cada uma (em 390 px cedem
+  o recheio e o vão; a letra só cede até 340 px). **Desempenho** saiu da barra em
+  2026-12-28: é consulta de período, o número principal dele está no Início e o
+  rótulo leva até lá. Numa área que não está na barra, "Tudo" leva o
   realce (foi por ela que se chegou) e a subnavegação diz o nome da área.
 - **A Agenda é área própria**, a um clique, no endereço de sempre (`#/agenda`),
   e está na barra do celular: é consulta do dia a dia ("o que cai esta
-  semana?"), e a dois toques ela custaria mais do que as outras cinco que ficam
-  em "Tudo" (Análise, Mercado, Planejar, Impostos, Ajustes), todas de uso
+  semana?"), e a dois toques ela custaria mais do que as outras seis que ficam
+  em "Tudo" (Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes), todas de uso
   ocasional.
 - **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
   do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
   (`aria-current="page"` e o traço dourado, que desliza de uma aba à outra e,
   ao trocar de área, nasce no lugar). Estreita, a linha **quebra** em vez
   de rolar de lado (no celular, as cinco páginas de Planejar ocupam três
-  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar)
-  não tem a linha. As abas são texto com traço, não pílula
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Início,
+  Aportar) não tem a linha. As abas são texto com traço, não pílula
   cheia: a placa é do trilho e o dourado cheio, do botão principal da tela.
 - **Uma marca por nível.** A área de agora é uma **placa neutra** um passo
   acima (`--surface-raised`, a mesma do escolhido do `Segmented`) com o **fio
@@ -932,9 +940,11 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   (`#/ajustes` abre Metas por classe).
 - **O título da aba do navegador** diz a página e a área ("Risco · Desempenho ·
   Prumo"; "Aportar · Prumo" quando são a mesma coisa).
-- **A abertura continua sendo Aportar.** É a tarefa do produto ("uma pergunta
-  por tela"), e um índice na abertura custaria um clique a mais na tarefa mais
-  frequente. O que o app faz está a um clique, em "Tudo".
+- **A abertura é o Início** (2026-12-28; antes, Aportar). O app é aberto muito
+  mais vezes do que se aporta, e a pessoa pediu para ver o resumo ao chegar.
+  Aportar é a segunda área e fica a um toque em toda tela. `#/`, o logo e o
+  endereço que não existe abrem o Início. O que o app faz está a um clique, em
+  "Tudo".
 
 #### Tudo: o mapa e a busca
 
@@ -998,7 +1008,167 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
   onde o nome está escrito ao lado do ícone. Fora da navegação (a seta da linha
   do ativo), `place="above"`: abre em cima, alinhado à direita, em toda largura.
 
-### 1. Aportar (abertura)
+### 0. Início (abertura)
+
+`#/inicio` (`features/home/`). **A pergunta é "Como está a carteira hoje?"**, e a
+resposta é a frase embaixo dela: "Hoje a carteira sobe R$ 496,60 (+1,51%). Maior
+alta: FORT3, +3,10%. Maior baixa: GAMA11, −1,94%." É uma tela de leitura: cada
+bloco é menor que a tela do assunto e leva até ela. Em "Todas", "Como estão as
+carteiras hoje?" e "a soma das 2 carteiras".
+
+1. **Resumo**: patrimônio, resultado do dia, rentabilidade no mês e lucro total, os
+   mesmos cartões da Carteira. O rótulo é o link para a tela que explica o número
+   (Carteira, Desempenho, Carteira › Composição no bloco de lucro e prejuízo). O
+   cartão inteiro não é link: há um ⓘ e um botão dentro. O dia não leva a lugar
+   nenhum porque está todo nesta tela.
+2. **Altas e baixas**, em três blocos sempre abertos: "Na sua carteira" (até cinco
+   de cada lado), "Dos que você segue" (três, sem os que a pessoa já tem) e "Na
+   bolsa" (três).
+3. **Metas por classe** e **Objetivos**, lado a lado e em painéis separados: os dois
+   são percentual, e lidos juntos parecem a mesma coisa. A meta é a fatia de hoje
+   contra a que a pessoa quer, com o fio dourado (`ShareBar`, na mesma régua para
+   todas as classes); o objetivo é o caminho andado, numa barra neutra que enche até
+   a borda. O percentual é o do placar de Planejar (`scoreProgress`), e na renda ele
+   conta só o recebido. O nome leva à faixa do objetivo (`?objetivo=<id>`), e "Ver as
+   conquistas", ao fim da mesma tela (`?secao=conquistas`).
+4. **Notícias**: as três listas, com uma matéria em destaque e três compactas em cada
+   (o cartão, a capa e qual vira o destaque estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
+   saiu numa lista não volta na seguinte, reconhecida pelo endereço ou por título e
+   veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir. Com
+   as três lado a lado (conteúdo a partir de 1000 px), "Mercado em geral" leva duas
+   compactas a mais: as matérias dela não citam papel, e sem a linha das etiquetas a
+   coluna acabava uns 200 px antes das outras. Empilhada, ou ao lado de duas listas
+   curtas, ela tem o tamanho de sempre.
+
+**De quando são os números.** O dia sai das **cotações**, e não do relógio
+(`shownDay`, em `lib/panel.ts`): é o mais novo entre os preços dos papéis da B3 que a
+pessoa **tem** (com cotas), no fuso de Brasília. O papel da lista, ainda não comprado, só
+decide se ela não tem cota de nada. O pregão abre às 10h e o primeiro preço chega uns 15 minutos
+depois; até lá todos são do último pregão, e a tela diz a data dele. Do relógio do
+servidor (`session_state`) saem só três coisas: se esse dia é hoje, se o pregão está
+aberto e se é feriado (`dayMoment`, em `features/portfolio/dayMoment.ts`; a Carteira
+usa a mesma regra).
+
+| O preço mais novo da B3 | O relógio | A frase | A segunda linha dos blocos |
+|---|---|---|---|
+| de hoje | aberto | "Hoje a carteira sobe…" | "Hoje, ao vivo" |
+| de hoje | fechado | "Hoje a carteira subiu…" | "Hoje, no fechamento" |
+| de sexta | segunda às 10h05, sábado, antes da abertura | "No pregão de sexta, 18/12, a carteira subiu…" | "Pregão de sexta, 18/12" |
+| de quarta | feriado | a mesma, com a data | "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12" |
+| de sexta | fora do ar | a mesma, com o ano na data | "Pregão de sexta, 18/12/2026" |
+
+**Embaixo de uma data, só o que é daquela data.** Quem tem preço de outro dia sai das
+listas e de "Maior alta" e "Maior baixa", e aparece embaixo delas com o nome, a variação e o
+dia. A soma continua com todos, e a tela diz que continua. Todo ativo com cotas e cotação
+está em uma linha só desta tabela (`Timing`, em `lib/panel.ts`):
+
+| O preço do ativo | Listas | Soma | Onde a tela diz |
+|---|---|---|---|
+| é do dia mostrado | entra | entra | a data do bloco |
+| é de depois (cripto, papel dos EUA, título num dia sem B3) | fora | entra | a frase, o cartão e a linha embaixo das listas |
+| é de antes e sai sempre atrasado (Tesouro) | fora | entra | a linha embaixo das listas |
+| é de antes, sem negócio no dia | fora | entra como parado | "Sem preço de sexta, 18/12: HOLD4." |
+| existe, sem fechamento anterior para comparar | fora | só o que se comprou ou vendeu no dia | "Sem fechamento anterior: NOVA3." |
+
+- **Cripto e papéis dos EUA não decidem o dia**: a cripto negocia no sábado, e o papel
+  dos EUA, no feriado daqui. Quando o preço deles já é de depois do pregão, a frase diz
+  junto do número: "No pregão de sexta, 18/12, a carteira subiu R$ 976,86 (+1,30%),
+  **contando a cripto de hoje**." Fala do tipo, não dos nomes, para ter sempre o mesmo
+  tamanho ("a cripto e os papéis dos EUA de hoje"). O cartão "Resultado do dia" diz o
+  mesmo com a data, porque também vive na Carteira, onde não há frase: "desde o fechamento
+  de 17/12, contando a cripto de 19/12". Vale toda noite depois da meia-noite, toda manhã
+  até o primeiro preço da B3 e todo feriado. Nunca "o que a cripto andou depois do pregão":
+  ela se mede contra a véspera, e no domingo a conta tem só o domingo.
+- **A linha embaixo das listas** (`dayNotes`), uma por dia, do mais novo para o mais
+  antigo: "Também no resultado do dia, com o preço de hoje: BTC, −1,94%." Leva as casas das
+  listas da tela, sem cor e sem seta, e não muda com o filtro de classe. Acima de cinco no
+  mesmo dia, ficam os cinco que mais andaram "e mais 3, na lista da Carteira". Na Carteira
+  ela fica no mesmo lugar.
+- **O fechamento que o cartão escreve** é o dos papéis da B3 com preço do dia: na segunda
+  depois do Natal, "desde o fechamento de 23/12", e não 27/12, o domingo contra o qual a
+  cripto se mede. Sem papel da B3, é o de quem tem preço do dia.
+- **Carteira sem nenhum papel da B3 com cotação** (só cripto, por exemplo): vale a
+  cotação mais nova que ela tiver, e a tela fala de cotação, nunca de pregão: "Hoje a
+  carteira subiu…" com "Hoje, na última cotação", ou "Na cotação de sexta, 18/12, a
+  carteira subiu…" com "Cotação de sexta, 18/12". É a única data verdadeira que
+  existe ali. O verbo fica no passado porque não há pregão aberto a que se referir, e o
+  feriado da B3 não é citado.
+- **Papel sem negócio no dia mostrado** sai das listas e aparece pelo nome, na carteira e
+  nos seguidos, com o pregão aberto ou fechado: "Sem preço de hoje: KNRI11.", "Sem
+  preço de sexta, 18/12: HOLD4." A variação que o preço dele guarda é a de outro dia. Na
+  soma ele conta como parado: nenhum real, e a posição na base do percentual, porque a
+  carteira é ele também. Vale também para o papel dos EUA antes da abertura de lá.
+- **Não saber não é "nenhum".** "Nenhum ativo em alta." só se escreve quando há variação
+  medida e ninguém subiu. Sem a variação de nenhum papel do bloco, uma frase toma o lugar
+  das duas colunas ("Ainda não há variação do dia para estes papéis.", `hasChange`); com a
+  de alguns, as colunas ficam e os outros aparecem pelo nome, nas palavras de Mercado ›
+  Seguidos ("Sem fechamento anterior: NOVA3."). Vale para os três blocos do Início e para
+  as altas e baixas da Carteira.
+- **Título do Tesouro** (Tesouro Direto e Treasury): o preço sai um dia depois, sempre. A
+  variação dele entra na soma uma vez só, no dia em que chega, e a linha embaixo das listas
+  diz de que dia ela é ("com o preço de terça, 22/12"). Tirá-lo como parado faria o
+  rendimento dele não aparecer em dia nenhum. A frase e o cartão **não** o citam: o preço
+  chega hoje e muda o patrimônio hoje, e um aviso igual todo dia útil deixaria de ser lido.
+  O título de preço tão velho que o servidor não o mede mais conta como parado.
+- **Os seguidos têm o dia dos preços deles** (`followsDay`), e não o da carteira: às
+  10h16 a carteira pode ter um preço de hoje e eles, nenhum. Mercado › Seguidos usa a mesma
+  regra (§ 5.3).
+- **O fechamento anterior acompanha a cotação.** O servidor o mede contra o dia do preço
+  de cada ativo; por isso `useDayReferences` pede de novo quando esse dia muda. A aba
+  aberta desde sexta, na segunda, mede contra sexta, e não contra quinta.
+
+A frase, o cartão "Resultado do dia", o bloco "Na sua carteira" e a Carteira leem a mesma
+conta (`usePortfolioDay`): dizem o mesmo número e falam do mesmo dia.
+
+A bolsa leva sempre a data ("Fechamento de terça, 22/12"), porque a B3 publica o dia
+inteiro só à noite, e a regra de quem entra fica escrita no bloco ("Só papéis que
+costumam negociar R$ 1 milhão ou mais por dia.").
+
+**Estados.** Cada parte carrega e falha sozinha: o esqueleto tem a altura do que
+vem, e o erro fica no lugar dele, com "Tentar de novo". As cotações chegam antes do
+fechamento anterior e já dizem quem vai ter linha própria (`expectedMovers`): o lugar da
+frase maior e das linhas embaixo das listas fica guardado. O número do resumo que falta é
+"—" com o motivo, e não some.
+
+Um dado num formato que a tela não sabe desenhar também derruba só a parte dele: cada bloco,
+cada número do resumo, a frase do alto e cada lista de notícias tem a própria barreira
+(`HomePart`, `HomeNumber`, sobre `components/ErrorBoundary.tsx`). Ficam o nome, o lugar e o
+mesmo "Não consegui carregar… agora.", e "Tentar de novo" busca o dado outra vez antes de
+desenhar. Para isso cada parte busca o que mostra, em vez de receber da tela.
+
+Fora do Início, a rede é da tela inteira (`app/ScreenBoundary.tsx`, no `Shell`): a que cai
+não leva a navegação. No lugar do conteúdo ficam o nome dela, "Não consegui carregar
+“Seguidos” agora.", "Tentar de novo" (que também busca o dado antes de desenhar) e "Ir para
+o Início"; o Início, se ele mesmo cair, fica sem esse link. Qualquer mudança no endereço
+limpa o erro: outra tela, o Voltar, ou a mesma com outro recorte.
+
+Sem nenhum ativo, o convite de primeiro uso (o mesmo de
+Aportar, `features/onboarding/FirstUse.tsx`) toma o lugar do resumo, e a bolsa e as
+notícias continuam. Sem seguidos, sem metas e sem objetivos, a frase diz o que falta e
+traz o link. Com o olho fechado saem os reais e ficam os percentuais.
+
+**Altura.** A 1440 × 900 a primeira dobra tem a frase, os quatro números e os três
+blocos de altas e baixas. As colunas seguem a largura do conteúdo: três blocos lado a
+lado a partir de 1180 px, dois até 640, um no celular (com o índice "Nesta página").
+Onde o código e a variação não cabem lado a lado, a variação desce para a linha de
+baixo, e a linha do ativo passa de 44 para 50 px, para o número ficar mais perto do
+código dele que do seguinte.
+
+**Movimento.** Os números contam, as barras crescem uma vez e os blocos entram em
+cascata. Quando o preço ao vivo muda a ordem das altas e baixas, as linhas deslizam
+para o lugar novo (`useLiveGlide`), e a ordem **espera** enquanto o ponteiro ou o foco
+está na lista: um link não foge do dedo, e os números continuam andando
+(`useSteadyRanking`). Com menos movimento, tudo nasce no estado final.
+
+Na demonstração, `?inicio=` no fim do endereço liga os estados (`demo/demoHome.ts`,
+vários com vírgula: `sem-metas`, `sem-seguidos`, `sem-objetivos`, `carteira-vazia`,
+`buscando-noticias`, `devagar`, `precos-andando`, `erro-bolsa` e os outros de
+`HOME_STATES`), e `?movimento=`, o momento do pregão. As cotações acompanham o momento;
+`cotacoes-de-antes` é o pregão aberto sem preço novo, `papel-parado`, um ativo sem
+negócio no dia, `sem-variacao`, nenhum papel com fechamento anterior, `bloco-caido`, os
+seguidos com uma hora que a tela não lê, e `so-cripto`, a carteira sem papel da B3.
+
+### 1. Aportar
 
 1. Pergunta grande: **"Quanto você vai aportar?"**
 2. Campo de valor enorme, em reais, com máscara (digitar `600000` mostra
@@ -1162,13 +1332,16 @@ nenhuma, o resumo diz isso e leva às Metas.
 - **O resumo** (um cartão de vidro só, região "Resumo da carteira"; dentro,
   cada número é uma região com nome, sem moldura própria; o patrimônio em
   destaque na linha de cima e os outros quatro com o mesmo peso, dois a dois —
-  quatro numa linha quando o bloco passa de 620 px):
+  um por linha com o bloco abaixo de 350 px (celular de 320 a 375 px), quatro numa
+  linha a partir de 840 px: "+R$ 123.456,78" com a seta cabe inteiro em toda largura,
+  e nenhum número quebra no meio):
   - **Patrimônio** (count-up), com a variação do mês embaixo como `Delta`
     ("▲ R$ 9.858,23 acima do fim de outubro"; o ⓘ diz que inclui aportes e
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
     "Conectando ao vivo…" ou a hora da última cotação) com o botão de atualizar.
     Olho fechado: "R$ •••• no mês", sem seta nem palavra.
-  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11").
+  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11"; no
+    sábado, com cripto, "…, contando a cripto de 19/12").
     As altas e baixas do dia estão abertas na coluna da direita (abaixo).
   - **Rentabilidade no mês** (TWR, duas casas) contra o mês anterior ("abaixo
     de outubro (+2,31%)"); contra o CDI do mês quando o servidor mandar (dado
@@ -1190,11 +1363,15 @@ nenhuma, o resumo diz isso e leva às Metas.
   A **rosca por classe** (com a legenda escrita e o título "Renda Fixa é
   69,8% da carteira") é a outra visão, no seletor do cabeçalho (chave
   `carteira.classes`).
-- **Altas e baixas de hoje** (`TodayPanel`, antes "Hoje na carteira"), aberto
-  no topo da coluna da direita, logo abaixo da Distância da meta: o dia por
-  classe (que filtra) e as cinco maiores altas e baixas, lado a lado quando a
-  coluna passa de 360 px. O total do dia não se repete (está no cartão da
-  faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
+- **Altas e baixas** (`TodayPanel`), aberto no topo da coluna da direita, logo
+  abaixo da Distância da meta. A segunda linha diz de quando são os números,
+  pela regra do Início ("Hoje, ao vivo", "Pregão de sexta, 18/12"): o título não
+  promete "hoje". O dia por classe (que filtra, e soma todos: fecha com o
+  cartão) e as cinco maiores altas e baixas, só de quem tem preço do dia
+  mostrado, lado a lado quando a coluna passa de 360 px. Embaixo, quem tem preço
+  de outro dia, com a variação e o dia ("Também no resultado do dia, com o preço
+  de hoje: BTC, −1,9%."), e, pelo nome, quem não teve negócio nesse dia; as duas
+  não mudam com o filtro. O total do dia não se repete (está no cartão da faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
   Cada linha das altas e baixas é um link: abre a página do ativo ou, se ele não
   tem, a folha. O leitor de tela ouve o destino ("FORT3, Ações Nacionais, mais
   3,1% no dia, abrir a página").
@@ -1215,10 +1392,19 @@ nenhuma, o resumo diz isso e leva às Metas.
   "Ativo · Quantidade · preço · PM · Valor · Rentabilidade · Fatia da classe ·
   ideal · Nota". É onde **PM**, **ideal** e **Nota** ganham o `Term` (uma vez
   por bloco), em vez de uma marca em cada linha; em "Todas" sai o "ideal". No
-  painel estreito as colunas empilham na linha e o cabeçalho vira uma linha só
-  de rótulos. A classe em que algum ativo tem página ganha a coluna **Página**,
+  painel estreito (abaixo de 742 px) as colunas empilham na linha e o cabeçalho
+  vira uma linha só de rótulos. Ali, quantidade, preço e PM **quebram em vez de
+  cortar**, e só entre eles (`PART_BREAK`, espaço que não quebra): "PM R$ 10,00"
+  nunca se separa. A classe em que algum ativo tem página ganha a coluna **Página**,
   que não ordena; no estreito o rótulo leva a mesma seta da linha, e é a legenda
   dela.
+- **No painel abaixo de 336 px** (janela até uns 368 px) o nome e as etiquetas ganham
+  uma linha só deles, até a nota, e o valor desce para o lado da quantidade, com o
+  dia e a rentabilidade na mesma borda direita. Nada encolhe e nada some: título
+  longo quebra entre palavras, e etiqueta, entre etiquetas. No cabeçalho da classe,
+  o nome ocupa a primeira linha, e os dois números ficam um embaixo do outro ao
+  lado da barra. O corte veio do pior caso medido: a 360 px de janela, "4
+  automáticas" passava 9 px por cima de um valor de sete dígitos.
 - **Da Carteira para a página do ativo.** A linha tem dois destinos: tocar nela
   abre a folha (o que é da pessoa: posição, nota, lançamentos), e a seta abre a
   página em Mercado (o que é do papel). No `<li>`, o botão e o link são irmãos,
@@ -1240,7 +1426,9 @@ nenhuma, o resumo diz isso e leva às Metas.
   - **De volta**: "Na sua carteira", na página do ativo, abre a folha dele
     (`#/carteira?ativo=FORT3`). A página que não abriu (404) de um ativo que a
     pessoa tem diz "FAKE11 está na sua carteira", e, se é o caso, que o tipo não
-    tem página, com o link da folha (`HeldNotice`).
+    tem página, com o link da folha (`HeldNotice`). O Voltar do navegador devolve
+    a lista no ponto em que ela estava ([layout.md](layout.md), "Rolagem na troca
+    de tela").
 - **Setores** (`SectorBreakdown`, em Carteira › Composição, um painel por
   classe, abertos também no celular): o título conta o maior setor da classe
   ("Tijolo é 70,3% dos Fundos Imobiliários"); a visão principal são barras
@@ -1298,10 +1486,10 @@ nenhuma, o resumo diz isso e leva às Metas.
   conhecido, nem PM nem rentabilidade aparecem — nada de "0%" que não é
   verdade. A rentabilidade anda com o preço ao vivo.
 - A **variação do dia** é a coluna "No dia", entre Valor e Rentabilidade (no
-  estreito, abaixo do valor, com "hoje"). É o mesmo número de "Altas e baixas
-  de hoje", com a mesma seta e o sinal escrito. O ▲ ▼ em texto continua sendo
-  só do preço que acabou de andar. Sem cotação da bolsa, "—". Ordenável; o
-  preço ao vivo não move a linha.
+  estreito, abaixo do valor, com "no dia"). É o mesmo número de "Altas e
+  baixas", com a mesma seta e o sinal escrito. O ▲ ▼ em texto continua sendo
+  só do preço que acabou de andar. Sem cotação da bolsa, ou sem negócio no dia
+  mostrado, "—". Ordenável; o preço ao vivo não move a linha.
 - O botão **Adicionar ativo** abre uma folha (sheet) com **um campo só**: digita o
   ticker, aparece o autocompletar (`/symbols`), escolhe, a classe já vem
   sugerida em chips (troca com um toque), informa a quantidade, pronto. Para
@@ -1717,9 +1905,20 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   outro. Os cabeçalhos curtos não têm ponto de abreviação ("Margem líquida",
   "Dívida/patrimônio", "Receita 5 anos", "Valor de mercado") e quebram em duas
   linhas.
-- **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com a
-  origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
+- **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com o dia
+  dele, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
   na célula, liquidez, "Deixar de seguir").
+  - **O resumo diz o dia** e conta só quem tem preço dele, pela regra do Início
+    (`followsDay` e `dayMoment`, § 0), e nomeia os outros: "Você segue 12 ativos: 7
+    subiram e 4 caíram no pregão de sexta, 18/12. Sem preço de sexta, 18/12: HOLD4."
+    Com o pregão aberto, "7 sobem e 5 caem hoje". Quem tem preço do dia e nenhum
+    fechamento antes dele também é nomeado ("Sem fechamento anterior: NOVA3."). A conta
+    fecha: os que se mexeram, os estáveis e os nomeados dão o total. De quatro nomes em
+    diante, só quantos são: a tabela tem o dia de cada um.
+  - **O rótulo do preço conta a mesma história** (`priceLabel`): "ao vivo" só com o
+    pregão aberto e o preço de hoje; fora disso, "fech. 16/12". Sem o relógio do
+    servidor, "preço de 16/12". O `source` da API não decide: ela manda `live` também
+    para a cotação de dias atrás.
 - **Página do ativo**: logo de 56 px no cabeçalho, eyebrow com tipo, setor e
   segmento; resumo "FORT3 está a R$ 42,00 (…), +5,00% sobre o fechamento de
   …"; ações Seguir/Seguindo (`aria-pressed`), Adicionar à carteira (ou "Na sua
@@ -4327,7 +4526,7 @@ Movimento da folha, com os títulos um nível abaixo e pedida só quando a aba a
   aparelho só lembra o grupo e a ordem: filtro esquecido engana.
 - As leituras e as regras fecham a página, em lista de definição.
 
-**Carteira › Altas e baixas de hoje** (`OwnMovements`): os até três ativos que mais
+**Carteira › Altas e baixas** (`OwnMovements`): os até três ativos que mais
 se afastaram do que costumam no último pregão lido, com o dia no título, porque o
 painel em volta é o preço de agora. Sem nenhum, o bloco continua e diz quantos foram
 olhados.
@@ -4846,3 +5045,49 @@ Estrutura e texto do designer. Medido no navegador a 1440, 1280, 390 e 320 px.
 | Nas listas curtas, o alvo é a linha inteira e o anel de foco contorna a linha. | O nome sozinho é baixo demais para o dedo; a linha dá os 44 px sem crescer no ponteiro. |
 | Em Aportes, o nome leva à folha, não à página. | O lançamento se edita na folha. |
 | Todo rótulo do cabeçalho estreito fica na mesma linha de base. | Os que ordenam têm 44 px no toque, e "Selo" e "Página" ficavam mais altos que os vizinhos. |
+
+### 2026-12-28 — Início, notícias com capa e a barra do celular (frente inicio)
+
+Estrutura e texto do designer. Medido no navegador a 1440, 1024, 390 e 320 px, nos
+dois temas.
+
+| Decisão | Motivo |
+|---|---|
+| A abertura passa de Aportar para Início. | O app é aberto muito mais vezes do que se aporta. Aportar segue a um toque. |
+| Desempenho sai da barra do celular. | Consulta de período. O número dele está no Início e leva até lá. |
+| Altas e baixas em três blocos abertos, cada um com o momento escrito. | Ao vivo e pregão fechado não se comparam sem a data. |
+| O dia mostrado vem das cotações; do relógio, só se é hoje, se está aberto e se é feriado. | Entre as 10h e o primeiro preço, a tela dizia "hoje" sobre a variação de sexta. |
+| Papel sem negócio no dia sai das listas, conta como parado na soma e aparece pelo nome. | A variação dele é a de outro dia; somá-la afirma um ganho que hoje não houve, e escondê-lo faria parecer que não existe. |
+| O título do Tesouro continua na soma com o preço do dia anterior, e a tela diz de que dia ele é. | O preço sai sempre um dia depois: tirá-lo faria o rendimento nunca aparecer. |
+| Sem papel da B3, vale a cotação mais nova, e a tela diz "cotação", não "pregão". | É a única data verdadeira ali; inventar um pregão para a cripto seria falso. |
+| "Altas e baixas de hoje", da Carteira, vira "Altas e baixas" com a data na segunda linha. | O título prometia hoje também no sábado. No estreito, "hoje" ao lado da variação vira "no dia". |
+| A bolsa só lista papéis com volume normal de R$ 1 milhão ou mais por dia. | Sem corte, papel de poucos negócios domina e engana. |
+| Metas e Objetivos em painéis separados, com unidade e desenho diferentes. | Os dois são "%", e lidos juntos parecem a mesma coisa. |
+| Três listas de notícias abertas, sem seletor nem carrossel. | Recolher é tirar. |
+| Matéria sem capa ganha uma capa do Prumo, com quem é citado. | Até 40% vêm sem foto; precisa ser um desenho, não uma falta. |
+| O destaque é a mais nova com capa das últimas 24 horas; sem nenhuma, a mais nova. | A pessoa pediu notícia com capa e título. Em "Minhas posições" a mais nova quase sempre chega só pela busca, sem foto: o cartão grande ficava com o logo, e a foto, pequena embaixo. |
+| A capa do Prumo fica sempre por baixo, e a foto esmaece por cima. | Enquanto a foto não chega, ou se ela falhar, o cartão já está pronto. |
+| A página de Notícias pergunta "O que saiu nas notícias?". | "Notícias" sozinho não diz o que a tela responde. |
+| O preço que pisca (`PriceFlash`) não entra nas altas e baixas. | A linha já desliza e a variação já muda: um terceiro sinal por linha, a cada poucos segundos, em até vinte e duas linhas, vira ruído. |
+| A ordem das altas e baixas espera enquanto o ponteiro ou o foco está na lista. | Um link que foge na hora do toque abre o ativo errado. |
+| Onde não cabem lado a lado, a variação desce para baixo do código, e a linha passa a 50 px. | Com 44 px, o número ficava mais perto do código seguinte do que do dele. |
+| No celular o dia e o lucro ficam lado a lado, e o mês embaixo. | O mês tem a comparação com o CDI e precisa da largura; a frase, o patrimônio e o dia cabem na primeira dobra. |
+| Uma largura de conteúdo só em todo o app, de até 1680 px. | A regra por tela (`:has(.page)`) valia um quadro depois do primeiro desenho, e toda tela abria estreita e pulava (CLS de 0,25 a 1440). |
+| O trilho ganha uma densidade no meio (44 px) e duas no trilho largo. | Doze áreas não cabiam em 900 px de janela, e a lista rolaria escondendo as últimas. |
+| Os números do dia e do mês que falham ficam no lugar, com "—" e o motivo. | Sumir movia os vizinhos e não dizia que faltava alguma coisa. |
+| Embaixo de uma data, só o que é daquela data; o resto aparece embaixo, com o dia dele. | No sábado, a baixa da cripto saía como se fosse do pregão de sexta. |
+| A soma do dia segue com todos, e a frase e o cartão dizem quando há preço de depois. | Tirar da soma esconderia uma parte da carteira; calar afirmava o que não houve. |
+| O título do Tesouro fica na linha de baixo e não na frase. | O preço chega um dia depois, sempre: o aviso diário deixaria de ser lido. |
+| Os Seguidos dizem o dia, contam só quem tem preço dele e nomeiam os outros. | "No último pregão" contava quem não negociava havia dias. |
+| "Ao vivo" só com o pregão aberto e o preço de hoje. | A cotação de dias atrás também saía como "ao vivo". |
+| Com o painel abaixo de 336 px, o nome tem uma linha só dele e o valor desce. | Título longo e etiqueta passavam por cima do valor. O corte era 320 px; a medida a 360 px de janela o subiu. |
+| Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
+| Sem a variação de ninguém, uma frase no lugar das duas colunas; quem não tem fechamento anterior aparece pelo nome. | "Nenhum ativo em alta." afirmava o que não se sabia. |
+| Cada parte do Início tem a própria barreira de erro. | Uma data num formato inesperado tirava a página inteira. |
+| Cada tela tem uma barreira de erro no `Shell`, e a navegação fica fora dela. | O mesmo dado estranho em qualquer outra tela deixava o app em branco, sem caminho de saída. |
+| "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
+| O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
+| No resumo da Carteira, um número por linha até 375 px de janela, dois a dois até o iPad em pé e quatro no deitado; no celular, o Início usa o mesmo tamanho de número. | A 320 px, "+R$ 976,86" quebrava antes do último dígito; com seis dígitos, o dia também quebrava a 390, a 744 e a 1440 px. |
+| Na tabela empilhada, duas colunas iguais e o nome da coluna acima do valor, à esquerda; a ação fecha o bloco numa linha só dela. | A segunda coluna, no tamanho do conteúdo, tomava a linha toda: em Seguidos, "Preço" ficava embaixo de "No dia" e "Questionário" embaixo de "Nota". Vale para toda tabela do app. |
+| No celular, a régua da Cesta fica em cima de "0 não" e, até 375 px, a linha tem duas colunas; a barra da parte do risco cede ao número; em "Fora do comum", a 320 px, a leitura desce de linha. | Três sobreposições do mesmo tipo, achadas ao medir toda tabela empilhada de 320 a 412 px. |
+| O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |

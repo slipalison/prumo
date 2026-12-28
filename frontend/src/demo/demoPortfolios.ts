@@ -10,6 +10,7 @@ import {
   SECOND_PORTFOLIO_ID,
   SELF_TAXPAYER_ID,
 } from "../test/scope";
+import { datePortfolio } from "./demoHome";
 
 /*
  * As carteiras da demonstração, FICTÍCIAS: "Aposentadoria" (a carteira 1, com
@@ -85,5 +86,7 @@ export function seedDemoPortfolios(): void {
 /** O evento `prices` da carteira do stream (`/api/v1/portfolios/{pid}/portfolio/stream`). */
 export function demoPrices(url: string): LivePrices {
   const pid = /\/portfolios\/([^/]+)\//.exec(url)?.[1] ?? FIRST_PORTFOLIO_ID;
+  // O stream pode falar antes da primeira resposta da carteira: os preços são do mesmo dia.
+  datePortfolio();
   return pid === ALL_PORTFOLIOS ? allPortfolio() : portfolioView(decodeURIComponent(pid));
 }

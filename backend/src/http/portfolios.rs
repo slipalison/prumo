@@ -97,6 +97,7 @@ pub const PERSON_ROUTES: &[&str] = &[
     "/seals/{symbol}",
     "/icons",
     "/icons/{symbol}",
+    "/news/covers/{id}",
     // A corretora → carteira da importação da B3 é da pessoa (o extrato é do CPF).
     "/imports/b3/institutions",
     "/taxpayers",
@@ -117,6 +118,7 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/portfolio/movement"),
     // A lista do mercado marca os que estão na carteira.
     ("GET", "/market/movements"),
+    ("GET", "/market/movers"),
     ("GET", "/assets/{id}/references"),
     ("GET", "/assets/{id}/us-treasury"),
     // As referências de qualquer papel: em "Todas" vêm sem o teto (o teto é

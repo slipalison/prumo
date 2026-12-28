@@ -41,6 +41,10 @@ ENV APP_VERSION=${APP_VERSION} \
     STATIC_DIR=/static \
     PORT=8080 \
     OPERATIONAL_PORT=9090
+# Bloco de 1 MiB ou mais volta para o sistema assim que é solto. Sem isto a glibc
+# aprende a guardá-los: depois de reduzir as capas das notícias, o processo ficava
+# com 30 a 40 MiB que não usava (docs/agenda.md, "Capas"; o pod tem 192 MiB).
+ENV MALLOC_MMAP_THRESHOLD_=1048576
 COPY --from=backend  /build/target/release/prumo /prumo
 COPY --from=frontend /build/dist                 /static
 USER 65532:65532

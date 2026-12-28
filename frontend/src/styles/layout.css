@@ -136,6 +136,22 @@
   font-size: var(--text-lg);
 }
 
+/* O bloco aonde um salto leva (o índice "Nesta página", um link com `?secao=`):
+   recebe o foco, sem anel, porque ninguém age nele. */
+.jump-target {
+  scroll-margin-top: var(--space-4);
+}
+
+.jump-target:focus {
+  outline: none;
+}
+
+@media (max-width: 959px) {
+  .jump-target {
+    scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-3) + env(safe-area-inset-top));
+  }
+}
+
 /* ================= Grade ================= */
 
 .grid {
@@ -222,6 +238,11 @@
 .panel__title {
   font-size: var(--text-base);
   font-weight: 650;
+}
+
+/* O nome do painel acima do título-conclusão: colado nele. */
+.panel__eyebrow {
+  margin-bottom: calc(var(--space-2) * -1);
 }
 
 /* O que o gráfico mede, sob o título-conclusão: colado nele, menor e apagado. */
@@ -499,7 +520,10 @@
 }
 
 /* Estreita (celular, coluna lateral): cada linha vira um bloco, e cada célula
-   leva o nome da coluna antes do valor. A semântica de tabela fica. */
+   leva o nome da coluna acima do valor, os dois à esquerda. As duas colunas são
+   iguais: com a segunda no tamanho do conteúdo, um texto comprido nela tomava a
+   largura toda, e o rótulo e o número da primeira passavam por baixo dele. A
+   semântica de tabela fica. */
 @container (max-width: 560px) {
   .data-table--stack thead {
     position: absolute;
@@ -512,8 +536,8 @@
 
   .data-table--stack tbody tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px var(--space-3);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-3);
     padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--border);
   }
@@ -522,12 +546,14 @@
     border-bottom: 0;
   }
 
-  .data-table--stack tbody td,
-  .data-table--stack tbody th {
+  .data-table--stack tbody :is(td, th) {
     display: block;
     height: auto;
     padding: 0;
     border: 0;
+  }
+
+  .data-table--stack tbody :is(td, th, .is-end, .is-center) {
     text-align: left;
   }
 
@@ -537,6 +563,7 @@
 
   .data-table--stack td[data-label]::before {
     content: attr(data-label) " ";
+    display: block;
     color: var(--text-subtle);
     font-size: var(--text-xs);
   }

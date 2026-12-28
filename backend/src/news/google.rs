@@ -173,7 +173,7 @@ impl ItemCursor {
 }
 
 /// O texto de `&#233;` ou de `&amp;`; entidade que não é predefinida fica de fora.
-fn reference_text(reference: &BytesRef<'_>) -> Result<Option<String>, String> {
+pub(super) fn reference_text(reference: &BytesRef<'_>) -> Result<Option<String>, String> {
     if let Some(c) = reference.resolve_char_ref().map_err(unreadable)? {
         return Ok(Some(c.to_string()));
     }
@@ -211,7 +211,7 @@ pub fn parse_feed(xml: &str) -> Result<Vec<Headline>, String> {
     Ok(headlines)
 }
 
-fn unreadable(error: impl std::fmt::Display) -> String {
+pub(super) fn unreadable(error: impl std::fmt::Display) -> String {
     format!("feed ilegivel: {error}")
 }
 

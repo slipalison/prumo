@@ -114,6 +114,16 @@ pub struct ListRow {
     pub periods: Json<Periods>,
 }
 
+/// Um papel que negociou num pregão, para as maiores altas e baixas.
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct MoverRow {
+    pub symbol: String,
+    pub name: String,
+    pub kind: String,
+    pub change: Option<f64>,
+    pub usual_value: f64,
+}
+
 /// O pregão de um grupo (`sector` vazio) ou de um setor.
 #[derive(Debug, Clone, PartialEq, FromRow)]
 pub struct CrowdRow {
@@ -272,6 +282,29 @@ impl Store {
         .bind(session)
         .bind(symbols)
         .bind(traded)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Os papéis que negociaram num pregão e cujo volume normal, em reais, é de
+    /// `volume` ou mais. O ticker que trocou de ISIN vem uma vez, como em
+    /// [`Store::movement_list`].
+    pub async fn movement_movers(
+        &self,
+        session: Date,
+        volume: f64,
+    ) -> Result<Vec<MoverRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "select symbol, name, kind, change, usual_value
+               from (select distinct on (p.symbol)
+                            p.symbol, p.name, p.kind, d.change, d.usual_value
+                       from movement_days d join movement_papers p on p.isin = d.isin
+                      where d.trade_date = $1 and d.trades is not null
+                      order by p.symbol, p.last_trade desc, p.isin) t
+              where usual_value >= $2",
+        )
+        .bind(session)
+        .bind(volume)
         .fetch_all(&self.pool)
         .await?)
     }

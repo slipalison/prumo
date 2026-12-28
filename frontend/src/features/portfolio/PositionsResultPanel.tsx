@@ -8,6 +8,7 @@ import { staggerIndex } from "../../lib/motion";
 import { signedMoney, type Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import { useViewChoice } from "../../lib/viewChoice";
+import { POSITIONS_RESULT_ID } from "./compositionLinks";
 import { POSITIONS_SUBTITLE, positionsTitle, readPositions, type PositionCounts, type PositionResult } from "./allocationStory";
 import "./history.css";
 
@@ -107,7 +108,9 @@ export function PositionsResultPanel({ assets }: Readonly<{ assets: readonly Ass
 
   return (
     <Panel
-      className="hist-panel"
+      id={POSITIONS_RESULT_ID}
+      tabIndex={-1}
+      className="hist-panel jump-target"
       title={title}
       subtitle={POSITIONS_SUBTITLE}
       info={INFO}

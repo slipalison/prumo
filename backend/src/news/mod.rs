@@ -1,11 +1,13 @@
-//! Notícias dos ativos da carteira: a tarefa que busca as manchetes de cada
-//! ticker da B3 e guarda só **título, veículo, data e link**. A regra de ligar
+//! Notícias dos ativos: a tarefa que busca as manchetes de cada
+//! papel da B3 e guarda só **título, veículo, data e link**. A regra de ligar
 //! a manchete ao ativo está em `domain::news`; o porquê de cada escolha, em
-//! `docs/agenda.md` ("Notícias").
+//! `docs/agenda.md` ("Notícias"). Os portais lidos direto, de onde vêm o mercado em
+//! geral, o link direto e as capas, são de [`portals`].
 //!
 //! **Fonte.** O feed RSS de busca do Google Notícias, ver [`google`]. O único
-//! dado que sai do app é o ticker de cada ativo (de todas as carteiras, sem
-//! dizer de quem é, nem quanto), pelo `http_client()` de identificação genérica.
+//! dado que sai do app é o ticker de cada ativo (os de todas as carteiras e, depois
+//! deles, os que alguém segue), sem dizer de quem é nem quanto, pelo
+//! `http_client()` de identificação genérica.
 //!
 //! **Respeitosa.** Cada ticker é buscado no máximo a cada 6 horas, com 2 s
 //! entre buscas e no máximo [`MAX_PER_ROUND`] por rodada; a reserva por
@@ -15,10 +17,10 @@
 //!
 //! **Sob demanda.** A página de um papel que ninguém tem (e a dos mais negociados
 //! do setor dele) pede as manchetes à tarefa ([`NewsService::ask`]); o pedido passa
-//! na frente da rodada e segue as mesmas regras. A Agenda continua mostrando só as
-//! dos ativos da pessoa.
+//! na frente da rodada e segue as mesmas regras.
 
 pub mod google;
+pub mod portals;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -30,6 +32,8 @@ use tokio::sync::Notify;
 
 use crate::domain::last_fetch::Pace;
 use crate::domain::news::{clean_symbol, mentions, searchable_name, Headline, KEEP_DAYS};
+use crate::domain::news_portals::{Portal, PORTALS};
+use crate::store::news::WantedPaper;
 use crate::store::Store;
 
 /// De quanto em quanto tempo a tarefa confere o que venceu.
@@ -93,6 +97,8 @@ pub struct NewsService {
     /// `None`: fontes externas desligadas; a tela mostra o que já está gravado.
     feed: Option<Arc<dyn NewsFeed>>,
     pause: Duration,
+    /// Os portais cujas matérias dão o link direto à manchete.
+    portals: &'static [Portal],
     /// Até quando a tarefa fica quieta depois de um pedido de espera da fonte.
     quiet_until: Mutex<Option<OffsetDateTime>>,
     /// Os papéis que a página pediu, com o nome de cada um, à espera da tarefa.
@@ -106,6 +112,7 @@ impl NewsService {
             store,
             feed: Some(feed),
             pause: PAUSE,
+            portals: &PORTALS,
             quiet_until: Mutex::new(None),
             asked: Mutex::new(BTreeMap::new()),
             wake: Notify::new(),
@@ -118,6 +125,7 @@ impl NewsService {
             store,
             feed: None,
             pause: PAUSE,
+            portals: &PORTALS,
             quiet_until: Mutex::new(None),
             asked: Mutex::new(BTreeMap::new()),
             wake: Notify::new(),
@@ -127,6 +135,12 @@ impl NewsService {
     /// Pausa entre buscas (os testes usam zero).
     pub fn with_pause(mut self, pause: Duration) -> Self {
         self.pause = pause;
+        self
+    }
+
+    /// Outra lista de portais (os testes usam portais de mentira).
+    pub fn with_portals(mut self, portals: &'static [Portal]) -> Self {
+        self.portals = portals;
         self
     }
 
@@ -170,12 +184,13 @@ impl NewsService {
         }
     }
 
-    fn next_asked(&self) -> Option<(String, Vec<String>)> {
-        self.asked.lock().ok()?.pop_first()
+    fn next_asked(&self) -> Option<WantedPaper> {
+        let (symbol, names) = self.asked.lock().ok()?.pop_first()?;
+        Some(WantedPaper { symbol, names })
     }
 
     /// Uma rodada: os tickers vencidos, no máximo [`MAX_PER_ROUND`], com os
-    /// pedidos pela página na frente.
+    /// pedidos pela página na frente e os das carteiras antes dos seguidos.
     pub async fn round(&self, now: OffsetDateTime) -> RoundReport {
         if !self.can_search(now) {
             return RoundReport::default();
@@ -196,16 +211,12 @@ impl NewsService {
 
     /// Busca só os papéis que a página pediu desde a última vez.
     pub async fn asked_round(&self, now: OffsetDateTime) -> RoundReport {
-        self.fetch_all(BTreeMap::new(), now).await
+        self.fetch_all(Vec::new(), now).await
     }
 
     /// Os pedidos pela página, que podem chegar no meio, e os de `wanted`, um de
     /// cada vez, com a pausa entre um e outro.
-    async fn fetch_all(
-        &self,
-        wanted: BTreeMap<String, Vec<String>>,
-        now: OffsetDateTime,
-    ) -> RoundReport {
+    async fn fetch_all(&self, wanted: Vec<WantedPaper>, now: OffsetDateTime) -> RoundReport {
         let mut report = RoundReport::default();
         let Some(feed) = self.feed.as_ref().filter(|_| !self.quiet(now)) else {
             return report;
@@ -213,7 +224,7 @@ impl NewsService {
         let mut wanted = wanted.into_iter();
         let mut tried = 0;
         loop {
-            let (symbol, names) = match self.next_asked() {
+            let paper = match self.next_asked() {
                 Some(asked) => asked,
                 None if tried < MAX_PER_ROUND => match wanted.next() {
                     Some(next) => next,
@@ -221,12 +232,11 @@ impl NewsService {
                 },
                 None => break,
             };
-            if !self.claim(&symbol, now).await {
+            if !self.claim(&paper.symbol, now).await {
                 continue;
             }
             tried += 1;
-            self.fetch(feed.as_ref(), &symbol, &names, now, &mut report)
-                .await;
+            self.fetch(feed.as_ref(), &paper, now, &mut report).await;
             if report.limited {
                 self.be_quiet(now);
                 break;
@@ -252,11 +262,11 @@ impl NewsService {
     async fn fetch(
         &self,
         feed: &dyn NewsFeed,
-        symbol: &str,
-        names: &[String],
+        paper: &WantedPaper,
         now: OffsetDateTime,
         report: &mut RoundReport,
     ) {
+        let WantedPaper { symbol, names } = paper;
         let found = match feed.headlines(symbol).await {
             Ok(found) => found,
             Err(error) => {
@@ -276,12 +286,21 @@ impl NewsService {
             Ok(saved) => {
                 report.fetched += 1;
                 report.saved += saved;
+                self.link(symbol).await;
             }
             Err(error) => {
                 report.failed += 1;
                 tracing::error!(error = %error, "noticias nao gravadas");
                 self.fail(symbol, now, &error.to_string()).await;
             }
+        }
+    }
+
+    /// A manchete que um portal também publicou vira a matéria dele, com o link direto
+    /// e a capa, antes que a lista mostre as duas.
+    async fn link(&self, symbol: &str) {
+        if let Err(error) = self.store.link_news(self.portals, Some(symbol)).await {
+            tracing::error!(error = %error, "manchetes nao ligadas aos portais");
         }
     }
 

@@ -12,6 +12,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { cx } from "../../lib/cx";
 import { isoDay } from "../../lib/dates";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery } from "../../lib/route";
 import { windowLabel, WINDOWS } from "./riskFormat";
 import { setRiskWindow, useRiskWindow, windowFromQuery } from "./riskWindow";
@@ -25,7 +26,7 @@ type RiskPageProps = {
   info: ReactNode;
   infoLabel: string;
   /** A resposta em uma frase, pela regra da página (`riskStory.ts`); `null` sem dado para responder. */
-  answer: (risk: Risk) => ReactNode;
+  renderAnswer: (risk: Risk) => ReactNode;
   /** Os painéis da página, com o risco da janela escolhida. */
   children: (risk: Risk) => ReactNode;
 };
@@ -49,21 +50,21 @@ function adoptWindowFromAddress(): boolean {
  * diz de quando a quando a janela vai. É retrato do passado, nunca previsão
  * nem recomendação. Método em `docs/risco.md`.
  */
-export function RiskPage({ title, info, infoLabel, answer, children }: Readonly<RiskPageProps>) {
+export function RiskPage({ title, info, infoLabel, renderAnswer, children }: Readonly<RiskPageProps>) {
   const [fromAddress] = useState(adoptWindowFromAddress);
   const [selected, setSelected] = useRiskWindow();
   const risk = useRisk(selected);
 
   // A janela do link já foi adotada: o endereço volta ao da página, sem entrada nova no histórico.
   useEffect(() => {
-    if (fromAddress) window.history.replaceState(null, "", window.location.hash.replace(/\?.*$/, ""));
+    if (fromAddress) replaceHash(window.location.hash.split("?", 1)[0] ?? "");
   }, [fromAddress]);
 
   return (
     <Page className={cx("risk", risk.isPlaceholderData && "is-stale")}>
       <PageHeader
         title={title}
-        summary={risk.data && !nothingToMeasure(risk.data) ? (answer(risk.data) ?? undefined) : undefined}
+        summary={risk.data && !nothingToMeasure(risk.data) ? (renderAnswer(risk.data) ?? undefined) : undefined}
         info={info}
         infoLabel={infoLabel}
         actions={
