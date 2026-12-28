@@ -995,7 +995,8 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
   de teclado) e, no toque, por 2,2 s depois de tocar, já com o estado novo
   ("Valores ocultos · mostrar", "Tema claro · trocar"); Esc fecha. O balão é
   `aria-hidden` (o botão já tem o nome dele) e não existe de 1600 px para cima,
-  onde o nome está escrito ao lado do ícone.
+  onde o nome está escrito ao lado do ícone. Fora da navegação (a seta da linha
+  do ativo), `place="above"`: abre em cima, alinhado à direita, em toda largura.
 
 ### 1. Aportar (abertura)
 
@@ -1194,6 +1195,9 @@ nenhuma, o resumo diz isso e leva às Metas.
   classe (que filtra) e as cinco maiores altas e baixas, lado a lado quando a
   coluna passa de 360 px. O total do dia não se repete (está no cartão da
   faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
+  Cada linha das altas e baixas é um link: abre a página do ativo ou, se ele não
+  tem, a folha. O leitor de tela ouve o destino ("FORT3, Ações Nacionais, mais
+  3,1% no dia, abrir a página").
 - Um painel por classe, **na ordem da distância até a meta** (a mais longe em
   cima; classe com meta e sem ativo no fim, com o convite para cadastrar): numa
   linha, o nome, a barra com o marcador de prumo, "% atual · meta %" e a
@@ -1203,7 +1207,8 @@ nenhuma, o resumo diz isso e leva às Metas.
   rentabilidade, fatia da classe × ideal (com a barra fina) e a nota. A linha
   inteira é um botão (e não uma `<table>`) porque o teste de privacidade
   (`components/privacy.test.tsx`, congelado) lê quantidade e "da classe" no
-  próprio botão da linha. Classe sem ativo diz "Tem meta e nenhum ativo." (o
+  próprio botão da linha. No fim da linha, **fora do botão**, a seta **→** abre a
+  página do ativo (abaixo). Classe sem ativo diz "Tem meta e nenhum ativo." (o
   resto no ⓘ) com o botão Adicionar; classes sem meta e sem ativo ficam numa
   linha de chips, depois das classes.
 - **Cabeçalho das colunas**, uma vez por classe, em cima da lista de ativos:
@@ -1211,7 +1216,31 @@ nenhuma, o resumo diz isso e leva às Metas.
   ideal · Nota". É onde **PM**, **ideal** e **Nota** ganham o `Term` (uma vez
   por bloco), em vez de uma marca em cada linha; em "Todas" sai o "ideal". No
   painel estreito as colunas empilham na linha e o cabeçalho vira uma linha só
-  de rótulos.
+  de rótulos. A classe em que algum ativo tem página ganha a coluna **Página**,
+  que não ordena; no estreito o rótulo leva a mesma seta da linha, e é a legenda
+  dela.
+- **Da Carteira para a página do ativo.** A linha tem dois destinos: tocar nela
+  abre a folha (o que é da pessoa: posição, nota, lançamentos), e a seta abre a
+  página em Mercado (o que é do papel). No `<li>`, o botão e o link são irmãos,
+  nunca um dentro do outro: `<AssetRow>` e `<AssetRowPage>`. O link tem 44 × 44 px
+  em toda largura, nome "Abrir a página de FORT3", balão "Página de FORT3"
+  (`NameTip`) e destaque próprio, que não acende a linha. Os 44 px ficam
+  reservados em toda linha, para as colunas não mudarem de lugar.
+  - **Quem tem página** é uma regra só, `lib/assetPage.ts`: ação, unit e fundo
+    imobiliário da B3; ação, REIT e ETF dos EUA. ETF, BDR e Fiagro da B3, cripto,
+    Tesouro, Treasury e renda fixa não têm. Cripto não pode ter: "BTC" também é
+    código de papel nos EUA, e o link abriria outro ativo. Na dúvida, sem link.
+  - **Quem não tem** fica com a célula vazia, sem seta apagada, e o botão da linha
+    vai até a borda: o toque ali abre a folha. O motivo está na folha, no lugar do
+    link.
+  - **Nas listas** (Altas e baixas; Composição em Barras e Tabela; Os maiores
+    ativos; Ganhos e perdas), o nome é link para a página ou, sem ela, para a
+    folha (`assetHref`, `AssetLink`). Onde a linha é um ativo só, o alvo é a linha
+    inteira (`.asset-link-row`), com 44 px no toque.
+  - **De volta**: "Na sua carteira", na página do ativo, abre a folha dele
+    (`#/carteira?ativo=FORT3`). A página que não abriu (404) de um ativo que a
+    pessoa tem diz "FAKE11 está na sua carteira", e, se é o caso, que o tipo não
+    tem página, com o link da folha (`HeldNotice`).
 - **Setores** (`SectorBreakdown`, em Carteira › Composição, um painel por
   classe, abertos também no celular): o título conta o maior setor da classe
   ("Tijolo é 70,3% dos Fundos Imobiliários"); a visão principal são barras
@@ -1261,10 +1290,11 @@ nenhuma, o resumo diz isso e leva às Metas.
   vermelho, com o **sinal escrito** (cor nunca sozinha; a seta ▲/▼ continua
   sendo só do preço que acabou de andar, para as duas coisas não se
   confundirem). O **preço médio** entra na coluna de quantidade ("10 cotas ·
-  R$ 142,00 · PM R$ 130,00"). A linha responde à largura do painel (≥ 840 px:
-  uma linha em colunas, com "No dia" na coluna dela; de 740 a 840 px, as
+  R$ 142,00 · PM R$ 130,00"). A linha responde à largura do painel (≥ 850 px:
+  uma linha em colunas, com "No dia" na coluna dela; de 742 a 850 px, as
   mesmas colunas com "No dia" embaixo do valor; abaixo, três linhas: nome ·
-  valor e dia · nota, quantidade · rentabilidade, atual × ideal). Sem custo
+  valor e dia, quantidade · rentabilidade, atual × ideal; e, à direita, uma
+  coluna de 44 px com a nota em cima e a seta da página embaixo). Sem custo
   conhecido, nem PM nem rentabilidade aparecem — nada de "0%" que não é
   verdade. A rentabilidade anda com o preço ao vivo.
 - A **variação do dia** é a coluna "No dia", entre Valor e Rentabilidade (no
@@ -1280,7 +1310,10 @@ nenhuma, o resumo diz isso e leva às Metas.
 - Tocar num ativo abre a **folha larga** (`Sheet size="wide"`), com as partes
   em **abas com nome, sempre à vista** (revisão de usabilidade, F1): no alto o
   resumo ("Hoje", o preço com a origem e a nota ao vivo, que acompanha o
-  checklist de qualquer aba) e a linha de abas — **Posição** (quantidade, "Negociado na B3", imposto; ao
+  checklist de qualquer aba), o link **Abrir a página de FORT3 →** (ou a frase do
+  porquê: "ETF não tem página no Prumo. O que há dele está nas abas desta
+  folha."; `AssetPageLine`), que fica à vista em qualquer aba, e a linha de
+  abas — **Posição** (quantidade, "Negociado na B3", imposto; ao
   lado, preço manual e teto), **Nota** (checklist em linhas, pergunta e sim/não
   na mesma linha, ou a nota manual 0–10 em cripto e renda fixa), **Lançamentos**
   (com "Transferir para outra carteira"), e, onde há fonte, **Selo** (o Selo
@@ -1296,7 +1329,10 @@ nenhuma, o resumo diz isso e leva às Metas.
   dar nota (do plano ou do cadastro), em Nota. O endereço guarda o ativo e a
   aba (`#/carteira?ativo=KNRI11&aba=fundamentos`): o mapa de "Tudo" aponta para
   a aba (`?aba=` sem ativo: a tela diz "Toque num ativo para abrir a folha
-  dele em …"), e fechar a folha limpa o endereço. **Salvar** e **Remover da
+  dele em …"), e fechar a folha limpa o endereço. Trocar o endereço com a
+  Carteira já aberta troca a folha, e o Voltar da página do ativo reabre a folha
+  na aba de onde se saiu. Um ativo que não está ali diz "NOVA3 não está nesta
+  carteira." Em "Todas", o mesmo endereço abre a folha por carteira. **Salvar** e **Remover da
   carteira** ficam na barra que acompanha a rolagem, fora das abas: o que se
   mudou em Posição e em Nota é gravado junto, de qualquer aba. As dicas
   (quantidade, preço manual, teto, nota na mão, fonte dos fundamentos, o que são
@@ -1469,7 +1505,8 @@ D6) e acabamento do design-engineer. Página de leitura com uma escrita só.
 - **Todos os aportes**: Por aporte (um bloco por dia × carteira: a data com o
   dia da semana, a carteira em "Todas", as origens, a linha "Pelo Aportar: …" e
   os itens, um por linha; o dia de um item só não repete o valor) ou Por
-  lançamento (tabela). Chips de Tipo (ligados) e de Também mostrar (Saldo
+  lançamento (tabela). Nas duas o nome do ativo abre a folha dele, onde o
+  lançamento se edita, e não a página. Chips de Tipo (ligados) e de Também mostrar (Saldo
   inicial, Transferências; desligados), com a contagem. O subtítulo conta os
   blocos pelo que são ("25 aportes e 1 retirada", "1 aporte, 1 saldo inicial
   e 1 transferência") com qualquer recorte (tipo desligado, Também mostrar
@@ -4791,3 +4828,21 @@ tela fica com quem integra.
 | O recuo do ⓘ e a caixa dele saem do mesmo token (`--info-tip`). | Com o recuo 2 px maior que o ⓘ, o bloco do título ficava estreito demais e a última palavra caía, em todo o app. |
 | A lista aparece de 30 em 30, com a conta no botão, e a ordem vale para ela inteira. | Com 45 papéis a página tinha 9.400 px no celular; num dia extremo são 325, e 617 em "Todos". |
 | No celular, o setor não diz "0 altas e 0 quedas". | Três linhas de texto miúdo para dizer que não houve nada escondiam os setores em que houve. |
+
+### 2026-12-28 — Da Carteira para a página do ativo (frente carteira-pagina-do-ativo)
+
+Estrutura e texto do designer. Medido no navegador a 1440, 1280, 390 e 320 px.
+
+| Decisão | Motivo |
+|---|---|
+| A linha continua abrindo a folha; uma seta ao lado, irmã do botão, abre a página. | Quem mexe na posição não ganha um passo a mais. Um link dentro do botão não teria nome nem foco próprios. |
+| A seta tem coluna com nome, "Página", à vista também no celular. | Ícone sem nome é função escondida. |
+| Sem página, a célula fica vazia, e a folha diz o porquê. | Seta apagada sem explicação lê como defeito. |
+| "Página" só aparece na classe em que algum ativo tem página. | Uma coluna com nome e nada embaixo, em Criptomoedas ou Renda Fixa, prometeria o que não há. |
+| O link encosta na nota, sem vão, e o recuo direito da linha cai para 4 px. | O alvo já tem 13 px de folga em volta da seta; somar os dois recuos custaria a coluna de outro dado. |
+| Os cortes da linha passam de 740 e 840 para 742 e 850 px, e "Fatia da classe · ideal" pode ter 150 px. | Com mais 44 px, a linha ainda fica em colunas a 1280 e com "No dia" na coluna dela a 1440. Revê a decisão de 2026-12-11. |
+| Na coluna estreita, "ideal 20,6%" desce inteiro, e o selo comprido quebra em duas linhas. | O número sozinho na linha de baixo perdia o nome, e o selo invadia a nota. |
+| No celular, a nota vai para o alto da coluna da direita e a seta fica embaixo dela. | Lado a lado, tirariam 44 px do nome e do valor. |
+| Nas listas curtas, o alvo é a linha inteira e o anel de foco contorna a linha. | O nome sozinho é baixo demais para o dedo; a linha dá os 44 px sem crescer no ponteiro. |
+| Em Aportes, o nome leva à folha, não à página. | O lançamento se edita na folha. |
+| Todo rótulo do cabeçalho estreito fica na mesma linha de base. | Os que ordenam têm 44 px no toque, e "Selo" e "Página" ficavam mais altos que os vizinhos. |

@@ -99,6 +99,7 @@ entram.
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
   pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
   e ativo vendido inteiro contam no total e na classe, mas não nas listas.
+  Cada linha das listas abre a página do ativo ou, se ele não tem, a folha.
 
 Em ativo no exterior a variação inclui o câmbio (valores em reais).
 
