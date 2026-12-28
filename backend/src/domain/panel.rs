@@ -10,15 +10,22 @@
 //!   vivo com esse número. Para o resultado em reais, vai junto o que os
 //!   lançamentos depois desse fechamento mudaram: a quantidade que já havia
 //!   nele e o dinheiro das compras e vendas. Assim a compra do dia não vira
-//!   ganho (ela entra pelo que se pagou, não pelo fechamento de ontem).
+//!   ganho (ela entra pelo que se pagou, não pelo fechamento de ontem). O dia
+//!   mostrado sai das cotações dos papéis da B3, e quem não teve negócio nele
+//!   conta como parado.
+
+use std::cmp::Ordering;
 
 use rust_decimal::Decimal;
-use time::{Date, Duration};
+use time::{Date, Duration, Weekday};
 
 use super::allocation::round_cents;
+use super::asset_class::Market;
 use super::cash::sale_proceeds;
+use super::income_auto::trading_session;
 use super::ledger::{Entry, Kind};
 use super::performance::{daily_rate_accrued, period_return, Accrued, Position, QuotaPoint};
+use super::tax::calendar::is_business_day;
 
 /// Quantos dias a foto de referência pode ficar atrás da data da cotação: além
 /// disso a "variação do dia" mediria outra coisa (série com buraco).
@@ -274,29 +281,187 @@ pub fn day_reference(
     })
 }
 
+/// Em que dias o preço de um ativo muda. A foto da carteira é gravada todo dia
+/// corrido e repete o último preço: a de domingo guarda o fechamento de sexta, e
+/// é este o dia que a tela escreve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PriceDays {
+    /// Os pregões da B3.
+    Sessions,
+    /// Os dias de banco: a tabela do Tesouro Direto sai também em 24/12.
+    BankDays,
+    /// De segunda a sexta: o calendário de feriados dos EUA não está aqui.
+    Weekdays,
+    /// Todo dia: cripto.
+    Every,
+}
+
+impl PriceDays {
+    fn of(market: Market) -> Self {
+        match market {
+            Market::B3 => Self::Sessions,
+            Market::Treasury => Self::BankDays,
+            Market::Us | Market::UsTreasury => Self::Weekdays,
+            Market::Crypto | Market::Manual => Self::Every,
+        }
+    }
+
+    fn has(self, day: Date) -> bool {
+        let weekday = !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday);
+        match self {
+            Self::Sessions => trading_session(day),
+            Self::BankDays => is_business_day(day).unwrap_or(weekday),
+            Self::Weekdays => weekday,
+            Self::Every => true,
+        }
+    }
+}
+
+/// O dia do fechamento que a foto de `snapshot` guardou de um ativo de
+/// `market`: ela mesma ou, se nesse dia não houve preço novo, o último antes.
+pub fn closing_day(snapshot: Date, market: Market) -> Date {
+    let days = PriceDays::of(market);
+    let mut day = snapshot;
+    for _ in 0..MAX_REFERENCE_GAP_DAYS {
+        if days.has(day) {
+            return day;
+        }
+        let Some(before) = day.previous_day() else {
+            return snapshot;
+        };
+        day = before;
+    }
+    snapshot
+}
+
+/// A cotação de um ativo da carteira, para dizer de que dia é a variação dela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuoteDay {
+    /// O dia de Brasília da cotação.
+    pub day: Date,
+    pub market: Market,
+    /// A pessoa tem cotas agora.
+    pub held: bool,
+}
+
+impl QuoteDay {
+    /// O preço do título público sai com um dia de atraso, e entra uma vez só,
+    /// no dia em que chega.
+    fn is_title(self) -> bool {
+        matches!(self.market, Market::Treasury | Market::UsTreasury)
+    }
+}
+
+/// O dia que o painel mostra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownDay {
+    pub day: Date,
+    /// Nenhum papel da B3 tem cotação: o dia é o de quem negocia em horário
+    /// próprio, e não um pregão.
+    pub own_hours: bool,
+}
+
+/// De que dia é a variação da carteira: o mais novo entre as cotações dos
+/// papéis da B3 (a regra da tela, `shownDay` em `frontend/src/lib/panel.ts`).
+/// Cripto negocia no sábado e o papel dos EUA, no feriado daqui: eles só decidem
+/// na carteira sem papel da B3 com cotação. O papel cadastrado e ainda sem cotas
+/// não decide, a menos que a carteira inteira esteja assim. `None` sem cotação.
+pub fn shown_day(quotes: &[QuoteDay]) -> Option<ShownDay> {
+    let any_held = quotes.iter().any(|quote| quote.held);
+    let counted = || quotes.iter().filter(|quote| quote.held || !any_held);
+    let newest = |only_b3: bool| {
+        counted()
+            .filter(|quote| !only_b3 || quote.market == Market::B3)
+            .map(|quote| quote.day)
+            .max()
+    };
+    let shown = |own_hours: bool| move |day| ShownDay { day, own_hours };
+    newest(true)
+        .map(shown(false))
+        .or_else(|| newest(false).map(shown(true)))
+}
+
+/// De quando é a cotação de um ativo contra o dia mostrado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Timing {
+    /// É desse dia.
+    Day,
+    /// É de outro, por seguir um calendário próprio: cripto e papel dos EUA que
+    /// já andaram depois dele, ou título público, que chega atrasado.
+    Own,
+    /// É de um dia anterior: o ativo não teve negócio no dia mostrado.
+    Stale,
+}
+
+fn timing_of(quote: QuoteDay, shown: Date) -> Timing {
+    match quote.day.cmp(&shown) {
+        Ordering::Equal => Timing::Day,
+        Ordering::Greater => Timing::Own,
+        Ordering::Less if quote.is_title() => Timing::Own,
+        Ordering::Less => Timing::Stale,
+    }
+}
+
 /// O dia de um ativo cotado contra a referência dele: a regra da tela
 /// (`frontend/src/lib/panel.ts`, `dayMovers`), aqui para o assistente pelo
 /// MCP ler o mesmo número.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayMove {
+    pub timing: Timing,
     /// A variação do preço contra o fechamento anterior, em fração. `None` para
     /// o ativo comprado pela primeira vez depois do fechamento (não tinha
-    /// fechamento) e para o vendido inteiro: não há preço a comparar.
+    /// fechamento), para o vendido inteiro e para o parado: não há preço a
+    /// comparar.
     pub change: Option<Decimal>,
     /// O resultado do dia em reais: o valor de agora menos o do fechamento, sem
     /// o dinheiro das compras e vendas depois dele.
     pub delta: Decimal,
     /// A base do percentual: a posição no fechamento mais o comprado depois.
     pub base: Decimal,
-    /// O dia do fechamento anterior.
-    pub since: Date,
+    /// O dia do fechamento anterior; `None` no parado.
+    pub since: Option<Date>,
 }
 
 /// O dia de um ativo com `quantity` cotas a `price` (em reais, a cotação de
-/// agora). Sem fechamento anterior, as cotas que já havia entram pelo preço de
-/// agora (não há o que medir nelas) e só o negócio conta. `None` quando não há
-/// nada a medir (nada no fechamento e nada comprado).
-pub fn day_move(quantity: Decimal, price: Decimal, reference: &DayReference) -> Option<DayMove> {
+/// agora), no dia mostrado. Sem negócio nele, o ativo ficou parado: nenhum real,
+/// e a posição inteira na base, porque a variação que o preço guarda é a de
+/// outro dia. O título público sem referência (preço velho demais) conta igual.
+/// `None` quando não há nada a medir.
+pub fn day_move(
+    quote: QuoteDay,
+    shown: ShownDay,
+    quantity: Decimal,
+    price: Decimal,
+    reference: Option<&DayReference>,
+) -> Option<DayMove> {
+    match (timing_of(quote, shown.day), reference) {
+        (Timing::Stale, _) => stopped(quantity, price),
+        (Timing::Own, None) if quote.day < shown.day => stopped(quantity, price),
+        (timing, Some(reference)) => measured(timing, quantity, price, reference),
+        (_, None) => None,
+    }
+}
+
+fn stopped(quantity: Decimal, price: Decimal) -> Option<DayMove> {
+    let base = quantity * price;
+    (base > Decimal::ZERO).then_some(DayMove {
+        timing: Timing::Stale,
+        change: None,
+        delta: Decimal::ZERO,
+        base,
+        since: None,
+    })
+}
+
+/// Sem fechamento anterior, as cotas que já havia entram pelo preço de agora
+/// (não há o que medir nelas) e só o negócio conta. `None` com nada no
+/// fechamento e nada comprado.
+fn measured(
+    timing: Timing,
+    quantity: Decimal,
+    price: Decimal,
+    reference: &DayReference,
+) -> Option<DayMove> {
     let close = reference.previous_close.filter(|c| *c > Decimal::ZERO);
     let previous_value = reference.previous_quantity * close.unwrap_or(price);
     let base = previous_value + reference.bought;
@@ -308,10 +473,11 @@ pub fn day_move(quantity: Decimal, price: Decimal, reference: &DayReference) -> 
         .and_then(|c| price.checked_div(c))
         .map(|ratio| ratio - Decimal::ONE);
     Some(DayMove {
+        timing,
         change,
         delta: quantity * price - previous_value - reference.bought + reference.sold,
         base,
-        since: reference.date,
+        since: Some(reference.date),
     })
 }
 
@@ -321,9 +487,9 @@ pub fn day_move(quantity: Decimal, price: Decimal, reference: &DayReference) -> 
 pub struct DayTotal {
     pub delta: Decimal,
     pub base: Decimal,
-    /// Quantos ativos foram medidos.
+    /// Quantos ativos foram medidos (o parado não conta).
     pub count: usize,
-    /// O fechamento mais recente contra o qual se mediu.
+    /// O fechamento contra o qual o dia mostrado se mediu: o mais recente.
     pub since: Date,
 }
 
@@ -334,23 +500,29 @@ impl DayTotal {
     }
 }
 
-/// A soma do dia dos ativos medidos. `None` sem nenhum.
+/// A soma do dia. O parado não soma reais, mas pesa na base: a carteira é ele
+/// também. O fechamento é o de quem negociou no dia mostrado: no sábado, o da
+/// cripto já é o de sexta, e o pregão de sexta se mede contra quinta. `None` sem
+/// nenhum ativo medido.
 pub fn day_total<'a>(moves: impl IntoIterator<Item = &'a DayMove>) -> Option<DayTotal> {
-    moves.into_iter().fold(None, |total: Option<DayTotal>, m| {
-        Some(match total {
-            None => DayTotal {
-                delta: m.delta,
-                base: m.base,
-                count: 1,
-                since: m.since,
-            },
-            Some(t) => DayTotal {
-                delta: t.delta + m.delta,
-                base: t.base + m.base,
-                count: t.count + 1,
-                since: t.since.max(m.since),
-            },
-        })
+    let (mut delta, mut base, mut count) = (Decimal::ZERO, Decimal::ZERO, 0);
+    let (mut on_the_day, mut any): (Option<Date>, Option<Date>) = (None, None);
+    for m in moves {
+        delta += m.delta;
+        base += m.base;
+        if m.timing != Timing::Stale {
+            count += 1;
+            any = any.max(m.since);
+        }
+        if m.timing == Timing::Day {
+            on_the_day = on_the_day.max(m.since);
+        }
+    }
+    on_the_day.or(any).map(|since| DayTotal {
+        delta,
+        base,
+        count,
+        since,
     })
 }
 
@@ -370,11 +542,13 @@ pub struct TopMoves<'a, K> {
     pub losers: Vec<&'a (K, DayMove)>,
 }
 
-/// As `limit` maiores altas e baixas pela variação do preço; quem não tem
-/// variação, ou mostra "0,0%", fica fora.
+/// As `limit` maiores altas e baixas pela variação do preço, só entre os que têm
+/// preço do dia mostrado: ranking compara, e só vale entre números do mesmo dia.
+/// Quem não tem variação, ou mostra "0,0%", fica fora.
 pub fn top_moves<K>(moves: &[(K, DayMove)], limit: usize) -> TopMoves<'_, K> {
     let priced: Vec<(Decimal, &(K, DayMove))> = moves
         .iter()
+        .filter(|m| m.1.timing == Timing::Day)
         .filter_map(|m| m.1.change.map(|c| (c, m)))
         .collect();
     let mut up: Vec<(Decimal, &(K, DayMove))> = priced
@@ -820,6 +994,35 @@ mod tests {
         assert_eq!(r.previous_quantity, dec!(10));
     }
 
+    const CLOSE: Date = date!(2026 - 11 - 24);
+    const TODAY: Date = date!(2026 - 11 - 25);
+
+    fn quote(day: Date, market: Market) -> QuoteDay {
+        QuoteDay {
+            day,
+            market,
+            held: true,
+        }
+    }
+
+    fn session(day: Date) -> ShownDay {
+        ShownDay {
+            day,
+            own_hours: false,
+        }
+    }
+
+    /// O dia de um papel da B3 com preço de hoje.
+    fn move_of(quantity: Decimal, price: Decimal, reference: &DayReference) -> Option<DayMove> {
+        day_move(
+            quote(TODAY, Market::B3),
+            session(TODAY),
+            quantity,
+            price,
+            Some(reference),
+        )
+    }
+
     fn reference_of(
         close: Option<Decimal>,
         held: Decimal,
@@ -828,7 +1031,7 @@ mod tests {
     ) -> DayReference {
         DayReference {
             previous_close: close,
-            date: date!(2026 - 11 - 24),
+            date: CLOSE,
             previous_quantity: held,
             bought,
             sold,
@@ -838,7 +1041,7 @@ mod tests {
     #[test]
     fn the_day_move_follows_the_screen() {
         // Tinha 10 a 10,00; agora 11,00: +10% e R$ 10.
-        let up = day_move(
+        let up = move_of(
             dec!(10),
             dec!(11),
             &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(0)),
@@ -846,9 +1049,9 @@ mod tests {
         .unwrap();
         assert_eq!(up.change, Some(dec!(0.1)));
         assert_eq!((up.delta, up.base), (dec!(10), dec!(100)));
-        assert_eq!(up.since, date!(2026 - 11 - 24));
+        assert_eq!((up.since, up.timing), (Some(CLOSE), Timing::Day));
         // Comprou 5 hoje a 10,80 (+ R$ 1 de taxa): ganha a partir do preço pago.
-        let bought = day_move(
+        let bought = move_of(
             dec!(15),
             dec!(11),
             &reference_of(Some(dec!(10)), dec!(10), dec!(55), dec!(0)),
@@ -857,7 +1060,7 @@ mod tests {
         assert_eq!((bought.delta, bought.base), (dec!(10), dec!(155)));
         assert_eq!(bought.change, Some(dec!(0.1)));
         // Vendeu tudo por R$ 104: realiza até o preço de venda, sem variação.
-        let sold = day_move(
+        let sold = move_of(
             dec!(0),
             dec!(11),
             &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(104)),
@@ -866,7 +1069,7 @@ mod tests {
         assert_eq!(sold.delta, dec!(4));
         assert_eq!(sold.change, None);
         // Primeira compra hoje: só o negócio; o saldo de hoje vale o preço de agora.
-        let first = day_move(
+        let first = move_of(
             dec!(2),
             dec!(11),
             &reference_of(None, dec!(0), dec!(21), dec!(0)),
@@ -876,7 +1079,7 @@ mod tests {
             (first.delta, first.base, first.change),
             (dec!(1), dec!(21), None)
         );
-        let opening = day_move(
+        let opening = move_of(
             dec!(7),
             dec!(11),
             &reference_of(None, dec!(5), dec!(21), dec!(0)),
@@ -885,7 +1088,7 @@ mod tests {
         assert_eq!((opening.delta, opening.base), (dec!(1), dec!(76)));
         // Nada no fechamento e nada comprado: nada a medir.
         assert_eq!(
-            day_move(
+            move_of(
                 dec!(0),
                 dec!(11),
                 &reference_of(None, dec!(0), dec!(0), dec!(5))
@@ -897,7 +1100,7 @@ mod tests {
     #[test]
     fn the_day_total_sums_and_takes_the_newest_close() {
         assert_eq!(day_total(&[]), None);
-        let a = day_move(
+        let a = move_of(
             dec!(10),
             dec!(11),
             &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(0)),
@@ -905,7 +1108,7 @@ mod tests {
         .unwrap();
         let mut b_ref = reference_of(Some(dec!(20)), dec!(5), dec!(0), dec!(0));
         b_ref.date = date!(2026 - 11 - 23);
-        let b = day_move(dec!(5), dec!(19), &b_ref).unwrap();
+        let b = move_of(dec!(5), dec!(19), &b_ref).unwrap();
         let total = day_total(&[a, b]).unwrap();
         assert_eq!(
             (total.delta, total.base, total.count),
@@ -923,9 +1126,145 @@ mod tests {
     }
 
     #[test]
+    fn the_close_of_a_snapshot_is_the_last_day_with_a_new_price() {
+        let sunday = date!(2026 - 12 - 20);
+        let friday = date!(2026 - 12 - 18);
+        for market in [Market::B3, Market::Treasury, Market::Us, Market::UsTreasury] {
+            assert_eq!(closing_day(sunday, market), friday, "{market:?}");
+            assert_eq!(closing_day(friday, market), friday, "{market:?}");
+        }
+        // Cripto negocia todo dia: o fechamento de domingo é de domingo.
+        assert_eq!(closing_day(sunday, Market::Crypto), sunday);
+        // Domingo depois do Natal: a B3 não abriu em 24 nem em 25/12; o Tesouro
+        // publica no dia 24, que é dia de banco.
+        let after_christmas = date!(2026 - 12 - 27);
+        assert_eq!(
+            closing_day(after_christmas, Market::B3),
+            date!(2026 - 12 - 23)
+        );
+        assert_eq!(
+            closing_day(after_christmas, Market::Treasury),
+            date!(2026 - 12 - 24)
+        );
+        // Terça de Carnaval: a foto dela guarda o fechamento de sexta.
+        assert_eq!(
+            closing_day(date!(2026 - 02 - 17), Market::B3),
+            date!(2026 - 02 - 13)
+        );
+    }
+
+    #[test]
+    fn the_shown_day_comes_from_the_b3_quotes() {
+        let friday = date!(2026 - 12 - 18);
+        let saturday = date!(2026 - 12 - 19);
+        assert_eq!(shown_day(&[]), None);
+        // Sábado: a cripto já andou, e o dia continua sendo o do pregão.
+        assert_eq!(
+            shown_day(&[
+                quote(saturday, Market::Crypto),
+                quote(friday, Market::B3),
+                quote(friday - Duration::days(3), Market::B3),
+            ]),
+            Some(session(friday))
+        );
+        // Sem papel da B3, vale a cotação mais nova que houver.
+        let own_hours = Some(ShownDay {
+            day: saturday,
+            own_hours: true,
+        });
+        assert_eq!(
+            shown_day(&[quote(saturday, Market::Crypto), quote(friday, Market::Us)]),
+            own_hours
+        );
+        // O papel da B3 cadastrado e ainda sem cotas não decide.
+        let unheld = QuoteDay {
+            held: false,
+            ..quote(friday, Market::B3)
+        };
+        assert_eq!(
+            shown_day(&[quote(saturday, Market::Crypto), unheld]),
+            own_hours
+        );
+        // Vendeu tudo: vale o que houver.
+        assert_eq!(shown_day(&[unheld]), Some(session(friday)));
+    }
+
+    #[test]
+    fn who_did_not_trade_on_the_day_stands_still() {
+        let reference = reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(0));
+        let on = |quote: QuoteDay, reference: Option<&DayReference>| {
+            day_move(quote, session(TODAY), dec!(10), dec!(11), reference)
+        };
+        // A cotação é de ontem: a variação que ela guarda não é a de hoje.
+        let still = on(quote(CLOSE, Market::B3), Some(&reference)).unwrap();
+        assert_eq!(
+            still,
+            DayMove {
+                timing: Timing::Stale,
+                change: None,
+                delta: dec!(0),
+                base: dec!(110),
+                since: None,
+            }
+        );
+        // Papel dos EUA com preço de ontem também está parado.
+        let abroad = on(quote(CLOSE, Market::Us), Some(&reference)).unwrap();
+        assert_eq!(abroad.timing, Timing::Stale);
+        // O título público chega um dia depois: entra, com o dia dele.
+        let title = on(quote(CLOSE, Market::Treasury), Some(&reference)).unwrap();
+        assert_eq!((title.timing, title.delta), (Timing::Own, dec!(10)));
+        // Com o preço velho demais (sem referência), o título fica parado.
+        assert_eq!(on(quote(CLOSE, Market::Treasury), None), Some(still));
+        // Sem referência, o papel com preço do dia fica fora da conta.
+        assert_eq!(on(quote(TODAY, Market::B3), None), None);
+        // Sem cotas, o parado não pesa.
+        assert_eq!(
+            day_move(
+                quote(CLOSE, Market::B3),
+                session(TODAY),
+                dec!(0),
+                dec!(11),
+                None
+            ),
+            None
+        );
+        // A soma: R$ 10 do título sobre 100 dele e 110 do parado.
+        let total = day_total(&[still, title]).unwrap();
+        assert_eq!(
+            (total.delta, total.base, total.count, total.since),
+            (dec!(10), dec!(210), 1, CLOSE)
+        );
+        assert_eq!(day_total(&[still]), None);
+    }
+
+    #[test]
+    fn a_later_price_counts_in_the_sum_and_not_in_the_ranking() {
+        let friday = date!(2026 - 12 - 18);
+        let thursday = date!(2026 - 12 - 17);
+        let since = |date: Date| DayReference {
+            date,
+            ..reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(0))
+        };
+        let on = |quote: QuoteDay, reference: DayReference| {
+            day_move(quote, session(friday), dec!(10), dec!(11), Some(&reference)).unwrap()
+        };
+        let paper = on(quote(friday, Market::B3), since(thursday));
+        let crypto = on(quote(date!(2026 - 12 - 19), Market::Crypto), since(friday));
+        assert_eq!((paper.timing, crypto.timing), (Timing::Day, Timing::Own));
+        // O pregão de sexta se mede contra quinta, e não contra a sexta da cripto.
+        let total = day_total(&[crypto, paper]).unwrap();
+        assert_eq!((total.delta, total.since), (dec!(20), thursday));
+        assert_eq!(day_total(&[crypto]).unwrap().since, friday);
+        let moves = [("BTC", crypto), ("UP3", paper)];
+        let top = top_moves(&moves, 5);
+        assert_eq!(top.gainers.len(), 1);
+        assert_eq!(top.gainers[0].0, "UP3");
+    }
+
+    #[test]
     fn top_moves_order_and_drop_what_shows_as_zero() {
         let at = |close: Decimal, now: Decimal| {
-            day_move(
+            move_of(
                 dec!(10),
                 now,
                 &reference_of(Some(close), dec!(10), dec!(0), dec!(0)),
@@ -942,7 +1281,7 @@ mod tests {
             ("BG3", at(dec!(10), dec!(13))),
             (
                 "SD3",
-                day_move(
+                move_of(
                     dec!(0),
                     dec!(11),
                     &reference_of(Some(dec!(10)), dec!(10), dec!(0), dec!(104)),

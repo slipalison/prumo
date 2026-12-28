@@ -10,6 +10,8 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use common::*;
+use prumo::domain::asset_class::Market;
+use prumo::domain::panel::closing_day;
 use prumo::history::{HistoryError, HistoryProvider, IndexCode, Series};
 use prumo::performance::{local_date, Performance};
 use rust_decimal_macros::dec;
@@ -154,7 +156,11 @@ async fn panel_end_to_end() {
     );
     assert_eq!(assets[0]["asset_id"], knri.body["id"]);
     assert_eq!(assets[0]["previous_close"], 140.0);
-    assert_eq!(assets[0]["date"], yesterday.to_string());
+    // O dia é o do fechamento guardado: num domingo ou numa segunda, o de sexta.
+    assert_eq!(
+        assets[0]["date"],
+        closing_day(yesterday, Market::B3).to_string()
+    );
     assert_eq!(assets[0]["previous_quantity"], 10.0);
     assert_eq!(assets[0]["bought"], 0.0);
     assert_eq!(assets[0]["sold"], 0.0);

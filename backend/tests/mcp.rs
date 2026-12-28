@@ -2304,6 +2304,8 @@ async fn backdate_by_app(f: &Fixture, asset_id: &str, date: time::Date) {
 
 #[tokio::test]
 async fn get_portfolio_brings_the_day_and_the_month_of_the_panel() {
+    use prumo::domain::asset_class::Market;
+    use prumo::domain::panel::closing_day;
     use prumo::performance::{local_date, Performance, BRASILIA};
     use rust_decimal_macros::dec;
 
@@ -2356,7 +2358,12 @@ async fn get_portfolio_brings_the_day_and_the_month_of_the_panel() {
     assert_eq!(portfolio["totals"]["current_value"], 2420.0, "{portfolio}");
     assert_eq!(portfolio["positions"].as_array().unwrap().len(), 2);
     let day = &portfolio["day"];
-    assert_eq!(day["since"], yesterday.to_string(), "{day}");
+    assert_eq!(day["date"], today.to_string(), "{day}");
+    assert_eq!(day["own_hours"], false);
+    let close = closing_day(yesterday, Market::B3);
+    assert_eq!(day["since"], close.to_string(), "{day}");
+    assert_eq!(day["other_days"], json!([]));
+    assert_eq!(day["without_trade"], json!([]));
     // 10 × (142 − 140) + 20 × (50 − 52) = −20 sobre 1.400 + 1.040.
     assert_eq!(day["result"], -20.0);
     assert_eq!(day["change_percent"], -0.82);
