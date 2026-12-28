@@ -93,17 +93,22 @@ de cada negócio contra o próprio preço: a compra do dia não ganha o pulo des
 o fechamento de ontem, e a venda realiza até o preço de venda. Proventos não
 entram.
 
-**O dia mostrado** é o da cotação mais nova dos papéis da B3 (`shownDay`; a
+**O dia mostrado** é o da cotação mais nova dos papéis da B3 com cotas (`shownDay`; a
 carteira sem nenhum usa a cotação mais nova que tiver). Quem não teve negócio
-nele conta como **parado**: `resultado = 0` e `base = quantidade × preço`. Cripto
-e papel dos EUA que já andaram depois, e título do Tesouro, cujo preço sai um dia
-depois, entram com a variação deles. A regra inteira, com os textos, está em
-[design.md](design.md), "Início", "De quando são os números".
+nele conta como **parado**: `resultado = 0` e `base = quantidade × preço`; o título
+do Tesouro sem referência, de preço velho demais para o servidor medir, também.
+Cripto e papel dos EUA que já andaram depois, e título do Tesouro, cujo preço sai um
+dia depois, entram na soma com a variação deles, e ficam fora das altas e baixas. A
+regra inteira, com os textos, está em [design.md](design.md), "Início", "De quando são
+os números".
 
 - **Resultado do dia** (cartão na faixa do topo, ao lado do Patrimônio): a soma
   dos ativos medidos, em reais, e em % sobre a soma das bases (duas casas).
-  Diz contra qual fechamento mediu (o de quem negociou no dia mostrado; no
-  sábado, o de quinta, mesmo que a cripto já se meça contra sexta). Com os valores ocultos, o
+  Diz contra qual fechamento mediu: o dos papéis da B3 com preço do dia mostrado (no
+  sábado, o de quinta, mesmo que a cripto já se meça contra sexta; na segunda depois
+  do Natal, o de 23/12, e não o domingo da cripto). Sem nenhum, o de quem tem preço do
+  dia; sem ninguém, o mais novo que houver. Quando a soma leva preço de depois, diz
+  de quem ("contando a cripto de 19/12"). Com os valores ocultos, o
   real vira máscara e o percentual fica. Sem nenhum ativo medido, "—"; com a
   API fora, "—" com o motivo e "Tentar de novo": o lugar fica, e o cartão ao lado
   não anda. A rentabilidade no mês faz igual.
@@ -111,15 +116,16 @@ depois, entram com a variação deles. A regra inteira, com os textos, está em
   classes, logo abaixo da distância da meta; o total do dia fica só no cartão): o dia por
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
   pela **variação do preço** (preço agora ÷ fechamento − 1); filtro por classe. Ativo comprado pela primeira vez no dia
-  e ativo vendido inteiro contam no total e na classe, mas não nas listas. Quem
-  ficou parado também não entra nas listas: aparece pelo nome embaixo delas, e a
-  classe em que ninguém negociou fica de fora.
+  e ativo vendido inteiro contam no total e na classe, mas não nas listas. Quem tem
+  preço de outro dia e quem ficou parado também não entram nelas: aparecem embaixo, o
+  primeiro com a variação e o dia, o segundo pelo nome. A classe em que ninguém
+  negociou fica de fora.
   Cada linha das listas abre a página do ativo ou, se ele não tem, a folha.
 
 Em ativo no exterior a variação inclui o câmbio (valores em reais).
 
-O resumo do dia que o assistente lê (`get_portfolio`, em `domain::panel`) ainda
-soma o ativo sem negócio no dia: os dois números diferem quando há um.
+O resumo do dia que o assistente lê (`get_portfolio`, em `domain::panel`) segue a
+mesma conta.
 
 ## Distância da meta ao longo do tempo (`GET /history/allocation`)
 

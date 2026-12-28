@@ -1037,8 +1037,9 @@ carteiras hoje?" e "a soma das 2 carteiras".
    veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir.
 
 **De quando são os números.** O dia sai das **cotações**, e não do relógio
-(`shownDay`, em `lib/panel.ts`): é o mais novo entre os preços dos papéis da B3, no
-fuso de Brasília. O pregão abre às 10h e o primeiro preço chega uns 15 minutos
+(`shownDay`, em `lib/panel.ts`): é o mais novo entre os preços dos papéis da B3 que a
+pessoa **tem** (com cotas), no fuso de Brasília. O papel da lista, ainda não comprado, só
+decide se ela não tem cota de nada. O pregão abre às 10h e o primeiro preço chega uns 15 minutos
 depois; até lá todos são do último pregão, e a tela diz a data dele. Do relógio do
 servidor (`session_state`) saem só três coisas: se esse dia é hoje, se o pregão está
 aberto e se é feriado (`dayMoment`, em `features/portfolio/dayMoment.ts`; a Carteira
@@ -1052,9 +1053,35 @@ usa a mesma regra).
 | de quarta | feriado | a mesma, com a data | "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12" |
 | de sexta | fora do ar | a mesma, com o ano na data | "Pregão de sexta, 18/12/2026" |
 
+**Embaixo de uma data, só o que é daquela data.** Quem tem preço de outro dia sai das
+listas e de "Maior alta" e "Maior baixa", e aparece embaixo delas com o nome, a variação e o
+dia. A soma continua com todos, e a tela diz que continua. Todo ativo com cotas e cotação
+está em uma linha só desta tabela (`Timing`, em `lib/panel.ts`):
+
+| O preço do ativo | Listas | Soma | Onde a tela diz |
+|---|---|---|---|
+| é do dia mostrado | entra | entra | a data do bloco |
+| é de depois (cripto, papel dos EUA, título num dia sem B3) | fora | entra | a frase, o cartão e a linha embaixo das listas |
+| é de antes e sai sempre atrasado (Tesouro) | fora | entra | a linha embaixo das listas |
+| é de antes, sem negócio no dia | fora | entra como parado | "Sem preço de sexta, 18/12: HOLD4." |
+
 - **Cripto e papéis dos EUA não decidem o dia**: a cripto negocia no sábado, e o papel
-  dos EUA, no feriado daqui. Quando já andaram depois do pregão mostrado, continuam na
-  conta, e o ⓘ avisa quem os tem.
+  dos EUA, no feriado daqui. Quando o preço deles já é de depois do pregão, a frase diz
+  junto do número: "No pregão de sexta, 18/12, a carteira subiu R$ 976,86 (+1,30%),
+  **contando a cripto de hoje**." Fala do tipo, não dos nomes, para ter sempre o mesmo
+  tamanho ("a cripto e os papéis dos EUA de hoje"). O cartão "Resultado do dia" diz o
+  mesmo com a data, porque também vive na Carteira, onde não há frase: "desde o fechamento
+  de 17/12, contando a cripto de 19/12". Vale toda noite depois da meia-noite, toda manhã
+  até o primeiro preço da B3 e todo feriado. Nunca "o que a cripto andou depois do pregão":
+  ela se mede contra a véspera, e no domingo a conta tem só o domingo.
+- **A linha embaixo das listas** (`dayNotes`), uma por dia, do mais novo para o mais
+  antigo: "Também no resultado do dia, com o preço de hoje: BTC, −1,94%." Leva as casas das
+  listas da tela, sem cor e sem seta, e não muda com o filtro de classe. Acima de cinco no
+  mesmo dia, ficam os cinco que mais andaram "e mais 3, na lista da Carteira". Na Carteira
+  ela fica no mesmo lugar.
+- **O fechamento que o cartão escreve** é o dos papéis da B3 com preço do dia: na segunda
+  depois do Natal, "desde o fechamento de 23/12", e não 27/12, o domingo contra o qual a
+  cripto se mede. Sem papel da B3, é o de quem tem preço do dia.
 - **Carteira sem nenhum papel da B3 com cotação** (só cripto, por exemplo): vale a
   cotação mais nova que ela tiver, e a tela fala de cotação, nunca de pregão: "Hoje a
   carteira subiu…" com "Hoje, na última cotação", ou "Na cotação de sexta, 18/12, a
@@ -1066,11 +1093,15 @@ usa a mesma regra).
   preço de sexta, 18/12: HOLD4." A variação que o preço dele guarda é a de outro dia. Na
   soma ele conta como parado: nenhum real, e a posição na base do percentual, porque a
   carteira é ele também. Vale também para o papel dos EUA antes da abertura de lá.
-- **Título do Tesouro** é a exceção: o preço sai um dia depois, sempre. A variação dele
-  entra uma vez só, no dia em que chega, e o ⓘ diz isso. Tirá-lo como parado faria o
-  rendimento dele não aparecer em dia nenhum.
-- **Os seguidos têm o dia dos preços deles** (`followsReading`), e não o da carteira: às
-  10h16 a carteira pode ter um preço de hoje e eles, nenhum.
+- **Título do Tesouro** (Tesouro Direto e Treasury): o preço sai um dia depois, sempre. A
+  variação dele entra na soma uma vez só, no dia em que chega, e a linha embaixo das listas
+  diz de que dia ela é ("com o preço de terça, 22/12"). Tirá-lo como parado faria o
+  rendimento dele não aparecer em dia nenhum. A frase e o cartão **não** o citam: o preço
+  chega hoje e muda o patrimônio hoje, e um aviso igual todo dia útil deixaria de ser lido.
+  O título de preço tão velho que o servidor não o mede mais conta como parado.
+- **Os seguidos têm o dia dos preços deles** (`followsDay`), e não o da carteira: às
+  10h16 a carteira pode ter um preço de hoje e eles, nenhum. Mercado › Seguidos usa a mesma
+  regra (§ 5.3).
 - **O fechamento anterior acompanha a cotação.** O servidor o mede contra o dia do preço
   de cada ativo; por isso `useDayReferences` pede de novo quando esse dia muda. A aba
   aberta desde sexta, na segunda, mede contra sexta, e não contra quinta.
@@ -1083,7 +1114,9 @@ inteiro só à noite, e a regra de quem entra fica escrita no bloco ("Só papéi
 costumam negociar R$ 1 milhão ou mais por dia.").
 
 **Estados.** Cada parte carrega e falha sozinha: o esqueleto tem a altura do que
-vem, e o erro fica no lugar dele, com "Tentar de novo". O número do resumo que falta é
+vem, e o erro fica no lugar dele, com "Tentar de novo". As cotações chegam antes do
+fechamento anterior e já dizem quem vai ter linha própria (`expectedMovers`): o lugar da
+frase maior e das linhas embaixo das listas fica guardado. O número do resumo que falta é
 "—" com o motivo, e não some. Sem nenhum ativo, o convite de primeiro uso (o mesmo de
 Aportar, `features/onboarding/FirstUse.tsx`) toma o lugar do resumo, e a bolsa e as
 notícias continuam. Sem seguidos, sem metas e sem objetivos, a frase diz o que falta e
@@ -1279,7 +1312,8 @@ nenhuma, o resumo diz isso e leva às Metas.
     proventos) e a linha do **● Ao vivo** (o aviso "B3 com 15 min de atraso",
     "Conectando ao vivo…" ou a hora da última cotação) com o botão de atualizar.
     Olho fechado: "R$ •••• no mês", sem seta nem palavra.
-  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11").
+  - **Resultado do dia** ("▲ +R$ 496,60", "+1,51% desde o fechamento de 24/11"; no
+    sábado, com cripto, "…, contando a cripto de 19/12").
     As altas e baixas do dia estão abertas na coluna da direita (abaixo).
   - **Rentabilidade no mês** (TWR, duas casas) contra o mês anterior ("abaixo
     de outubro (+2,31%)"); contra o CDI do mês quando o servidor mandar (dado
@@ -1304,10 +1338,12 @@ nenhuma, o resumo diz isso e leva às Metas.
 - **Altas e baixas** (`TodayPanel`), aberto no topo da coluna da direita, logo
   abaixo da Distância da meta. A segunda linha diz de quando são os números,
   pela regra do Início ("Hoje, ao vivo", "Pregão de sexta, 18/12"): o título não
-  promete "hoje". O dia por classe (que filtra) e as cinco maiores altas e
-  baixas, lado a lado quando a coluna passa de 360 px; embaixo, pelo nome, quem
-  não teve negócio nesse dia. O total do dia não se repete (está no cartão da
-  faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
+  promete "hoje". O dia por classe (que filtra, e soma todos: fecha com o
+  cartão) e as cinco maiores altas e baixas, só de quem tem preço do dia
+  mostrado, lado a lado quando a coluna passa de 360 px. Embaixo, quem tem preço
+  de outro dia, com a variação e o dia ("Também no resultado do dia, com o preço
+  de hoje: BTC, −1,9%."), e, pelo nome, quem não teve negócio nesse dia; as duas
+  não mudam com o filtro. O total do dia não se repete (está no cartão da faixa). Sem fechamento anterior, o painel diz que ainda não há o que medir.
   Cada linha das altas e baixas é um link: abre a página do ativo ou, se ele não
   tem, a folha. O leitor de tela ouve o destino ("FORT3, Ações Nacionais, mais
   3,1% no dia, abrir a página").
@@ -1328,10 +1364,19 @@ nenhuma, o resumo diz isso e leva às Metas.
   "Ativo · Quantidade · preço · PM · Valor · Rentabilidade · Fatia da classe ·
   ideal · Nota". É onde **PM**, **ideal** e **Nota** ganham o `Term` (uma vez
   por bloco), em vez de uma marca em cada linha; em "Todas" sai o "ideal". No
-  painel estreito as colunas empilham na linha e o cabeçalho vira uma linha só
-  de rótulos. A classe em que algum ativo tem página ganha a coluna **Página**,
+  painel estreito (abaixo de 742 px) as colunas empilham na linha e o cabeçalho
+  vira uma linha só de rótulos. Ali, quantidade, preço e PM **quebram em vez de
+  cortar**, e só entre eles (`PART_BREAK`, espaço que não quebra): "PM R$ 10,00"
+  nunca se separa. A classe em que algum ativo tem página ganha a coluna **Página**,
   que não ordena; no estreito o rótulo leva a mesma seta da linha, e é a legenda
   dela.
+- **No painel abaixo de 336 px** (janela até uns 368 px) o nome e as etiquetas ganham
+  uma linha só deles, até a nota, e o valor desce para o lado da quantidade, com o
+  dia e a rentabilidade na mesma borda direita. Nada encolhe e nada some: título
+  longo quebra entre palavras, e etiqueta, entre etiquetas. No cabeçalho da classe,
+  o nome ocupa a primeira linha, e os dois números ficam um embaixo do outro ao
+  lado da barra. O corte veio do pior caso medido: a 360 px de janela, "4
+  automáticas" passava 9 px por cima de um valor de sete dígitos.
 - **Da Carteira para a página do ativo.** A linha tem dois destinos: tocar nela
   abre a folha (o que é da pessoa: posição, nota, lançamentos), e a seta abre a
   página em Mercado (o que é do papel). No `<li>`, o botão e o link são irmãos,
@@ -1830,9 +1875,20 @@ pela busca de ticker, pelo rastreador e pelos seguidos
   outro. Os cabeçalhos curtos não têm ponto de abreviação ("Margem líquida",
   "Dívida/patrimônio", "Receita 5 anos", "Valor de mercado") e quebram em duas
   linhas.
-- **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com a
-  origem, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
+- **Seguidos** (`#/mercado/seguidos`): busca para seguir e a tabela (preço com o dia
+  dele, variação do dia com `Delta` neutro, DY, P/L ou P/VP com o nome escrito
   na célula, liquidez, "Deixar de seguir").
+  - **O resumo diz o dia** e conta só quem tem preço dele, pela regra do Início
+    (`followsDay` e `dayMoment`, § 0), e nomeia os outros: "Você segue 12 ativos: 7
+    subiram e 4 caíram no pregão de sexta, 18/12. Sem preço de sexta, 18/12: HOLD4."
+    Com o pregão aberto, "7 sobem e 5 caem hoje". Quem tem preço do dia e nenhum
+    fechamento antes dele também é nomeado ("Sem fechamento anterior: NOVA3."). A conta
+    fecha: os que se mexeram, os estáveis e os nomeados dão o total. De quatro nomes em
+    diante, só quantos são: a tabela tem o dia de cada um.
+  - **O rótulo do preço conta a mesma história** (`priceLabel`): "ao vivo" só com o
+    pregão aberto e o preço de hoje; fora disso, "fech. 16/12". Sem o relógio do
+    servidor, "preço de 16/12". O `source` da API não decide: ela manda `live` também
+    para a cotação de dias atrás.
 - **Página do ativo**: logo de 56 px no cabeçalho, eyebrow com tipo, setor e
   segmento; resumo "FORT3 está a R$ 42,00 (…), +5,00% sobre o fechamento de
   …"; ações Seguir/Seguindo (`aria-pressed`), Adicionar à carteira (ou "Na sua
@@ -4972,7 +5028,7 @@ dois temas.
 | Altas e baixas em três blocos abertos, cada um com o momento escrito. | Ao vivo e pregão fechado não se comparam sem a data. |
 | O dia mostrado vem das cotações; do relógio, só se é hoje, se está aberto e se é feriado. | Entre as 10h e o primeiro preço, a tela dizia "hoje" sobre a variação de sexta. |
 | Papel sem negócio no dia sai das listas, conta como parado na soma e aparece pelo nome. | A variação dele é a de outro dia; somá-la afirma um ganho que hoje não houve, e escondê-lo faria parecer que não existe. |
-| O título do Tesouro continua na soma com o preço do dia anterior, e o ⓘ diz isso. | O preço sai sempre um dia depois: tirá-lo faria o rendimento nunca aparecer. |
+| O título do Tesouro continua na soma com o preço do dia anterior, e a tela diz de que dia ele é. | O preço sai sempre um dia depois: tirá-lo faria o rendimento nunca aparecer. |
 | Sem papel da B3, vale a cotação mais nova, e a tela diz "cotação", não "pregão". | É a única data verdadeira ali; inventar um pregão para a cripto seria falso. |
 | "Altas e baixas de hoje", da Carteira, vira "Altas e baixas" com a data na segunda linha. | O título prometia hoje também no sábado. No estreito, "hoje" ao lado da variação vira "no dia". |
 | A bolsa só lista papéis com volume normal de R$ 1 milhão ou mais por dia. | Sem corte, papel de poucos negócios domina e engana. |
@@ -4989,3 +5045,11 @@ dois temas.
 | Uma largura de conteúdo só em todo o app, de até 1680 px. | A regra por tela (`:has(.page)`) valia um quadro depois do primeiro desenho, e toda tela abria estreita e pulava (CLS de 0,25 a 1440). |
 | O trilho ganha uma densidade no meio (44 px) e duas no trilho largo. | Doze áreas não cabiam em 900 px de janela, e a lista rolaria escondendo as últimas. |
 | Os números do dia e do mês que falham ficam no lugar, com "—" e o motivo. | Sumir movia os vizinhos e não dizia que faltava alguma coisa. |
+| Embaixo de uma data, só o que é daquela data; o resto aparece embaixo, com o dia dele. | No sábado, a baixa da cripto saía como se fosse do pregão de sexta. |
+| A soma do dia segue com todos, e a frase e o cartão dizem quando há preço de depois. | Tirar da soma esconderia uma parte da carteira; calar afirmava o que não houve. |
+| O título do Tesouro fica na linha de baixo e não na frase. | O preço chega um dia depois, sempre: o aviso diário deixaria de ser lido. |
+| Os Seguidos dizem o dia, contam só quem tem preço dele e nomeiam os outros. | "No último pregão" contava quem não negociava havia dias. |
+| "Ao vivo" só com o pregão aberto e o preço de hoje. | A cotação de dias atrás também saía como "ao vivo". |
+| Com o painel abaixo de 336 px, o nome tem uma linha só dele e o valor desce. | Título longo e etiqueta passavam por cima do valor. O corte era 320 px; a medida a 360 px de janela o subiu. |
+| Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
+| O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |
