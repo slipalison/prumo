@@ -2,10 +2,12 @@
 
 ## A ideia em uma frase
 
-**Uma pergunta por tela.** A tela de abertura pergunta "quanto você vai aportar?"
-e responde com o que comprar. Todo o resto — carteira, metas, critérios — existe
-para essa resposta ficar certa, e fica a um toque de distância, nunca no caminho.
-A navegação agrupa as telas pela pergunta de quem usa (Aportar, Carteira,
+**Uma pergunta por tela.** A tela de abertura, Início, pergunta "como está a
+carteira hoje?" e leva a cada resposta inteira. A tarefa do produto segue a mesma:
+"quanto você vai aportar?", no lugar vizinho da navegação. Todo o resto — carteira,
+metas, critérios — existe para essa resposta ficar certa, e fica a um toque de
+distância, nunca no caminho.
+A navegação agrupa as telas pela pergunta de quem usa (Início, Aportar, Carteira,
 Renda, Agenda, Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes) e **nada fica
 escondido**: toda funcionalidade tem nome à vista e está a até dois cliques
 (§ "Navegação").
@@ -607,7 +609,9 @@ desenham o mesmo cabeçalho e a mesma legenda da `DataTable`):
 
 - **Movimento**: ao trocar a ordem por gesto, as linhas deslizam da posição
   antiga à nova (FLIP, só `transform`, 200 ms, `EASE_IN_OUT`). Sem deslize
-  acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto.
+  acima de 50 linhas, com movimento reduzido e quando a ordem muda sem gesto. A
+  exceção são as altas e baixas do Início (`useLiveGlide`): ali a ordem **é** o
+  dado ao vivo, e a linha que troca de lugar sem deslizar parece outra linha.
 - **Servidor**: o controle mostra a ordem nova na hora, a lista anterior fica
   um tom abaixo (`aria-busy`) até a nova chegar, e nada é gravado antes disso.
   Lista que não é `DataTable` leva a classe `sort-list` e o `aria-busy`; o tom
@@ -816,18 +820,17 @@ rótulos na tinta apagada; a frase até 70 caracteres por linha. Ao ligar o
 ## Telas
 
 Celular primeiro. No celular, barra de abas embaixo (as seis áreas principais,
-com o nome); de 960 px para cima, um trilho à esquerda com as onze áreas —
+com o nome); de 960 px para cima, um trilho à esquerda com as doze áreas —
 estreito (84 px, ícone com o nome embaixo) até 1599 px e com o nome ao lado do
 ícone a partir de 1600 px. As páginas de cada área ficam na subnavegação, no
-alto do conteúdo. O conteúdo vai até 1680 px
-nas telas redesenhadas (`<Page>`) e fica na coluna de 1100 px nas outras. A
+alto do conteúdo. O conteúdo vai até 1680 px em toda tela. A
 grade, a densidade, a tabela compacta e quando usar ⓘ, recolher ou folha
 estão em [layout.md](layout.md).
 
 ### Navegação
 
 A arquitetura de informação mora em `NAV_AREAS` (`frontend/src/app/routes.tsx`):
-onze **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
+doze **áreas**, cada uma com as suas **páginas**. Área é o primeiro nível e
 responde uma pergunta de quem usa; página é o segundo nível e tem nome e
 endereço próprios. Página nova é **uma linha** nessa lista: o trilho, a barra
 do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
@@ -835,10 +838,11 @@ do celular, a subnavegação, o mapa e a busca de "Tudo", o título da aba, o
 
 | Área (a pergunta) | Páginas | Endereço |
 |---|---|---|
-| **Aportar** — quanto aportar, e em quê? | Aportar (a abertura) | `#/aportar` |
+| **Início** — como está a carteira hoje? | Início (a abertura) | `#/inicio` (e `#/`) |
+| **Aportar** — quanto aportar, e em quê? | Aportar | `#/aportar` |
 | **Carteira** — o que eu tenho, e está na meta? | Posições · Composição · Aportes · Importar da B3 · Gerenciar carteiras | `#/carteira` · `#/carteira/composicao` · `#/carteira/aportes` · `#/carteira/importar-b3` · `#/carteira/gerenciar` |
 | **Renda** — quanto a carteira paga? | Proventos · Histórico · Projeção | `#/renda` · `#/renda/historico` · `#/renda/projecao` |
-| **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias dos seus ativos | `#/agenda` · `#/agenda/noticias` |
+| **Agenda** — o que vem para os meus ativos, e quando? | Eventos · Notícias | `#/agenda` · `#/agenda/noticias` |
 | **Desempenho** — estou ganhando do CDI, e com que risco? | Rentabilidade · Risco · Risco: o que anda junto · Risco: de onde vem | `#/desempenho` · `#/desempenho/risco` · `…/risco-anda-junto` · `…/risco-de-onde-vem` |
 | **Análise** — a carteira está dentro das minhas regras? | Pontos a ver · Referências de preço · Resultados trimestrais | `#/analise` · `#/analise/referencias` · `#/analise/resultados` |
 | **Mercado** — o que existe na B3, e o que se mexeu? | Rastreador · Movimentos: euforia e pânico · Seguidos · Comparar ativos · Página do ativo | `#/mercado/rastreador` · `…/movimentos` · `…/seguidos` · `…/comparar?ativos=` · `…/ativo/<SÍMBOLO>` |
@@ -884,30 +888,34 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
 #### Os dois níveis
 
 - **Primeiro nível, as áreas** (`NavBar`). De 960 px para cima, o trilho à
-  esquerda traz as onze, com o ícone e o nome (embaixo do ícone até 1599 px, ao
+  esquerda traz as doze, com o ícone e o nome (embaixo do ícone até 1599 px, ao
   lado a partir de 1600 px). "Tudo" fica por último, com um respiro: não é uma
   área como as outras, é o mapa delas. No trilho estreito cada item tem 48 px de
-  altura, e as onze cabem em 900 px de janela com o seletor de carteira em cima
-  e o olho e o tema embaixo; em janela baixa (até 820 px de altura: notebook de
-  768 px, iPad pequeno deitado) os itens encolhem para 40 px e continuam todos à
-  vista, e abaixo disso a lista rola por dentro. No **celular**, a barra de
-  baixo traz seis (`primary`): Aportar, Carteira, Renda, Agenda, Desempenho e
+  altura; em janela de até 950 px, 44 px; em janela baixa (até 885 px: notebook de
+  768 px, iPad pequeno deitado), 40 px, com a moldura e os vãos menores. Assim as
+  doze continuam à vista de 768 px de altura para cima, com o seletor de carteira
+  em cima e o olho e o tema embaixo; abaixo disso a lista rola por dentro. O trilho
+  largo encolhe do mesmo jeito (40 px até 985 px de altura; até 885 px o olho e o
+  tema ficam lado a lado, sem o e-mail e a versão). No **celular**, a barra de
+  baixo traz seis (`primary`): Início, Aportar, Carteira, Renda, Agenda e
   Tudo, **todas com o nome à vista** (antes, só a aba aberta mostrava o nome);
-  cabem inteiras de 320 px para cima (em 390 px cedem o recheio e o vão; a letra
-  só cede abaixo de 380 px). Numa área que não está na barra, "Tudo" leva o
+  cabem inteiras de 320 px para cima, com 44 px ou mais cada uma (em 390 px cedem
+  o recheio e o vão; a letra só cede até 340 px). **Desempenho** saiu da barra em
+  2026-12-28: é consulta de período, o número principal dele está no Início e o
+  rótulo leva até lá. Numa área que não está na barra, "Tudo" leva o
   realce (foi por ela que se chegou) e a subnavegação diz o nome da área.
 - **A Agenda é área própria**, a um clique, no endereço de sempre (`#/agenda`),
   e está na barra do celular: é consulta do dia a dia ("o que cai esta
-  semana?"), e a dois toques ela custaria mais do que as outras cinco que ficam
-  em "Tudo" (Análise, Mercado, Planejar, Impostos, Ajustes), todas de uso
+  semana?"), e a dois toques ela custaria mais do que as outras seis que ficam
+  em "Tudo" (Desempenho, Análise, Mercado, Planejar, Impostos, Ajustes), todas de uso
   ocasional.
 - **Segundo nível, as páginas** (`SubNav`): uma linha de abas de texto no alto
   do conteúdo, no mesmo lugar em todo o app, com a página de agora marcada
   (`aria-current="page"` e o traço dourado, que desliza de uma aba à outra e,
   ao trocar de área, nasce no lugar). Estreita, a linha **quebra** em vez
   de rolar de lado (no celular, as cinco páginas de Planejar ocupam três
-  linhas): aba fora da tela é nome escondido. Área de uma página só (Aportar)
-  não tem a linha. As abas são texto com traço, não pílula
+  linhas): aba fora da tela é nome escondido. Área de uma página só (Início,
+  Aportar) não tem a linha. As abas são texto com traço, não pílula
   cheia: a placa é do trilho e o dourado cheio, do botão principal da tela.
 - **Uma marca por nível.** A área de agora é uma **placa neutra** um passo
   acima (`--surface-raised`, a mesma do escolhido do `Segmented`) com o **fio
@@ -932,9 +940,11 @@ e o mapa de "Tudo" traz todas as páginas de `NAV_AREAS`.
   (`#/ajustes` abre Metas por classe).
 - **O título da aba do navegador** diz a página e a área ("Risco · Desempenho ·
   Prumo"; "Aportar · Prumo" quando são a mesma coisa).
-- **A abertura continua sendo Aportar.** É a tarefa do produto ("uma pergunta
-  por tela"), e um índice na abertura custaria um clique a mais na tarefa mais
-  frequente. O que o app faz está a um clique, em "Tudo".
+- **A abertura é o Início** (2026-12-28; antes, Aportar). O app é aberto muito
+  mais vezes do que se aporta, e a pessoa pediu para ver o resumo ao chegar.
+  Aportar é a segunda área e fica a um toque em toda tela. `#/`, o logo e o
+  endereço que não existe abrem o Início. O que o app faz está a um clique, em
+  "Tudo".
 
 #### Tudo: o mapa e a busca
 
@@ -998,7 +1008,76 @@ sempre (`#/desempenho/risco`); as outras duas são endereços novos.
   onde o nome está escrito ao lado do ícone. Fora da navegação (a seta da linha
   do ativo), `place="above"`: abre em cima, alinhado à direita, em toda largura.
 
-### 1. Aportar (abertura)
+### 0. Início (abertura)
+
+`#/inicio` (`features/home/`). **A pergunta é "Como está a carteira hoje?"**, e a
+resposta é a frase embaixo dela: "Hoje a carteira sobe R$ 496,60 (+1,51%). Maior
+alta: FORT3, +3,10%. Maior baixa: GAMA11, −1,94%." É uma tela de leitura: cada
+bloco é menor que a tela do assunto e leva até ela. Em "Todas", "Como estão as
+carteiras hoje?" e "a soma das 2 carteiras".
+
+1. **Resumo**: patrimônio, resultado do dia, rentabilidade no mês e lucro total, os
+   mesmos cartões da Carteira. O rótulo é o link para a tela que explica o número
+   (Carteira, Desempenho, Carteira › Composição no bloco de lucro e prejuízo). O
+   cartão inteiro não é link: há um ⓘ e um botão dentro. O dia não leva a lugar
+   nenhum porque está todo nesta tela.
+2. **Altas e baixas**, em três blocos sempre abertos: "Na sua carteira" (até cinco
+   de cada lado), "Dos que você segue" (três, sem os que a pessoa já tem) e "Na
+   bolsa" (três).
+3. **Metas por classe** e **Objetivos**, lado a lado e em painéis separados: os dois
+   são percentual, e lidos juntos parecem a mesma coisa. A meta é a fatia de hoje
+   contra a que a pessoa quer, com o fio dourado (`ShareBar`, na mesma régua para
+   todas as classes); o objetivo é o caminho andado, numa barra neutra que enche até
+   a borda. O percentual é o do placar de Planejar (`scoreProgress`), e na renda ele
+   conta só o recebido. O nome leva à faixa do objetivo (`?objetivo=<id>`), e "Ver as
+   conquistas", ao fim da mesma tela (`?secao=conquistas`).
+4. **Notícias**: as três listas, com uma matéria em destaque e três compactas em cada
+   (o cartão e a capa estão em [agenda.md](agenda.md) § 8). Nenhuma se repete: a que
+   saiu numa lista não volta na seguinte, reconhecida pelo endereço ou por título e
+   veículo. Uma lista espera as anteriores, para a matéria não aparecer e sumir.
+
+**O que se pode chamar de "hoje"** sai de um lugar só (`dayMoment`, em
+`homeStory.ts`), pelo relógio do servidor (`session_state`):
+
+| Momento | A frase | A segunda linha dos blocos |
+|---|---|---|
+| Pregão aberto | "Hoje a carteira sobe…" | "Hoje, ao vivo" |
+| Fechou hoje | "Hoje a carteira subiu…" | "Hoje, no fechamento" |
+| Antes da abertura, sábado | "No pregão de sexta, 18/12, a carteira subiu…" | "Pregão de sexta, 18/12" |
+| Feriado | a mesma, com a data | "Bolsa fechada hoje, feriado. Pregão de quarta, 23/12" |
+| O servidor não sabe | "No último pregão, …" | "Último pregão" |
+
+A bolsa leva sempre a data ("Fechamento de terça, 22/12"), porque a B3 publica o dia
+inteiro só à noite, e a regra de quem entra fica escrita no bloco ("Só papéis que
+costumam negociar R$ 1 milhão ou mais por dia."). Com o pregão aberto, o seguido que
+ainda está no preço de ontem sai do ranking e aparece pelo nome.
+
+**Estados.** Cada parte carrega e falha sozinha: o esqueleto tem a altura do que
+vem, e o erro fica no lugar dele, com "Tentar de novo". O número do resumo que falta é
+"—" com o motivo, e não some. Sem nenhum ativo, o convite de primeiro uso (o mesmo de
+Aportar, `features/onboarding/FirstUse.tsx`) toma o lugar do resumo, e a bolsa e as
+notícias continuam. Sem seguidos, sem metas e sem objetivos, a frase diz o que falta e
+traz o link. Com o olho fechado saem os reais e ficam os percentuais.
+
+**Altura.** A 1440 × 900 a primeira dobra tem a frase, os quatro números e os três
+blocos de altas e baixas. As colunas seguem a largura do conteúdo: três blocos lado a
+lado a partir de 1180 px, dois até 640, um no celular (com o índice "Nesta página").
+Onde o código e a variação não cabem lado a lado, a variação desce para a linha de
+baixo, e a linha do ativo passa de 44 para 50 px, para o número ficar mais perto do
+código dele que do seguinte.
+
+**Movimento.** Os números contam, as barras crescem uma vez e os blocos entram em
+cascata. Quando o preço ao vivo muda a ordem das altas e baixas, as linhas deslizam
+para o lugar novo (`useLiveGlide`), e a ordem **espera** enquanto o ponteiro ou o foco
+está na lista: um link não foge do dedo, e os números continuam andando
+(`useSteadyRanking`). Com menos movimento, tudo nasce no estado final.
+
+Na demonstração, `?inicio=` no fim do endereço liga os estados (`demo/demoHome.ts`,
+vários com vírgula: `sem-metas`, `sem-seguidos`, `sem-objetivos`, `carteira-vazia`,
+`buscando-noticias`, `devagar`, `precos-andando`, `erro-bolsa` e os outros de
+`HOME_STATES`), e `?movimento=`, o momento do pregão.
+
+### 1. Aportar
 
 1. Pergunta grande: **"Quanto você vai aportar?"**
 2. Campo de valor enorme, em reais, com máscara (digitar `600000` mostra
@@ -4846,3 +4925,28 @@ Estrutura e texto do designer. Medido no navegador a 1440, 1280, 390 e 320 px.
 | Nas listas curtas, o alvo é a linha inteira e o anel de foco contorna a linha. | O nome sozinho é baixo demais para o dedo; a linha dá os 44 px sem crescer no ponteiro. |
 | Em Aportes, o nome leva à folha, não à página. | O lançamento se edita na folha. |
 | Todo rótulo do cabeçalho estreito fica na mesma linha de base. | Os que ordenam têm 44 px no toque, e "Selo" e "Página" ficavam mais altos que os vizinhos. |
+
+### 2026-12-28 — Início, notícias com capa e a barra do celular (frente inicio)
+
+Estrutura e texto do designer. Medido no navegador a 1440, 1024, 390 e 320 px, nos
+dois temas.
+
+| Decisão | Motivo |
+|---|---|
+| A abertura passa de Aportar para Início. | O app é aberto muito mais vezes do que se aporta. Aportar segue a um toque. |
+| Desempenho sai da barra do celular. | Consulta de período. O número dele está no Início e leva até lá. |
+| Altas e baixas em três blocos abertos, cada um com o momento escrito. | Ao vivo e pregão fechado não se comparam sem a data. |
+| A bolsa só lista papéis com volume normal de R$ 1 milhão ou mais por dia. | Sem corte, papel de poucos negócios domina e engana. |
+| Metas e Objetivos em painéis separados, com unidade e desenho diferentes. | Os dois são "%", e lidos juntos parecem a mesma coisa. |
+| Três listas de notícias abertas, sem seletor nem carrossel. | Recolher é tirar. |
+| Matéria sem capa ganha uma capa do Prumo, com quem é citado. | Até 40% vêm sem foto; precisa ser um desenho, não uma falta. |
+| O destaque é a mais nova, com ou sem foto. | Foto não é critério de importância. |
+| A capa do Prumo fica sempre por baixo, e a foto esmaece por cima. | Enquanto a foto não chega, ou se ela falhar, o cartão já está pronto. |
+| A página de Notícias pergunta "O que saiu nas notícias?". | "Notícias" sozinho não diz o que a tela responde. |
+| O preço que pisca (`PriceFlash`) não entra nas altas e baixas. | A linha já desliza e a variação já muda: um terceiro sinal por linha, a cada poucos segundos, em até vinte e duas linhas, vira ruído. |
+| A ordem das altas e baixas espera enquanto o ponteiro ou o foco está na lista. | Um link que foge na hora do toque abre o ativo errado. |
+| Onde não cabem lado a lado, a variação desce para baixo do código, e a linha passa a 50 px. | Com 44 px, o número ficava mais perto do código seguinte do que do dele. |
+| No celular o dia e o lucro ficam lado a lado, e o mês embaixo. | O mês tem a comparação com o CDI e precisa da largura; a frase, o patrimônio e o dia cabem na primeira dobra. |
+| Uma largura de conteúdo só em todo o app, de até 1680 px. | A regra por tela (`:has(.page)`) valia um quadro depois do primeiro desenho, e toda tela abria estreita e pulava (CLS de 0,25 a 1440). |
+| O trilho ganha uma densidade no meio (44 px) e duas no trilho largo. | Doze áreas não cabiam em 900 px de janela, e a lista rolaria escondendo as últimas. |
+| Os números do dia e do mês que falham ficam no lugar, com "—" e o motivo. | Sumir movia os vizinhos e não dizia que faltava alguma coisa. |

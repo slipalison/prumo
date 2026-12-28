@@ -93,7 +93,8 @@ entram.
   dos ativos medidos, em reais, e em % sobre a soma das bases (duas casas).
   Diz contra qual fechamento mediu (o mais recente). Com os valores ocultos, o
   real vira máscara e o percentual fica. Sem nenhum ativo medido, "—"; com a
-  API fora, o cartão some.
+  API fora, "—" com o motivo e "Tentar de novo": o lugar fica, e o cartão ao lado
+  não anda. A rentabilidade no mês faz igual.
 - **Altas e baixas de hoje** (painel aberto no topo da coluna ao lado das
   classes, logo abaixo da distância da meta; o total do dia fica só no cartão): o dia por
   classe (resultado e % sobre a base da classe) e as 5 maiores altas e baixas
