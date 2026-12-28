@@ -14,7 +14,7 @@ import type { Objective } from "../../api/objectivesTypes";
 import type { Asset, AssetClass, Plan, Portfolio } from "../../api/types";
 import type { ShareClass } from "../strategy/ClassShareChips";
 import { GlassCard } from "../../components/GlassCard";
-import { IconArrowRight, IconSparkle } from "../../components/icons";
+import { IconArrowRight } from "../../components/icons";
 import { Grid, Page } from "../../components/Layout";
 import { MagneticButton } from "../../components/MagneticButton";
 import { MoneyInput } from "../../components/MoneyInput";
@@ -29,7 +29,7 @@ import { needsRating, ratingIntro } from "../../lib/rating";
 import { CashSuggestion } from "../cash/CashSuggestion";
 import { PlanObjectives } from "../objectives/PlanObjectives";
 import { SamePaths } from "./SamePaths";
-import { Onboarding } from "../onboarding/Onboarding";
+import { FirstUse, Welcome } from "../onboarding/FirstUse";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
 import type { StudyMember } from "../../api/basketTypes";
 import { BASKET_CLASSES, STUDY_RATE_INTRO } from "../strategy/basketStory";
@@ -108,42 +108,18 @@ function plumbStateOf(pending: boolean, registered: boolean, planned: boolean): 
 }
 
 export function ContributeScreen({ portfolio }: Readonly<ContributeScreenProps>) {
-  const [onboarding, setOnboarding] = useState(false);
-  const [rating, setRating] = useState<RatingTarget>(null);
-
-  // O assistente fica fora do ramo: quando o primeiro ativo entra, a tela vira
-  // a calculadora, e o assistente precisa continuar aberto para o passo final.
   return (
-    <>
-      {portfolio.assets.length === 0 ? (
-        <Page className="contribute">
-          <GlassCard as="section" className="welcome" aria-labelledby="welcome-title">
-            <Plumb state="idle" size={110} label="Prumo esperando a carteira" />
-            <h1 id="welcome-title" className="welcome__title">
-              Vamos colocar sua carteira no prumo
-            </h1>
-            <p className="welcome__text">
-              Em três passos: seu perfil, o primeiro ativo, e pronto — a partir daí você só diz quanto vai aportar.
-            </p>
-            <MagneticButton onClick={() => setOnboarding(true)} className="wide">
-              <IconSparkle /> Montar minha carteira
-            </MagneticButton>
-          </GlassCard>
-        </Page>
-      ) : (
-        <Calculator portfolio={portfolio} />
-      )}
-      <Onboarding
-        open={onboarding}
-        portfolio={portfolio}
-        onClose={() => setOnboarding(false)}
-        onRateAsset={(asset) => {
-          setOnboarding(false);
-          setRating({ asset, intro: ratingIntro(asset) });
-        }}
-      />
-      <RateAssetSheet target={rating} portfolio={portfolio} onClose={() => setRating(null)} />
-    </>
+    <FirstUse portfolio={portfolio}>
+      {(start) =>
+        portfolio.assets.length === 0 ? (
+          <Page className="contribute">
+            <Welcome onStart={start} />
+          </Page>
+        ) : (
+          <Calculator portfolio={portfolio} />
+        )
+      }
+    </FirstUse>
   );
 }
 
