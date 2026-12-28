@@ -381,9 +381,10 @@ impl Store {
 
     // ------------------------------------------------------------- capas --
 
-    /// As matérias à espera da capa que alguma lista mostra: primeiro as que citam um
-    /// papel de `wanted`, depois as do mercado, uma por história, enquanto nenhuma da
-    /// história tem capa; em cada parte, da mais nova à mais velha. `since`: desde
+    /// As matérias à espera da capa que alguma lista mostra: as que citam um papel de
+    /// `wanted` e as do mercado, uma por história, enquanto nenhuma da história tem
+    /// capa. As duas filas se alternam, cada uma da mais nova à mais velha: a da
+    /// primeira leitura é longa, e nenhuma lista espera a outra acabar. `since`: desde
     /// quando vale a dos papéis e desde quando vale a do mercado. A que falhou espera
     /// `retry`.
     pub async fn waiting_covers(
@@ -410,10 +411,16 @@ impl Store {
                                                 where o.story_id = w.story_id
                                                   and o.cover_state = 'ready')
                   order by story_id, (id <> story_id), published_at, id
+             ), shown as (
+                 select id, portal, url, image_url, published_at,
+                        cited and published_at >= $6 as of_paper
+                   from waiting
+                  where (cited and published_at >= $6) or id in (select id from stories)
              )
-             select id, portal, url, image_url from waiting
-              where (cited and published_at >= $6) or id in (select id from stories)
-              order by (cited and published_at >= $6) desc, published_at desc, id limit $5",
+             select id, portal, url, image_url from shown
+              order by row_number() over (partition by of_paper order by published_at desc, id),
+                       of_paper desc
+              limit $5",
         )
         .bind(wanted)
         .bind(market_since)

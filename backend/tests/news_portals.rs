@@ -907,14 +907,14 @@ async fn the_assistant_reads_the_same_lists_without_the_pictures() {
     }
 }
 
-/// A lista que a pessoa abre primeiro é a dos papéis dela, e o papel parado mostra
-/// matéria antiga.
+/// O papel parado mostra matéria antiga, e a fila dele não segura a do mercado.
 #[tokio::test]
-async fn the_papers_get_their_covers_first_and_from_older_stories() {
+async fn the_covers_alternate_between_the_papers_and_the_market() {
     let w = World::open().await;
     let photo = |name: &str| format!("https://fotos.example/{name}.jpg");
     let stories = [
         ("mercado", "Bolsa sobe hoje", 1),
+        ("ontem", "Dólar cai ontem", 20),
         ("recente", "FORT3 anuncia fábrica", 30),
         ("antiga", "BETA3 paga dividendos", 20 * 24),
         ("vencida", "GAMA11 vende um galpão", 31 * 24),
@@ -935,12 +935,13 @@ async fn the_papers_get_their_covers_first_and_from_older_stories() {
     for (_, image) in &urls {
         w.web.image(image, Ok(picture(640, 360)));
     }
-    assert_eq!(w.round().await.covers, 3);
+    assert_eq!(w.round().await.covers, 4);
     let asked: Vec<String> = w
         .web
         .asked()
         .into_iter()
         .filter(|url| url.ends_with(".jpg"))
         .collect();
-    assert_eq!(asked, [photo("recente"), photo("antiga"), photo("mercado")]);
+    let expected = ["recente", "mercado", "antiga", "ontem"].map(photo);
+    assert_eq!(asked, expected);
 }

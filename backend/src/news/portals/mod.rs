@@ -11,9 +11,9 @@
 //! espera entre pedidos e os endereços permitidos são de [`web`].
 //!
 //! **Capas.** Uma réplica por vez e uma imagem por vez, até [`MAX_COVERS`] por rodada
-//! ou [`COVER_TIME`]: só de matéria que alguma lista mostra, e antes a dos papéis que
-//! alguém tem ou segue. A foto sai do
-//! feed ou do começo da página da matéria, e é reduzida por `domain::news_cover`.
+//! ou [`COVER_TIME`]: só de matéria que alguma lista mostra, alternando a dos papéis
+//! e a do mercado. A foto sai do feed ou do começo da página da matéria, e é reduzida
+//! por `domain::news_cover`.
 
 pub mod feed;
 pub mod page;
