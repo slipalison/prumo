@@ -118,6 +118,7 @@ pub const ALL_ROUTES: &[(&str, &str)] = &[
     ("GET", "/portfolio/movement"),
     // A lista do mercado marca os que estão na carteira.
     ("GET", "/market/movements"),
+    ("GET", "/market/movers"),
     ("GET", "/assets/{id}/references"),
     ("GET", "/assets/{id}/us-treasury"),
     // As referências de qualquer papel: em "Todas" vêm sem o teto (o teto é

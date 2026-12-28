@@ -64,7 +64,7 @@ Carteira arquivada sai de "Todas" mas continua respondendo pelo id. A carteira
 `/symbols`, `/quotes/refresh`, `/checklists/*`, `/checklist-questions/*`, `/auto-rules`
 (critérios únicos da pessoa), `/income/auto` (liga e desliga para todas),
 `/alerts*`, `/fundamentals*`, `/funds/{symbol}/properties`, `/compare`,
-`/market/*` (menos `/market/movements`), `/icons*`,
+`/market/*` (menos `/market/movements` e `/market/movers`), `/icons*`,
 `/news/covers/{id}`, `/seal/settings` e `/seals*` (o Selo Prumo), `/taxpayers*`
 (titulares do IR, abaixo). As que marcam "está na carteira" (comparador, mercado,
 fundamentos) olham a **união** das carteiras da pessoa
@@ -81,7 +81,7 @@ prefixo, e o número mágico conta as cotas dela.)
 `/history`, `/typical-months`, `/heatmap`), `/cash`, `/analysis`, `/health`,
 `/history/net-worth`, `/history/allocation`, `/performance*`, `/risk*`,
 `/agenda*`, `/results`, `/compare/returns`, `/news`, `/fii/magic-number`,
-`/market/movements`,
+`/market/movements`, `/market/movers`,
 `GET /analysis/rules` (as regras da carteira 1, que valem em "Todas") e `PUT
 /analysis/rules` só com o Bazin e os prêmios dos FIIs (da pessoa; mandar
 regra em "Todas" é `422 portfolio_required`); os objetivos de "Todas" (`GET`
@@ -125,6 +125,7 @@ sem prefixo, com estes acréscimos e regras:
 | `/results` | um item por papel, com o peso somado |
 | `/agenda*` | os eventos dos ativos e proventos de todas |
 | `/news` | `list=holdings`: os papéis da B3 de todas (a união); numa carteira, os dela. `list=follows`: os seguidos que não estão em nenhuma (numa carteira, os que não estão nela). `list=market` e `symbol`: o mesmo em qualquer alcance |
+| `/market/movers` | a mesma lista; muda só `in_portfolio` |
 | `/fii/magic-number` | `owned` = a soma das cotas das carteiras (numa carteira, as dela; `null` se não tem) |
 | `/objectives` | só os objetivos de "Todas" (`portfolio_id` nulo), medidos sobre a soma; criar, editar e apagar com `all` mexe nesses. A carteira lê e mexe só nos dela (`id` de outro alcance é `404`) |
 
@@ -6559,6 +6560,41 @@ Datas em `aaaa-mm-dd`; instantes em RFC 3339. Campo que a fonte não traz vem
 `null` (a tela diz "Não informado" se a fonte foi lida e "Não lido" se não foi,
 `sources[].status`), nunca vazio nem inventado. Os códigos são estáveis; o texto
 que a pessoa lê é da tela.
+
+### `GET /api/v1/market/movers?limit=3&min_normal_volume=1000000`
+
+As maiores altas e baixas da Bolsa no último pregão com leitura, sem o pregão inteiro.
+A leitura e o `session_state` são os de `/market/movements`. Com o prefixo de uma
+carteira ou em "Todas", muda só `in_portfolio`.
+
+- `limit`: 1 a 10, padrão 3, de cada lado.
+- `min_normal_volume`: em reais, inteiro, de 0 a 4294967295, padrão 1000000. Só entra
+  o papel cujo `normal_volume` (o de `/market/movements`, o volume típico dele num
+  pregão) é desse tamanho ou maior.
+
+Ações, units e FIIs juntos. Fica fora quem não negociou no pregão e quem ainda não tem
+volume normal. Alta é `change_percent` acima de zero, baixa é abaixo; o empate é pelo
+código. Parâmetro fora disso ou desconhecido: `422`. Fictício:
+
+```json
+{
+  "session": "2026-12-23",
+  "session_state": {
+    "state": "idle", "today": "2026-12-27", "closure": "weekend",
+    "last_session": "2026-12-23", "computing": null
+  },
+  "min_normal_volume": 1000000,
+  "papers": 212,
+  "up": [
+    { "symbol": "FORT3", "name": "Fábrica Forte", "kind": "stock", "change_percent": 9.41,
+      "normal_volume": 4200000.0, "in_portfolio": false, "followed": true }
+  ],
+  "down": []
+}
+```
+
+`papers`: quantos negociaram no pregão e passaram no corte. Antes da primeira leitura,
+`session` é `null`, `papers` é 0 e as duas listas vêm vazias.
 
 ### `GET /api/v1/market/assets/{symbol}/movement/news?session=AAAA-MM-DD&scope=asset|sector&window=near|30d`
 

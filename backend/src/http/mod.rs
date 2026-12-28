@@ -491,6 +491,7 @@ pub fn public_router(state: AppState, static_dir: &str) -> Router {
         // De quanta gente saiu o movimento: um papel, o mercado e a carteira.
         .route("/market/assets/{symbol}/movement", get(movement::asset))
         .route("/market/movements", get(movement::movements))
+        .route("/market/movers", get(movement::movers::list))
         .route("/portfolio/movement", get(movement::portfolio))
         .route(
             "/market/assets/{symbol}/movement/news",
