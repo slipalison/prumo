@@ -17,6 +17,7 @@ import { useToast } from "../../components/toastContext";
 import { listedName, objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { jumpTo } from "../../lib/jumpTo";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery } from "../../lib/route";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useSort, useStableOrder } from "../../lib/useSort";
@@ -49,7 +50,7 @@ function objectiveFromAddress(choices: readonly Choice[]): string | null {
 /** Guarda o objetivo no endereço, sem entrada nova no histórico: o link copiado abre no mesmo objetivo. */
 function rememberObjective(id: string) {
   const [path] = window.location.hash.split("?");
-  window.history.replaceState(null, "", `${path ?? "#/planejar/estrategias"}?objetivo=${encodeURIComponent(id)}`);
+  replaceHash(`${path ?? "#/planejar/estrategias"}?objetivo=${encodeURIComponent(id)}`);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { replaceHash } from "./historyEntry";
 
 /**
  * Endereços que mudaram de lugar e continuam abrindo (docs/design.md,
@@ -113,7 +114,7 @@ export function useRoute<Id extends string>(ids: readonly Id[]): { id: Id; secti
 
   useEffect(() => {
     const target = canonicalHash(hash);
-    if (target) window.history.replaceState(null, "", target);
+    if (target) replaceHash(target);
   }, [hash]);
 
   return { id: parseRoute(hash, ids), section: parseSection(hash), go };

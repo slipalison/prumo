@@ -9,6 +9,7 @@ import { MagneticButton } from "../../components/MagneticButton";
 import { Skeleton } from "../../components/Skeleton";
 import { jumpToSection } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
+import { isReturning } from "../../lib/historyEntry";
 import { useViewChoice } from "../../lib/viewChoice";
 import { PageIndex } from "../market/PageIndex";
 import { GradeGuide, GradeMeanings } from "./GradeGuide";
@@ -204,6 +205,8 @@ function SettingsBody({ settings, own, visited, onVisit }: Readonly<SettingsBody
   const market = settings.catalog.market_loss_percent;
 
   useEffect(() => {
+    // O Voltar devolve o ponto em que a pessoa estava, e não o da linha pedida.
+    if (isReturning()) return;
     if (arrival.sector) goToPills(arrival.sector);
     else if (arrival.section) jumpToSection(arrival.section);
   }, [arrival]);

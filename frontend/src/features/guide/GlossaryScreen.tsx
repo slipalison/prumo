@@ -8,6 +8,7 @@ import { Term } from "../../components/Term";
 import { plural } from "../../lib/format";
 import { GLOSSARY, GLOSSARY_GROUPS, searchGlossary, type GlossaryEntry } from "../../lib/glossary";
 import { hashQuery, useHash } from "../../lib/route";
+import { isReturning } from "../../lib/historyEntry";
 import { orderKey, sortRows } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useSort } from "../../lib/useSort";
@@ -127,7 +128,7 @@ export function GlossaryScreen() {
 
   // O termo pedido no endereço vem à vista e recebe o foco (o leitor de tela lê a definição).
   useEffect(() => {
-    if (!wanted) return;
+    if (!wanted || isReturning()) return;
     const target = document.getElementById(anchorOf(wanted));
     target?.scrollIntoView({ block: "center" });
     target?.focus({ preventScroll: true });

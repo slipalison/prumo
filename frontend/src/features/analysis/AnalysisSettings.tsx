@@ -14,6 +14,7 @@ import { brickTargetMath, cdiText, paperTargetMath, realRateText } from "../../l
 import { parseDecimal } from "../../lib/format";
 import { jumpTo } from "../../lib/jumpTo";
 import { hashQuery } from "../../lib/route";
+import { isReturning } from "../../lib/historyEntry";
 import { formatRuleValue, thresholdError } from "../../lib/healthText";
 import { countChanges } from "./settingsStory";
 import { useAnalysisConfig, useSaveAnalysisConfig } from "./useAnalysis";
@@ -172,7 +173,7 @@ function RulesCard({ config }: Readonly<{ config: AnalysisConfig }>) {
 
   // Vindo de "Mudar o rendimento-alvo" na Página do ativo, o painel das referências vem para a tela.
   useEffect(() => {
-    if (hashQuery(window.location.hash).get("secao") === REFERENCES_PANEL_ID) jumpTo(REFERENCES_PANEL_ID);
+    if (hashQuery(window.location.hash).get("secao") === REFERENCES_PANEL_ID && !isReturning()) jumpTo(REFERENCES_PANEL_ID);
   }, []);
 
   const errors = useMemo(() => {

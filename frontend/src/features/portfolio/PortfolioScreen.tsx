@@ -24,6 +24,7 @@ import type { Money } from "../../lib/money";
 import { listItem } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { assetName, isAboveCeiling, isCeilingUnavailable, needsRating, ratingIntro } from "../../lib/rating";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery, hashSegments } from "../../lib/route";
 import { hasNegativeScore, isUnrated, receivesByScore } from "../../lib/score";
 import { orderKey } from "../../lib/sort";
@@ -118,7 +119,7 @@ function MissingAsset({ wanted, all }: Readonly<{ wanted: string; all: boolean }
 /**
  * Avisa quando o endereço muda com a Carteira já aberta: um link de "Altas e
  * baixas de hoje" para a folha de um ativo, ou o voltar do navegador. As trocas
- * que a própria tela faz (`replaceState`) não passam por aqui.
+ * que a própria tela faz (`replaceHash`) não passam por aqui.
  */
 function useAddressChange(onChange: () => void): void {
   const changed = useEffectEvent(() => {
@@ -176,13 +177,13 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
     setWantedTab(tab);
     setMissing(null);
     setOpenId(asset.id);
-    window.history.replaceState(null, "", sheetAddress(asset, tab));
+    replaceHash(sheetAddress(asset, tab));
   };
   const closeAsset = () => {
     setOpenId(null);
     setJustCreated(null);
     setWantedTab(null);
-    window.history.replaceState(null, "", sheetAddress(null, null));
+    replaceHash(sheetAddress(null, null));
   };
 
   return (
@@ -293,7 +294,7 @@ export function PortfolioScreen({ portfolio }: Readonly<PortfolioScreenProps>) {
         initialTab={wantedTab}
         onTabChange={(tab) => {
           setWantedTab(tab);
-          window.history.replaceState(null, "", sheetAddress(editing, tab));
+          replaceHash(sheetAddress(editing, tab));
         }}
         onClose={closeAsset}
       />

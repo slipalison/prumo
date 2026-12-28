@@ -1398,7 +1398,9 @@ nenhuma, o resumo diz isso e leva às Metas.
   - **De volta**: "Na sua carteira", na página do ativo, abre a folha dele
     (`#/carteira?ativo=FORT3`). A página que não abriu (404) de um ativo que a
     pessoa tem diz "FAKE11 está na sua carteira", e, se é o caso, que o tipo não
-    tem página, com o link da folha (`HeldNotice`).
+    tem página, com o link da folha (`HeldNotice`). O Voltar do navegador devolve
+    a lista no ponto em que ela estava ([layout.md](layout.md), "Rolagem na troca
+    de tela").
 - **Setores** (`SectorBreakdown`, em Carteira › Composição, um painel por
   classe, abertos também no celular): o título conta o maior setor da classe
   ("Tijolo é 70,3% dos Fundos Imobiliários"); a visão principal são barras
@@ -5052,4 +5054,5 @@ dois temas.
 | "Ao vivo" só com o pregão aberto e o preço de hoje. | A cotação de dias atrás também saía como "ao vivo". |
 | Com o painel abaixo de 336 px, o nome tem uma linha só dele e o valor desce. | Título longo e etiqueta passavam por cima do valor. O corte era 320 px; a medida a 360 px de janela o subiu. |
 | Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
+| O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
 | O fechamento escrito no cartão é o dos papéis da B3. | Na segunda depois do Natal, a cripto fazia o cartão citar um domingo. |

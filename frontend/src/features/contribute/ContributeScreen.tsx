@@ -40,6 +40,7 @@ import { suggested, type Marks } from "./marks";
 import { PlanResult } from "./PlanResult";
 import { headlineOf } from "./headline";
 import { aportarHref, choiceFromAddress, choiceOf, pathProblemOf, type PathChoice } from "./pathChoice";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery } from "../../lib/route";
 import { StrategyPicker } from "./StrategyPicker";
 import { notPayingClasses, planStrategyLine, registeredLine, sameParams } from "../strategy/strategyStory";
@@ -64,7 +65,7 @@ function readLastObjective(): string | null {
  * link copiado (ou a recarga) abre no mesmo objetivo e no mesmo caminho.
  */
 function rememberInAddress(choice: PathChoice): void {
-  window.history.replaceState(null, "", aportarHref(choice));
+  replaceHash(aportarHref(choice));
 }
 
 function saveLastObjective(id: string | null): void {

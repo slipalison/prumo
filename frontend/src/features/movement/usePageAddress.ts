@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { replaceHash } from "../../lib/historyEntry";
 import { hashQuery } from "../../lib/route";
 import { readAddress, writeAddress, type PageAddress } from "./movementFilter";
 import { MOVEMENTS_HREF } from "./movementLinks";
@@ -25,7 +26,7 @@ export function usePageAddress(): { address: PageAddress; change: (over: Partial
     if (!isHere(window.location.hash)) return;
     const query = writeAddress(hashQuery(window.location.hash), address).toString();
     const target = query === "" ? MOVEMENTS_HREF : `${MOVEMENTS_HREF}?${query}`;
-    if (target !== window.location.hash) window.history.replaceState(null, "", target);
+    if (target !== window.location.hash) replaceHash(target);
   }, [address]);
 
   const change = useCallback((over: Partial<PageAddress>) => setAddress((now) => ({ ...now, ...over })), []);

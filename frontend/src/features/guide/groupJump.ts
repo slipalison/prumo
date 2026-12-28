@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { hashQuery, useHash } from "../../lib/route";
+import { isReturning } from "../../lib/historyEntry";
 
 /** A âncora do título de um grupo na página (o mapa de "Tudo" e o Glossário). */
 export const groupAnchor = (id: string) => `grupo-${id}`;
@@ -14,12 +15,13 @@ export function jumpToGroup(id: string): void {
 /**
  * O grupo pedido no endereço (`?grupo=<id>`) vem à vista ao abrir a página e
  * quando o endereço muda: é o que faz do índice um link de verdade, que se
- * copia e se abre de fora (o `?termo=` do Glossário funciona do mesmo jeito).
+ * copia e se abre de fora (o `?termo=` do Glossário funciona do mesmo jeito). O
+ * Voltar não salta: devolve o ponto em que a pessoa estava.
  */
 export function useGroupJump(): string | null {
   const wanted = hashQuery(useHash()).get("grupo");
   useEffect(() => {
-    if (wanted) jumpToGroup(wanted);
+    if (wanted && !isReturning()) jumpToGroup(wanted);
   }, [wanted]);
   return wanted;
 }

@@ -3,6 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { MotionGlobalConfig } from "motion/react";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { setScope } from "../api/scope";
+import { resetHistoryEntry } from "../lib/historyEntry";
 import { resetSortMemory } from "../lib/sortStore";
 import { resetAgenda } from "./agendaHandlers";
 import { resetAnalysis } from "./analysisHandlers";
@@ -90,7 +91,9 @@ afterEach(() => {
   resetSeal();
   resetBasket();
   window.localStorage.clear();
+  window.sessionStorage.clear();
   resetSortMemory();
+  resetHistoryEntry();
   window.location.hash = "";
   delete document.documentElement.dataset.theme;
   document.body.style.overflow = "";
