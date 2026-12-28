@@ -19,8 +19,3 @@ export function usAssetSummary(asset: UsAsset, money: Money): string {
   const reference = now.previous_date ? `o fechamento de ${isoDay(now.previous_date, true)}` : "o fechamento anterior";
   return `${base}, ${formatSignedPercent(now.day_change * 100, 2)} sobre ${reference}.`;
 }
-
-/** Ticker da B3: quatro letras e um ou dois dígitos (`PETR4`, `KNRI11`). O resto é dos EUA. */
-export function isB3Ticker(symbol: string): boolean {
-  return /^[A-Z]{4}\d{1,2}$/.test(symbol.toUpperCase());
-}

@@ -11,10 +11,10 @@ import type {
   RowCriteria,
 } from "../../api/basketTypes";
 import type { Evidence, EvidenceReason } from "../../api/autoAnswersTypes";
+import { assetPath } from "../../lib/assetPage";
 import { formatPercent, formatSignedQuantity, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { ONLY_YOU, REASON_TEXT } from "../autoAnswers/autoAnswersStory";
-import { assetPath } from "./marketText";
 
 /*
  * O texto da régua da pessoa ("Seus critérios", proposta §§ 1.4 e 4.3.7;

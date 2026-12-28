@@ -12,6 +12,7 @@ import { Term } from "../../components/Term";
 import { Toggletip } from "../../components/Toggletip";
 import { IconHistory } from "../../components/icons";
 import { isoDay } from "../../lib/dates";
+import { assetPath } from "../../lib/assetPage";
 import { formatDay } from "../../lib/format";
 import { navigate } from "../../lib/route";
 import { orderParams, type SortField as OrderField, type SortSpec, type SortState } from "../../lib/sort";
@@ -29,7 +30,6 @@ import { ListField } from "./ListField";
 import { IndicatorValue } from "./MarketParts";
 import { screenerSubtitle, screenerTitle } from "./marketStory";
 import {
-  assetPath,
   INDICATOR,
   INDICATORS,
   isReturnIndicator,

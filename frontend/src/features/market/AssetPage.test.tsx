@@ -16,6 +16,7 @@ import {
   withoutB3,
 } from "../../test/assetPageHandlers";
 import { offending, pageTexts } from "../../test/bannedWords";
+import { addMarketPaper } from "../../test/marketHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -101,6 +102,12 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
       "historico-anual",
       "rentabilidade",
     ]);
+  });
+
+  it("papel com número no emissor (o formato de B3SA3) abre a página da B3, não a dos EUA", async () => {
+    addMarketPaper({ symbol: "F4KE3", kind: "stock", name: "FALSA BOLSA", sector: null, segment: null, price: 10, previous: 10, liquidity: 900_000 });
+    renderApp("mercado/ativo/F4KE3");
+    expect(await screen.findByRole("heading", { name: "F4KE3 · FALSA BOLSA", level: 1 })).toBeInTheDocument();
   });
 
   it("o índice leva ao bloco e põe o foco nele", async () => {

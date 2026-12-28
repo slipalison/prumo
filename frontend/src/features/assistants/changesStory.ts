@@ -15,10 +15,10 @@ import type {
 } from "../../api/assistantsTypes";
 import type { AssetClass } from "../../api/types";
 import { CLASS_META, nounOf } from "../../lib/assetClasses";
+import { assetPath } from "../../lib/assetPage";
 import { METHOD_LABEL, methodPhrase } from "../../lib/ceilingText";
 import { formatPercent, formatUSD, joinNames, plural } from "../../lib/format";
 import { MASK_QUANTITY, type Money } from "../../lib/money";
-import { assetPath } from "../market/marketText";
 import { kindLabel } from "../ledger/kinds";
 import { dayAtTime, dayTime, originLabel, shortDayAtTime } from "../answers/answersStory";
 import { OWN_CHANGED_LATER, OWN_HREF, OWN_LINE, OWN_PAGE, OWN_UNDONE, OWN_WITHOUT_PORTFOLIO, ownBlock, ownSubject } from "./ownChangesStory";

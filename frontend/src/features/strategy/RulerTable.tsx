@@ -4,12 +4,12 @@ import { DataTable, StatusPill, type DataColumn, type Status } from "../../compo
 import { IconAlert, IconInfo } from "../../components/icons";
 import { Term } from "../../components/Term";
 import { Toggletip } from "../../components/Toggletip";
+import { assetPath } from "../../lib/assetPage";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
 import type { SortControl } from "../../lib/useSort";
 import { RulerTicks } from "../market/CriteriaParts";
 import { countsText, studyHref } from "../market/criteriaStory";
-import { assetPath } from "../market/marketText";
 import { stateCell } from "./basketStory";
 import { adherenceCell, fullScoreShort, hasNoMark, markShort, notPayingMark, pageCount, pageRange, rulerCaption, stateShort, yieldPair } from "./rulerStory";
 import { markText, markTone } from "./strategyStory";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UsAsset } from "../../api/usFundamentalsTypes";
 import { createMoney } from "../../lib/money";
-import { isB3Ticker, usAssetSummary } from "./usAssetStory";
+import { usAssetSummary } from "./usAssetStory";
 
 const asset = (now: UsAsset["now"]): UsAsset => ({
   symbol: "XMPL",
@@ -37,15 +37,5 @@ describe("usAssetSummary", () => {
     );
     expect(text).not.toMatch(/200/);
     expect(text).toMatch(/US\$ ••••/);
-  });
-});
-
-describe("isB3Ticker", () => {
-  it("separa a B3 dos EUA", () => {
-    expect(isB3Ticker("PETR4")).toBe(true);
-    expect(isB3Ticker("knri11")).toBe(true);
-    expect(isB3Ticker("AAPL")).toBe(false);
-    expect(isB3Ticker("BRK-B")).toBe(false);
-    expect(isB3Ticker("O")).toBe(false);
   });
 });

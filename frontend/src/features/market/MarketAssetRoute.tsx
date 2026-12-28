@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef } from "react";
 import { Page, PageHeader, Panel } from "../../components/Layout";
+import { isB3Ticker } from "../../lib/assetClasses";
 import { hashSegments, useHash } from "../../lib/route";
 import { MarketAssetScreen } from "./MarketAssetScreen";
 import { MarketSearch } from "./MarketParts";
 import { UsAssetScreen } from "./UsAssetScreen";
-import { isB3Ticker } from "./usAssetStory";
 import "./market.css";
 
 /**
