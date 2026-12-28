@@ -1,6 +1,7 @@
 import type { ContributionDay, ContributionItem } from "../../api/contributionsTypes";
 import type { Asset, Contribution } from "../../api/types";
 import { AssetIcon } from "../../components/AssetIcon";
+import { assetSheetHref } from "../../lib/assetPage";
 import { cx } from "../../lib/cx";
 import { plural } from "../../lib/format";
 import { signedMoney, type Money } from "../../lib/money";
@@ -11,28 +12,35 @@ import { itemDetail, itemKindLabel, itemValue, originText, type ItemContext } fr
 
 /** O endereço da folha do ativo (Carteira › Posições), onde o lançamento se edita. */
 function sheetHref(item: ContributionItem, asset: Asset | null): string | null {
-  const key = asset?.symbol ?? asset?.id ?? item.symbol ?? item.asset_id;
-  return key ? `#/carteira?ativo=${encodeURIComponent(key)}` : null;
+  if (asset) return assetSheetHref(asset);
+  const key = item.symbol ?? item.asset_id;
+  return key ? assetSheetHref({ id: key, symbol: item.symbol }) : null;
+}
+
+/**
+ * O nome do ativo de um lançamento, com o link da folha dele (o livro mora lá,
+ * não na página do ativo): igual em "Por aporte" e em "Por lançamento".
+ */
+export function LedgerAssetName({ item, context, className }: Readonly<{ item: ContributionItem; context: ItemContext; className: string }>) {
+  const href = sheetHref(item, context.assetOf(item));
+  const name = item.symbol ?? item.display_name;
+  if (href === null) return <strong>{name}</strong>;
+  return (
+    <a href={href} className={className} aria-label={`${name}: abrir a folha do ativo`}>
+      {name}
+    </a>
+  );
 }
 
 /** `alone`: o único item do aporte; o valor dele é o da primeira linha, e não se repete. */
 function ItemLine({ item, context, alone }: Readonly<{ item: ContributionItem; context: ItemContext; alone: boolean }>) {
   const money = useMoney();
-  const asset = context.assetOf(item);
-  const href = sheetHref(item, asset);
-  const name = item.symbol ?? item.display_name;
   const withdrawal = item.kind === "sell" || item.kind === "redemption" || item.kind === "amortization";
   return (
     <li className={cx("contrib-item", withdrawal && "is-withdrawal")}>
       <AssetIcon size="sm" symbol={item.symbol} name={item.display_name} assetClass={item.asset_class} />
       <span className="contrib-item__name">
-        {href ? (
-          <a href={href} className="contrib-item__link" aria-label={`${name}: abrir a folha do ativo`}>
-            {name}
-          </a>
-        ) : (
-          <strong>{name}</strong>
-        )}
+        <LedgerAssetName item={item} context={context} className="contrib-item__link" />
         {item.symbol && item.display_name && <span className="contrib-item__long">{item.display_name}</span>}
       </span>
       <span className="contrib-item__kind">{itemKindLabel(item, context)}</span>
