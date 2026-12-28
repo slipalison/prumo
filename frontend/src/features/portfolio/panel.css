@@ -28,13 +28,19 @@
   color: var(--text-subtle);
 }
 
+/* A linha de base é a do número, e não a da seta: o que vem ao lado ("no dia",
+   os reais) se alinha com ele. */
 .day-change {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.day-change .delta-arrow {
+  align-self: center;
 }
 
 .day-change--above {
@@ -227,11 +233,12 @@
 
 /* "+1,51% desde o fechamento de 24/11": sem espaço, a frase da data desce
    inteira para a linha de baixo, nunca partida no meio. */
+/* Desce inteira para a linha de baixo; na coluna mais estreita que ela, quebra em vez de passar da borda. */
 .day-result__since {
-  white-space: nowrap;
+  display: inline-block;
 }
 
-/* ================= Altas e baixas de hoje ================= */
+/* ================= Altas e baixas ================= */
 
 /* As classes (que filtram) e as duas listas lado a lado quando cabem. */
 .today__body {

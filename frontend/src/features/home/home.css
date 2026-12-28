@@ -95,7 +95,7 @@
   }
 
   .home-numbers .day-result__since {
-    white-space: normal;
+    display: inline;
   }
 
   /* Só o rótulo, com o ⓘ, usa a folga da borda: o texto para na margem do cartão. */
