@@ -107,10 +107,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 6px;
+  gap: 0 14px;
   margin: 0;
+  overflow: clip;
   color: var(--text-subtle);
   font-size: var(--text-xs);
+}
+
+/* O ponto mora no vão antes da hora: quando ela desce de linha, ele cai fora da
+   borda e não sobra solto no fim da linha do veículo. */
+.news-card__outlet + time {
+  position: relative;
+}
+
+.news-card__outlet + time::before {
+  content: "·" / "";
+  position: absolute;
+  inset-inline-start: -9px;
 }
 
 .news-card__outlet {

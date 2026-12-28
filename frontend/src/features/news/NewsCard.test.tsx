@@ -44,7 +44,7 @@ describe("NewsCard", () => {
     expect(screen.getByText("há 2 h")).toHaveAttribute("datetime");
     unmount();
     renderWithProviders(<NewsCard item={newsItem(2, "Curta", null, [], "curta")} size="compact" />);
-    expect(screen.queryByText("·")).not.toBeInTheDocument();
+    expect(screen.getByText("há 2 h").parentElement?.children).toHaveLength(1);
   });
 
   it("a foto entra por cima da capa do Prumo quando carrega, no tamanho de cada cartão", () => {

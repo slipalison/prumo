@@ -56,12 +56,7 @@ export function NewsCard({ item, size, readSymbol }: Readonly<NewsCardProps>) {
           )}
         </p>
         <p className="news-card__meta">
-          {item.outlet !== null && (
-            <>
-              <span className="news-card__outlet">{item.outlet}</span>
-              <span aria-hidden="true">·</span>
-            </>
-          )}
+          {item.outlet !== null && <span className="news-card__outlet">{item.outlet}</span>}
           <time dateTime={item.published_at} title={formatDateTime(item.published_at)}>
             {newsAge(item.published_at)}
           </time>

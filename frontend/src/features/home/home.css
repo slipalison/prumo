@@ -97,6 +97,11 @@
   .home-numbers .day-result__since {
     white-space: normal;
   }
+
+  /* Só o rótulo, com o ⓘ, usa a folga da borda: o texto para na margem do cartão. */
+  .home-numbers > .stat-card:not(.stat-card--hero) .stat-card__detail {
+    padding-inline-end: var(--space-2);
+  }
 }
 
 /* No celular mais estreito estas linhas quebram em duas: o lugar já é o delas. */
@@ -543,6 +548,11 @@ a.mover:active::before {
   align-items: baseline;
   gap: 0 var(--space-2);
   min-width: 0;
+}
+
+/* O vão já é o da linha: quando o degrau desce, ele encosta na margem. */
+.home-objective__name .objective-step {
+  margin-inline-start: 0;
 }
 
 .home-objective__link {
