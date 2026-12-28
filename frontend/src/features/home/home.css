@@ -218,8 +218,7 @@
 }
 
 .home-block__text,
-.home-block__note,
-.home-part-error {
+.home-block__note {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-md);
@@ -235,18 +234,6 @@
 .home-block__notes {
   display: grid;
   gap: var(--space-1);
-}
-
-/* A frase e a saída dela: na mesma linha se couber, embaixo se não. */
-.home-part-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-}
-
-.home-part-error .link-btn {
-  margin-inline-start: -4px;
 }
 
 /* O caminho no meio da frase guarda o alvo de 44 px sem abrir a entrelinha. */

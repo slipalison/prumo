@@ -1136,6 +1136,12 @@ cada número do resumo, a frase do alto e cada lista de notícias tem a própria
 mesmo "Não consegui carregar… agora.", e "Tentar de novo" busca o dado outra vez antes de
 desenhar. Para isso cada parte busca o que mostra, em vez de receber da tela.
 
+Fora do Início, a rede é da tela inteira (`app/ScreenBoundary.tsx`, no `Shell`): a que cai
+não leva a navegação. No lugar do conteúdo ficam o nome dela, "Não consegui carregar
+“Seguidos” agora.", "Tentar de novo" (que também busca o dado antes de desenhar) e "Ir para
+o Início"; o Início, se ele mesmo cair, fica sem esse link. Qualquer mudança no endereço
+limpa o erro: outra tela, o Voltar, ou a mesma com outro recorte.
+
 Sem nenhum ativo, o convite de primeiro uso (o mesmo de
 Aportar, `features/onboarding/FirstUse.tsx`) toma o lugar do resumo, e a bolsa e as
 notícias continuam. Sem seguidos, sem metas e sem objetivos, a frase diz o que falta e
@@ -5078,6 +5084,7 @@ dois temas.
 | Na linha empilhada, quantidade, preço e PM quebram em vez de cortar. | Reticências escondiam o PM, que o cabeçalho promete. |
 | Sem a variação de ninguém, uma frase no lugar das duas colunas; quem não tem fechamento anterior aparece pelo nome. | "Nenhum ativo em alta." afirmava o que não se sabia. |
 | Cada parte do Início tem a própria barreira de erro. | Uma data num formato inesperado tirava a página inteira. |
+| Cada tela tem uma barreira de erro no `Shell`, e a navegação fica fora dela. | O mesmo dado estranho em qualquer outra tela deixava o app em branco, sem caminho de saída. |
 | "Mercado em geral" leva duas compactas a mais quando as três listas estão lado a lado. | Sem a linha dos papéis, sobravam uns 200 px vazios antes do "Ver todas". |
 | O Voltar devolve o ponto da página; a tela nova abre do topo. | A Carteira voltava ao topo, e quem lia a lista perdia o lugar a cada ativo aberto. |
 | No resumo da Carteira, um número por linha até 375 px de janela, dois a dois até o iPad em pé e quatro no deitado; no celular, o Início usa o mesmo tamanho de número. | A 320 px, "+R$ 976,86" quebrava antes do último dígito; com seis dígitos, o dia também quebrava a 390, a 744 e a 1440 px. |

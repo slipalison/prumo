@@ -5,13 +5,13 @@ import type { Asset } from "../../api/types";
 import { useIsAllScope } from "../../app/portfolioScope";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { InfoTip } from "../../components/InfoTip";
+import { PartError } from "../../components/PartError";
 import { MOVEMENTS_HREF } from "../movement/movementLinks";
 import { dayMoment, dayNoteCount, dayNotes, momentText, ownHoursText, staleText, unmeasuredText } from "../portfolio/dayMoment";
 import { closingText, DAY_DIGITS, FOLLOWS_ALL_HELD, MARKET_UNREAD, marketRule, NO_BASE_TEXT, NO_FOLLOWS_MOVERS, NO_QUOTE_TEXT } from "./homeStory";
 import { HomePart } from "./HomePart";
 import { FOLLOWS_SHOWN, followsReading, marketRanking, OWN_SHOWN } from "./movers";
 import { MoverColumns, MoversBlock } from "./MoversBlock";
-import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
 import { useHomeDay, useSessionClock } from "./useHomeDay";
 

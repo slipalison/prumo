@@ -14,8 +14,9 @@ import { screenTransition } from "../lib/motion";
 import { hashSegments, useHash, useRoute } from "../lib/route";
 import { NavAreasContext } from "./navContext";
 import { useIsAllScope } from "./portfolioScope";
-import { pageTitle, resolvePage, type NavPage } from "./navigation";
+import { pagePath, pageTitle, resolvePage, type NavPage } from "./navigation";
 import { AREA_IDS, NAV_AREAS } from "./routes";
+import { ScreenBoundary } from "./ScreenBoundary";
 import { useLivePrices } from "./useLivePrices";
 import { useSearchShortcut } from "./useSearchShortcut";
 
@@ -60,6 +61,10 @@ function Screen({ page, portfolio }: Readonly<{ page: NavPage; portfolio: Portfo
   return <Current portfolio={portfolio} />;
 }
 
+/** O Início: para onde leva o aviso da tela que caiu. */
+const [HOME_AREA] = NAV_AREAS;
+const HOME_HREF = `#/${pagePath(HOME_AREA, HOME_AREA.pages[0])}`;
+
 export function Shell() {
   const { id, section } = useRoute(AREA_IDS);
   const { area, page } = resolvePage(NAV_AREAS, id, section);
@@ -100,7 +105,14 @@ export function Shell() {
               na primeira tela. */}
           {portfolio.data && (
             <motion.div key={screenKey} className="route" initial={screenTransition.initial} animate={screenTransition.animate}>
-              <Screen page={page} portfolio={portfolio.data} />
+              <ScreenBoundary
+                name={page.label}
+                hash={hash}
+                homeHref={area === HOME_AREA ? undefined : HOME_HREF}
+                onRetried={() => mainRef.current?.focus({ preventScroll: true })}
+              >
+                <Screen page={page} portfolio={portfolio.data} />
+              </ScreenBoundary>
             </motion.div>
           )}
         </main>

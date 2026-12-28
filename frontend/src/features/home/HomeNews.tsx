@@ -5,6 +5,7 @@ import { NEWS_LISTS, type NewsItem, type NewsListKey } from "../../api/newsTypes
 import type { Asset } from "../../api/types";
 import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
+import { PartError } from "../../components/PartError";
 import { staggerIndex } from "../../lib/motion";
 import { NewsCard } from "../news/NewsCard";
 import { NewsCardSkeleton } from "../news/NewsSkeleton";
@@ -15,7 +16,6 @@ import { FRONT_SHOWN, type FrontSource } from "./frontNews";
 import { HomePart } from "./HomePart";
 import { FOLLOWS_ALL_HELD, NEWS_REPEATED, NEWS_SEARCHING, NO_FOLLOWS_NEWS } from "./homeStory";
 import { followedOnly } from "./movers";
-import { PartError } from "./PartError";
 import { PartLink } from "./PartLink";
 import { useSteadyFront } from "./useSteadyFront";
 
