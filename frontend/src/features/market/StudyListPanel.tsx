@@ -10,6 +10,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { Panel } from "../../components/Layout";
 import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
+import { assetPath } from "../../lib/assetPage";
 import { moneyIn } from "../../lib/currency";
 import type { Money } from "../../lib/money";
 import { useMoney } from "../../lib/privacy";
@@ -17,7 +18,6 @@ import { useSort, useStableOrder } from "../../lib/useSort";
 import { QuestionnaireCell, QuestionnaireScoreCell } from "../answers/QuestionnaireCell";
 import { SCORE_COLUMN_INFO } from "../answers/answersStory";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
-import { assetPath } from "./marketText";
 import { STUDY_SORT } from "./studyListSort";
 import {
   addedText,

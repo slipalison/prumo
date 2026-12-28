@@ -324,7 +324,8 @@ describe("Resultado do dia", () => {
 describe("Altas e baixas de hoje", () => {
   /** As altas e baixas ficam abertas, na coluna ao lado das classes: nada a abrir. */
   const region = () => screen.findByRole("region", { name: "Altas e baixas de hoje" });
-  const names = (list: HTMLElement) => within(list).getAllByRole("listitem").map((li) => li.textContent);
+  /** O que o leitor de tela ouve em cada linha: o ativo, a classe, o dia e para onde o toque leva. */
+  const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
 
   it("ficam à vista ao lado das classes, sem botão para abrir, e o total do dia não se repete", async () => {
     await openPortfolio();
@@ -338,9 +339,15 @@ describe("Altas e baixas de hoje", () => {
     await openPortfolio();
     const panel = await region();
     const gainers = within(panel).getByRole("region", { name: "Maiores altas" });
-    expect(names(gainers)).toEqual(["ITSA4 (Ações Nacionais)alta de +1,8%", "KNRI11 (Fundos Imobiliários)alta de +1,4%"]);
+    expect(names(gainers)).toEqual([
+      "ITSA4, Ações Nacionais, mais 1,8% no dia, abrir a página",
+      "KNRI11, Fundos Imobiliários, mais 1,4% no dia, abrir a página",
+    ]);
     const losers = within(panel).getByRole("region", { name: "Maiores baixas" });
-    expect(names(losers)).toEqual(["HGLG11 (Fundos Imobiliários)baixa de −1,2%", "MXRF11 (Fundos Imobiliários)baixa de −0,4%"]);
+    expect(names(losers)).toEqual([
+      "HGLG11, Fundos Imobiliários, menos 1,2% no dia, abrir a página",
+      "MXRF11, Fundos Imobiliários, menos 0,4% no dia, abrir a página",
+    ]);
     // BTLG11 não mexeu; BTC, TRXF11 e a renda fixa por valor não têm fechamento anterior.
     expect(panel).not.toHaveTextContent("BTLG11");
     expect(panel).not.toHaveTextContent("BTC");
@@ -360,7 +367,7 @@ describe("Altas e baixas de hoje", () => {
 
     await user.click(fiis);
     expect(fiis).toHaveAttribute("aria-pressed", "true");
-    expect(names(within(panel).getByRole("region", { name: "Maiores altas" }))).toEqual(["KNRI11+1,4%"].map((t) => t.replace("+", "alta de +")));
+    expect(names(within(panel).getByRole("region", { name: "Maiores altas" }))).toEqual(["KNRI11, mais 1,4% no dia, abrir a página"]);
     expect(panel).not.toHaveTextContent("ITSA4");
     // Clicar de novo tira o filtro.
     await user.click(fiis);
@@ -376,7 +383,7 @@ describe("Altas e baixas de hoje", () => {
     act(() => FakeEventSource.latest().emit("prices", livePrices()));
     const gainers = within(panel).getByRole("region", { name: "Maiores altas" });
     // 150 contra 140 de fechamento: +7,1%, agora a maior alta.
-    await waitFor(() => expect(names(gainers)[0]).toBe("KNRI11 (Fundos Imobiliários)alta de +7,1%"));
+    await waitFor(() => expect(names(gainers)[0]).toBe("KNRI11, Fundos Imobiliários, mais 7,1% no dia, abrir a página"));
   });
 
   it("sem fechamento anterior para nenhum ativo, o cartão e o painel dizem que ainda não há", async () => {

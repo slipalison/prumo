@@ -446,7 +446,8 @@ describe("Página de um ativo do mercado", () => {
   it("um FII da carteira mostra o link da carteira e o P/VP", async () => {
     renderApp("analise/ativo/fake11");
     expect(await screen.findByRole("heading", { name: "FAKE11 · FII FAKE LOGÍSTICA", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Na sua carteira" })).toHaveAttribute("href", "#/carteira");
+    // Abre a folha dele, não a lista inteira.
+    expect(screen.getByRole("link", { name: "Na sua carteira" })).toHaveAttribute("href", "#/carteira?ativo=FAKE11");
     expect(screen.getAllByText("0,95×").length).toBeGreaterThan(0);
     // O tipo pelo balanço e o segmento declarado saíram dos indicadores para "O fundo".
     const fund = await screen.findByRole("region", { name: "O fundo" });

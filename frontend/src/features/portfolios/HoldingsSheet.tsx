@@ -10,6 +10,7 @@ import { assetName } from "../../lib/rating";
 import { navigate } from "../../lib/route";
 import type { SortSpec } from "../../lib/sort";
 import { useSort, useStableOrder } from "../../lib/useSort";
+import { AssetPageLine } from "../portfolio/AssetPageLink";
 import { holdingShare } from "./portfoliosText";
 import "./portfolios.css";
 
@@ -49,7 +50,8 @@ function holdingsSortSpec(asset: Asset | null, nameOf: (h: AssetPortfolioPart) =
 /**
  * Em "Todas", tocar num ativo abre a quebra por carteira: quanto de cada
  * carteira, o valor, a fatia e o preço médio de lá. Editar fica na carteira
- * (cada uma tem o seu livro): "Abrir em…" troca para ela.
+ * (cada uma tem o seu livro): "Abrir em…" troca para ela. Acima da tabela, o
+ * caminho para a página do ativo, que é uma só para todas as carteiras.
  */
 export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) {
   const money = useMoney();
@@ -103,6 +105,7 @@ export function HoldingsSheet({ asset, onClose }: Readonly<HoldingsSheetProps>) 
     >
       {asset && (
         <div className="holdings">
+          <AssetPageLine asset={asset} tabs={false} />
           <DataTable
             caption={`${assetName(asset)} por carteira`}
             columns={columns}

@@ -436,14 +436,21 @@
   grid-column: 2;
 }
 
-.market-asset__symbol {
-  color: var(--text);
-  font-weight: 700;
-  text-decoration: none;
+/* "FAKE11 está na sua carteira", na página que não abriu: a frase e o caminho, juntos. */
+.market-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
 }
 
-.market-asset__symbol:hover {
-  text-decoration: underline;
+.market-held > p {
+  margin: 0;
+}
+
+/* Quando desce para a linha de baixo, o link começa onde a frase começa. */
+.market-held > .link-btn {
+  padding-inline: 0;
 }
 
 .market-asset__name {

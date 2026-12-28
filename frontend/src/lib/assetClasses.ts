@@ -87,6 +87,16 @@ export function looksLikeB3Ticker(raw: string): boolean {
   return /^[A-Z0-9]{4}\d{1,2}F?$/.test(raw.trim().toUpperCase().replace(/\.SA$/, ""));
 }
 
+/**
+ * O código de um papel no mercado à vista da B3: quatro letras ou números do
+ * emissor e um ou dois dígitos (`FORT3`, `GAMA11`, `F4KE3`), sem ".SA" e sem o
+ * "F" do fracionário. É o que decide, pelo endereço, se a página do ativo é a
+ * da B3 ou a dos EUA; o servidor lê o emissor do mesmo jeito (`parse_ticker`).
+ */
+export function isB3Ticker(symbol: string): boolean {
+  return /^[A-Z0-9]{4}\d{1,2}$/.test(symbol.toUpperCase());
+}
+
 /** Cor da classe como variável CSS — a mesma nos dois temas, com tons próprios. */
 export function classColor(assetClass: AssetClass): string {
   return `var(--c-${assetClass})`;

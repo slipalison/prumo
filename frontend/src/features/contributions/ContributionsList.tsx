@@ -26,7 +26,7 @@ import { orderKey, orderParams, orderSentence } from "../../lib/sort";
 import { useReorderGlide } from "../../lib/useReorderGlide";
 import { useServerSort, useSort, withCount, type SortControl } from "../../lib/useSort";
 import { useViewChoice } from "../../lib/viewChoice";
-import { DayBlock } from "./ContributionItems";
+import { DayBlock, LedgerAssetName } from "./ContributionItems";
 import { itemDetail, itemKindLabel, itemValue, originText, type ItemContext } from "./contributionsText";
 import { dayLabel } from "./contributionsDates";
 import { daysCountText, entriesCountText } from "./contributionsStory";
@@ -244,7 +244,7 @@ function entryColumns(context: ItemContext, money: ReturnType<typeof useMoney>):
         <span className="contrib-entry__asset">
           <AssetIcon size="sm" symbol={e.symbol} name={e.display_name} assetClass={e.asset_class} />
           <span>
-            <strong>{e.symbol ?? e.display_name}</strong>
+            <LedgerAssetName item={e} context={context} className="market-asset__symbol" />
             <span className="contrib-entry__class">{CLASS_META[e.asset_class].shortLabel}</span>
           </span>
         </span>

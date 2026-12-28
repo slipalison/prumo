@@ -16,8 +16,10 @@ import {
   withoutB3,
 } from "../../test/assetPageHandlers";
 import { offending, pageTexts } from "../../test/bannedWords";
+import type { StoredAsset } from "../../test/fixtures";
+import { addMarketPaper } from "../../test/marketHandlers";
 import { renderApp } from "../../test/render";
-import { server } from "../../test/server";
+import { getDb, server } from "../../test/server";
 
 /** Os ids dos blocos na ordem em que estão no documento. */
 function orderOf(ids: readonly string[]): string[] {
@@ -101,6 +103,12 @@ describe("Página do ativo: a ordem do resumo para o detalhe", () => {
       "historico-anual",
       "rentabilidade",
     ]);
+  });
+
+  it("papel com número no emissor (o formato de B3SA3) abre a página da B3, não a dos EUA", async () => {
+    addMarketPaper({ symbol: "F4KE3", kind: "stock", name: "FALSA BOLSA", sector: null, segment: null, price: 10, previous: 10, liquidity: 900_000 });
+    renderApp("mercado/ativo/F4KE3");
+    expect(await screen.findByRole("heading", { name: "F4KE3 · FALSA BOLSA", level: 1 })).toBeInTheDocument();
   });
 
   it("o índice leva ao bloco e põe o foco nele", async () => {
@@ -693,5 +701,51 @@ describe("Regras da análise: o rendimento-alvo do Bazin nos EUA", () => {
     await user.click(screen.getByRole("button", { name: "Salvar regras" }));
     await waitFor(() => expect(body).toEqual({ bazin_yield_us: 4.5 }));
     server.events.removeAllListeners();
+  });
+});
+
+describe("Página que não abriu: o ativo está na carteira da pessoa", () => {
+  const held = (asset: Partial<StoredAsset> & Pick<StoredAsset, "symbol" | "asset_class">): StoredAsset => ({
+    id: "h-1",
+    display_name: "Ativo Fictício",
+    quantity: 10,
+    quote_price: 100,
+    manual_price: null,
+    currency: "BRL",
+    score_override: null,
+    answers: {},
+    cost_basis: 900,
+    ...asset,
+  });
+
+  it("ETF na B3: diz que o tipo não tem página e leva à folha", async () => {
+    getDb().assets = [held({ symbol: "INDX11", asset_class: "br_stocks", etf: { venue: "b3", evidence: "b3_list", suggested: "etf_broad" } })];
+    renderApp("mercado/ativo/INDX11");
+    await screen.findByRole("heading", { name: "Não encontrei INDX11 entre as ações e FIIs da B3" });
+    const notice = (await screen.findByText("INDX11 está na sua carteira.")).closest("p");
+    expect(notice).toHaveTextContent("INDX11 está na sua carteira. Este tipo de ativo não tem página no Prumo.");
+    expect(screen.getByRole("link", { name: "Abrir a folha de INDX11" })).toHaveAttribute("href", "#/carteira?ativo=INDX11");
+  });
+
+  it("cripto na página dos EUA: o mesmo aviso", async () => {
+    getDb().assets = [held({ symbol: "BTC", asset_class: "crypto" })];
+    renderApp("mercado/ativo/BTC");
+    await screen.findByRole("heading", { name: "Não encontrei BTC na B3 nem nos EUA" });
+    expect(await screen.findByRole("link", { name: "Abrir a folha de BTC" })).toHaveAttribute("href", "#/carteira?ativo=BTC");
+  });
+
+  it("ação que não negociou e saiu da tabela: leva à folha sem culpar o tipo", async () => {
+    getDb().assets = [held({ symbol: "SUMI3", asset_class: "br_stocks" })];
+    renderApp("mercado/ativo/SUMI3");
+    const notice = (await screen.findByText("SUMI3 está na sua carteira.")).closest("p");
+    expect(notice).toHaveTextContent(/^SUMI3 está na sua carteira\.$/);
+    expect(screen.getByRole("link", { name: "Abrir a folha de SUMI3" })).toBeInTheDocument();
+  });
+
+  it("quem não tem o ativo não vê o aviso", async () => {
+    getDb().assets = [held({ symbol: "FORT3", asset_class: "br_stocks" })];
+    renderApp("mercado/ativo/NADA3");
+    await screen.findByRole("heading", { name: "Não encontrei NADA3 entre as ações e FIIs da B3" });
+    expect(screen.queryByText(/está na sua carteira/)).toBeNull();
   });
 });

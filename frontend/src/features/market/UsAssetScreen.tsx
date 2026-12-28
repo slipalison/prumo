@@ -13,6 +13,7 @@ import { CriteriaSection } from "./CriteriaSection";
 import { NearViewport } from "../../components/NearViewport";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
+import { assetSheetHref } from "../../lib/assetPage";
 import { moneyIn } from "../../lib/currency";
 import { isoDay } from "../../lib/dates";
 import { formatDateTime, formatPercent } from "../../lib/format";
@@ -27,6 +28,7 @@ import { MOVEMENT_SECTION_ID } from "../movement/movementLinks";
 import { COVERAGE_TEXT } from "../movement/movementText";
 import "../movement/movement.css";
 import { AddAssetSheet } from "../portfolio/AddAssetSheet";
+import { HeldNotice } from "./HeldNotice";
 import { MarketSearch } from "./MarketParts";
 import { PageIndex, type IndexItem } from "./PageIndex";
 import { COMPANY_SECTION_ID, UsProfilePanel } from "./ProfilePanel";
@@ -94,6 +96,7 @@ function UsAssetNotFound({ symbol, error }: Readonly<{ symbol: string; error: Er
     <Page className="market">
       <PageHeader title={symbol} />
       <Panel title={notFound ? `Não encontrei ${symbol} na B3 nem nos EUA` : "Não consegui abrir o ativo agora"}>
+        {notFound && <HeldNotice symbol={symbol} />}
         <p className="field__hint">
           {notFound ? "A página cobre ações e FIIs da B3 e ações e REITs dos EUA. Confira o ticker ou busque de novo." : errorMessage(error)}
         </p>
@@ -103,12 +106,12 @@ function UsAssetNotFound({ symbol, error }: Readonly<{ symbol: string; error: Er
   );
 }
 
-/** Adicionar à carteira (ou o caminho para ela) e Comparar. */
+/** Adicionar à carteira (ou, se já está, a folha do ativo nela) e Comparar. */
 function UsAssetActions({ asset, onAdd }: Readonly<{ asset: UsAsset; onAdd: () => void }>) {
   return (
     <>
       {asset.asset_id ? (
-        <a className="link-btn" href="#/carteira">
+        <a className="link-btn" href={assetSheetHref({ id: asset.asset_id, symbol: asset.symbol })}>
           Na sua carteira
         </a>
       ) : (

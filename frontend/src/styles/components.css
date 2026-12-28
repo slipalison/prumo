@@ -330,6 +330,18 @@
   color: var(--danger);
 }
 
+/* O ticker que é link (Rastreador, Seguidos, Movimentos, Carteira): a tinta do
+   texto, em negrito; o sublinhado do ponteiro diz que leva a algum lugar. */
+.market-asset__symbol {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.market-asset__symbol:hover {
+  text-decoration: underline;
+}
+
 .fab {
   position: fixed;
   right: 18px;
@@ -977,6 +989,37 @@
 
 .segmented__label {
   position: relative;
+}
+
+/* A linha curta de uma lista que é um ativo só (legenda da Composição, os
+   maiores ativos, ganhos e perdas): o alvo do link é a linha inteira, com 44 px
+   no toque, e o anel de foco contorna o alvo. No ponteiro a lista fica densa. */
+.asset-link-row {
+  position: relative;
+}
+
+.asset-link-row .market-asset__symbol {
+  position: static;
+  outline: none;
+}
+
+.asset-link-row .market-asset__symbol::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-sm);
+}
+
+.asset-link-row .market-asset__symbol:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* O `li` ganha da altura mínima que cada lista define para o ponteiro. */
+@media (pointer: coarse) {
+  li.asset-link-row {
+    min-height: var(--touch);
+  }
 }
 
 /* ================= Folha ================= */

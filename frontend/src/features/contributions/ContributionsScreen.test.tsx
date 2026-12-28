@@ -163,6 +163,10 @@ describe("Carteira › Aportes: a resposta e a lista", () => {
     const table = await screen.findByRole("table", { name: /Todos os lançamentos do recorte/ });
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(1 + 6));
     expect(lastRequest("/contributions/entries")).toBeDefined();
+    // O nome abre a folha do ativo, igual em "Por aporte": o livro mora lá.
+    const names = within(table).getAllByRole("link", { name: /: abrir a folha do ativo$/ });
+    expect(names).toHaveLength(6);
+    expect(within(table).getAllByRole("link", { name: "KNRI11: abrir a folha do ativo" })[0]).toHaveAttribute("href", "#/carteira?ativo=KNRI11");
   });
 
   it("o caminho do Aportar: o caminho, a distância e o objetivo; o de antes diz que não tem", async () => {

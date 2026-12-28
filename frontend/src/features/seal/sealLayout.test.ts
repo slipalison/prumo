@@ -37,12 +37,29 @@ describe("o selo nas listas não mexe na tabela", () => {
     expect(Number(/min-height:\s*([\d.]+)em/.exec(list)?.[1])).toBe(line);
   });
 
-  it("Carteira: as colunas são as de antes, nas três larguras", () => {
-    const grids = [...portfolio.matchAll(/\.asset-list__head,\s*\.asset-row \{\s*grid-template-columns: ([^;]+);/g)].map((m) => m[1]);
-    expect(grids).toEqual([
-      "minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(176px, 1.3fr) 40px",
-      "minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 72px 88px minmax(180px, 1.3fr) 40px",
+  /** As colunas da linha da Carteira a partir de cada largura do painel. */
+  const rowGrids = portfolio.split("@container (min-width: ").flatMap((part) => {
+    const columns = /\.asset-list__cols,\n {2}\.asset-row \{\n {4}grid-template-columns: ([^;]+);/.exec(part)?.[1];
+    return columns ? [{ from: Number.parseInt(part, 10), columns }] : [];
+  });
+
+  it("Carteira: o selo não pede coluna, e a do nome não encolhe por causa dele", () => {
+    expect(rowGrids).toEqual([
+      { from: 742, columns: "minmax(132px, 1.2fr) minmax(124px, 1fr) 104px 88px minmax(150px, 1.3fr) 40px" },
+      { from: 850, columns: "minmax(140px, 1.2fr) minmax(130px, 1fr) 104px 72px 88px minmax(160px, 1.3fr) 40px" },
     ]);
+  });
+
+  it("Carteira: com o link da página, a menor largura das colunas cabe no ponto em que elas aparecem", () => {
+    const GAP = 8;
+    // O recuo da linha à esquerda, o link e o recuo dele à direita.
+    const AROUND = 16 + 44 + 4;
+    for (const { from, columns } of rowGrids) {
+      // De `minmax(132px, 1.2fr)` conta o mínimo, em px.
+      const widths = columns.replaceAll("minmax(", "").split(" ").filter((part) => part.includes("px")).map((part) => Number.parseInt(part, 10));
+      const total = widths.reduce((sum, width) => sum + width, 0) + (widths.length - 1) * GAP + AROUND;
+      expect(total, `${from}px`).toBeLessThanOrEqual(from);
+    }
   });
 
   it("Rastreador: a coluna do nome tem a largura mínima de antes, e o selo quebra de linha dentro dela", () => {

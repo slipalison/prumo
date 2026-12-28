@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { Asset } from "../../api/types";
+import { AssetLink } from "../../components/AssetLink";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
 import { formatSignedPercent } from "../../lib/format";
@@ -44,7 +45,7 @@ const metric = (by: SortBy) => (p: PositionResult) => (by === "percent" ? p.perc
 
 type ListProps = { title: string; empty: string; rows: PositionResult[]; by: SortBy; scale: number; money: Money };
 
-/** Uma lista de variações: o nome, uma barra cinza do tamanho da variação e os dois números, com o sinal escrito. */
+/** Uma lista de variações: o nome (o link do ativo), uma barra cinza do tamanho da variação e os dois números, com o sinal escrito. */
 function Movers({ title, empty, rows, by, scale, money }: Readonly<ListProps>) {
   const value = metric(by);
   return (
@@ -58,8 +59,10 @@ function Movers({ title, empty, rows, by, scale, money }: Readonly<ListProps>) {
             const main = by === "percent" ? formatSignedPercent(row.percent) : signedMoney(money, row.gain);
             const side = by === "percent" ? signedMoney(money, row.gain) : formatSignedPercent(row.percent);
             return (
-              <li key={row.id} className="hist-movers__item">
-                <span className="hist-movers__name">{row.name}</span>
+              <li key={row.id} className="hist-movers__item asset-link-row">
+                <span className="hist-movers__name">
+                  <AssetLink asset={row.asset} />
+                </span>
                 <span className="hist-movers__bar" aria-hidden="true">
                   <span
                     className="hist-movers__fill chart-grow-x"

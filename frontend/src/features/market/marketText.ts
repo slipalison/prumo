@@ -210,7 +210,6 @@ export function returnGapText(gap: string | undefined | null): string {
   return gapText(gap, "total_return");
 }
 
-/** O endereço da página de um ativo do mercado. */
 /** O nome do preço antigo (o do botão da marca): a data escrita e o porquê. */
 export function stalePriceLabel(priceDate: string): string {
   return `Preço de ${isoDay(priceDate, true)}: fechamento de mais de 5 pregões antes do pregão da tabela`;
@@ -219,10 +218,6 @@ export function stalePriceLabel(priceDate: string): string {
 /** O que a marca do preço antigo explica: de quando é o preço e o que isso muda na linha. */
 export function stalePriceTip(priceDate: string): string {
   return `O último fechamento do lote padrão é de ${isoDay(priceDate, true)}, mais de 5 pregões antes do pregão da tabela: o papel negociou pouco desde então. O preço e os indicadores que usam o preço são desse dia.`;
-}
-
-export function assetPath(symbol: string): string {
-  return `mercado/ativo/${encodeURIComponent(symbol.toUpperCase())}`;
 }
 
 /** Só ações e FIIs da B3 entram no rastreador e nos seguidos: a busca do cadastro também traz EUA e cripto. */
