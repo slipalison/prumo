@@ -14,9 +14,9 @@ export const goToClass = (assetClass: AssetClass) => jumpToSection(classHeadingI
  * delas (o vão entre duas classes, que não muda a apontada).
  */
 function classUnder(target: EventTarget): AssetClass | null | undefined {
-  const mark = target instanceof Element ? target.closest("[data-class]") : null;
+  const mark = target instanceof Element ? target.closest<HTMLElement | SVGElement>("[data-class]") : null;
   if (!mark) return undefined;
-  return (mark.getAttribute("data-class") as AssetClass | "") || null;
+  return (mark.dataset.class as AssetClass | "") || null;
 }
 
 /**
