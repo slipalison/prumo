@@ -64,18 +64,12 @@ export const PERSON_ROUTES: readonly string[] = [
   "/seals/{symbol}",
   "/icons",
   "/icons/{symbol}",
+  "/news/covers/{id}",
   "/imports/b3/institutions",
   "/taxpayers",
   "/taxpayers/{id}",
   "/us-treasuries/{cusip}",
 ];
-
-/**
- * Rotas da pessoa que a tela já usa e o servidor ainda não tem. Quando o
- * servidor as ganhar, o teste das listas falha até elas saírem daqui e
- * entrarem na lista de cima. Hoje: a capa das notícias.
- */
-export const PENDING_PERSON_ROUTES: readonly string[] = ["/news/covers/{id}"];
 
 /** `ALL_ROUTES` do servidor (método, rota), na mesma ordem. */
 export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
@@ -85,6 +79,7 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/portfolio/day-reference"],
   ["GET", "/portfolio/movement"],
   ["GET", "/market/movements"],
+  ["GET", "/market/movers"],
   ["GET", "/assets/{id}/references"],
   ["GET", "/assets/{id}/us-treasury"],
   ["GET", "/market/assets/{symbol}/references"],
@@ -148,12 +143,6 @@ export const ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["PUT", "/tax/carryforward"],
 ];
 
-/**
- * Rotas por carteira que "Todas" aceita, que a tela já usa e o servidor ainda
- * não tem. Mesma regra das pendentes da pessoa. Hoje: as altas e baixas da bolsa.
- */
-export const PENDING_ALL_ROUTES: ReadonlyArray<readonly [string, string]> = [["GET", "/market/movers"]];
-
 /** `/assets/{id}/references` → casa `/assets/abc/references`, e só ele. */
 function matches(route: string, path: string): boolean {
   const pattern = route
@@ -165,11 +154,11 @@ function matches(route: string, path: string): boolean {
 
 /** Caminho (sem `/api/v1`, sem query) de uma rota da pessoa: nunca leva prefixo. */
 export function isPersonPath(path: string): boolean {
-  return [...PERSON_ROUTES, ...PENDING_PERSON_ROUTES].some((route) => matches(route, path));
+  return PERSON_ROUTES.some((route) => matches(route, path));
 }
 
 /** Se "Todas" aceita o método neste caminho (`HEAD` vale como `GET`). */
 export function allowedInAll(method: string, path: string): boolean {
   const wanted = method === "HEAD" ? "GET" : method;
-  return [...ALL_ROUTES, ...PENDING_ALL_ROUTES].some(([m, route]) => m === wanted && matches(route, path));
+  return ALL_ROUTES.some(([m, route]) => m === wanted && matches(route, path));
 }
