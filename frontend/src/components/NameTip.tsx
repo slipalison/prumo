@@ -19,6 +19,12 @@ export type NameTipHandle = {
 type NameTipProps = {
   /** O nome do controle e o estado de agora ("Ocultar valores", "Tema escuro · trocar"). */
   text: string;
+  /**
+   * `nav`: a navegação (embaixo no celular, ao lado no trilho estreito, e some
+   * onde o nome já está escrito). `above`: um ícone dentro de uma lista; o nome
+   * abre em cima, alinhado à direita, em toda largura, para não sair do painel.
+   */
+  place?: "nav" | "above";
   /** O botão: o nome acessível dele continua o dele, o balão é só para quem vê. */
   children: (tip: NameTipHandle) => ReactNode;
 };
@@ -39,9 +45,10 @@ function keyboardFocus(target: EventTarget): boolean {
  * instante depois de tocar (já com o estado novo, que é a confirmação). Esc
  * fecha. Não tem papel de leitor de tela: o botão já tem o nome dele (o balão
  * repetiria), por isso é `aria-hidden`. Onde o trilho é largo e o nome já está
- * escrito ao lado do ícone, o balão não existe (CSS).
+ * escrito ao lado do ícone, o balão não existe (CSS). Fora da navegação, `place`
+ * diz para que lado ele abre.
  */
-export function NameTip({ text, children }: Readonly<NameTipProps>) {
+export function NameTip({ text, place = "nav", children }: Readonly<NameTipProps>) {
   const [shown, setShown] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -69,7 +76,7 @@ export function NameTip({ text, children }: Readonly<NameTipProps>) {
   };
 
   return (
-    <span className="name-tip">
+    <span className={`name-tip name-tip--${place}`}>
       {children(tip)}
       <span className="name-tip__bubble" aria-hidden="true" data-shown={shown ? "" : undefined}>
         {text}

@@ -54,6 +54,7 @@ import { EtfScoreHow, GuaranteesBand, LayerTitle, QuestionReading } from "../etf
 import { etfScoreReading, isEtfKind, layersOf, questionnaireOf, questionsOf } from "../etf/etfQuestionnaire";
 import { QuestionnaireHeader } from "../etf/QuestionnaireHeader";
 import { MovementSection } from "../movement/MovementSection";
+import { AssetPageLine } from "./AssetPageLink";
 import { ASSET_TAB_LABEL, assetTabs, openingTab, type AssetTab } from "./assetTabs";
 import { NearViewport } from "../../components/NearViewport";
 import { SheetTabPanel, SheetTabs } from "../../components/SheetTabs";
@@ -864,8 +865,12 @@ function EditAssetForm({ asset, portfolio, intro, onDone, onSaved, initialTab, o
         </p>
       )}
 
-      {/* O valor de hoje e a nota ao vivo ficam acima das abas: a nota muda enquanto se responde o checklist. */}
-      <AssetSummary asset={asset} valueBased={valueBased} liveScore={liveScore} liveRated={liveRated} />
+      {/* O valor de hoje, a nota ao vivo e o caminho para a página do ativo ficam acima das abas, à vista em
+          qualquer uma: a nota muda enquanto se responde o checklist. */}
+      <div className="edit-asset__top">
+        <AssetSummary asset={asset} valueBased={valueBased} liveScore={liveScore} liveRated={liveRated} />
+        <AssetPageLine asset={asset} />
+      </div>
 
       <SheetTabs
         label={`Partes de ${name}`}

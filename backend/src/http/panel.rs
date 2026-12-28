@@ -181,7 +181,8 @@ pub struct DayReferenceDto {
     /// para o ativo que não estava na foto e teve compra ou venda depois dela.
     #[serde(with = "decimal_out::option")]
     previous_close: Option<Decimal>,
-    /// A data desse fechamento.
+    /// O dia desse fechamento. A foto da carteira é diária: a de domingo repete
+    /// o preço de sexta, e o dia é sexta (`domain::panel::closing_day`).
     date: String,
     /// As cotas que havia nesse fechamento.
     #[serde(with = "decimal_out")]
@@ -258,7 +259,10 @@ pub(crate) async fn day_references(
                 .iter()
                 .map(|part| part_reference(part, price_date, today, &snapshots, &entries))
                 .collect();
-            joined(references).map(|reference| (asset.asset.id, reference))
+            joined(references).map(|reference| {
+                let date = panel::closing_day(reference.date, asset.asset.market());
+                (asset.asset.id, DayReference { date, ..reference })
+            })
         })
         .collect())
 }

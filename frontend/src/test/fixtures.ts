@@ -63,7 +63,7 @@ export function defaultTaxInstrument(stored: StoredAsset): TaxInstrument {
     case "br_stocks":
       return "stock";
     case "br_reits":
-      return "real_estate_fund";
+      return /fiagro/i.test(stored.display_name) ? "agribusiness_fund" : "real_estate_fund";
     case "crypto":
       return listed ? "etf" : "crypto";
     case "intl_stocks":

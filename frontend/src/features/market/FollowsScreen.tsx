@@ -12,6 +12,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { Page, PageHeader, Panel } from "../../components/Layout";
 import { PriceFlash } from "../../components/PriceFlash";
 import { Skeleton } from "../../components/Skeleton";
+import { assetPath } from "../../lib/assetPage";
 import { isoDay } from "../../lib/dates";
 import { formatPercent, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
@@ -28,7 +29,7 @@ import { SealReadError } from "../seal/SealReadError";
 import { IndicatorValue } from "./MarketParts";
 import { followsSummary } from "./marketStory";
 import { StudyListPanel } from "./StudyListPanel";
-import { assetPath, INDICATOR, KIND_LABEL, opensMarketPage } from "./marketText";
+import { INDICATOR, KIND_LABEL, opensMarketPage } from "./marketText";
 import "./market.css";
 
 /** A variação do dia com o sentido escrito: "▲ 1,20% acima do fechamento de 27/11". */

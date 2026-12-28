@@ -7,6 +7,7 @@ import {
   CLASS_META,
   classColor,
   guessClassFromSymbol,
+  isB3Ticker,
   isTreasuryKey,
   isValueBased,
   looksLikeB3Ticker,
@@ -322,6 +323,20 @@ describe("assetClasses", () => {
     expect(looksLikeB3Ticker("BTC")).toBe(false);
     expect(looksLikeB3Ticker("VOO")).toBe(false);
     expect(looksLikeB3Ticker("AAPL")).toBe(false);
+  });
+
+  it("o código da página separa a B3 dos EUA, com número também no emissor", () => {
+    expect(isB3Ticker("FORT3")).toBe(true);
+    expect(isB3Ticker("gama11")).toBe(true);
+    // O formato de B3SA3: número entre as quatro primeiras posições.
+    expect(isB3Ticker("F4KE3")).toBe(true);
+    expect(isB3Ticker("4AKE11")).toBe(true);
+    expect(isB3Ticker("XMPL")).toBe(false);
+    expect(isB3Ticker("XMP-B")).toBe(false);
+    expect(isB3Ticker("X")).toBe(false);
+    // O sufixo do Yahoo e o fracionário não são código de página.
+    expect(isB3Ticker("FORT3.SA")).toBe(false);
+    expect(isB3Ticker("FORT3F")).toBe(false);
   });
 });
 

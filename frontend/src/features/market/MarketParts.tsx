@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
 import type { Indicator, MarketRow } from "../../api/marketTypes";
+import { assetPath } from "../../lib/assetPage";
 import { navigate } from "../../lib/route";
 import { useMoney } from "../../lib/privacy";
 import { SymbolCombobox } from "../portfolio/SymbolCombobox";
-import { assetPath, formatIndicator, gapText, opensAssetPage } from "./marketText";
+import { formatIndicator, gapText, opensAssetPage } from "./marketText";
 
 /**
  * O valor de um indicador numa célula: o número (R$ pelo olho) ou "—" com o

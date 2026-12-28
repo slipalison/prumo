@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Asset } from "../../api/types";
+import { AssetLink } from "../../components/AssetLink";
 import { DataTable, type DataColumn } from "../../components/DataTable";
 import { GlassCard } from "../../components/GlassCard";
 import { InfoTip } from "../../components/InfoTip";
@@ -56,7 +57,8 @@ type StackedClassProps = { node: CompositionNode; leaves: CompositionNode[]; row
 /**
  * A barra de uma classe: as fatias crescem da esquerda, em cascata pela linha,
  * e a legenda aponta a fatia (o item sob o ponteiro destaca a dele e as outras
- * recuam). A barra é desenho; o nome e a fatia estão escritos na legenda.
+ * recuam). A barra é desenho; o nome e a fatia estão escritos na legenda, e no
+ * nível de ativo o item é o link dele.
  */
 function StackedClass({ node, leaves, row, lastHeading }: Readonly<StackedClassProps>) {
   const [active, setActive] = useState<string | null>(null);
@@ -82,11 +84,11 @@ function StackedClass({ node, leaves, row, lastHeading }: Readonly<StackedClassP
         {leaves.map((leaf, index) => (
           <li
             key={leaf.id}
-            className={cx("sector-legend__item", active === leaf.id && "is-active")}
+            className={cx("sector-legend__item", leaf.asset && "asset-link-row", active === leaf.id && "is-active")}
             onPointerEnter={() => setActive(leaf.id)}
           >
             <span className="sector-legend__dot" style={{ background: sliceColor(leaf, index) }} aria-hidden="true" />
-            <span className="sector-legend__name">{leaf.label}</span>
+            <span className="sector-legend__name">{leaf.asset ? <AssetLink asset={leaf.asset} /> : leaf.label}</span>
             <span className="sector-legend__value">{formatPercent((leaf.value / node.value) * 100)}</span>
           </li>
         ))}
@@ -101,7 +103,7 @@ const MIN_DIAGRAM_WIDTH = 600;
 /** As colunas da tabela da composição, com os valores pelos formatadores que respeitam o olho fechado. */
 function compositionColumns(money: Money, headings: string[]): Array<DataColumn<CompositionNode>> {
   return [
-    { key: "label", label: "Item", rowHeader: true, sortBy: "label", cell: (n) => <span className={cx("composition-item", `composition-item--${n.column}`)}>{n.label}</span> },
+    { key: "label", label: "Item", rowHeader: true, sortBy: "label", cell: (n) => <span className={cx("composition-item", `composition-item--${n.column}`)}>{n.asset ? <AssetLink asset={n.asset} /> : n.label}</span> },
     { key: "level", label: "Nível", cell: (n) => headings[n.column] ?? "" },
     { key: "class", label: "Classe", wideOnly: true, cell: (n) => (n.assetClass ? CLASS_META[n.assetClass].label : "") },
     { key: "value", label: "Valor", align: "end", sortBy: "value", cell: (n) => money.brl(n.value) },

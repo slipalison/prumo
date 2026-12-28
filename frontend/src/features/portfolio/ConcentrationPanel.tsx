@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useAllocationHistory } from "../../api/allocationHistory";
 import type { AllocationHistory, AllocationPoint } from "../../api/allocationHistoryTypes";
 import type { Asset } from "../../api/types";
+import { AssetLink } from "../../components/AssetLink";
 import { LineChart, type ChartSeries } from "../../components/chart/LineChart";
 import { Panel, StatStrip, type Stat } from "../../components/Layout";
 import { Segmented, type SegmentedOption } from "../../components/Segmented";
@@ -52,7 +53,7 @@ const tone = (index: number) => `hist-stack__tone--${Math.min(index, NAMED - 1)}
 /**
  * A barra empilhada da carteira inteira: os maiores com nome (na lista embaixo)
  * e o resto junto. As fatias crescem da esquerda em cascata; apontar um nome na
- * lista destaca a fatia dele e as outras recuam.
+ * lista destaca a fatia dele e as outras recuam, e tocar nele abre o ativo.
  */
 function Stack({ holdings }: Readonly<{ holdings: readonly Holding[] }>) {
   const [active, setActive] = useState<string | null>(null);
@@ -83,11 +84,11 @@ function Stack({ holdings }: Readonly<{ holdings: readonly Holding[] }>) {
         {named.map((h, index) => (
           <li
             key={h.id}
-            className={cx("hist-stack__item", index === 0 && "is-focus", active === h.id && "is-active")}
+            className={cx("hist-stack__item asset-link-row", index === 0 && "is-focus", active === h.id && "is-active")}
             onPointerEnter={() => setActive(h.id)}
           >
             <span className={cx("hist-stack__swatch", tone(index))} aria-hidden="true" />
-            <span className="hist-stack__name">{h.name}</span>
+            <span className="hist-stack__name">{h.asset ? <AssetLink asset={h.asset} /> : h.name}</span>
             <strong className="hist-stack__value">{formatPercent(h.percent)}</strong>
           </li>
         ))}

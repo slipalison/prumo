@@ -9,8 +9,8 @@ import { Skeleton } from "../../components/Skeleton";
 import { Term } from "../../components/Term";
 import { TermText } from "../../components/TermText";
 import { useToast } from "../../components/toastContext";
+import { assetPath } from "../../lib/assetPage";
 import { formatQuantity } from "../../lib/format";
-import { assetPath } from "./marketText";
 import {
   audienceText,
   classificationLevels,
