@@ -171,6 +171,47 @@ pub struct Reply {
     pub text: String,
 }
 
+impl Reply {
+    /// Lê a resposta e recusa a que tem data fora do contrato.
+    pub async fn read(uri: &str, response: axum::response::Response) -> Self {
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if let Some(raw) = raw_date(&body) {
+            panic!("{uri}: data como lista de números, e não como texto: {raw}");
+        }
+        Self {
+            status,
+            headers,
+            body,
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+        }
+    }
+}
+
+/// A data que saiu no formato interno do `time` (`[ano, dia do ano, hora, …]`): é o
+/// que o serde escreve quando o campo esquece o `time::serde::rfc3339`, e a tela
+/// não a lê.
+fn raw_date(value: &Value) -> Option<&Value> {
+    match value {
+        Value::Array(items) => {
+            let parts: Option<Vec<i64>> = items.iter().map(Value::as_i64).collect();
+            let is_date = parts.is_some_and(|parts| {
+                matches!(parts.len(), 2 | 6 | 9)
+                    && (1900..2200).contains(&parts[0])
+                    && (1..=366).contains(&parts[1])
+            });
+            if is_date {
+                return Some(value);
+            }
+            items.iter().find_map(raw_date)
+        }
+        Value::Object(fields) => fields.values().find_map(raw_date),
+        _ => None,
+    }
+}
+
 pub async fn call(router: &Router, method: Method, uri: &str, body: Option<Value>) -> Reply {
     let mut request = Request::builder().method(method).uri(uri);
     let body = match body {
@@ -185,17 +226,7 @@ pub async fn call(router: &Router, method: Method, uri: &str, body: Option<Value
         .oneshot(request.body(body).unwrap())
         .await
         .unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    Reply {
-        status,
-        headers,
-        body,
-        text,
-    }
+    Reply::read(uri, response).await
 }
 
 pub async fn get(router: &Router, uri: &str) -> Reply {

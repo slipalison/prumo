@@ -260,6 +260,7 @@ impl FacetsDto {
 pub struct ScreenPageDto {
     /// O pregão mais novo da tabela; `null` antes da primeira leitura.
     pub as_of: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub computed_at: Option<OffsetDateTime>,
     pub total: i64,
     pub page: u32,
@@ -544,6 +545,7 @@ pub struct PriceNowDto {
     /// `live`: cotação ao vivo (Yahoo, com o atraso do dado gratuito);
     /// `close`: o fechamento da série diária da B3.
     pub source: &'static str,
+    #[serde(with = "time::serde::rfc3339")]
     pub as_of: OffsetDateTime,
     pub previous_close: Option<f64>,
     pub previous_date: Option<String>,
@@ -559,6 +561,7 @@ pub struct MarketAssetDto {
     pub now: PriceNowDto,
     /// O id do ativo na carteira, se a pessoa tem.
     pub asset_id: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub computed_at: Option<OffsetDateTime>,
 }
 
@@ -692,6 +695,7 @@ pub async fn asset(
 #[derive(Debug, Serialize)]
 pub struct FollowDto {
     pub symbol: String,
+    #[serde(with = "time::serde::rfc3339")]
     pub followed_at: OffsetDateTime,
     /// `null` quando o papel não está na tabela (deixou de negociar, ou a
     /// tabela ainda não foi montada).
@@ -704,6 +708,7 @@ pub struct FollowDto {
 #[derive(Debug, Serialize)]
 pub struct FollowsDto {
     pub follows: Vec<FollowDto>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub computed_at: Option<OffsetDateTime>,
 }
 
@@ -800,6 +805,7 @@ pub struct SavedScreenDto {
     pub id: Uuid,
     pub name: String,
     pub criteria: serde_json::Value,
+    #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
 
