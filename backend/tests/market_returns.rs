@@ -1604,7 +1604,8 @@ async fn a_swap_in_the_middle_of_a_read_does_not_mix_two_sessions() {
     loop {
         let waiting: i64 = sqlx::query_scalar(
             "select count(*) from pg_stat_activity
-              where wait_event_type = 'Lock' and query like '%from market_benchmark_returns%'",
+              where datname = current_database()
+                and wait_event_type = 'Lock' and query like '%from market_benchmark_returns%'",
         )
         .fetch_one(&pool)
         .await
