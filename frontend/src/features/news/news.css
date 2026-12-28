@@ -190,7 +190,7 @@
 
 @media (pointer: coarse) {
   .news-card__symbols {
-    gap: var(--space-3) var(--space-2);
+    gap: var(--space-4) var(--space-2);
   }
 
   .news-symbol {

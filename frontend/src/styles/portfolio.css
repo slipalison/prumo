@@ -146,7 +146,7 @@
 .stat-card__link::after {
   content: "";
   position: absolute;
-  inset: -12px -6px -12px -10px;
+  inset: -13px -6px -13px -10px;
 }
 
 /* A seta mora no recheio do fim do texto: num rótulo de duas linhas ela fica

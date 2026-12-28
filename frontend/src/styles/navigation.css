@@ -179,7 +179,7 @@
 
   .nav__entry {
     flex: 1 1 auto;
-    min-width: 0;
+    min-width: var(--touch);
   }
 
   .nav__entry--beyond {
@@ -198,15 +198,9 @@
   }
 }
 
-/* Em 360 px (e 320) a letra também cede, e os seis nomes continuam inteiros.
-   Tamanhos fora da escala de propósito: são o limite medido para "Desempenho"
-   caber (docs/design.md, "Os dois níveis"). */
-@media (max-width: 380px) {
-  .nav__item {
-    font-size: 0.66rem;
-  }
-}
-
+/* Em 320 px a letra também cede, e os seis nomes continuam inteiros, com o alvo
+   de 44 px em cada um. O tamanho fica fora da escala de propósito: é o limite
+   medido (docs/design.md, "Os dois níveis"). */
 @media (max-width: 340px) {
   .nav__list {
     padding-inline: 2px;
@@ -214,7 +208,7 @@
 
   .nav__item {
     padding-inline: 0;
-    font-size: 0.62rem;
+    font-size: 0.66rem;
   }
 }
 
