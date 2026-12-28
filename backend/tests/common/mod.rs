@@ -8,6 +8,7 @@ pub mod mcp;
 pub mod memory;
 pub mod movement;
 pub mod seal;
+pub mod server;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -27,36 +28,27 @@ use prumo::service::QuoteService;
 use prumo::store::Store;
 use rust_decimal::Decimal;
 use serde_json::Value;
-use testcontainers::runners::AsyncRunner;
-use testcontainers::{ContainerAsync, ImageExt};
-use testcontainers_modules::postgres::Postgres;
 use tower::ServiceExt;
+
+use self::server::Server;
 
 pub struct Database {
     pub store: Store,
     /// Para o teste abrir o próprio pool (o `Store` não expõe o dele).
     pub url: String,
-    _container: ContainerAsync<Postgres>,
+    /// Mantém o servidor no ar enquanto o teste roda.
+    _server: Arc<Server>,
 }
 
+/// Um banco vazio, com as migrações, só deste teste.
 pub async fn database() -> Database {
-    let container = Postgres::default()
-        .with_tag("17-alpine")
-        .start()
-        .await
-        .expect("postgres no docker");
-    let port = container
-        .get_host_port_ipv4(5432)
-        .await
-        .expect("porta do postgres");
-    let host = container.get_host().await.expect("host do postgres");
-    let url = format!("postgres://postgres:postgres@{host}:{port}/postgres");
+    let server = Server::shared().await;
+    let url = server.database().await;
     let store = Store::connect(&url).await.expect("conexao");
-    store.migrate().await.expect("migracoes");
     Database {
         store,
         url,
-        _container: container,
+        _server: server,
     }
 }
 
