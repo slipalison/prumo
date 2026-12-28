@@ -7,6 +7,7 @@ import { jumpTo } from "../../lib/jumpTo";
 import { objectiveName } from "../../lib/objectives";
 import { useMoney } from "../../lib/privacy";
 import { benchmarkName } from "./benchmarkStory";
+import { CONQUESTS_ID } from "./objectiveLinks";
 import {
   bandAnchor,
   conquestsLine,
@@ -129,7 +130,7 @@ export function ObjectiveScoreboard({ board, all, allIndexes, conquests }: Reado
       {conquests > 0 && (
         <p className="objective-score__conquests">
           {conquestsLine(conquests)} ·{" "}
-          <button type="button" className="objective-score__jump" onClick={() => jumpTo("objectives-achieved")}>
+          <button type="button" className="objective-score__jump" onClick={() => jumpTo(CONQUESTS_ID)}>
             Ver as conquistas <IconArrowRight width={14} height={14} aria-hidden="true" />
           </button>
         </p>

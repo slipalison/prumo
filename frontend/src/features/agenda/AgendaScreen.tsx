@@ -13,7 +13,7 @@ import { SortBar } from "../../components/SortBar";
 import { CLASS_META } from "../../lib/assetClasses";
 import { cx } from "../../lib/cx";
 import { MONTH_NAMES } from "../../lib/dates";
-import { formatDateTime } from "../../lib/format";
+import { capitalize, formatDateTime } from "../../lib/format";
 import { staggerIndex } from "../../lib/motion";
 import { useMoney } from "../../lib/privacy";
 import { effectiveOrder, orderKey, sortRows } from "../../lib/sort";
@@ -57,8 +57,7 @@ type View = "timeline" | "calendar";
 
 /**
  * As duas visões da agenda de eventos. As notícias não são uma visão dela (não
- * têm data futura nem os filtros daqui): são a página Agenda › Notícias dos
- * seus ativos.
+ * têm data futura nem os filtros daqui): são a página Agenda › Notícias.
  */
 const VIEWS: SegmentedOption<View>[] = [
   { id: "timeline", label: "Linha do tempo" },
@@ -79,8 +78,6 @@ const SCOPES: SegmentedOption<Scope>[] = [
 ];
 
 const NO_FILTER: AgendaFilter = { types: ALL_TYPES, assetClass: null, assetId: null };
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const sameMonth = (a: YearMonth, b: YearMonth) => a.year === b.year && a.month === b.month;
 
@@ -143,7 +140,7 @@ export function AgendaScreen({ portfolio }: Readonly<{ portfolio: Portfolio }>) 
           <>
             Só os ativos da sua carteira: data com e pagamento dos proventos (o líquido, como na Renda), o provento anunciado
             fora do padrão, o resultado entregue à CVM, fatos relevantes, comunicados e avisos, e os dias sem pregão da B3. As
-            manchetes desses ativos estão na página ao lado, Notícias dos seus ativos. Informa, não recomenda.
+            manchetes desses ativos estão na página ao lado, Notícias. Informa, não recomenda.
           </>
         }
         // As duas visões trocam a tela inteira (no calendário são dois painéis): o seletor fica no topo dela.

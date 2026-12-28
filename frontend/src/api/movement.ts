@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { request } from "./client";
-import type { AssetMovement, MarketMovements, MovementNews, NewsScope, NewsWindow, PortfolioMovement } from "./movementTypes";
+import type { AssetMovement, MarketMovements, MarketMovers, MovementNews, NewsScope, NewsWindow, PortfolioMovement } from "./movementTypes";
 import { scoped } from "./scope";
 
 const enc = encodeURIComponent;
@@ -16,6 +16,11 @@ export const NEWS_SLOW_POLL_MS = 30_000;
 /** Sem pregão aberto, a leitura nova chega uma vez por dia: basta olhar de vez em quando. */
 const IDLE_REFRESH_MS = 5 * 60_000;
 
+/** Quantas altas e quantas baixas da bolsa o Início mostra. */
+export const MOVERS_SHOWN = 3;
+/** O corte de liquidez delas, em R$ de volume normal por dia: sem ele, papel de poucos negócios domina a lista. */
+export const MOVERS_MIN_VOLUME = 1_000_000;
+
 export type NewsQuery = { session: string; scope: NewsScope; window: NewsWindow };
 
 export const movementApi = {
@@ -23,6 +28,7 @@ export const movementApi = {
   news: (symbol: string, { session, scope, window }: NewsQuery) =>
     request<MovementNews>("GET", `/market/assets/${enc(symbol)}/movement/news?session=${enc(session)}&scope=${scope}&window=${window}`),
   market: (session: string | null) => request<MarketMovements>("GET", scoped(session ? `/market/movements?session=${enc(session)}` : "/market/movements")),
+  movers: () => request<MarketMovers>("GET", scoped(`/market/movers?limit=${MOVERS_SHOWN}&min_normal_volume=${MOVERS_MIN_VOLUME}`)),
   portfolio: () => request<PortfolioMovement>("GET", scoped("/portfolio/movement")),
 };
 
@@ -31,6 +37,7 @@ export const movementKeys = {
   asset: (symbol: string) => ["movement", "asset", symbol] as const,
   news: (symbol: string, query: NewsQuery) => ["movement", "news", symbol, query.session, query.scope, query.window] as const,
   market: (session: string | null) => ["movement", "market", session ?? "last"] as const,
+  movers: ["movement", "movers"] as const,
   portfolio: ["movement", "portfolio"] as const,
 };
 
@@ -116,6 +123,17 @@ export function useMarketMovements(session: string | null) {
     staleTime: 60_000,
     refetchInterval: (query) => refreshEvery(query.state.data?.session_state.state),
     placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/** As maiores altas e baixas da bolsa no último pregão fechado. */
+export function useMarketMovers() {
+  return useQuery({
+    queryKey: movementKeys.movers,
+    queryFn: movementApi.movers,
+    staleTime: 60_000,
+    refetchInterval: (query) => refreshEvery(query.state.data?.session_state.state),
     retry: false,
   });
 }

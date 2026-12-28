@@ -412,9 +412,9 @@ que filtra pela pessoa é a leitura, pelos ativos dela.
 
 As manchetes em três listas (`GET /news?list=…`): as dos ativos da B3 da carteira, as
 dos papéis que a pessoa segue e não tem, e as do mercado em geral, cada uma com a capa
-quando há. Aparecem na visão **Notícias** da Agenda e numa seção **Notícias** da folha do
-ativo (`NewsSection`, que recebe só o `symbol`, nunca um ativo da carteira: a página de
-ativo de mercado a monta igual).
+quando há. Aparecem na página **Agenda › Notícias** e no Início, e as de um papel só, numa
+seção **Notícias** da folha do ativo (`NewsSection`, que recebe só o `symbol`, nunca um
+ativo da carteira: a página de ativo de mercado a monta igual).
 
 São duas fontes. O **Google Notícias** dá a cobertura por papel. Os **portais** lidos
 direto dão o mercado em geral, o link direto e a capa.
@@ -644,15 +644,40 @@ não liga.
 
 ### A tela
 
-- **Agenda › Notícias**: título-conclusão ("5 notícias dos seus ativos nos últimos
-  30 dias; KNRI11 aparece mais (3)": o destaque é neutro e some no empate), a lista
-  das mais novas para as mais velhas (título como link, veículo, quando saiu, os
-  tickers que a manchete cita), filtro por ativo, o ⓘ com a fonte e quando foi
-  conferida. A visão é lembrada como as outras (`useViewChoice`).
-- **Capa**: a miniatura vem do Prumo, nunca do portal, para o navegador não contar ao
-  portal o que a pessoa lê.
-- **Folha do ativo**: a seção mostra as 6 mais novas do ticker. Falha na fonte nunca
+- **Agenda › Notícias** (`#/agenda/noticias`) tem três listas, no seletor do alto:
+  **Minhas posições**, **Títulos que sigo** (os seguidos que a pessoa não tem) e
+  **Mercado em geral**. A escolha tem endereço (`?lista=posicoes`, `?lista=seguidos`,
+  `?lista=mercado`; é para onde o "Ver todas" do Início leva) e fica lembrada no
+  aparelho (`useNewsListChoice`). Cada lista monta de novo: a conclusão do título é
+  sempre da lista que está na tela.
+- O título do painel é a conclusão ("5 notícias dos seus ativos nos últimos 30 dias;
+  KNRI11 aparece mais (3)": o destaque é neutro e some no empate). Embaixo, as
+  manchetes em **cartões compactos, todos do mesmo tamanho** (aqui a pessoa procura, e
+  tamanhos iguais varrem melhor), em duas colunas quando o painel é largo; "Ordenar
+  por" e o filtro por ativo. O filtro não existe no mercado, e a API não aceita `list`
+  com `symbol`: com um ativo escolhido, vai só o `symbol`.
+- **Início**: as três listas abertas ao mesmo tempo, com uma matéria em destaque (a
+  mais nova, com ou sem capa) e três compactas em cada uma. A matéria que apareceu
+  numa lista não volta na seguinte.
+- **Folha e página do ativo**: a seção mostra as 6 mais novas do ticker, no mesmo
+  cartão compacto e sem etiqueta de papel (a página já é dele). Falha na fonte nunca
   vira erro da folha.
+- **O cartão** (`NewsCard`): capa em 16:9, título inteiro (sem reticências: cortar
+  manchete muda o sentido dela), veículo e há quanto tempo saiu ("há 2 h", "ontem",
+  "há 3 dias" e, depois de uma semana, "18/12"; a data completa está no `<time>`).
+  O título é o link, com a área esticada sobre o cartão; cada papel citado é um link
+  irmão para a página dele, ou texto quando o Prumo não tem página para ele.
+- **A capa** (`NewsCover`): por baixo está sempre a **capa do Prumo**, o fio de prumo
+  com o logo de quem é citado (até três no destaque, um na compacta) sobre a tinta da
+  classe do primeiro papel, ou o monograma do veículo sobre o neutro. A foto entra por
+  cima quando carrega, e vem do Prumo, nunca do portal, para o navegador não contar
+  ao portal o que a pessoa lê. Sem foto, com a foto a caminho ou com a foto que falha, o que
+  se vê é um desenho com assunto, nunca uma imagem quebrada nem um retângulo vazio.
+  Na folha e na página do ativo a capa sem foto usa o monograma do veículo: seis vezes
+  o mesmo logo não diria nada. Toda ela é enfeite (`aria-hidden`, `alt=""`).
+- **Sem fonte**: os papéis de fora da B3 aparecem pelo nome no fim da lista. Enquanto
+  a primeira busca não acaba (`updated: null`), a tela diz que as notícias estão a
+  caminho, e não que não há.
 - Não há valor em reais nas notícias: a manchete é texto da fonte, não dado da pessoa.
 
 ### Limites

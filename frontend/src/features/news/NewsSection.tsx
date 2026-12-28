@@ -26,7 +26,7 @@ export function NewsSection({ symbol }: Readonly<{ symbol: string }>) {
           Notícias
         </h3>
         <InfoTip label="De onde vêm as notícias" align="start">
-          Só o título, o veículo, a data e o link da matéria, do feed público de busca do Google Notícias (o ticker é o que se
+          Só o título, o veículo, a data, a capa e o link da matéria, do feed público de busca do Google Notícias (o ticker é o que se
           pergunta). Uma manchete só entra quando cita o ticker ou o nome do ativo. A fonte é conferida a cada 6 horas
           {news.data?.updated ? ` (última vez em ${formatDateTime(news.data.updated)})` : ""}. O Prumo informa, não recomenda.
         </InfoTip>
@@ -36,7 +36,7 @@ export function NewsSection({ symbol }: Readonly<{ symbol: string }>) {
       {news.data && (
         <>
           <p className="field__hint">{newsAnswer(items, news.data.days, symbol)}</p>
-          {items.length > 0 && <NewsList items={items.slice(0, SHOWN)} showSymbols={false} />}
+          {items.length > 0 && <NewsList items={items.slice(0, SHOWN)} />}
         </>
       )}
     </section>

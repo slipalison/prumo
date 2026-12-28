@@ -17,6 +17,8 @@ type OnboardingProps = {
   open: boolean;
   portfolio: Portfolio;
   onClose: () => void;
+  /** "Calcular": fecha o assistente e leva à calculadora. */
+  onCalculate: () => void;
   /** "Dar nota": fecha o assistente e abre a folha do ativo no checklist. */
   onRateAsset: (asset: Asset) => void;
 };
@@ -27,7 +29,7 @@ const STEPS = ["Perfil", "Primeiro ativo", "Pronto"] as const;
  * Três passos e a carteira existe: perfil (que vira as metas), o primeiro
  * ativo, e o convite para calcular o primeiro aporte.
  */
-export function Onboarding({ open, portfolio, onClose, onRateAsset }: Readonly<OnboardingProps>) {
+export function Onboarding({ open, portfolio, onClose, onCalculate, onRateAsset }: Readonly<OnboardingProps>) {
   const [step, setStep] = useState(0);
   const [created, setCreated] = useState<Asset | null>(null);
 
@@ -69,7 +71,7 @@ export function Onboarding({ open, portfolio, onClose, onRateAsset }: Readonly<O
               }}
             />
           )}
-          {step === 2 && <DoneStep asset={created} onClose={onClose} onRate={onRateAsset} />}
+          {step === 2 && <DoneStep asset={created} onCalculate={onCalculate} onRate={onRateAsset} />}
         </motion.div>
       </AnimatePresence>
     </Sheet>
@@ -137,9 +139,9 @@ function AssetStep({ onNext }: Readonly<{ onNext: (asset: Asset) => void }>) {
   );
 }
 
-type DoneStepProps = { asset: Asset | null; onClose: () => void; onRate: (asset: Asset) => void };
+type DoneStepProps = { asset: Asset | null; onCalculate: () => void; onRate: (asset: Asset) => void };
 
-function DoneStep({ asset, onClose, onRate }: Readonly<DoneStepProps>) {
+function DoneStep({ asset, onCalculate, onRate }: Readonly<DoneStepProps>) {
   useEffect(() => {
     celebrate();
   }, []);
@@ -158,7 +160,7 @@ function DoneStep({ asset, onClose, onRate }: Readonly<DoneStepProps>) {
         <MagneticButton onClick={() => onRate(asset)} className="wide">
           Dar nota ao {name}
         </MagneticButton>
-        <MagneticButton variant="ghost" magnetic={false} onClick={onClose} className="wide">
+        <MagneticButton variant="ghost" magnetic={false} onClick={onCalculate} className="wide">
           Calcular mesmo assim
         </MagneticButton>
       </div>
@@ -170,7 +172,7 @@ function DoneStep({ asset, onClose, onRate }: Readonly<DoneStepProps>) {
       <Plumb state="success" size={84} label="Carteira no eixo" />
       <h3 className="onboarding__title">Sua carteira está no prumo</h3>
       <p className="field__hint">Agora é só dizer quanto vai aportar.</p>
-      <MagneticButton onClick={onClose} className="wide">
+      <MagneticButton onClick={onCalculate} className="wide">
         Calcular meu primeiro aporte
       </MagneticButton>
     </div>

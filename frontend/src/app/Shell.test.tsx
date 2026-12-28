@@ -5,7 +5,7 @@ import { renderApp } from "../test/render";
 import { server } from "../test/server";
 
 describe("Shell", () => {
-  it("abre em Aportar com a pergunta principal e a navegação", async () => {
+  it("abre a tela do endereço com a pergunta principal e a navegação", async () => {
     renderApp();
     expect(await screen.findByRole("heading", { name: "Quanto você vai aportar?" })).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Principal" });

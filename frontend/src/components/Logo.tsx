@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 export function Logo() {
   const reduce = useReducedMotion();
   return (
-    <a href="#/aportar" className="logo" aria-label="Prumo, ir para Aportar">
+    <a href="#/inicio" className="logo" aria-label="Prumo, ir para o Início">
       <motion.svg
         className="logo__mark"
         viewBox="0 0 32 40"

@@ -1,7 +1,8 @@
 /*
  * Datas e meses na tela, em pt-BR (docs/design.md, "Gráficos e números"):
  * `25/11`, `25/11/2026`, `nov/2026`. O dia chega do servidor como `AAAA-MM-DD`
- * (dia de Brasília) e é lido como texto, sem passar por fuso.
+ * (dia de Brasília) e é lido como texto, sem passar por fuso; o instante (a
+ * hora de uma cotação) passa por `dayOfInstant`.
  */
 
 /** Os meses, curtos e em minúscula: eixo, rótulo e frase (`nov/2026`). */
@@ -31,6 +32,14 @@ export function isoDay(iso: string, withYear = false): string {
   const [year, month, day] = iso.split("-");
   if (!year || !month || !day) return iso;
   return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
+}
+
+/** `en-CA` escreve `AAAA-MM-DD`. Um formatador só: a tela o usa a cada preço que chega. */
+const BRASILIA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** O dia de Brasília de um instante, `AAAA-MM-DD`: a cotação das 02h UTC ainda é a do dia anterior. */
+export function dayOfInstant(iso: string): string {
+  return BRASILIA_DAY.format(new Date(iso));
 }
 
 /** As duas datas caem em anos diferentes: aí "05/03" sozinho fica ambíguo e a data leva o ano. */

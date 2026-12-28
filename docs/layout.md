@@ -171,16 +171,19 @@ Medido no código (molas convertidas em tempo de assentamento a 2%):
   deitado; o nome continua visível (11 px) sob cada ícone, e o olho e o tema
   ficam só com o ícone (o nome acessível não muda). O trilho e o item quase não
   têm recheio (74 px por item): "Desempenho", o nome mais largo, cabe inteiro, sem
-  reticências. Cada item tem 48 px de altura: as onze áreas cabem em 900 px de
-  janela; até 820 px de altura os itens encolhem para 40 px, e abaixo disso a
-  lista rola por dentro.
+  reticências. Cada item tem 48 px de altura; até 950 px de janela, 44 px; até
+  885 px, 40 px, com a moldura mais justa. As doze áreas ficam à vista de 768 px
+  de altura para cima, e abaixo disso a lista rola por dentro. No trilho largo, os
+  cortes são 985 e 885 px (medido a 960, 1024, 1440, 1600 e 1920 px de largura, de
+  768 a 1080 px de altura: nenhuma rolagem).
 - As páginas da área ficam numa linha de abas no alto do conteúdo (`SubNav`,
   44 px): é a única altura que a navegação em dois níveis custa à tela. No
   celular a linha quebra em vez de rolar de lado (até três linhas, em Planejar):
   o nome de toda página fica à vista.
-- Tela que ainda não foi redesenhada fica na coluna de antes (1100 px,
-  `--content-legacy`). Tela redesenhada declara `<Page>` e ganha a largura
-  larga (`.main:has(.page)`).
+- O conteúdo tem uma largura só, `--content-max` (`.main`), em toda tela e no
+  esqueleto. Não depende do que está dentro: enquanto dependia
+  (`.main:has(.page)`), o primeiro quadro saía na coluna antiga de 1100 px e a
+  tela inteira pulava no seguinte (0,25 de deslocamento de layout a 1440 px).
 - O que é fixo e centrado no conteúdo (o "Já comprei") usa
   `--content-center-x`, que já desconta o trilho.
 
@@ -208,11 +211,11 @@ inteira. `alignStart` alinha os cartões no topo em vez de esticar.
   baixo. O ganho no celular vem do texto que vira ⓘ, das tabelas compactas (que
   empilham abaixo de 560 px com o nome da coluna antes de cada valor) e dos
   recolheres — a meta é **metade da altura** de hoje nas telas longas.
-- A barra de abas traz as seis áreas principais (Aportar, Carteira, Renda,
-  Agenda, Desempenho e Tudo), todas com o nome à vista; cada aba tem a largura do
-  próprio nome e reparte o que sobra. As outras áreas se alcançam por "Tudo"
-  ([design.md](design.md), § "Navegação"). "Desempenho", o nome mais largo, cabe
-  inteiro de 320 px para cima.
+- A barra de abas traz as seis áreas principais (Início, Aportar, Carteira,
+  Renda, Agenda e Tudo), todas com o nome à vista; cada aba tem a largura do
+  próprio nome, nunca menos que 44 px, e reparte o que sobra. As outras áreas se
+  alcançam por "Tudo" ([design.md](design.md), § "Navegação"). Os seis nomes cabem
+  inteiros de 320 px para cima.
 - iPad em retrato (1024 px): trilho estreito e 2 colunas onde a grade pede.
   iPad deitado (1366 px): 3 colunas nas grades de 3.
 - Alvos de toque seguem ≥ 44 px (o ⓘ tem 16 px à vista e 44 px de alvo).
@@ -851,8 +854,7 @@ O que mudou, e onde o desenho foi outro:
   resumo na coluna estreita a tela passava de 1,1.
 - **Casca de Ajustes:** `<Page>` em volta; coluna de 188 px fixa ao rolar a
   partir de 1000 px de conteúdo; pílulas numa linha que rola no celular, com a
-  seção aberta trazida à vista. Seção sem `<Page>` fica limitada a
-  `--content-legacy`.
+  seção aberta trazida à vista.
 - Em `components/` e nos congelados: nada foi alterado. A `DataTable` comum
   rolava de lado (`overflow-x: auto`) e isso cortava o ⓘ da primeira linha; o G4
   contornou com `overflow: visible` no `analysis.css`. O contorno foi desfeito na
@@ -1364,7 +1366,7 @@ na demonstração (altura da página ÷ altura da janela; escuro e claro iguais)
 | Renda › Histórico (nova) | — → 1,99 | — → 3,80 |
 | Renda › Projeção (nova; por ativo e premissas abertos) | — → 1,73 | — → 4,17 |
 | Agenda › Eventos | 1,21 → 1,29 (o rótulo "Tipo de evento") | 2,26 → 2,35 |
-| Agenda › Notícias dos seus ativos (era visão) | 1,02 → 1,02 | 1,10 → 1,13 |
+| Agenda › Notícias (era visão; de 2026-12-28 em diante, três listas com capa) | 1,02 → 1,02 | 1,10 → 1,13 |
 
 - Nenhuma rolagem lateral nas telas da Renda e da Agenda, em 1440 e 390.
 - **O livro aberto no celular** pedia um conserto: a linha do provento (data,

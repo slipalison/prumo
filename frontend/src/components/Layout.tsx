@@ -114,6 +114,12 @@ type PanelProps = Omit<HTMLAttributes<HTMLElement>, "title"> & {
   title?: ReactNode;
   titleAs?: "h2" | "h3" | "h4";
   /**
+   * O nome do painel, pequeno, acima de um título que é conclusão: onde dois
+   * painéis lado a lado falam de coisas parecidas, o nome diz qual é qual
+   * ("Metas por classe" e "Objetivos", no Início).
+   */
+  eyebrow?: string;
+  /**
    * Uma linha curta sob o título: o que o gráfico mede, a unidade e o período
    * ("Rentabilidade acumulada, de 25/11/2025 a 25/11/2026"). Só quando o
    * título é uma conclusão; não é lugar de explicação (essa vai no ⓘ).
@@ -143,6 +149,7 @@ export function Panel({
   as = "section",
   title,
   titleAs: Title = "h2",
+  eyebrow,
   subtitle,
   info,
   infoLabel,
@@ -156,6 +163,8 @@ export function Panel({
 }: PanelProps) {
   const titleId = useId();
   const subtitleId = useId();
+  const eyebrowId = useId();
+  const named = eyebrow === undefined ? titleId : `${eyebrowId} ${titleId}`;
   const swap = useViewSwapHost();
   const hasHead = title !== undefined || actions !== undefined;
   const tipLabel = infoLabel ?? (typeof title === "string" ? `Sobre ${title}` : "Sobre este painel");
@@ -169,11 +178,16 @@ export function Panel({
       as={as}
       spotlight={spotlight}
       className={cx("panel", compact && "panel--compact", flush && "panel--flush", className)}
-      aria-labelledby={title !== undefined ? titleId : undefined}
+      aria-labelledby={title !== undefined ? named : undefined}
       aria-describedby={subtitle === undefined ? undefined : subtitleId}
       {...rest}
     >
       <ViewSwapProvider value={swap.trigger}>
+      {eyebrow !== undefined && (
+        <span id={eyebrowId} className="eyebrow panel__eyebrow">
+          {eyebrow}
+        </span>
+      )}
       {hasHead && (
         <header className="panel__head">
           {info ? (

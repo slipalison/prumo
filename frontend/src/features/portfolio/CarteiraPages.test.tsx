@@ -59,7 +59,7 @@ describe("Carteira › Posições: a resposta primeiro", () => {
 
   it("nada recolhido: nem setores, nem composição; o que saiu daqui está em Composição e em Aportes", async () => {
     await openPositions();
-    await screen.findByRole("region", { name: "Altas e baixas de hoje" });
+    await screen.findByRole("region", { name: "Altas e baixas" });
     expect(document.querySelector("main details")).toBeNull();
     expect(screen.queryByRole("region", { name: "Composição da carteira" })).toBeNull();
     // O histórico de aportes mudou para Carteira › Aportes, com nome na navegação.
@@ -72,7 +72,7 @@ describe("Carteira › Posições: a resposta primeiro", () => {
 
   it("uma ação primária: Adicionar ativo", async () => {
     await openPositions();
-    await screen.findByRole("region", { name: "Altas e baixas de hoje" });
+    await screen.findByRole("region", { name: "Altas e baixas" });
     expect(primaryButtons().map((b) => b.textContent?.trim())).toEqual(["Adicionar ativo"]);
   });
 

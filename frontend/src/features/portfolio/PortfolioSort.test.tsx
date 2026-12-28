@@ -88,7 +88,7 @@ describe("Carteira › ordenar os ativos", () => {
     const { user } = await openPortfolio();
     await within(fiis()).findByText(/alta de/);
     await user.click(within(fiis()).getByRole("button", { name: "No dia" }));
-    expect(await screen.findByText(/Fora do pregão, vale a última cotação contra o fechamento antes dela/)).toBeInTheDocument();
+    expect(await screen.findByText(/O dia é o da cotação mais nova dos papéis da B3/)).toBeInTheDocument();
     expect(window.localStorage.getItem("prumo.sort.v1.carteira.ativos")).toBeNull();
     await user.keyboard("{Escape}");
     await user.click(within(fiis()).getByRole("button", { name: "Ordenar por No dia" }));

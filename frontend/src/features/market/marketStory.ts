@@ -1,8 +1,11 @@
 import type { Criteria, Follow, MarketAsset, Universe } from "../../api/marketTypes";
+import type { SessionState } from "../../api/movementTypes";
 import { isoDay } from "../../lib/dates";
-import { formatSignedPercent, plural } from "../../lib/format";
+import { formatSignedPercent, joinNames, plural } from "../../lib/format";
 import type { Money } from "../../lib/money";
 import { direction } from "../../lib/story";
+import { dayMoment, isLive, ofShownDay, onMoment, type DayMoment } from "../portfolio/dayMoment";
+import { followsDay } from "./followDay";
 import { UNIVERSE_LABEL } from "./marketText";
 import { returnsSentence, type ReturnsView } from "./returnsText";
 
@@ -52,21 +55,52 @@ export function screenerSubtitle(asOf: string | null, returns?: ReturnsView): st
   return period ? `${measures} ${period}` : measures;
 }
 
-/** "Você segue 4 ativos fora da carteira: 3 subiram e 1 caiu hoje." */
-export function followsSummary(follows: readonly Follow[]): string {
+/** Os verbos do dia, um e vários: no presente com o pregão aberto, no passado fora dele. */
+type DayVerbs = { up: [string, string]; down: [string, string]; flat: [string, string] };
+const LIVE_VERBS: DayVerbs = { up: ["sobe", "sobem"], down: ["cai", "caem"], flat: ["está estável", "estão estáveis"] };
+const PAST_VERBS: DayVerbs = { up: ["subiu", "subiram"], down: ["caiu", "caíram"], flat: ["ficou estável", "ficaram estáveis"] };
+
+/** "7 sobem, 4 caem e 1 está estável hoje"; a parte vazia sai, e sem nenhuma não há frase. */
+function movesText(changes: readonly number[], moment: DayMoment): string {
+  const verbs = isLive(moment) ? LIVE_VERBS : PAST_VERBS;
+  const count = (wanted: keyof DayVerbs) => changes.filter((change) => direction(change * 100, 0.005) === wanted).length;
+  const parts = (["up", "down", "flat"] as const).flatMap((wanted) => {
+    const total = count(wanted);
+    return total === 0 ? [] : [`${total} ${plural(total, verbs[wanted])}`];
+  });
+  return parts.length === 0 ? "" : `${joinNames(parts)} ${onMoment(moment)}`;
+}
+
+/** Até quantos papéis a frase nomeia; daí em diante, só quantos são. */
+const NAMED = 3;
+
+/** "Sem preço de hoje: HOLD4."; `aside` vai depois da contagem, quando são muitos para nomear. */
+function missingText(what: string, symbols: readonly string[], aside = ""): string[] {
+  if (symbols.length === 0) return [];
+  const who = symbols.length > NAMED ? `${symbols.length} ativos${aside}` : joinNames(symbols);
+  return [`${what}: ${who}.`];
+}
+
+/**
+ * "Você segue 12 ativos: 7 sobem e 4 caem hoje. Sem preço de hoje: HOLD4." Conta
+ * só quem tem preço do dia mais novo e nomeia os outros: os que se mexeram, os
+ * estáveis e os nomeados dão o total do começo da frase.
+ */
+export function followsSummary(follows: readonly Follow[], clock: SessionState | undefined): string {
   const count = follows.length;
   if (count === 0) return "Você ainda não segue nenhum ativo. Siga pela busca, pelo rastreador ou pela página de um ativo.";
   const head = `Você segue ${count} ${plural(count, ["ativo", "ativos"])}`;
-  const changes = follows.map((f) => f.asset?.now.day_change).filter((c): c is number => c !== null && c !== undefined);
-  if (changes.length === 0) return `${head}.`;
-  const up = changes.filter((c) => direction(c * 100, 0.005) === "up").length;
-  const down = changes.filter((c) => direction(c * 100, 0.005) === "down").length;
-  const parts: string[] = [];
-  if (up > 0) parts.push(`${up} ${up === 1 ? "subiu" : "subiram"}`);
-  if (down > 0) parts.push(`${down} ${down === 1 ? "caiu" : "caíram"}`);
-  const flat = changes.length - up - down;
-  if (flat > 0) parts.push(`${flat} ${flat === 1 ? "ficou estável" : "ficaram estáveis"}`);
-  return `${head}: ${parts.join(", ").replace(/, ([^,]*)$/, " e $1")} no último pregão.`;
+  const { day, dated, stale } = followsDay(follows);
+  const moment = dayMoment(clock, day === null ? null : { day, ownHours: false });
+  if (moment === null) return `${head}. Nenhum tem preço agora.`;
+  const measured = dated.flatMap(({ asset }) => asset?.now.day_change ?? []);
+  const unmeasured = dated.filter(({ asset }) => asset?.now.day_change == null).map(({ symbol }) => symbol);
+  const moves = movesText(measured, moment);
+  return [
+    moves === "" ? `${head}.` : `${head}: ${moves}.`,
+    ...missingText(`Sem preço ${ofShownDay(moment)}`, stale, "; a tabela diz o dia de cada um"),
+    ...missingText("Sem fechamento anterior", unmeasured),
+  ].join(" ");
 }
 
 /** "FORT3 está a R$ 42,00, +5,00% sobre o fechamento de 27/11/2026." */

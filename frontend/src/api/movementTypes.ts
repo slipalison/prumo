@@ -265,6 +265,30 @@ export type MarketMovements = {
   owned: MovementMarketOwned;
 };
 
+/** Uma das maiores altas ou baixas da bolsa num pregão. */
+export type MarketMover = {
+  symbol: string;
+  name: string | null;
+  kind: MovementKind;
+  change_percent: number;
+  normal_volume: number;
+  in_portfolio: boolean;
+  followed: boolean;
+};
+
+/** As pontas do último pregão com leitura (`GET /market/movers`), sem baixar o pregão inteiro. */
+export type MarketMovers = {
+  /** `null`: ainda sem leitura nenhuma. */
+  session: string | null;
+  session_state: SessionState;
+  /** O corte: só papel cujo volume normal, em R$ por dia, é desse tamanho ou maior. */
+  min_normal_volume: number;
+  /** Quantos papéis passaram no corte. */
+  papers: number;
+  up: MarketMover[];
+  down: MarketMover[];
+};
+
 export type PortfolioMovementItem = {
   asset_id: string;
   symbol: string;

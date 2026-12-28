@@ -15,8 +15,10 @@ describe("featureMap", () => {
       expect(areaFeatures(area).map((feature) => feature.href)).toEqual(area.pages.map((page) => `#/${pagePath(area, page)}`));
     }
     // Página com o nome da área não repete a área em "onde fica".
-    expect(areaFeatures(NAV_AREAS[0])[0]?.where).toBe("");
-    expect(areaFeatures(NAV_AREAS[1])[0]?.where).toBe("Carteira");
+    const [inicio, aportar, carteira] = NAV_AREAS;
+    expect(areaFeatures(inicio)[0]?.where).toBe("");
+    expect(areaFeatures(aportar)[0]?.where).toBe("");
+    expect(areaFeatures(carteira)[0]?.where).toBe("Carteira");
   });
 
   it("o que mora dentro de uma folha ou de um botão também tem nome e diz como chegar", () => {
@@ -150,7 +152,8 @@ describe("a busca de Tudo acha pela tarefa, com as palavras de quem não sabe o 
     ["setores", "Composição"],
     ["mapa de calor", "Histórico"],
     ["cenários", "Projeção"],
-    ["manchetes", "Notícias dos seus ativos"],
+    ["manchetes", "Notícias"],
+    ["notícias dos seus ativos", "Notícias"],
     ["Bazin", "Referências de preço"],
     ["IRPF", "Declaração anual"],
     ["quanto devo de imposto", "Imposto do mês"],

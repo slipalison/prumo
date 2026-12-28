@@ -26,6 +26,7 @@ import type { TransferRequest } from "../api/transfersTypes";
 import { FIRST_PORTFOLIO_ID, getScopeState, portfolioOf, scopeHandlers } from "./scope";
 import { agendaHandlers } from "./agendaHandlers";
 import { allocationHistoryHandlers } from "./allocationHistoryHandlers";
+import { moversHandlers } from "./moversHandlers";
 import { newsHandlers } from "./newsHandlers";
 import { analysisHandlers, ceilingFor, recordCeiling } from "./analysisHandlers";
 import { compareHandlers } from "./compareHandlers";
@@ -114,7 +115,7 @@ function createDb(): FakeDb {
  */
 const dbs = new Map<string, FakeDb>([[FIRST_PORTFOLIO_ID, createDb()]]);
 
-function emptyGoals(): GoalTargets {
+export function emptyGoals(): GoalTargets {
   return Object.fromEntries(ASSET_CLASSES.map((c) => [c, 0])) as GoalTargets;
 }
 
@@ -1022,6 +1023,7 @@ export const allHandlers: HttpHandler[] = [
     (request) => portfolioOf(request) !== ALL_PORTFOLIOS || activePortfolios().length < 2,
   ),
   ...newsHandlers,
+  ...moversHandlers,
   ...analysisHandlers,
   ...compareHandlers,
   ...iconsHandlers,

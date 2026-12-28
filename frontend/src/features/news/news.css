@@ -1,57 +1,379 @@
-/* Notícias dos ativos: a lista da Agenda e a seção da folha do ativo
-   (docs/agenda.md, "Notícias"). Manchete é link; o resto é metadado pequeno. */
+/*
+ * Notícias (docs/agenda.md, "Notícias"): o cartão de uma matéria, em destaque
+ * ou compacto, a capa dela e as listas que o usam (Início, Agenda › Notícias,
+ * a página e a folha do ativo). O cartão não tem moldura: quem emoldura é a
+ * capa, e o painel em volta já é uma caixa.
+ */
 
-.news-list {
-  list-style: none;
+/* ================= O cartão ================= */
+
+.news-card {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.news-card--feature {
+  gap: var(--space-3);
+}
+
+.news-card--compact {
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.news-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.news-card__title {
   margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.news-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.news-item:last-child {
-  border-bottom: 0;
-}
-
-.news-item__title {
   color: var(--text);
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+/* As duas linhas do título e a do veículo, com a altura de linha das de verdade. */
+.news-card__title--waiting {
+  display: grid;
+  grid-template-rows: repeat(2, 1lh);
+  align-items: center;
+}
+
+.news-card__meta--waiting {
+  min-height: 1lh;
+}
+
+.news-card--feature .news-card__title {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+/* O título é o link, e a área dele cobre o cartão inteiro; as etiquetas dos
+   papéis ficam por cima, com o link delas. O texto corre como texto: o sinal de
+   saída cola na última palavra (o recheio do fim do texto é o lugar dele). */
+.news-card .news-card__link {
+  display: inline;
+  min-height: 0;
+  color: inherit;
+  font-weight: inherit;
   text-decoration: none;
 }
 
-.news-item__title:hover {
-  text-decoration: underline;
+.news-card__link .ext-link__text {
+  padding-inline-end: 18px;
 }
 
-.news-item__meta {
+.news-card__link > svg {
+  display: inline;
+  width: 13px;
+  height: 13px;
+  margin-inline-start: -14px;
+  color: var(--text-subtle);
+  vertical-align: -1px;
+}
+
+.news-card__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-md);
+}
+
+/* O anel de foco no cartão inteiro, que é o que o Enter abre. */
+.news-card .news-card__link:focus-visible {
+  outline: none;
+}
+
+.news-card .news-card__link:active {
+  background: none;
+}
+
+.news-card__link:focus-visible::after {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.news-card__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: 0 14px;
+  margin: 0;
+  overflow: clip;
   color: var(--text-subtle);
   font-size: var(--text-xs);
 }
 
-.news-item__outlet {
-  font-weight: 600;
+/* O ponto mora no vão antes da hora: quando ela desce de linha, ele cai fora da
+   borda e não sobra solto no fim da linha do veículo. */
+.news-card__outlet + time {
+  position: relative;
 }
 
-.news-item__symbol {
-  padding: 0 var(--space-1);
-  border-radius: var(--r-sm);
+.news-card__outlet + time::before {
+  content: "·" / "";
+  position: absolute;
+  inset-inline-start: -9px;
+}
+
+.news-card__outlet {
+  color: var(--text-muted);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ================= Os papéis citados ================= */
+
+.news-card__symbols {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: 2px;
+  /* Só as etiquetas param o toque: entre elas, quem responde é o cartão. */
+  pointer-events: none;
+}
+
+.news-symbol {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 var(--space-2) 0 3px;
+  border-radius: var(--r-pill);
   background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  line-height: 1;
+}
+
+.news-symbol .asset-icon {
+  --icon-size: 18px;
+}
+
+/* A 18 px as duas letras não se leem: sem logo, fica o disco na cor da classe. */
+.news-symbol .asset-icon__initials {
+  visibility: hidden;
+}
+
+.news-symbol--waiting {
+  align-items: stretch;
+  width: 72px;
+  padding: 0;
+  background: none;
+}
+
+.news-symbol--link {
+  color: var(--text);
+  pointer-events: auto;
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+/* O alvo cresce para fora do desenho, na altura. */
+.news-symbol--link::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+@media (hover: hover) {
+  .news-symbol--link:hover {
+    background: var(--surface-raised);
+  }
+}
+
+.news-symbol--link:active {
+  background: var(--surface-raised);
+}
+
+@media (pointer: coarse) {
+  .news-card__symbols {
+    gap: var(--space-4) var(--space-2);
+  }
+
+  .news-symbol {
+    min-height: 28px;
+  }
+
+  .news-symbol--link::before {
+    inset: -8px 0;
+  }
+}
+
+/* ================= A capa ================= */
+
+.news-cover {
+  --cover-ink: var(--text-subtle);
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in oklab, var(--cover-ink) 34%, transparent),
+      color-mix(in oklab, var(--cover-ink) 12%, transparent)
+    ),
+    var(--surface-strong);
+}
+
+.news-cover--compact {
+  border-radius: var(--r-xs);
+}
+
+/* O contorno por cima de tudo: segura a borda da foto que tem a cor do painel. */
+.news-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--border);
+  pointer-events: none;
+}
+
+.news-cover--waiting {
+  background: none;
+}
+
+.news-cover__drawing {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 0;
+  transition: rotate var(--dur-slow) var(--ease-out);
+}
+
+.news-cover__field {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* O traço não engrossa nem some com o tamanho da capa. */
+.news-cover__field :is(circle, line) {
+  fill: none;
+  stroke: var(--cover-ink);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.news-cover__field circle {
+  stroke-opacity: 0.24;
+}
+
+.news-cover__plumb line {
+  stroke-opacity: 0.75;
+  stroke-width: 1.5px;
+}
+
+.news-cover__plumb path {
+  fill: var(--cover-ink);
+}
+
+/* A 96 px o peso do fio some: cresce, preso onde o fio termina. */
+.news-cover--compact .news-cover__plumb path {
+  transform: scale(1.5);
+  transform-origin: 160px 142px;
+}
+
+/* Quem pende do fio, no alto do prumo: o fio passa por trás e reaparece embaixo. */
+.news-cover__logos,
+.news-cover__monogram {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  translate: -50% -50%;
+}
+
+.news-cover__logos {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.news-cover__monogram {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  aspect-ratio: 1;
+  border-radius: var(--r-pill);
+  background: var(--surface-popover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.news-cover--compact .news-cover__monogram {
+  width: 26px;
+  font-size: var(--text-2xs);
+}
+
+/* A foto entra por cima da capa do Prumo, com um esmaecer. */
+.news-cover__photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  object-fit: cover;
+  transition:
+    opacity var(--dur-slow) var(--ease-out),
+    scale var(--dur-slow) var(--ease-out);
+}
+
+.news-cover__photo[data-loaded] {
+  opacity: 1;
+}
+
+.news-cover__photo[data-instant] {
+  transition-property: scale;
+}
+
+/* A resposta ao ponteiro é na capa, não no texto: a foto chega perto, e o fio
+   de prumo sai do lugar. */
+@media (hover: hover) {
+  .news-card:has(.news-card__link:hover) .news-cover__photo {
+    scale: 1.03;
+  }
+
+  .news-card:has(.news-card__link:hover) .news-cover__drawing {
+    rotate: 3deg;
+  }
+}
+
+/* ================= As listas ================= */
+
+.news-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4) var(--space-8);
+}
+
+/* A lista inteira num painel largo: duas colunas, lidas linha a linha. */
+@container (min-width: 760px) {
+  .news-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .news-section {
@@ -66,10 +388,36 @@
   gap: var(--space-1);
 }
 
+.news-section .news-list {
+  margin-top: var(--space-1);
+}
+
 .news-panel__filter {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-1);
+}
+
+.news-lists {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* No celular os três nomes ficam inteiros, em duas linhas se preciso, e
+   repartem a largura. */
+@container page (max-width: 30rem) {
+  .news-lists {
+    align-self: stretch;
+    border-radius: var(--r-lg);
+  }
+
+  .news-lists .segmented__option {
+    flex: 1 1 0;
+    min-height: var(--touch);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--r-md);
+    line-height: 1.2;
+  }
 }

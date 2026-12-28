@@ -1,0 +1,649 @@
+/*
+ * Início (docs/design.md, "Início"): a resposta do dia, os quatro números, as
+ * altas e baixas, as metas ao lado dos objetivos e as notícias. As colunas
+ * seguem a largura do conteúdo (`page`); as linhas de cada bloco, a do bloco.
+ */
+
+/* O ⓘ aberto passa por cima do vidro vizinho. */
+.home .glass:has(.toggletip__trigger[aria-expanded="true"]),
+.home-section:has(> .home-section__head .toggletip__trigger[aria-expanded="true"]) {
+  position: relative;
+  z-index: 6;
+}
+
+/* Entre os assuntos, mais ar que entre os painéis de um assunto. */
+.home {
+  gap: var(--space-5);
+}
+
+/* ================= A frase do dia ================= */
+
+/* A altura final desde o primeiro quadro: a frase chega sem empurrar o resumo. */
+.home-answer {
+  --answer-lines: 4;
+  display: block;
+  max-width: 96ch;
+  min-height: calc(var(--answer-lines) * 1.45em);
+  margin-top: var(--space-1);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.home-answer__lead {
+  color: var(--text);
+  font-weight: 600;
+}
+
+@container page (min-width: 350px) {
+  .home-answer {
+    --answer-lines: 3;
+    font-size: var(--text-lg);
+  }
+}
+
+@container page (min-width: 640px) {
+  .home-answer {
+    --answer-lines: 2;
+  }
+}
+
+@container page (min-width: 1000px) {
+  .home-answer {
+    --answer-lines: 1;
+  }
+}
+
+/* "contando a cripto de hoje" pede mais uma linha onde a frase já enchia as dela. */
+@container page ((350px <= width < 640px) or (width >= 1000px)) {
+  .home-answer--counting {
+    min-height: calc((var(--answer-lines) + 1) * 1.45em);
+  }
+}
+
+/* ================= O resumo ================= */
+
+.home-numbers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3) 0;
+  padding: var(--space-3) 0;
+}
+
+.home-numbers > .stat-card--hero {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Lado a lado enquanto o número cabe inteiro; o mês, com o texto mais longo,
+   fica com a linha dele. */
+@container page (min-width: 350px) {
+  .home-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-numbers > :is(.stat-card--hero, .month-return) {
+    grid-column: 1 / -1;
+  }
+
+  .home-numbers > .month-return {
+    order: 1;
+  }
+}
+
+/* Meia largura do celular: o número um passo menor, e o recheio do meio cede. */
+@container page (max-width: 479.98px) {
+  .home-numbers > .stat-card:not(.stat-card--hero) .stat-card__value {
+    font-size: var(--text-xl);
+  }
+
+  .home-numbers > .stat-card:not(.stat-card--hero) {
+    padding-inline-end: var(--space-1);
+  }
+
+  .home-numbers .day-result__since {
+    display: inline;
+  }
+
+  /* Só o rótulo, com o ⓘ, usa a folga da borda: o texto para na margem do cartão. */
+  .home-numbers > .stat-card:not(.stat-card--hero) .stat-card__detail {
+    padding-inline-end: var(--space-2);
+  }
+}
+
+/* No celular mais estreito estas linhas quebram em duas: o lugar já é o delas. */
+@container page (max-width: 349.98px) {
+  .home-numbers .portfolio__quotes {
+    min-height: 45px;
+  }
+
+  .home-numbers > .month-return .stat-card__value + .stat-card__detail--waiting,
+  .home-numbers .portfolio__total-line + .stat-card__detail--waiting {
+    min-height: 2lh;
+  }
+}
+
+/* O mês leva a comparação mais longa: a coluna dele é a que cede menos. */
+@container page (min-width: 640px) {
+  .home-numbers {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .home-numbers > .month-return {
+    grid-column: auto;
+    order: 0;
+  }
+}
+
+/* Os quatro numa linha: o patrimônio, mais largo, e um filete entre eles. */
+@container page (min-width: 1000px) {
+  .home-numbers {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.95fr) minmax(0, 1.2fr) minmax(0, 0.95fr);
+  }
+
+  .home-numbers > .stat-card--hero {
+    grid-column: auto;
+    padding-bottom: var(--space-2);
+    border-bottom: 0;
+  }
+
+  .home-numbers > .stat-card:not(.stat-card--hero) {
+    border-inline-start: 1px solid var(--border);
+  }
+
+  .home-numbers .stat-card__label {
+    min-height: 28px;
+  }
+}
+
+/* O índice só onde a tela é uma coluna comprida. */
+@container page (min-width: 640px) {
+  .home__index {
+    display: none;
+  }
+}
+
+/* O rótulo na linha dele: os quatro nomes cabem juntos na de baixo, e em 320 px
+   é o vão entre eles que cede. */
+.home__index .page-index__label {
+  flex-basis: 100%;
+}
+
+@container page (max-width: 349.98px) {
+  .home__index .page-index {
+    column-gap: var(--space-2);
+  }
+}
+
+/* ================= As seções e os blocos ================= */
+
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Um degrau acima do título dos painéis: é o assunto, e eles são as partes. */
+.home-section__head .section-title {
+  font-size: var(--text-xl);
+}
+
+.home-section__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  /* O alvo do ⓘ passa por cima do primeiro painel, e não por baixo. */
+  position: relative;
+  z-index: 1;
+}
+
+.home-movers,
+.home-plans,
+.home-news {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-grid);
+}
+
+/* O corpo enche o painel: é o que leva o rodapé até a base. */
+.home-block > .panel__body {
+  flex: 1;
+}
+
+.home-block__body {
+  min-width: 0;
+}
+
+.home-block__text,
+.home-block__note,
+.home-part-error {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.home-block__note {
+  color: var(--text-subtle);
+  font-size: var(--text-sm);
+}
+
+/* Uma linha por dia: juntas, porque respondem à mesma pergunta. */
+.home-block__notes {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* A frase e a saída dela: na mesma linha se couber, embaixo se não. */
+.home-part-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+
+.home-part-error .link-btn {
+  margin-inline-start: -4px;
+}
+
+/* O caminho no meio da frase guarda o alvo de 44 px sem abrir a entrelinha. */
+:is(.home-block__text, .home-block__note) .home-link {
+  margin-block: -12px;
+}
+
+/* A segunda linha do bloco tem a mesma altura com o esqueleto e com a data. */
+.home-block > .panel__subtitle {
+  min-height: 1lh;
+}
+
+.home-block__text p {
+  margin: 0 0 var(--space-3);
+}
+
+/* Os rodapés de uma linha de painéis assentam na mesma base. */
+.home-block__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin-top: auto;
+  margin-bottom: calc(var(--space-2) * -1);
+}
+
+/* O recheio do alvo sai para fora: o texto fica na linha vertical do painel. */
+.home-link {
+  margin-inline-start: -4px;
+}
+
+.home-link svg {
+  transition: translate var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .home-link:hover svg {
+    translate: 2px 0;
+  }
+}
+
+@container page (min-width: 640px) {
+  .home-movers,
+  .home-plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-block--own,
+  .home-plans > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Os três lado a lado só onde as duas colunas de cada um cabem inteiras. */
+@container page (min-width: 1180px) {
+  .home-movers--own {
+    grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .home-block--own {
+    grid-column: auto;
+  }
+}
+
+/* ================= Altas e baixas ================= */
+
+.movers-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3) var(--space-4);
+}
+
+.movers-column {
+  display: block;
+  min-width: 0;
+}
+
+.movers-column__title {
+  display: block;
+  margin: 0 0 var(--space-1);
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+.movers-column__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.movers-column__none {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.mover {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-height: var(--mover-row, var(--touch));
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* O fundo do ponteiro passa um pouco da coluna: o logo e o número continuam nela. */
+.mover::before {
+  content: "";
+  position: absolute;
+  inset: 1px calc(var(--space-2) * -1);
+  z-index: -1;
+  border-radius: var(--r-sm);
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+a.mover {
+  isolation: isolate;
+}
+
+@media (hover: hover) {
+  a.mover:hover::before {
+    background: var(--surface-hover);
+  }
+}
+
+a.mover:active::before {
+  background: var(--surface-raised);
+}
+
+.mover__text {
+  display: flex;
+  flex-direction: var(--mover-flow, row);
+  align-items: var(--mover-align, center);
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.mover__who {
+  display: flex;
+  flex-flow: var(--mover-who-flow, column) wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+}
+
+.mover__symbol {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mover__mark {
+  color: var(--text-subtle);
+  font-size: var(--text-xs);
+}
+
+/* Duas colunas; a altura de `--mover-rows` linhas fica guardada. */
+@container (min-width: 300px) {
+  .movers-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: calc(var(--mover-rows, 0) * var(--mover-row, var(--touch)) + 18px + var(--space-1));
+  }
+}
+
+/* Colunas em que o código e a variação não cabem lado a lado: um embaixo do
+   outro, e a marca ("na carteira") vai para a linha do código. A linha ganha
+   altura para o número ficar mais perto do código dele que do seguinte. */
+@container (min-width: 300px) and (max-width: 439.98px) {
+  .movers-columns {
+    --mover-flow: column;
+    --mover-align: flex-start;
+    --mover-who-flow: row;
+    --mover-row: 50px;
+  }
+}
+
+/* Com os três blocos lado a lado, a linha é a mesma nos três. */
+@container page (min-width: 1180px) and (max-width: 1559.98px) {
+  .home-block--own .movers-columns {
+    --mover-flow: column;
+    --mover-align: flex-start;
+    --mover-row: 50px;
+  }
+}
+
+/* ================= Metas por classe ================= */
+
+.home-goals,
+.home-objectives {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-goals {
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
+.home-goal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3) var(--space-3);
+}
+
+.home-goal__name {
+  font-weight: 600;
+}
+
+.home-goal__figures {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-goal__figures strong {
+  color: var(--text);
+  font-size: var(--text-md);
+}
+
+.home-goal__bar {
+  grid-column: 1 / -1;
+  align-self: center;
+}
+
+.home-goal__gap {
+  grid-column: 1 / -1;
+  margin-top: calc(var(--space-2) * -1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Com largura, uma linha por classe: o nome, a barra e os números à direita. */
+@container (min-width: 480px) {
+  .home-goals {
+    flex: 1 1 auto;
+    gap: var(--space-2);
+  }
+
+  /* Ao lado de um painel de objetivos mais alto, as linhas respiram em vez de
+     sobrar um vão embaixo delas. */
+  .home-goal {
+    flex: 1 0 auto;
+    max-height: 72px;
+    grid-template-columns: minmax(8.5rem, 11rem) minmax(0, 1fr) 8.5rem;
+    align-items: center;
+    gap: 0 var(--space-4);
+    min-height: var(--touch);
+  }
+
+  .home-goal__name {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+
+  .home-goal__bar {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .home-goal__figures,
+  .home-goal__gap {
+    grid-column: 3;
+    margin: 0;
+    line-height: 1.35;
+    text-align: end;
+  }
+
+  .home-goal__figures {
+    align-self: end;
+  }
+
+  .home-goal__figures:last-child,
+  .home-goal__figures:has(+ .home-goal__bar:last-child) {
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .home-goal__gap {
+    align-self: start;
+  }
+}
+
+/* ================= Objetivos ================= */
+
+.home-objectives {
+  gap: var(--space-4);
+  padding-top: var(--space-1);
+}
+
+.home-objective {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+}
+
+.home-objective__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+}
+
+/* O vão já é o da linha: quando o degrau desce, ele encosta na margem. */
+.home-objective__name .objective-step {
+  margin-inline-start: 0;
+}
+
+.home-objective__link {
+  position: relative;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.home-objective__link::after {
+  content: "";
+  position: absolute;
+  inset: -12px -8px;
+}
+
+@media (hover: hover) {
+  .home-objective__link:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.home-objective__figure {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Enche de uma borda à outra, sem fio no meio e sem cor de classe: é caminho, não divisão. */
+.home-objective__track {
+  grid-column: 1 / -1;
+  display: block;
+  height: 8px;
+  margin-block: 6px 4px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.home-objective__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--text) 80%, transparent);
+}
+
+.home-objective__detail {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================= Notícias ================= */
+
+.home-news__items,
+.home-news__more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Uma lista por linha: o destaque à esquerda, as três compactas à direita. */
+@container page (min-width: 640px) and (max-width: 999.98px) {
+  .home-news__items {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-5);
+  }
+}
+
+@container page (min-width: 1000px) {
+  .home-news {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

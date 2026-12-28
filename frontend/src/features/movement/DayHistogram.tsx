@@ -1,12 +1,13 @@
 import type { MovementGroupSummary, MovementRow } from "../../api/movementTypes";
 import { TermText } from "../../components/TermText";
 import { TipText } from "../../components/TipText";
+import { PART_BREAK } from "../../lib/format";
 import { staggerIndex } from "../../lib/motion";
 import { useWidth } from "../../lib/useElementSize";
 import { useScrub } from "../contributions/useScrub";
 import { BIN_EDGE, binReadout, type DayBin } from "./movementDrawing";
 import { TIP } from "./movementText";
-import { dayDetail, dayTitle, directionCounts, MIDDLE_VOLUME, PART_BREAK, strongText } from "./pageStory";
+import { dayDetail, dayTitle, directionCounts, MIDDLE_VOLUME, strongText } from "./pageStory";
 import "./movement.css";
 import "./movements.css";
 

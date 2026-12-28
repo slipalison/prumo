@@ -139,6 +139,14 @@ export function plural(count: number, [singular, pluralForm]: [string, string]):
   return Math.abs(count) === 1 ? singular : pluralForm;
 }
 
+/** Entre uma medida e outra, numa linha que pode quebrar: o "·" fica no fim da linha de cima, nunca no começo da de baixo. */
+export const PART_BREAK = "\u00a0· ";
+
+/** "dezembro de 2026" → "Dezembro de 2026". */
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** "A", "A e B", "A, B e C". */
 export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names.join("");

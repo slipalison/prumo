@@ -537,6 +537,11 @@
   font-size: var(--text-xs);
 }
 
+/* "fech. 18/12" numa linha só: partido, dava uma terceira linha a cada papel. */
+.market-price__source {
+  white-space: nowrap;
+}
+
 /* ---- Página do ativo ---- */
 
 .market-stat__delta {

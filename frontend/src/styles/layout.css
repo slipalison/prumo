@@ -136,6 +136,22 @@
   font-size: var(--text-lg);
 }
 
+/* O bloco aonde um salto leva (o índice "Nesta página", um link com `?secao=`):
+   recebe o foco, sem anel, porque ninguém age nele. */
+.jump-target {
+  scroll-margin-top: var(--space-4);
+}
+
+.jump-target:focus {
+  outline: none;
+}
+
+@media (max-width: 959px) {
+  .jump-target {
+    scroll-margin-top: calc(var(--sticky-top-mobile) + var(--space-3) + env(safe-area-inset-top));
+  }
+}
+
 /* ================= Grade ================= */
 
 .grid {
@@ -222,6 +238,11 @@
 .panel__title {
   font-size: var(--text-base);
   font-weight: 650;
+}
+
+/* O nome do painel acima do título-conclusão: colado nele. */
+.panel__eyebrow {
+  margin-bottom: calc(var(--space-2) * -1);
 }
 
 /* O que o gráfico mede, sob o título-conclusão: colado nele, menor e apagado. */

@@ -3,7 +3,7 @@ import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { NewsItem } from "../../api/newsTypes";
 import { VIEW_CHOICE_PREFIX } from "../../lib/viewChoice";
-import { newsHandler } from "../../test/newsHandlers";
+import { newsHandler, newsItem } from "../../test/newsHandlers";
 import { renderApp } from "../../test/render";
 import { server } from "../../test/server";
 import { AGENDA_VIEW_KEY } from "../agenda/AgendaScreen";
@@ -15,20 +15,10 @@ import { newsSubtitle } from "./newsSort";
  * a ordem; o subtítulo diz o recorte.
  */
 
-const HOUR_MS = 3_600_000;
-
-const headline = (hoursAgo: number, title: string, outlet: string | null, symbols: string[], slug: string): NewsItem => ({
-  published_at: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
-  title,
-  outlet,
-  url: `https://noticias.example/materia/${slug}`,
-  symbols,
-});
-
 /** 120 manchetes FICTÍCIAS: as 100 mais novas começam por "Zeta", as 20 mais velhas por "Alfa". */
 function manyHeadlines(): NewsItem[] {
   return Array.from({ length: 120 }, (_, i) =>
-    headline(i + 1, `${i < 100 ? "Zeta" : "Alfa"} manchete ${i}`, `Veículo ${i % 3}`, [i % 3 === 0 ? "ITSA4" : "KNRI11"], `m-${i}`),
+    newsItem(i + 1, `${i < 100 ? "Zeta" : "Alfa"} manchete ${i}`, `Veículo ${i % 3}`, [i % 3 === 0 ? "ITSA4" : "KNRI11"], `m-${i}`),
   );
 }
 
@@ -37,12 +27,12 @@ async function openNews() {
   const rendered = renderApp("agenda");
   await screen.findByRole("heading", { name: "O que vem para os seus ativos?" });
   const pages = screen.getByRole("navigation", { name: "Páginas de Agenda" });
-  await rendered.user.click(within(pages).getByRole("link", { name: "Notícias dos seus ativos" }));
-  await screen.findByRole("heading", { level: 1, name: "O que saiu sobre os seus ativos?" });
+  await rendered.user.click(within(pages).getByRole("link", { name: "Notícias" }));
+  await screen.findByRole("heading", { level: 1, name: "O que saiu nas notícias?" });
   return rendered;
 }
 
-const titles = (panel: HTMLElement) => within(panel).getAllByRole("listitem").map((li) => li.querySelector(".news-item__title")?.firstChild?.textContent);
+const titles = (panel: HTMLElement) => within(panel).getAllByRole("listitem").map((li) => li.querySelector(".ext-link__text")?.textContent);
 
 describe("Notícias: o subtítulo do recorte", () => {
   it("cortada, inteira e com o filtro de um ativo", () => {
@@ -71,7 +61,7 @@ describe("Agenda › Notícias: ordem no servidor, antes do corte", () => {
     const name = "120 notícias dos seus ativos nos últimos 30 dias; KNRI11 aparece mais (80)";
     const panel = await screen.findByRole("region", { name });
     await waitFor(() => expect(within(panel).getAllByRole("listitem")).toHaveLength(100));
-    expect(asked.at(-1)?.search).toBe("?sort=published_at&direction=desc");
+    expect(asked.at(-1)?.search).toBe("?list=holdings&sort=published_at&direction=desc");
     expect(panel).toHaveAccessibleDescription("As 100 mais novas das 120 manchetes");
     expect(titles(panel)[0]).toBe("Zeta manchete 0");
     expect(within(panel).queryByText(/Alfa manchete/)).not.toBeInTheDocument();
@@ -80,7 +70,7 @@ describe("Agenda › Notícias: ordem no servidor, antes do corte", () => {
     expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toEqual(["Quando (padrão)", "Título", "Veículo"]);
     await user.selectOptions(pick, "Título");
     await waitFor(() => expect(titles(panel)[0]).toBe("Alfa manchete 100"));
-    expect(asked.at(-1)?.search).toBe("?sort=title&direction=asc");
+    expect(asked.at(-1)?.search).toBe("?list=holdings&sort=title&direction=asc");
     // Os números em ordem natural: 100 antes de 101, e 119 antes das "Zeta".
     expect(titles(panel).slice(0, 3)).toEqual(["Alfa manchete 100", "Alfa manchete 101", "Alfa manchete 102"]);
     expect(titles(panel)[20]).toBe("Zeta manchete 0");
@@ -99,9 +89,9 @@ describe("Agenda › Notícias: ordem no servidor, antes do corte", () => {
   it("Veículo sem nome fica no fim, nos dois sentidos", async () => {
     server.use(
       newsHandler(() => [
-        headline(1, "Primeira", "Beta", ["KNRI11"], "a"),
-        headline(2, "Segunda", null, ["KNRI11"], "b"),
-        headline(3, "Terceira", "Alfa", ["ITSA4"], "c"),
+        newsItem(1, "Primeira", "Beta", ["KNRI11"], "a"),
+        newsItem(2, "Segunda", null, ["KNRI11"], "b"),
+        newsItem(3, "Terceira", "Alfa", ["ITSA4"], "c"),
       ]),
     );
     const { user } = await openNews();

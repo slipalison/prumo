@@ -6,7 +6,9 @@ import { MASK_BRL } from "../../lib/money";
 import { HIDE_VALUES_KEY } from "../../lib/privacy";
 import { FakeEventSource } from "../../test/eventSource";
 import { toPortfolio } from "../../test/fixtures";
+import { failMovement, setMovementScenario } from "../../test/movementHandlers";
 import { panelState, sampleMonth } from "../../test/panelHandlers";
+import { quotePortfolioOn } from "../../test/quoteDays";
 import { renderApp } from "../../test/render";
 import { getDb, server } from "../../test/server";
 
@@ -94,19 +96,22 @@ describe("Faixa de números do topo", () => {
     expect(await card("Rentabilidade no mês")).toHaveTextContent("Ainda sem dias para medir neste mês.");
   });
 
-  it("sem série, a rentabilidade do mês não aparece e a carteira segue", async () => {
+  it("sem série, o lugar da rentabilidade do mês diz isso com o travessão, e a carteira segue", async () => {
     panelState.month = sampleMonth({ as_of: null });
     await openPortfolio();
     await waitFor(() => expect(screen.getByRole("region", { name: "Fundos Imobiliários" })).toBeInTheDocument());
-    expect(screen.queryByRole("region", { name: "Rentabilidade no mês" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Rentabilidade no mês" })).toHaveTextContent("—Ainda sem dias para medir neste mês."));
     expect(await card("Patrimônio")).not.toHaveTextContent(/fim de outubro/);
   });
 
-  it("a API fora não derruba a tela", async () => {
-    server.use(http.get("/api/v1/portfolio/month", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
-    await openPortfolio();
+  it("a API fora não derruba a tela: o cartão diz que não carregou e tenta de novo", async () => {
+    server.use(http.get("/api/v1/portfolio/month", () => HttpResponse.json({ code: "internal" }, { status: 500 }), { once: true }));
+    const { user } = await openPortfolio();
     expect(screen.getByRole("region", { name: "Fundos Imobiliários" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Rentabilidade no mês" })).not.toBeInTheDocument();
+    const month = screen.getByRole("region", { name: "Rentabilidade no mês" });
+    await waitFor(() => expect(month).toHaveTextContent("—Não consegui carregar o mês agora."));
+    await user.click(within(month).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(month).toHaveTextContent("+1,84%"));
   });
 
   it("com o olho fechado, a variação do patrimônio vira máscara sem sentido; o percentual do mês fica", async () => {
@@ -303,12 +308,15 @@ describe("Resultado do dia", () => {
     expect(result).toHaveTextContent("sem fechamento anterior ainda");
   });
 
-  it("a API fora não derruba a tela: o cartão some", async () => {
-    server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
-    await openPortfolio();
+  it("a API fora não derruba a tela: o cartão diz que não mediu e tenta de novo", async () => {
+    server.use(http.get("/api/v1/portfolio/day-reference", () => HttpResponse.json({ code: "internal" }, { status: 500 }), { once: true }));
+    const { user } = await openPortfolio();
     await screen.findByRole("region", { name: "Fundos Imobiliários" });
-    expect(screen.queryByRole("region", { name: "Resultado do dia" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Altas e baixas de hoje" })).not.toBeInTheDocument();
+    const day = screen.getByRole("region", { name: "Resultado do dia" });
+    await waitFor(() => expect(day).toHaveTextContent("—Não consegui medir o dia agora."));
+    expect(screen.queryByRole("region", { name: "Altas e baixas" })).not.toBeInTheDocument();
+    await user.click(within(day).getByRole("button", { name: "Tentar de novo" }));
+    await waitFor(() => expect(day).toHaveTextContent("+1,51%"));
   });
 
   it("com o olho fechado, o valor vira máscara; o percentual fica", async () => {
@@ -321,9 +329,9 @@ describe("Resultado do dia", () => {
   });
 });
 
-describe("Altas e baixas de hoje", () => {
+describe("Altas e baixas", () => {
   /** As altas e baixas ficam abertas, na coluna ao lado das classes: nada a abrir. */
-  const region = () => screen.findByRole("region", { name: "Altas e baixas de hoje" });
+  const region = () => screen.findByRole("region", { name: "Altas e baixas" });
   /** O que o leitor de tela ouve em cada linha: o ativo, a classe, o dia e para onde o toque leva. */
   const names = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
 
@@ -351,6 +359,69 @@ describe("Altas e baixas de hoje", () => {
     // BTLG11 não mexeu; BTC, TRXF11 e a renda fixa por valor não têm fechamento anterior.
     expect(panel).not.toHaveTextContent("BTLG11");
     expect(panel).not.toHaveTextContent("BTC");
+  });
+
+  it("a segunda linha diz de quando são os números, pelas cotações", async () => {
+    setMovementScenario({ session_state: { state: "open", today: "2026-12-21", closure: null, last_session: "2026-12-18", computing: null } });
+    quotePortfolioOn("2026-12-18");
+    await openPortfolio();
+    // O pregão de segunda abriu e o primeiro preço ainda não chegou.
+    const panel = await region();
+    await waitFor(() => expect(panel).toHaveTextContent("Pregão de sexta, 18/12"));
+    expect(within(panel).getByRole("region", { name: "Maiores altas" })).toHaveTextContent("ITSA4");
+    expect(panel).not.toHaveTextContent(/\bhoje\b/i);
+    expect(await card("Resultado do dia")).toHaveTextContent("desde o fechamento de 17/12");
+
+    quotePortfolioOn("2026-12-21");
+    act(() => FakeEventSource.latest().emit("prices", livePrices()));
+    await waitFor(() => expect(panel).toHaveTextContent("Hoje, ao vivo"));
+  });
+
+  it("com o relógio fora do ar, a data das cotações continua lá, sem dizer hoje", async () => {
+    failMovement({ portfolio: true });
+    await openPortfolio();
+    const panel = await region();
+    await waitFor(() => expect(panel).toHaveTextContent("Pregão de quarta, 25/11/2026"));
+  });
+
+  it("o papel sem negócio no dia sai das listas, da soma e da coluna No dia, pelo nome", async () => {
+    setMovementScenario("andamento");
+    quotePortfolioOn("2026-12-23", { KNRI11: "2026-12-22" });
+    await openPortfolio();
+    const panel = await region();
+    await waitFor(() => expect(panel).toHaveTextContent("Sem preço de hoje: KNRI11."));
+    expect(names(within(panel).getByRole("region", { name: "Maiores altas" }))).toEqual(["ITSA4, Ações Nacionais, mais 1,8% no dia, abrir a página"]);
+    // Os R$ 20,00 de ontem do KNRI11 saem do cartão e da classe, e a posição dele fica na base.
+    expect(await card("Resultado do dia")).toHaveTextContent(/\+R\$\s476,60/);
+    const classes = within(panel).getByRole("list", { name: "Variação do dia por classe" });
+    expect(within(classes).getByRole("button", { name: /FIIs/ })).toHaveTextContent(/−R\$\s23,40/);
+    const row = within(await card("Fundos Imobiliários")).getAllByRole("listitem").find((item) => item.textContent?.includes("KNRI11"));
+    expect(row).toHaveTextContent("sem variação do dia: a cotação é de um dia anterior");
+  });
+
+  it("no sábado, a cripto de hoje sai das listas, aparece embaixo delas e segue na soma da classe dela", async () => {
+    setMovementScenario("sabado");
+    panelState.references = {
+      assets: [...panelState.references.assets, { asset_id: "a-btc", previous_close: 360_000, date: "", previous_quantity: 0.002, bought: 0, sold: 0 }],
+    };
+    quotePortfolioOn("2026-12-18", { BTC: "2026-12-19" });
+    const { user } = await openPortfolio();
+    const panel = await region();
+    const note = "Também no resultado do dia, com o preço de hoje: BTC, −4,0%.";
+    await waitFor(() => expect(within(panel).getByText(note)).toBeInTheDocument());
+    const movers = panel.querySelector<HTMLElement>(".today__movers") as HTMLElement;
+    const listed = () => within(movers).queryAllByRole("link").map((link) => link.querySelector(".movers__name")?.textContent);
+    expect(listed()).toEqual(["ITSA4", "KNRI11", "HGLG11", "MXRF11"]);
+    const crypto = within(panel).getByRole("button", { name: /Cripto/ });
+    expect(crypto).toHaveTextContent(/−4,0%.*−R\$\s28,82/);
+    // Ações +500,00, FIIs −3,40 e cripto −28,82: o cartão é a soma das classes.
+    const result = await card("Resultado do dia");
+    expect(result).toHaveTextContent(/\+R\$\s467,78/);
+    expect(result).toHaveTextContent("desde o fechamento de 17/12, contando a cripto de 19/12");
+    // O filtro muda as listas; a linha embaixo delas, não.
+    await user.click(crypto);
+    expect(listed()).toEqual([]);
+    expect(within(panel).getByText(note)).toBeInTheDocument();
   });
 
   it("mostra o dia por classe e filtra pela classe escolhida", async () => {

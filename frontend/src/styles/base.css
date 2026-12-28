@@ -177,17 +177,13 @@ figure {
   padding: 76px var(--shell-pad-x) calc(108px + env(safe-area-inset-bottom));
 }
 
-/* A largura do conteúdo: tela que já usa a grade nova (docs/layout.md) se
-   declara com `.page` e ganha a largura larga; as outras ficam na coluna de
-   antes até serem redesenhadas. */
+/* A largura do conteúdo, igual em toda tela e no esqueleto. Ela não depende do
+   que está dentro: com `:has(.page)` o primeiro quadro saía na coluna estreita e
+   a tela inteira pulava no seguinte (medido no build de produção). */
 .main {
-  max-width: var(--content-legacy);
+  max-width: var(--content-max);
   margin: 0 auto;
   outline: none;
-}
-
-.main:has(.page) {
-  max-width: var(--content-max);
 }
 
 .route {

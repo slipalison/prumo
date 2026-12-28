@@ -20,6 +20,7 @@ import { resetMarket } from "./marketHandlers";
 import { resetMovement } from "./movementHandlers";
 import { resetAnswers } from "./answersFake";
 import { resetAssistants } from "./assistantsHandlers";
+import { resetMovers } from "./moversHandlers";
 import { resetPanel } from "./panelHandlers";
 import { resetResults } from "./resultsHandlers";
 import { resetSeal } from "./sealHandlers";
@@ -82,6 +83,7 @@ afterEach(() => {
   resetTaxDb();
   resetMarket();
   resetMovement();
+  resetMovers();
   resetAnswers();
   resetAssistants();
   resetStudyList();
