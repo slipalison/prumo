@@ -340,6 +340,7 @@ mod tests {
             outlet: outlet.map(str::to_owned),
             published_at: at,
             url: format!("https://example.test/{item}"),
+            cover: Default::default(),
         }
     }
 

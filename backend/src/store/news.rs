@@ -1,5 +1,7 @@
 //! Notícias dos ativos no Postgres (migração 0042): título, veículo, data e
-//! link de cada manchete, por ticker, e a vez de cada réplica buscar um ticker.
+//! link de cada manchete, por ticker, e a vez de cada réplica buscar um ticker. As
+//! listas saem de `news_lines` (migração 0095), que junta as do agregador e as dos
+//! portais (`store::news_portals`).
 //!
 //! Tudo é referência compartilhada entre as carteiras. Toda escrita é uma
 //! transação curta com `pg_advisory_xact_lock`; nenhuma conexão fica presa
@@ -9,12 +11,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use sqlx::FromRow;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::{decode_error, last_fetches, Store, StoreError};
 use crate::domain::asset_class::{AssetClass, Market};
 use crate::domain::last_fetch::LastFetch;
 use crate::domain::market::Universe;
-use crate::domain::news::{clean_symbol, searchable_name, Headline};
+use crate::domain::news::{clean_symbol, fold, searchable_name, Headline};
+use crate::domain::news_portals::compact;
 
 /// Uma notícia guardada, ligada a um ticker.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -25,6 +29,35 @@ pub struct StoredNews {
     pub outlet: Option<String>,
     pub published_at: OffsetDateTime,
     pub url: String,
+    #[sqlx(flatten)]
+    pub cover: StoredCover,
+}
+
+/// A capa de uma notícia, quando há (as três juntas ou nenhuma).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, FromRow)]
+pub struct StoredCover {
+    pub cover_id: Option<Uuid>,
+    pub cover_width: Option<i32>,
+    pub cover_height: Option<i32>,
+}
+
+/// Uma manchete do mercado em geral: uma por história.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct MarketNews {
+    pub title: String,
+    pub outlet: Option<String>,
+    pub published_at: OffsetDateTime,
+    pub url: String,
+    #[sqlx(flatten)]
+    pub cover: StoredCover,
+}
+
+/// Um papel cujas notícias se busca, com os nomes (já tratados) pelos quais uma
+/// manchete também o cita.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WantedPaper {
+    pub symbol: String,
+    pub names: Vec<String>,
 }
 
 /// Um papel do Rastreador que responde pela empresa (ou pelo fundo) dele.
@@ -44,21 +77,21 @@ struct HeldRow {
     display_name: String,
 }
 
-fn pg_interval(duration: time::Duration) -> String {
+pub(super) fn pg_interval(duration: time::Duration) -> String {
     format!("{} seconds", duration.whole_seconds())
 }
 
 impl Store {
-    /// Os tickers da B3 de todas as carteiras, cada um com os nomes (já
-    /// tratados) pelos quais uma manchete também o cita.
-    pub async fn news_wanted(&self) -> Result<BTreeMap<String, Vec<String>>, StoreError> {
+    /// Os papéis da B3 de todas as carteiras e, depois deles, os que alguém segue e
+    /// ninguém tem.
+    pub async fn news_wanted(&self) -> Result<Vec<WantedPaper>, StoreError> {
         let rows: Vec<HeldRow> = sqlx::query_as(
             "select distinct asset_class, symbol, listed_on_b3, treasury, display_name
                from assets where symbol is not null",
         )
         .fetch_all(&self.pool)
         .await?;
-        let mut wanted: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut held: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for row in rows {
             let class = AssetClass::parse(&row.asset_class)
                 .ok_or_else(|| decode_error(&row.asset_class))?;
@@ -68,14 +101,35 @@ impl Store {
             let Some(symbol) = clean_symbol(&row.symbol) else {
                 continue;
             };
-            let names = wanted.entry(symbol.clone()).or_default();
+            let names = held.entry(symbol.clone()).or_default();
             if let Some(name) = searchable_name(&row.display_name, &symbol) {
                 if !names.contains(&name) {
                     names.push(name);
                 }
             }
         }
-        Ok(wanted)
+        let followed: Vec<(String, Option<String>)> = sqlx::query_as(
+            "select distinct f.symbol, m.name
+               from market_follows f left join market_screen m on m.symbol = f.symbol
+              order by f.symbol",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let followed: Vec<WantedPaper> = followed
+            .into_iter()
+            .filter(|(symbol, _)| !held.contains_key(symbol))
+            .map(|(symbol, name)| WantedPaper {
+                names: name
+                    .and_then(|name| searchable_name(&name, &symbol))
+                    .into_iter()
+                    .collect(),
+                symbol,
+            })
+            .collect();
+        let held = held
+            .into_iter()
+            .map(|(symbol, names)| WantedPaper { symbol, names });
+        Ok(held.chain(followed).collect())
     }
 
     /// A vez de buscar as notícias de um ticker: `true` para quem marcou
@@ -122,19 +176,28 @@ impl Store {
         let outlets: Vec<Option<&str>> = headlines.iter().map(|h| h.outlet.as_deref()).collect();
         let published: Vec<OffsetDateTime> = headlines.iter().map(|h| h.published_at).collect();
         let urls: Vec<&str> = headlines.iter().map(|h| h.url.as_str()).collect();
+        // Por onde a manchete casa com a matéria do portal.
+        let outlet_keys: Vec<Option<String>> = headlines
+            .iter()
+            .map(|h| h.outlet.as_deref().map(compact))
+            .collect();
+        let title_keys: Vec<String> = headlines.iter().map(|h| fold(&h.title)).collect();
         let mut tx = self.pool.begin().await?;
         sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(format!("news:{symbol}"))
             .execute(&mut *tx)
             .await?;
         let written = sqlx::query(
-            "insert into news_items (symbol, item_id, title, outlet, published_at, url, fetched_at)
-             select $1, id, title, outlet, published, url, $7
-               from unnest($2::text[], $3::text[], $4::text[], $5::timestamptz[], $6::text[])
-                    as d (id, title, outlet, published, url)
+            "insert into news_items (symbol, item_id, title, outlet, published_at, url,
+                                     fetched_at, outlet_key, title_key)
+             select $1, id, title, outlet, published, url, $7, outlet_key, title_key
+               from unnest($2::text[], $3::text[], $4::text[], $5::timestamptz[], $6::text[],
+                           $8::text[], $9::text[])
+                    as d (id, title, outlet, published, url, outlet_key, title_key)
              on conflict (symbol, item_id) do update set
                 title = excluded.title, outlet = excluded.outlet,
-                published_at = excluded.published_at, url = excluded.url",
+                published_at = excluded.published_at, url = excluded.url,
+                outlet_key = excluded.outlet_key, title_key = excluded.title_key",
         )
         .bind(symbol)
         .bind(&ids)
@@ -143,6 +206,8 @@ impl Store {
         .bind(&published)
         .bind(&urls)
         .bind(now)
+        .bind(&outlet_keys)
+        .bind(&title_keys)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -205,8 +270,9 @@ impl Store {
             return Ok(Vec::new());
         }
         Ok(sqlx::query_as(
-            "select symbol, item_id, title, outlet, published_at, url
-               from news_items
+            "select symbol, item_id, title, outlet, published_at, url, cover_id, cover_width,
+                    cover_height
+               from news_lines
               where symbol = any($1) and published_at >= $2
               order by published_at desc, item_id, symbol
               limit $3",
@@ -276,15 +342,16 @@ impl Store {
         Ok(sqlx::query_as(
             "with heads as (
                  select url, published_at
-                   from news_items
+                   from news_lines
                   where symbol = any($1) and published_at >= $2
                     and ($4::timestamptz is null or published_at < $4)
                   group by url, published_at
                   order by published_at desc, min(array[item_id, symbol])
                   limit $3
              )
-             select n.symbol, n.item_id, n.title, n.outlet, n.published_at, n.url
-               from news_items n
+             select n.symbol, n.item_id, n.title, n.outlet, n.published_at, n.url,
+                    n.cover_id, n.cover_width, n.cover_height
+               from news_lines n
                join heads h on h.url = n.url and h.published_at = n.published_at
               where n.symbol = any($1)
               order by n.published_at desc, n.item_id, n.symbol",
@@ -312,7 +379,7 @@ impl Store {
         // existe mesmo com a janela vazia.
         let rows: Vec<(Option<String>, i64)> = sqlx::query_as(
             "select symbol, count(distinct (url, published_at))
-               from news_items
+               from news_lines
               where symbol = any($1) and published_at >= $2
               group by rollup (symbol)",
         )
@@ -331,6 +398,42 @@ impl Store {
             }
         }
         Ok((total, by_symbol))
+    }
+
+    /// As manchetes do mercado em geral publicadas desde `since`, da mais nova para a
+    /// mais velha, uma por história: a que tem capa; na falta, a primeira que contou.
+    /// `limit` `None`: a janela inteira.
+    pub async fn market_news(
+        &self,
+        since: OffsetDateTime,
+        limit: Option<i64>,
+    ) -> Result<Vec<MarketNews>, StoreError> {
+        Ok(sqlx::query_as(
+            "select title, outlet, published_at, url, cover_id, cover_width, cover_height
+               from (select distinct on (a.story_id) a.id, a.title, a.outlet, a.published_at,
+                            a.url, c.id as cover_id, c.width as cover_width,
+                            c.height as cover_height
+                       from news_articles a left join news_covers c on c.id = a.cover_id
+                      where a.market and a.published_at >= $1
+                      order by a.story_id, (c.id is null), a.published_at, a.id) s
+              order by published_at desc, id
+              limit $2",
+        )
+        .bind(since)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Quantas histórias do mercado há desde `since`.
+    pub async fn market_news_count(&self, since: OffsetDateTime) -> Result<i64, StoreError> {
+        Ok(sqlx::query_scalar(
+            "select count(distinct story_id) from news_articles
+              where market and published_at >= $1",
+        )
+        .bind(since)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     /// A busca mais velha entre os tickers pedidos que já foram buscados: o
