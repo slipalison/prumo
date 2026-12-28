@@ -85,15 +85,51 @@ const CLASS_SUFFIXES: [&str; 9] = [
     "on", "pn", "pna", "pnb", "unt", "units", "fii", "etf", "bdr",
 ];
 
+/// O fim jurídico do nome ("Banco do Brasil S.A."), que a manchete também não
+/// repete; `fold` separa as letras.
+const LEGAL_SUFFIX: [&str; 2] = ["s", "a"];
+
+/// Os nomes de pregão que são palavra comum: a manchete a usa em outro sentido ("os
+/// mais ricos do Brasil", "economia mundial", "bolsas americanas"). Ao lado, o nome
+/// que a imprensa dá à empresa; sem um, só o ticker liga.
+const COMMON_WORDS: [(&str, Option<&str>); 19] = [
+    ("alphaville", None),
+    ("amazonia", Some("banco da amazonia")),
+    ("americanas", Some("lojas americanas")),
+    ("azevedo", None),
+    ("brasil", Some("banco do brasil")),
+    ("cambuci", None),
+    ("cristal", None),
+    ("desktop", None),
+    ("direcional", Some("direcional engenharia")),
+    ("equatorial", Some("equatorial energia")),
+    ("estrela", Some("brinquedos estrela")),
+    ("excelsior", None),
+    ("hidrovias", Some("hidrovias do brasil")),
+    ("localiza", None),
+    ("mercantil", Some("banco mercantil")),
+    ("movida", None),
+    ("mundial", None),
+    ("natura", None),
+    ("renova", Some("renova energia")),
+];
+
 /// O nome do ativo pronto para procurar no título, ou `None` se ele é curto
-/// demais (ver [`MIN_NAME_CHARS`]) ou é o próprio ticker.
+/// demais (ver [`MIN_NAME_CHARS`]), é o próprio ticker ou é palavra comum
+/// ([`COMMON_WORDS`]).
 pub fn searchable_name(display_name: &str, symbol: &str) -> Option<String> {
     let folded = fold(display_name);
     let mut words: Vec<&str> = folded.split(' ').filter(|w| !w.is_empty()).collect();
     while words.last().is_some_and(|w| CLASS_SUFFIXES.contains(w)) {
         words.pop();
     }
+    if words.ends_with(&LEGAL_SUFFIX) {
+        words.truncate(words.len() - LEGAL_SUFFIX.len());
+    }
     let name = words.join(" ");
+    if let Some((_, press)) = COMMON_WORDS.iter().find(|(word, _)| *word == name) {
+        return press.map(str::to_owned);
+    }
     (name.chars().count() >= MIN_NAME_CHARS && name != fold(symbol)).then_some(name)
 }
 
@@ -208,6 +244,46 @@ mod tests {
         );
         assert_eq!(searchable_name("Cosan", "CSAN3"), None);
         assert_eq!(searchable_name("PETR4", "PETR4"), None);
+    }
+
+    #[test]
+    fn a_common_word_is_not_a_name() {
+        let named = |name: &str, symbol: &str| -> Vec<String> {
+            searchable_name(name, symbol).into_iter().collect()
+        };
+        for (name, symbol, headline) in [
+            (
+                "BRASIL",
+                "BBAS3",
+                "Prêmio leva vencedor à lista dos mais ricos do Brasil",
+            ),
+            (
+                "MUNDIAL",
+                "MNDL3",
+                "Economia mundial terá menos margem em 2027",
+            ),
+            (
+                "RENOVA",
+                "RNEW3",
+                "Fabrica Forte renova contrato por 15 anos",
+            ),
+            ("AMERICANAS ON", "AMER3", "Bolsas americanas fecham em alta"),
+            (
+                "Natura S.A.",
+                "NATU3",
+                "Exportação de carne in natura cresce",
+            ),
+        ] {
+            assert!(!mentions(headline, symbol, &named(name, symbol)), "{name}");
+        }
+        // O nome que a imprensa usa e o ticker continuam ligando.
+        let bank = named("BRASIL", "BBAS3");
+        assert!(mentions("Banco do Brasil abre crédito", "BBAS3", &bank));
+        assert!(mentions("BBAS3 cai", "BBAS3", &bank));
+        // O fim jurídico não é do nome, e sem ele o nome curto continua curto.
+        assert_eq!(named("Banco do Brasil S.A.", "BBAS3"), bank);
+        assert_eq!(named("Cia Ficticia S/A", "FICT3"), ["cia ficticia"]);
+        assert_eq!(searchable_name("Vale S.A.", "VALE3"), None);
     }
 
     #[test]

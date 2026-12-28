@@ -590,9 +590,10 @@ notícias da mesma empresa ou do mesmo pregão, e não uma.
 ### Capas
 
 Só a matéria que vai aparecer ganha capa: a que cita um papel que alguém tem ou segue, de
-até 30 dias, e a primeira de cada história do mercado, de até três dias. As dos papéis
-passam na frente: é a lista que a pessoa abre primeiro, e o papel parado mostra matéria
-antiga. O endereço vem do
+até 30 dias (o papel parado mostra matéria antiga), e a primeira de cada história do
+mercado, de até três dias. As duas filas se alternam, cada uma da mais nova à mais velha:
+na primeira leitura elas são longas, e nenhuma lista fica sem foto à espera da outra. O
+endereço vem do
 feed; quando o feed não traz, traz pequena ou traz uma que não abre, vem do `og:image` da
 página. A mesma foto usada em duas matérias é buscada uma vez. São no máximo 40 capas e 5
 minutos por rodada; a que falha é tentada de novo depois de duas horas, três vezes no
@@ -636,8 +637,11 @@ capa até sair.
 Conservador (`domain::news::mentions`): a manchete só é do ativo quando o **título**
 cita o ticker como palavra inteira (sem importar a caixa: `PETR4`, `(petr4)`) ou o
 **nome** do ativo como frase inteira (sem acento nem caixa), e o nome só vale com 6
-letras ou mais depois de tirar a sigla da classe (`ON`, `PN`, `UNT`, `FII`...): "Vale"
-e "Cosan" ficam de fora (palavra comum demais), o ticker já os cobre. Outro ticker
+letras ou mais depois de tirar a sigla da classe (`ON`, `PN`, `UNT`, `FII`...) e o
+"S.A.": "Vale" e "Cosan" ficam de fora (palavra comum demais), o ticker já os cobre. Nome
+de pregão que é palavra comum (`COMMON_WORDS`: "BRASIL", "MUNDIAL", "AMERICANAS") também não
+liga; vale o nome que a imprensa usa ("Banco do Brasil"), quando há um. Numa leitura de
+911 manchetes de 28/12/2026, "Brasil" ligava 58 ao BBAS3 que não citavam o banco. Outro ticker
 da mesma empresa (`PETR3` para quem tem `PETR4`) não liga. A busca da fonte também
 devolve matéria que só cita o ticker no corpo: essa **não** é guardada. Na dúvida,
 não liga.
